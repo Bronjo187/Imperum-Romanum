@@ -1,34 +1,44 @@
-/* Design-Tokens: Dunkle Kartografie-Oberfläche mit warmen Gold-/Bernstein-Akzenten */
+/* Design-Tokens: Mediterrane Kartografie — Edles Walnuss-Bronze, warmes Umbra-Pergament & Antikes Gold */
 :root {
-  --bg-canvas: #0d1219;
-  --bg-surface: rgba(16, 23, 33, 0.9);
-  --bg-surface-solid: #111822;
-  --bg-elevated: rgba(25, 35, 50, 0.92);
-  --bg-subtle: rgba(148, 163, 184, 0.08);
+  --bg-canvas: #141a21;
+  --bg-surface: rgba(45, 31, 22, 0.94);
+  --bg-surface-solid: #2b1e16;
+  --bg-elevated: rgba(62, 43, 30, 0.95);
+  --bg-subtle: rgba(236, 206, 158, 0.09);
 
-  --border-subtle: rgba(148, 163, 184, 0.16);
-  --border-gold: rgba(229, 169, 60, 0.35);
-  --border-gold-strong: rgba(245, 199, 107, 0.65);
+  /* Mediterraner Bilderrahmen (warmes, edles Braun & Sandstein-Bronze) */
+  --frame-wood-top: #6d4c35;
+  --frame-wood-mid: #4e3524;
+  --frame-wood-deep: #342217;
+  --frame-filigree: rgba(226, 189, 122, 0.62);
+  --frame-filigree-soft: rgba(226, 189, 122, 0.28);
+  --frame-inner-bevel: rgba(255, 232, 189, 0.22);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #8b9bb4;
+  --border-subtle: rgba(218, 182, 124, 0.22);
+  --border-gold: rgba(216, 174, 94, 0.44);
+  --border-gold-strong: rgba(238, 201, 130, 0.78);
 
-  --accent-gold: #e5a93c;
-  --accent-gold-bright: #f5c76b;
-  --accent-real: #5eb4eb;
-  --accent-day: #6ee7b7;
-  --accent-danger: #f87171;
+  --text-primary: #f6ecdc;
+  --text-secondary: #dcc9ad;
+  --text-muted: #b49d7e;
 
-  --shadow-hud: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --shadow-banner: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 24px rgba(229, 169, 60, 0.18);
+  --accent-gold: #d8ae5e;
+  --accent-gold-bright: #f0cb7f;
+  --accent-terracotta: #d4634e;
+  --accent-real: #78c0e4;
+  --accent-day: #7bdba2;
+  --accent-danger: #f07b6b;
+
+  --shadow-hud: 0 12px 30px rgba(15, 9, 5, 0.52);
+  --shadow-banner: 0 10px 28px rgba(15, 9, 5, 0.58), 0 0 24px rgba(216, 174, 94, 0.2);
 
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  --topbar-height: 60px;
+  --topbar-height: 58px;
 }

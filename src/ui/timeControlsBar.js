@@ -23,9 +23,14 @@ export class TimeControlsBar {
     this._dateEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-date]'));
     this._subDateEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-subdate]'));
     this._pauseBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-btn-pause]'));
-    this._pauseBtnLabel = /** @type {HTMLElement} */ (root.querySelector('[data-btn-pause-label]'));
-    this._fpsEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-fps]'));
-    this._resetCamBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-btn-reset-cam]'));
+    this._pauseBtnLabel = /** @type {HTMLElement | null} */ (root.querySelector('[data-btn-pause-label]'));
+    this._pauseIcon = /** @type {HTMLElement | null} */ (root.querySelector('[data-btn-pause-icon]'));
+    this._fpsEl = /** @type {HTMLElement | null} */ (
+      root.querySelector('[data-hud-fps]') || document.querySelector('[data-hud-fps]')
+    );
+    this._resetCamBtn = /** @type {HTMLButtonElement | null} */ (
+      root.querySelector('[data-btn-reset-cam]') || document.querySelector('[data-btn-reset-cam]')
+    );
     this._speedButtons = /** @type {HTMLButtonElement[]} */ ([...root.querySelectorAll('[data-speed-level]')]);
 
     this._pauseBtn.addEventListener('click', () => {
@@ -41,10 +46,12 @@ export class TimeControlsBar {
       });
     }
 
-    this._resetCamBtn.addEventListener('click', () => {
-      onResetCamera();
-      this._resetCamBtn.blur();
-    });
+    if (this._resetCamBtn) {
+      this._resetCamBtn.addEventListener('click', () => {
+        onResetCamera();
+        this._resetCamBtn?.blur();
+      });
+    }
 
     this._eventBus.on('time:pauseChanged', () => this.syncControls());
     this._eventBus.on('time:speedChanged', () => this.syncControls());
@@ -61,10 +68,23 @@ export class TimeControlsBar {
     this._pauseBtn.classList.toggle('is-modal-locked', modalPauseCount > 0);
     this._pauseBtn.setAttribute('aria-pressed', String(isManualPaused));
 
-    if (modalPauseCount > 0) {
-      this._pauseBtnLabel.textContent = isManualPaused ? 'Pause (Modal+Manuell)' : 'Pause (Modal)';
-    } else {
-      this._pauseBtnLabel.textContent = isManualPaused ? 'Fortsetzen' : 'Pausieren';
+    const label =
+      modalPauseCount > 0
+        ? isManualPaused
+          ? 'Pause (Modal+Manuell)'
+          : 'Pause (Modal)'
+        : isManualPaused
+          ? 'Fortsetzen'
+          : 'Pausieren';
+
+    if (this._pauseBtnLabel) {
+      this._pauseBtnLabel.textContent = label;
+    }
+    this._pauseBtn.title = `${label} (Leertaste)`;
+    this._pauseBtn.setAttribute('aria-label', label);
+
+    if (this._pauseIcon) {
+      this._pauseIcon.textContent = isPaused ? '▶' : '❚❚';
     }
 
     for (const btn of this._speedButtons) {
@@ -81,8 +101,14 @@ export class TimeControlsBar {
    * @param {number} fps
    */
   update(timeSnap, fps) {
-    this._dateEl.textContent = timeSnap.date.formatted;
-    this._subDateEl.textContent = `${timeSnap.date.compact} · Tempo ${timeSnap.speedPreset.shortLabel}`;
-    this._fpsEl.textContent = `${Math.round(fps)} FPS`;
+    if (this._dateEl) {
+      this._dateEl.textContent = timeSnap.date.formatted;
+    }
+    if (this._subDateEl) {
+      this._subDateEl.textContent = `${timeSnap.date.compact} · Tempo ${timeSnap.speedPreset.shortLabel}`;
+    }
+    if (this._fpsEl) {
+      this._fpsEl.textContent = `${Math.round(fps)} FPS`;
+    }
   }
 }

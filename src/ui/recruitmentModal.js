@@ -102,22 +102,17 @@ export class RecruitmentModal {
     this._ensureDefaultLocations();
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'modal-layer recruit-backdrop';
+    backdrop.className = 'drawer-layer recruit-backdrop';
     backdrop.id = 'recruitment-modal-backdrop';
     backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-modal', 'false');
     backdrop.setAttribute('aria-label', 'Aushebung & Werft');
-
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
-        this.close();
-      }
-    });
 
     this._backdrop = backdrop;
     this._modalHost.appendChild(backdrop);
     window.addEventListener('keydown', this._onKeyDown, true);
     this._render(true);
+    this._eventBus.emit('ui:drawerStateChanged', { panel: 'recruit', open: true });
   }
 
   close() {
@@ -129,6 +124,7 @@ export class RecruitmentModal {
       this._backdrop = null;
     }
     this._lastRenderKey = '';
+    this._eventBus.emit('ui:drawerStateChanged', { panel: 'recruit', open: false });
   }
 
   update() {
