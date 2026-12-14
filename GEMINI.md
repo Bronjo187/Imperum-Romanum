@@ -4,9 +4,10 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 
 ---
 
-## 1. Sprache & Vollautomatischer GitHub-Sync (Pflicht nach jeder Änderung)
+## 1. Sprache, Token-Effizienz & Vollautomatischer GitHub-Sync (Pflicht nach jeder Änderung)
 
-- **Sprache:** Antworte, dokumentiere und kommentiere **immer auf Deutsch** (Code-Kommentare, JSDoc, UI-Texte, Commit-Nachrichten und Antworten).
+- **Sprache & Stil:** Antworte, dokumentiere und kommentiere **immer auf Deutsch**. Halte Textantworten **extrem knapp und direkt** (ohne lange Einleitungen oder Wiederholungen) — Code-Qualität, Gründlichkeit bei Tests und die vollständige Umsetzung aller Anforderungen bleiben dabei unverändert hoch.
+- **Kontext- & Token-Effizienz:** Nutze die im Repo installierten Skills (`.agents/skills/token-budget/SKILL.md` und `.agents/skills/context-compressor/SKILL.md`), um Dateien gezielt per Suche/Ausschnitt zu lesen statt unnötig komplett neu einzulesen.
 - **Vollautomatische GitHub-Synchronisation (`main`):**
   - Führe nach jeder abgeschlossenen Änderung — sobald alle Node-Tests (`npm test`) und Checks grün sind — **ohne Rückfrage selbstständig** im Terminal folgende Schritte aus:
     ```bash
