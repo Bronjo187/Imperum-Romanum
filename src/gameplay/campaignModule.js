@@ -50,6 +50,10 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   ROMAN_UNIT_LOST_SENATE_PENALTY: 8,
   ROMAN_UNIT_LOST_PEOPLE_PENALTY: 6,
 
+  // Karthago-Patrouillen & Belohnungen
+  CARTHAGE_REPATH_TICKS: 35,
+  CARTHAGE_DEFEAT_TREASURY: 45,
+
   // Flottillen-Abfang, manuelle Verfolgung & Kampf
   INTERCEPT_REPATH_TICKS: 15,
   PURSUIT_REPATH_TICKS: 10,
@@ -74,8 +78,8 @@ function clamp(v, min, max) {
 function areHostile(fa, fb) {
   if (fa === fb) return false;
   return (
-    (fa === 'rome' && (fb === 'pirates' || fb === 'barbarians')) ||
-    (fb === 'rome' && (fa === 'pirates' || fa === 'barbarians'))
+    (fa === 'rome' && (fb === 'pirates' || fb === 'barbarians' || fb === 'carthage')) ||
+    (fb === 'rome' && (fa === 'pirates' || fa === 'barbarians' || fa === 'carthage'))
   );
 }
 
@@ -151,6 +155,7 @@ export class CampaignModule {
    * @param {boolean} [params.spawnCaravan=true]
    * @param {boolean} [params.spawnPirate=true]
    * @param {boolean} [params.spawnBarbarian=true]
+   * @param {boolean} [params.spawnCarthage=true]
    */
   constructor({
     gameState,
@@ -161,6 +166,7 @@ export class CampaignModule {
     spawnCaravan = true,
     spawnPirate = true,
     spawnBarbarian = true,
+    spawnCarthage = true,
   }) {
     this._gameState = gameState;
     this._mapGrid = mapGrid;
@@ -188,6 +194,11 @@ export class CampaignModule {
     this._activePirateId = null;
     /** @type {number | null} */
     this._activeBarbarianId = null;
+    /**
+     * Patrouillen-Definitionen karthagischer Land- & See-Einheiten (Zero-GC im Basis-Tick).
+     * @type {Array<{ unitId: number, pointA: { col: number, row: number }, pointB: { col: number, row: number }, headingToB: boolean }>}
+     */
+    this._carthagePatrols = [];
 
     // Vorallokierte Scratch-Arrays für Kampf-Auswertung (zero-GC im Basis-Tick!)
     /** @type {number[]} */
@@ -195,10 +206,11 @@ export class CampaignModule {
 
     this._bindEvents();
 
-    // Initiale Vertical-Slice-Akteure spawnen
+    // Initiale Vertical-Slice- & Karthago-Akteure spawnen
     if (spawnCaravan) this.spawnCaravan();
     if (spawnPirate) this.spawnPirate();
     if (spawnBarbarian) this.spawnBarbarian();
+    if (spawnCarthage) this.spawnCarthageForces();
   }
 
   /**
@@ -343,6 +355,132 @@ export class CampaignModule {
   }
 
   /**
+   * Spawnt stationierte & patrouillierende karthagische Streitkräfte auf geprüften
+   * nordafrikanischen Stadt-, Lager- und Seehafen-Koordinaten (Karthago, Kap Bon, Kothon).
+   */
+  spawnCarthageForces() {
+    if (typeof this._mapGrid.getCity !== 'function' || typeof this._mapGrid.getPort !== 'function') {
+      return [];
+    }
+
+    const carthage = this._mapGrid.getCity('carthage');
+    const utica = this._mapGrid.getCity('utica');
+    const capBonCamp = this._mapGrid.getCity('capBonCamp');
+    const numidianCamp = this._mapGrid.getCity('numidianCamp');
+    const kothon = this._mapGrid.getPort('kothon');
+    const uticaPort = this._mapGrid.getPort('uticaPort');
+
+    /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+    const spawned = [];
+
+    if (carthage) {
+      const garrison = this._unitsModule.spawnUnit({
+        name: 'Punische Hauptarmee',
+        faction: 'carthage',
+        type: 'carthageArmy',
+        col: carthage.col,
+        row: carthage.row,
+      });
+      garrison.nextRepathAtTick = this._currentBaseTick + 20;
+      spawned.push(garrison);
+      if (utica) {
+        this._carthagePatrols.push({
+          unitId: garrison.id,
+          pointA: { col: carthage.col, row: carthage.row },
+          pointB: { col: utica.col, row: utica.row },
+          headingToB: true,
+        });
+      }
+    }
+
+    if (capBonCamp) {
+      const campForce = this._unitsModule.spawnUnit({
+        name: 'Feldheer Kap Bon',
+        faction: 'carthage',
+        type: 'carthageArmy',
+        col: capBonCamp.col,
+        row: capBonCamp.row,
+      });
+      campForce.nextRepathAtTick = this._currentBaseTick + 35;
+      spawned.push(campForce);
+      if (numidianCamp) {
+        this._carthagePatrols.push({
+          unitId: campForce.id,
+          pointA: { col: capBonCamp.col, row: capBonCamp.row },
+          pointB: { col: numidianCamp.col, row: numidianCamp.row },
+          headingToB: true,
+        });
+      }
+    }
+
+    if (kothon) {
+      const punicFleet = this._unitsModule.spawnUnit({
+        name: 'Kothon-Kriegsflotte',
+        faction: 'carthage',
+        type: 'carthageFleet',
+        shipClass: 'quinquereme',
+        shipCount: 2,
+        col: kothon.col,
+        row: kothon.row,
+      });
+      punicFleet.nextRepathAtTick = this._currentBaseTick + 15;
+      spawned.push(punicFleet);
+      if (uticaPort) {
+        this._carthagePatrols.push({
+          unitId: punicFleet.id,
+          pointA: { col: kothon.col, row: kothon.row },
+          pointB: { col: uticaPort.col, row: uticaPort.row },
+          headingToB: true,
+        });
+      }
+    }
+
+    return spawned;
+  }
+
+  /**
+   * Liefert alle lebenden Einheiten der Fraktion 'carthage'.
+   */
+  getCarthageUnits() {
+    const all = this._unitsModule.getAllUnits();
+    /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+    const result = [];
+    for (let i = 0; i < all.length; i++) {
+      const u = all[i];
+      if (u.alive && u.faction === 'carthage') result.push(u);
+    }
+    return result;
+  }
+
+  /**
+   * Deterministische Patrouillen-KI für karthagische Land- & See-Einheiten im Golf von Tunis & Hinterland.
+   * Nutzt strikt Integer-Ziel-Ticks (nextRepathAtTick) und vermeidet Allokationen im Basis-Tick.
+   * @param {number} tick
+   */
+  _updateCarthageAI(tick) {
+    for (let i = 0; i < this._carthagePatrols.length; i++) {
+      const entry = this._carthagePatrols[i];
+      const unit = this._unitsModule.getUnitById(entry.unitId);
+      if (!unit || !unit.alive) continue;
+      if (unit.combatState === 'fighting') continue;
+      if (tick < unit.nextRepathAtTick) continue;
+
+      if (unit.state === 'idle') {
+        const target = entry.headingToB ? entry.pointB : entry.pointA;
+        if (unit.currentTile.col === target.col && unit.currentTile.row === target.row) {
+          entry.headingToB = !entry.headingToB;
+        }
+        const nextTarget = entry.headingToB ? entry.pointB : entry.pointA;
+        this._unitsModule.issueMoveOrder(unit.id, nextTarget.col, nextTarget.row);
+        entry.headingToB = !entry.headingToB;
+        unit.nextRepathAtTick = tick + CAMPAIGN_CONFIG.CARTHAGE_REPATH_TICKS;
+      } else {
+        unit.nextRepathAtTick = tick + CAMPAIGN_CONFIG.CARTHAGE_REPATH_TICKS;
+      }
+    }
+  }
+
+  /**
    * Basis-Tick des Spielkreislaufs (läuft NACH UnitsModule, VOR FogOfWarModule).
    * Strikt zero-GC in stabiler ID-Reihenfolge.
    * @param {number} tick
@@ -359,9 +497,10 @@ export class CampaignModule {
     // 3) Flottillen-Abfang aus Patrouillenzonen (nutzt isTileInPatrolZone)
     this._updateFleetInterceptions(tick);
 
-    // 4) Piraten- & Barbaren-KI (gestaffelt per Integer-Repath-Cooldown)
+    // 4) Piraten-, Barbaren- & Karthago-KI (gestaffelt per Integer-Repath-Cooldown)
     this._updatePirateAI(tick);
     this._updateBarbarianAI(tick);
+    this._updateCarthageAI(tick);
 
     // 5) Land- & Seekampf (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
     this._updateCombat(tick);
@@ -595,7 +734,7 @@ export class CampaignModule {
         let targetEnemy = null;
         for (let j = 0; j < count; j++) {
           const other = units[j];
-          if (other.faction !== 'pirates' || other.domain !== 'sea' || !other.alive) continue;
+          if (!areHostile('rome', other.faction) || other.domain !== 'sea' || !other.alive) continue;
           if (isTileInPatrolZone(unit, other.currentTile.col, other.currentTile.row)) {
             targetEnemy = other;
             break;
@@ -968,6 +1107,26 @@ export class CampaignModule {
         this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.BARBARIAN_RESPAWN_TICKS;
       }
       this._gameState.pushLog('system', 'Barbaren besiegt', `Militaristen +10, Kasse +${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Gold`);
+    } else if (unit.faction === 'carthage') {
+      const carthageFaction = this._gameState.factions.carthage;
+      if (carthageFaction && carthageFaction.stats) {
+        if (unit.domain === 'sea') carthageFaction.stats.shipsLost += 1;
+        else carthageFaction.stats.unitsLost += 1;
+      }
+      if (rome.stats && typeof rome.stats.carthageUnitsDefeated === 'number') {
+        rome.stats.carthageUnitsDefeated += 1;
+      }
+      const politics = ensureCuriaPolitics(rome);
+      if (politics) {
+        politics.treasury += CAMPAIGN_CONFIG.CARTHAGE_DEFEAT_TREASURY;
+        politics.factions.militarists = clamp(politics.factions.militarists + 8, 0, 100);
+        syncSenateFromCuria(rome);
+      }
+      this._gameState.pushLog(
+        'system',
+        `${unit.name} besiegt`,
+        `Militaristen +8, Kasse +${CAMPAIGN_CONFIG.CARTHAGE_DEFEAT_TREASURY} Gold`
+      );
     }
 
     this._unitsModule.removeUnit(unit.id);

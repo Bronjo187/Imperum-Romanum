@@ -242,6 +242,8 @@ export class UIManager {
           ? `${name || 'Legio I Italica'} besiegt! Ersatz-Legion direkt in Rom bereitgestellt.`
           : `${name || 'Legio I Italica'} besiegt! (-8 Senat, -6 Volk)`;
         this._pushEventToast(msg, 'danger');
+      } else if (type === 'carthageArmy' || type === 'carthageFleet') {
+        this._pushEventToast(`${name || 'Karthagische Einheit'} besiegt! (+45 Gold, +8 Militaristen)`, 'gold');
       }
     });
 

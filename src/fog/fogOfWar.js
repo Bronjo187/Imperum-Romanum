@@ -68,7 +68,23 @@ export class FogOfWarModule {
 
     this.initFaction('rome', romeStaticSources);
 
-    // Initialer Sicht-Pass (markiert Start-Sichtbarkeit ohne runtime updateCount hochzuzählen)
+    // Fraktion 'carthage' mit ihren nordafrikanischen Städten/Lagern initialisieren (Multiplayer-Vorbereitung)
+    const carthageCities = typeof mapGrid.getCitiesByFaction === 'function'
+      ? mapGrid.getCitiesByFaction('carthage')
+      : [];
+    /** @type {StaticVisionSource[]} */
+    const carthageStaticSources = carthageCities.map((c) => ({
+      id: c.id,
+      col: c.col,
+      row: c.row,
+      visionRadius: c.type === 'capital' ? 8 : 5,
+    }));
+    if (this._gameState.factions.carthage) {
+      this.initFaction('carthage', carthageStaticSources);
+      this.recomputeFog('carthage', { isInitial: true });
+    }
+
+    // Initialer Sicht-Pass für Rom (markiert Start-Sichtbarkeit ohne runtime updateCount hochzuzählen)
     this.recomputeFog('rome', { isInitial: true });
 
     this._bindEvents();

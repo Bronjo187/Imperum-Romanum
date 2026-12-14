@@ -136,7 +136,127 @@ export const LAND_POLYGONS = Object.freeze({
     [8.78, 42.26],
     [9.02, 42.64],
   ]),
+
+  /**
+   * Nordafrika / Karthago (historisch orientierte Küstenlinie: Ost-Numidien, Bizerte,
+   * Bucht von Utica, Golf von Tunis mit Lagune, Halbinsel Kap Bon & Golf von Hammamet).
+   */
+  northAfrica: polyGeo([
+    [5.35, 36.94],
+    [6.65, 37.04],
+    [7.85, 36.98],
+    [8.85, 37.02],
+    [9.45, 37.24],
+    [9.88, 37.3],   // Cap Blanc / Bizerte
+    [10.04, 37.14], // Bucht von Utica
+    [10.16, 36.96], // Nordwestufer Golf von Tunis
+    [10.34, 36.87], // Halbinsel Karthago (Byrsa / Kothon-Spitze)
+    [10.22, 36.74], // Lagune / innere Bucht von Tunis
+    [10.48, 36.68], // Südufer Golf von Tunis
+    [10.74, 36.85], // Westflanke Kap Bon
+    [11.08, 37.09], // Nordspitze Kap Bon (gegenüber Sizilien)
+    [11.2, 36.95],  // Ostküste Kap Bon (Kelibia)
+    [10.96, 36.64], // Südostflanke Kap Bon
+    [10.56, 36.38], // Golf von Hammamet
+    [10.68, 35.92], // Hadrumetum / Sousse
+    [11.06, 35.58], // Sahel-Küste
+    [10.85, 35.12], // Südrand Ost
+    [5.35, 35.12],  // Südrand West
+  ]),
 });
+
+/**
+ * Sanfte nordafrikanische Sanddünen-Ketten (passierbar, fließende Dünenkämme statt spitzer Berge).
+ */
+export const NORTH_AFRICA_DUNE_RIDGES = Object.freeze([
+  {
+    id: 'dunes-west-erg',
+    name: 'Westliche Dünenkette',
+    width: 4.8,
+    duneHeight: 1.15,
+    points: polyGeo([
+      [5.9, 36.25],
+      [7.15, 36.12],
+      [8.35, 36.02],
+      [9.4, 35.88],
+    ]),
+  },
+  {
+    id: 'dunes-central',
+    name: 'Zentrale Dünenwellen',
+    width: 4.2,
+    duneHeight: 1.05,
+    points: polyGeo([
+      [8.1, 36.48],
+      [9.15, 36.38],
+      [9.95, 36.22],
+    ]),
+  },
+  {
+    id: 'dunes-sahel',
+    name: 'Südliche Dünenzüge',
+    width: 4.0,
+    duneHeight: 0.95,
+    points: polyGeo([
+      [9.35, 35.62],
+      [10.1, 35.55],
+      [10.65, 35.42],
+    ]),
+  },
+]);
+
+/**
+ * Unpassierbare nordafrikanische Steildünen & Sandsteinklippen (klar im 2D-Grid markiert).
+ * Lassen strategische Korridore zwischen Karthago, Utica, Kap Bon und Feldlagern frei.
+ */
+export const NORTH_AFRICA_STEEP_ZONES = Object.freeze([
+  {
+    id: 'steep-tell-cliffs',
+    name: 'Sandsteinklippen des Tell',
+    width: 2.05,
+    cliffHeight: 2.35,
+    points: polyGeo([
+      [6.45, 36.74],
+      [7.35, 36.78],
+      [8.15, 36.7],
+    ]),
+  },
+  {
+    id: 'steep-southern-erg',
+    name: 'Große Steildünen',
+    width: 2.45,
+    cliffHeight: 2.55,
+    points: polyGeo([
+      [6.55, 35.72],
+      [7.65, 35.64],
+      [8.75, 35.58],
+    ]),
+  },
+]);
+
+/**
+ * Fruchtbare Oasen- & Küsten-Olivenstreifen in Nordafrika (Medjerda-Tal, Kap Bon, Hinterland-Oase).
+ */
+export const NORTH_AFRICA_OASES = Object.freeze([
+  {
+    id: 'oasis-medjerda',
+    name: 'Medjerda-Flussoase',
+    center: geoToWorld(9.88, 36.92),
+    radius: 3.1,
+  },
+  {
+    id: 'oasis-cap-bon',
+    name: 'Gärten von Kap Bon',
+    center: geoToWorld(10.82, 36.74),
+    radius: 2.4,
+  },
+  {
+    id: 'oasis-inland',
+    name: 'Karawanen-Oase',
+    center: geoToWorld(9.72, 36.22),
+    radius: 2.3,
+  },
+]);
 
 /**
  * Unpassierbare Hochgebirgszüge im einheitlichen 2D-Höhenfeld (DEM-Relief).
@@ -494,6 +614,12 @@ export const NAMED_REGIONS = Object.freeze([
   { id: 'sicily', name: 'Sizilien & Ätna', subtitle: 'Strategische Mittelmeerinsel', pos: geoToWorld(14.1, 37.55), radius: 13 },
   { id: 'sardinia', name: 'Sardinien', subtitle: 'Westliches Mittelmeer', pos: geoToWorld(9.0, 40.1), radius: 11 },
   { id: 'corsica', name: 'Korsika', subtitle: 'Ligurisches Meer', pos: geoToWorld(9.1, 42.15), radius: 8 },
+  { id: 'carthage-region', name: 'Karthago & Byrsa', subtitle: 'Punische Hauptstadt am Golf von Tunis', pos: geoToWorld(10.22, 36.84), radius: 7.5 },
+  { id: 'gulf-of-tunis', name: 'Golf von Tunis', subtitle: 'Zufahrt zum Kothon von Karthago', pos: geoToWorld(10.56, 37.02), radius: 7.5 },
+  { id: 'cap-bon', name: 'Kap Bon', subtitle: 'Strategische Halbinsel vor Sizilien', pos: geoToWorld(10.94, 36.88), radius: 6.5 },
+  { id: 'utica-plain', name: 'Utica & Medjerda', subtitle: 'Fruchtbare punische Küstenebene', pos: geoToWorld(9.88, 37.08), radius: 7.5 },
+  { id: 'numidian-dunes', name: 'Numidische Dünen', subtitle: 'Wüsten-Hinterland & Steildünen', pos: geoToWorld(8.0, 36.05), radius: 14 },
+  { id: 'strait-of-sicily', name: 'Straße von Sizilien', subtitle: 'Seeweg zwischen Sizilien und Karthago', pos: geoToWorld(11.95, 37.45), radius: 10 },
   { id: 'adriatic', name: 'Adriatisches Meer', subtitle: 'Östlicher Seeweg', pos: geoToWorld(15.5, 43.2), radius: 18 },
   { id: 'tyrrhenian', name: 'Tyrrhenisches Meer', subtitle: 'Zentrales Mittelmeer', pos: geoToWorld(11.8, 39.8), radius: 18 },
 ]);
@@ -541,11 +667,122 @@ export const MAP_POI_DEFINITIONS = Object.freeze({
 });
 
 /**
+ * Getrenntes 2D-Datenmodell für Städte & Feldlager (liegen strikt auf domain: 'land').
+ * Jede Hafenstadt verweist per portId auf einen eigenen Seehafen in PORT_DEFINITIONS.
+ */
+export const CITY_DEFINITIONS = Object.freeze({
+  rome: Object.freeze({
+    id: 'rome',
+    name: 'Roma',
+    faction: 'rome',
+    type: /** @type {'capital'} */ ('capital'),
+    portId: 'portusOstiae',
+    geo: Object.freeze([12.52, 41.92]),
+    poiId: 'rome',
+  }),
+  syracuse: Object.freeze({
+    id: 'syracuse',
+    name: 'Syrakus',
+    faction: 'rome',
+    type: /** @type {'city'} */ ('city'),
+    portId: 'portusSyracusae',
+    geo: Object.freeze([14.98, 37.14]),
+  }),
+  barbarianCamp: Object.freeze({
+    id: 'barbarianCamp',
+    name: 'Barbarenlager',
+    faction: 'barbarians',
+    type: /** @type {'camp'} */ ('camp'),
+    portId: null,
+    geo: Object.freeze([11.35, 45.62]),
+    poiId: 'barbarianCamp',
+  }),
+  carthage: Object.freeze({
+    id: 'carthage',
+    name: 'Karthago',
+    faction: 'carthage',
+    type: /** @type {'capital'} */ ('capital'),
+    portId: 'kothon',
+    geo: Object.freeze([10.18, 36.86]),
+  }),
+  utica: Object.freeze({
+    id: 'utica',
+    name: 'Utica',
+    faction: 'carthage',
+    type: /** @type {'city'} */ ('city'),
+    portId: 'uticaPort',
+    geo: Object.freeze([9.92, 37.08]),
+  }),
+  capBonCamp: Object.freeze({
+    id: 'capBonCamp',
+    name: 'Lager Kap Bon',
+    faction: 'carthage',
+    type: /** @type {'camp'} */ ('camp'),
+    portId: null,
+    geo: Object.freeze([10.88, 36.84]),
+  }),
+  numidianCamp: Object.freeze({
+    id: 'numidianCamp',
+    name: 'Feldlager im Hinterland',
+    faction: 'carthage',
+    type: /** @type {'camp'} */ ('camp'),
+    portId: null,
+    geo: Object.freeze([9.45, 36.32]),
+  }),
+});
+
+/**
+ * Getrenntes 2D-Datenmodell für gesonderte Seehäfen (liegen strikt auf direkt angrenzenden
+ * Wasser-/Mündungs-Tiles mit domain: 'sea', bereit für Flottenbau & Hafenblockaden).
+ */
+export const PORT_DEFINITIONS = Object.freeze({
+  portusOstiae: Object.freeze({
+    id: 'portusOstiae',
+    name: 'Portus Ostiae',
+    cityId: 'rome',
+    faction: 'rome',
+    waterType: /** @type {'river'} */ ('river'),
+    harborStyle: /** @type {'standard'} */ ('standard'),
+    geo: Object.freeze([12.02, 41.72]),
+    poiId: 'ostiaPort',
+  }),
+  portusSyracusae: Object.freeze({
+    id: 'portusSyracusae',
+    name: 'Portus Syracusae',
+    cityId: 'syracuse',
+    faction: 'rome',
+    waterType: /** @type {'mediterranean'} */ ('mediterranean'),
+    harborStyle: /** @type {'standard'} */ ('standard'),
+    geo: Object.freeze([15.38, 37.06]),
+    poiId: 'syracusePort',
+  }),
+  kothon: Object.freeze({
+    id: 'kothon',
+    name: 'Kothon von Karthago',
+    cityId: 'carthage',
+    faction: 'carthage',
+    waterType: /** @type {'mediterranean'} */ ('mediterranean'),
+    harborStyle: /** @type {'cothon'} */ ('cothon'),
+    geo: Object.freeze([10.46, 36.88]),
+  }),
+  uticaPort: Object.freeze({
+    id: 'uticaPort',
+    name: 'Hafen von Utica',
+    cityId: 'utica',
+    faction: 'carthage',
+    waterType: /** @type {'mediterranean'} */ ('mediterranean'),
+    harborStyle: /** @type {'standard'} */ ('standard'),
+    geo: Object.freeze([10.22, 37.14]),
+  }),
+});
+
+/**
  * Kamera-Fokuspunkte für schnelles Springen im Inspector.
  */
 export const CAMERA_PRESETS = Object.freeze({
-  overview: Object.freeze({ label: 'Gesamtansicht', x: 10, z: 7, distance: 124, yaw: 0.05, pitch: 0.92 }),
+  overview: Object.freeze({ label: 'Gesamtansicht', x: 6, z: 12, distance: 128, yaw: 0.05, pitch: 0.92 }),
   alps: Object.freeze({ label: 'Alpen & Po-Ebene', x: -6, z: -38, distance: 58, yaw: -0.18, pitch: 0.68 }),
   apennines: Object.freeze({ label: 'Rom & Apennin', x: 6, z: -4, distance: 50, yaw: 0.3, pitch: 0.66 }),
   sicily: Object.freeze({ label: 'Sizilien & Messina', x: 18, z: 38, distance: 46, yaw: -0.24, pitch: 0.65 }),
+  carthage: Object.freeze({ label: 'Karthago & Kap Bon', x: -19, z: 49, distance: 46, yaw: 0.16, pitch: 0.66 }),
 });

@@ -27,10 +27,12 @@ export class MapModule {
     // 1) Reine 2D-Logikdaten erzeugen (unabhängig von 3D)
     this.grid = new MapGrid();
 
-    // Logik-Zusammenfassung im zentralen GameState ablegen
-    this._gameState.map.mode = 'step2b-italy-diorama-3d';
+    // Logik-Zusammenfassung, POIs, Städte & Seehäfen im zentralen GameState ablegen
+    this._gameState.map.mode = 'step6-italy-carthage-diorama-3d';
     this._gameState.map.summary = this.grid.getLogicSummary();
     this._gameState.map.pois = this.grid.pois;
+    this._gameState.map.cities = this.grid.cities;
+    this._gameState.map.ports = this.grid.ports;
     this._gameState.map.hoveredCell = null;
     this._gameState.map.renderStats = { drawCalls: 0, triangles: 0 };
 
@@ -175,6 +177,24 @@ export class MapModule {
 
   getAllPois() {
     return this.grid.getAllPois();
+  }
+
+  /** @param {string} id */
+  getCity(id) {
+    return this.grid.getCity(id);
+  }
+
+  getAllCities() {
+    return this.grid.getAllCities();
+  }
+
+  /** @param {string} id */
+  getPort(id) {
+    return this.grid.getPort(id);
+  }
+
+  getAllPorts() {
+    return this.grid.getAllPorts();
   }
 
   /**

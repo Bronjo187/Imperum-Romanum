@@ -3,12 +3,12 @@
 import { CAMERA_PRESETS, MAP_BOUNDS } from './italyGeography.js';
 
 export const CAMERA_LIMITS = Object.freeze({
-  MIN_X: -46,
-  MAX_X: 46,
-  MIN_Z: -52,
-  MAX_Z: 52,
+  MIN_X: -54,
+  MAX_X: 50,
+  MIN_Z: -54,
+  MAX_Z: 60,
   MIN_DISTANCE: 22,
-  MAX_DISTANCE: 135,
+  MAX_DISTANCE: 145,
   MIN_PITCH: 0.42, // ~24° flacher Diorama-Winkel (niemals unter Wasser)
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
   MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 4.5,

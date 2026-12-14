@@ -36,12 +36,14 @@ export class GameState {
       zoom: 1,
     };
 
-    /** Karten-Slice: 2D-Logik-Metadaten, POIs, Render-Stats & Hover-Zelle */
+    /** Karten-Slice: 2D-Logik-Metadaten, POIs, Städte, Seehäfen, Render-Stats & Hover-Zelle */
     this.map = {
       initialized: true,
-      mode: 'step2b-italy-diorama-3d',
+      mode: 'step6-italy-carthage-diorama-3d',
       summary: null,
       pois: null,
+      cities: null,
+      ports: null,
       renderStats: { drawCalls: 0, triangles: 0 },
       hoveredCell: null,
       provinces: [],
@@ -61,14 +63,16 @@ export class GameState {
     this.prngState = DEFAULT_PRNG_SEED;
 
     /**
-     * Fraktions-Struktur (Multiplayer- & Schritt-5-Vorbereitung):
-     * Kriegsnebel sowie Getreide-, Senats-, Volks- und Statistikwerte liegen strikt pro Fraktion.
+     * Fraktions-Struktur (Multiplayer- & Kampagnen-Grundlage):
+     * Kriegsnebel, Städte/Häfen sowie Ressourcen- und Statistikwerte liegen strikt pro Fraktion.
      */
     this.factions = {
       rome: {
         id: 'rome',
         name: 'Rom',
         fogOfWar: null,
+        cities: ['rome', 'syracuse'],
+        ports: ['portusOstiae', 'portusSyracusae'],
         grain: 100,
         senate: 70,
         people: 65,
@@ -77,6 +81,7 @@ export class GameState {
           caravansLost: 0,
           piratesDefeated: 0,
           barbariansDefeated: 0,
+          carthageUnitsDefeated: 0,
           romanUnitsLost: 0,
         },
         politics: {
@@ -91,6 +96,17 @@ export class GameState {
           treasury: 150,
           senateMode: 'republic',
           seatBonus: 0,
+        },
+      },
+      carthage: {
+        id: 'carthage',
+        name: 'Karthago',
+        fogOfWar: null,
+        cities: ['carthage', 'utica', 'capBonCamp', 'numidianCamp'],
+        ports: ['kothon', 'uticaPort'],
+        stats: {
+          unitsLost: 0,
+          shipsLost: 0,
         },
       },
     };

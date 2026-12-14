@@ -273,6 +273,26 @@ export class UnitRenderer {
         depthTest: false,
         depthWrite: false,
       }),
+      carthagePurple: new THREE.MeshStandardMaterial({
+        color: '#73265d',
+        flatShading: true,
+        roughness: 0.62,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+      }),
+      carthageCloth: new THREE.MeshStandardMaterial({
+        color: '#f4ead2',
+        flatShading: true,
+        roughness: 0.78,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      }),
+      carthageBronze: new THREE.MeshStandardMaterial({
+        color: '#d9a441',
+        flatShading: true,
+        roughness: 0.36,
+        metalness: 0.58,
+      }),
     };
   }
 
@@ -805,6 +825,122 @@ export class UnitRenderer {
   }
 
   /**
+   * 4) Karthagisches Heer: punischer Formations-Sockel in Tyrischem Purpur,
+   *    weißen Leinen-Tuniken, Bronze-Rundschilden & Purpur-Standarte.
+   * @param {number} unitId
+   */
+  _createCarthageArmyVisual(unitId) {
+    const g = this._sharedGeos;
+    const m = this._materials;
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+
+    const base = new THREE.Mesh(g.barbBase, m.carthagePurple);
+    base.position.y = 0.12;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    body.add(base);
+
+    const w1 = new THREE.Mesh(g.barbBody, m.carthageCloth);
+    w1.position.set(-0.28, 0.56, -0.06);
+    w1.castShadow = true;
+    const w2 = new THREE.Mesh(g.barbBody, m.carthagePurple);
+    w2.position.set(0.28, 0.56, -0.02);
+    w2.castShadow = true;
+    body.add(w1, w2);
+
+    const s1 = new THREE.Mesh(g.barbShield, m.carthageBronze);
+    s1.position.set(-0.42, 0.58, 0.36);
+    const s2 = new THREE.Mesh(g.barbShield, m.carthageCloth);
+    s2.position.set(0, 0.62, 0.44);
+    const s3 = new THREE.Mesh(g.barbShield, m.carthageBronze);
+    s3.position.set(0.42, 0.58, 0.36);
+    s1.castShadow = true;
+    s2.castShadow = true;
+    s3.castShadow = true;
+    body.add(s1, s2, s3);
+
+    const sp1 = new THREE.Mesh(g.barbSpear, m.woodWarm);
+    sp1.position.set(-0.48, 1.15, -0.14);
+    sp1.rotation.z = 0.12;
+    sp1.castShadow = true;
+    const sp2 = new THREE.Mesh(g.barbSpear, m.carthageBronze);
+    sp2.position.set(0.46, 1.24, -0.18);
+    sp2.rotation.z = -0.06;
+    sp2.castShadow = true;
+    body.add(sp1, sp2);
+
+    const flag = new THREE.Mesh(g.barbFlag, m.carthagePurple);
+    flag.position.set(0.84, 1.94, -0.18);
+    flag.castShadow = true;
+    body.add(flag);
+
+    const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
+    hitbox.position.set(0, 1.45, 0);
+    hitbox.userData.unitId = unitId;
+    hitbox.userData.isEnemy = true;
+    root.add(hitbox);
+
+    return { root, body, hitbox };
+  }
+
+  /**
+   * 5) Punische Kriegsflotte (Quinquereme): warmes Zedernholz, Bronze-Rammsporn,
+   *    helles Segel mit markantem Purpur-Band.
+   * @param {number} unitId
+   */
+  _createCarthageFleetVisual(unitId) {
+    const g = this._sharedGeos;
+    const m = this._materials;
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+
+    const hull = new THREE.Mesh(g.pirateHull, m.woodWarm);
+    hull.position.set(0, 0.15, 0);
+    hull.scale.set(1.12, 1.05, 1.08);
+    hull.castShadow = true;
+    body.add(hull);
+
+    const bow = new THREE.Mesh(g.pirateBow, m.woodWarm);
+    bow.position.set(0, 0.16, 1.36);
+    bow.castShadow = true;
+    body.add(bow);
+
+    const ram = new THREE.Mesh(g.pirateRam, m.carthageBronze);
+    ram.position.set(0, 0.13, 1.9);
+    ram.castShadow = true;
+    body.add(ram);
+
+    const mast = new THREE.Mesh(g.pirateMast, m.woodDark);
+    mast.position.set(0, 1.34, 0.05);
+    mast.castShadow = true;
+    body.add(mast);
+
+    const yard = new THREE.Mesh(g.pirateYard, m.woodDark);
+    yard.position.set(0, 2.15, 0.1);
+    body.add(yard);
+
+    const sail = new THREE.Mesh(g.pirateSail, m.carthageCloth);
+    sail.position.set(0, 1.5, 0.16);
+    sail.castShadow = true;
+    body.add(sail);
+
+    const band = new THREE.Mesh(g.pirateBand, m.carthagePurple);
+    band.position.set(0, 1.52, 0.48);
+    body.add(band);
+
+    const hitbox = new THREE.Mesh(g.pirateHitbox, m.hitbox);
+    hitbox.position.set(0, 1.35, 0.1);
+    hitbox.userData.unitId = unitId;
+    hitbox.userData.isEnemy = true;
+    root.add(hitbox);
+
+    return { root, body, hitbox };
+  }
+
+  /**
    * Schwebender kompakter 3D-HP-Balken + pulsierender Gefechtsring.
    * @param {string} faction
    */
@@ -963,6 +1099,10 @@ export class UnitRenderer {
         built = this._createPirateVisual(unit.id);
       } else if (unit.type === 'barbarian') {
         built = this._createBarbarianVisual(unit.id);
+      } else if (unit.type === 'carthageArmy') {
+        built = this._createCarthageArmyVisual(unit.id);
+      } else if (unit.type === 'carthageFleet') {
+        built = this._createCarthageFleetVisual(unit.id);
       } else {
         continue;
       }

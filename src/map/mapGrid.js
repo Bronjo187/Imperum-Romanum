@@ -3,6 +3,7 @@
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { SeededPRNG } from '../core/prng.js';
 import {
+  CITY_DEFINITIONS,
   HILL_RANGES,
   LAND_POLYGONS,
   MAP_BOUNDS,
@@ -10,6 +11,10 @@ import {
   MOUNTAIN_PASSES,
   MOUNTAIN_RANGES,
   NAMED_REGIONS,
+  NORTH_AFRICA_DUNE_RIDGES,
+  NORTH_AFRICA_OASES,
+  NORTH_AFRICA_STEEP_ZONES,
+  PORT_DEFINITIONS,
   RIVER_DEFINITIONS,
   geoToWorld,
 } from './italyGeography.js';
@@ -240,6 +245,8 @@ export class MapGrid {
     this.moisture = new Float32Array(total);
     /** @type {Float32Array} Abstand zur Küste (positiv an Land, negativ im Meer) */
     this.coastDistance = new Float32Array(total);
+    /** @type {Uint8Array} 1 = Zelle gehört zur nordafrikanischen Landmasse, sonst 0 */
+    this.isNorthAfrica = new Uint8Array(total);
 
     this.stats = {
       totalCells: total,
@@ -247,10 +254,32 @@ export class MapGrid {
       landPassableCells: 0,
       mountainBlockadeCells: 0,
       mountainPassCells: 0,
+      northAfricaLandCells: 0,
+      steepDuneCells: 0,
     };
 
     /** @type {Readonly<Record<string, Readonly<{ id: string, name: string, subtitle: string, domain: 'land' | 'sea', col: number, row: number, x: number, z: number, y: number, terrainId: number, terrainKey: string }>>>} */
     this.pois = Object.freeze({});
+
+    /**
+     * Getrenntes 2D-Datenmodell für Städte & Feldlager (liegen immer auf domain: 'land').
+     * @type {Readonly<Record<string, Readonly<{
+     *   id: string, name: string, faction: string, col: number, row: number,
+     *   x: number, z: number, y: number, terrainId: number, terrainKey: string,
+     *   type: 'capital' | 'city' | 'camp', portId: string | null
+     * }>>>}
+     */
+    this.cities = Object.freeze({});
+
+    /**
+     * Getrenntes 2D-Datenmodell für gesonderte Seehäfen (liegen immer auf angrenzendem domain: 'sea').
+     * @type {Readonly<Record<string, Readonly<{
+     *   id: string, name: string, cityId: string, faction: string, col: number, row: number,
+     *   x: number, z: number, y: number, terrainId: number, terrainKey: string,
+     *   waterType: 'mediterranean' | 'river', harborStyle: 'standard' | 'cothon'
+     * }>>>}
+     */
+    this.ports = Object.freeze({});
 
     /**
      * Strukturierte 2D-Flussdaten (ID, Name, Region, Breite, Weltpunkte & gerasterte Tile-Koordinaten).
@@ -273,6 +302,7 @@ export class MapGrid {
     this._generate();
     this._resolveRivers();
     this._resolveAndValidatePois();
+    this._resolveAndValidateCitiesAndPorts();
   }
 
   /**
@@ -455,6 +485,259 @@ export class MapGrid {
     const check = this.validatePois();
     if (!check.valid) {
       throw new Error(`Ungültige POI-Platzierung:\n${check.errors.join('\n')}`);
+    }
+  }
+
+  /**
+   * Liefert eine validierte Stadt / Siedlung anhand ihrer ID.
+   * @param {string} id
+   */
+  getCity(id) {
+    return this.cities[id] || null;
+  }
+
+  /**
+   * Liefert alle validierten Städte & Feldlager als Array.
+   */
+  getAllCities() {
+    return Object.values(this.cities);
+  }
+
+  /**
+   * Liefert alle Städte & Feldlager einer bestimmten Fraktion.
+   * @param {string} faction
+   */
+  getCitiesByFaction(faction) {
+    return Object.values(this.cities).filter((c) => c.faction === faction);
+  }
+
+  /**
+   * Liefert einen validierten gesonderten Seehafen anhand seiner ID.
+   * @param {string} id
+   */
+  getPort(id) {
+    return this.ports[id] || null;
+  }
+
+  /**
+   * Liefert alle validierten gesonderten Seehäfen als Array.
+   */
+  getAllPorts() {
+    return Object.values(this.ports);
+  }
+
+  /**
+   * Liefert alle Seehäfen einer bestimmten Fraktion.
+   * @param {string} faction
+   */
+  getPortsByFaction(faction) {
+    return Object.values(this.ports).filter((p) => p.faction === faction);
+  }
+
+  /**
+   * Prüft, ob mindestens eine der 8 Nachbarzellen für die angegebene Domain passierbar ist.
+   * @param {number} col
+   * @param {number} row
+   * @param {'land' | 'sea'} domain
+   */
+  hasAdjacentPassableDomain(col, row, domain) {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dc === 0 && dr === 0) continue;
+        if (this.isPassable(col + dc, row + dr, domain)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Sucht deterministisch das nächstgelegene gültige Tile für eine Stadt (land) oder einen Seehafen (sea + angrenzendes Land).
+   * @param {number} targetCol
+   * @param {number} targetRow
+   * @param {'land' | 'sea'} domain
+   * @param {boolean} requireAdjacentOpposite
+   * @param {number} [maxRadius=4]
+   */
+  _findNearestValidTile(targetCol, targetRow, domain, requireAdjacentOpposite, maxRadius = 4) {
+    const opposite = domain === 'sea' ? 'land' : 'sea';
+    const isValid = (c, r) => {
+      if (!this.isPassable(c, r, domain)) return false;
+      if (requireAdjacentOpposite && !this.hasAdjacentPassableDomain(c, r, opposite)) return false;
+      return true;
+    };
+
+    if (isValid(targetCol, targetRow)) {
+      return { col: targetCol, row: targetRow };
+    }
+
+    let bestCol = targetCol;
+    let bestRow = targetRow;
+    let bestDistSq = Infinity;
+
+    for (let r = targetRow - maxRadius; r <= targetRow + maxRadius; r++) {
+      for (let c = targetCol - maxRadius; c <= targetCol + maxRadius; c++) {
+        if (!isValid(c, r)) continue;
+        const dSq = (c - targetCol) * (c - targetCol) + (r - targetRow) * (r - targetRow);
+        if (
+          dSq < bestDistSq ||
+          (dSq === bestDistSq && (r < bestRow || (r === bestRow && c < bestCol)))
+        ) {
+          bestDistSq = dSq;
+          bestCol = c;
+          bestRow = r;
+        }
+      }
+    }
+
+    return { col: bestCol, row: bestRow };
+  }
+
+  /**
+   * Validiert strikt alle Städte (domain: 'land'), alle Seehäfen (domain: 'sea' + Küsten-Nachbarschaft)
+   * und alle wechselseitigen Verknüpfungen (city.portId <-> port.cityId).
+   * @returns {{ valid: boolean, errors: string[] }}
+   */
+  validateCitiesAndPorts() {
+    /** @type {string[]} */
+    const errors = [];
+
+    for (const city of Object.values(this.cities)) {
+      if (!this.isPassable(city.col, city.row, 'land')) {
+        errors.push(
+          `Stadt "${city.id}" (${city.name}) auf (${city.col}, ${city.row}) liegt nicht auf passierbarem Land (Terrain: ${city.terrainKey})`
+        );
+      }
+      if (city.portId !== null) {
+        const linkedPort = this.ports[city.portId];
+        if (!linkedPort) {
+          errors.push(`Stadt "${city.id}" verweist auf unbekannten Hafen "${city.portId}"`);
+        } else if (linkedPort.cityId !== city.id) {
+          errors.push(`Verknüpfung inkonsistent: Stadt "${city.id}" -> Hafen "${city.portId}" zeigt auf "${linkedPort.cityId}"`);
+        }
+      }
+    }
+
+    for (const port of Object.values(this.ports)) {
+      if (!this.isPassable(port.col, port.row, 'sea')) {
+        errors.push(
+          `Seehafen "${port.id}" (${port.name}) auf (${port.col}, ${port.row}) liegt nicht auf passierbarem Wasser (Terrain: ${port.terrainKey})`
+        );
+      }
+      if (!this.hasAdjacentPassableDomain(port.col, port.row, 'land')) {
+        errors.push(
+          `Seehafen "${port.id}" (${port.name}) auf (${port.col}, ${port.row}) grenzt an kein gültiges Land-Tile`
+        );
+      }
+      const linkedCity = this.cities[port.cityId];
+      if (!linkedCity) {
+        errors.push(`Seehafen "${port.id}" verweist auf unbekannte Stadt "${port.cityId}"`);
+      } else {
+        if (linkedCity.portId !== port.id) {
+          errors.push(`Verknüpfung inkonsistent: Hafen "${port.id}" -> Stadt "${port.cityId}" hat portId "${linkedCity.portId}"`);
+        }
+        const maxDist = port.waterType === 'river' ? 6.5 : 4.5;
+        const dist = Math.hypot(linkedCity.col - port.col, linkedCity.row - port.row);
+        if (dist > maxDist) {
+          errors.push(
+            `Seehafen "${port.id}" liegt zu weit von Stadt "${linkedCity.id}" entfernt (Distanz ${dist.toFixed(2)} > ${maxDist})`
+          );
+        }
+      }
+    }
+
+    return { valid: errors.length === 0, errors };
+  }
+
+  _resolveAndValidateCitiesAndPorts() {
+    /** @type {Record<string, any>} */
+    const resolvedCities = {};
+    /** @type {Record<string, any>} */
+    const resolvedPorts = {};
+
+    // 1) Städte auflösen (auf bestehende POIs oder nächstes gültiges Land-Tile)
+    for (const def of Object.values(CITY_DEFINITIONS)) {
+      let col;
+      let row;
+      if (def.poiId && this.pois[def.poiId]) {
+        col = this.pois[def.poiId].col;
+        row = this.pois[def.poiId].row;
+      } else {
+        const [rawX, rawZ] = geoToWorld(def.geo[0], def.geo[1]);
+        const gridPos = this.worldToGrid(rawX, rawZ);
+        const requireCoast = def.portId !== null;
+        const snapped = this._findNearestValidTile(gridPos.col, gridPos.row, 'land', requireCoast, 4);
+        col = snapped.col;
+        row = snapped.row;
+      }
+
+      const { x, z } = this.gridToWorld(col, row);
+      const cell = this.getCell(col, row);
+      const terrainId = cell ? cell.terrainId : TERRAIN_ID.DEEP_SEA;
+      const terrainKey = cell ? cell.meta.key : 'OUT_OF_BOUNDS';
+      const y = this.getTerrainHeight(x, z);
+
+      resolvedCities[def.id] = Object.freeze({
+        id: def.id,
+        name: def.name,
+        faction: def.faction,
+        type: def.type,
+        portId: def.portId,
+        col,
+        row,
+        x,
+        z,
+        y,
+        terrainId,
+        terrainKey,
+      });
+    }
+
+    // 2) Gesonderte Seehäfen auflösen (immer auf gültigem, direkt an Land angrenzendem Wasser-Tile)
+    for (const def of Object.values(PORT_DEFINITIONS)) {
+      let col;
+      let row;
+      if (def.poiId && this.pois[def.poiId]) {
+        const poi = this.pois[def.poiId];
+        const snapped = this._findNearestValidTile(poi.col, poi.row, 'sea', true, 3);
+        col = snapped.col;
+        row = snapped.row;
+      } else {
+        const [rawX, rawZ] = geoToWorld(def.geo[0], def.geo[1]);
+        const gridPos = this.worldToGrid(rawX, rawZ);
+        const snapped = this._findNearestValidTile(gridPos.col, gridPos.row, 'sea', true, 4);
+        col = snapped.col;
+        row = snapped.row;
+      }
+
+      const { x, z } = this.gridToWorld(col, row);
+      const cell = this.getCell(col, row);
+      const terrainId = cell ? cell.terrainId : TERRAIN_ID.DEEP_SEA;
+      const terrainKey = cell ? cell.meta.key : 'OUT_OF_BOUNDS';
+      const y = this.getTerrainHeight(x, z);
+
+      resolvedPorts[def.id] = Object.freeze({
+        id: def.id,
+        name: def.name,
+        cityId: def.cityId,
+        faction: def.faction,
+        waterType: def.waterType,
+        harborStyle: def.harborStyle,
+        col,
+        row,
+        x,
+        z,
+        y,
+        terrainId,
+        terrainKey,
+      });
+    }
+
+    this.cities = Object.freeze(resolvedCities);
+    this.ports = Object.freeze(resolvedPorts);
+
+    const check = this.validateCitiesAndPorts();
+    if (!check.valid) {
+      throw new Error(`Ungültige Stadt-/Seehafen-Platzierung:\n${check.errors.join('\n')}`);
     }
   }
 
@@ -1019,44 +1302,54 @@ export class MapGrid {
       waterSurfaceY: this.waterSurfaceY,
       ...this.stats,
       poiCount: Object.keys(this.pois).length,
+      cityCount: Object.keys(this.cities).length,
+      portCount: Object.keys(this.ports).length,
       riverCount: this.rivers.length,
       passNames: MOUNTAIN_PASSES.map((p) => p.name),
     });
   }
 
   _generate() {
-    const allPolygons = Object.values(LAND_POLYGONS);
+    const polygonEntries = Object.entries(LAND_POLYGONS);
 
     let seaCells = 0;
     let landPassableCells = 0;
     let mountainBlockadeCells = 0;
     let mountainPassCells = 0;
+    let northAfricaLandCells = 0;
+    let steepDuneCells = 0;
 
     for (let gz = 0; gz < this.rows; gz++) {
       for (let gx = 0; gx < this.cols; gx++) {
         const idx = this.index(gx, gz);
         const { wx, wz } = this.gridToWorld(gx, gz);
 
-        // Organische Küsten-Mikroverformung (klein genug, damit Italien & Sizilien gestochen scharf bleiben)
+        // Organische Küsten-Mikroverformung (klein genug, damit Italien, Sizilien & Golf von Tunis scharf bleiben)
         const warpX = (fbm2D(wx * 0.09 + 11.3, wz * 0.09 + 5.7, 2) - 0.5) * 2.1;
         const warpZ = (fbm2D(wx * 0.09 + 29.1, wz * 0.09 + 17.4, 2) - 0.5) * 2.1;
         const sampleX = wx + warpX;
         const sampleZ = wz + warpZ;
 
         let isLand = false;
+        let inNorthAfrica = false;
         let minEdgeDist = Infinity;
 
-        for (const poly of allPolygons) {
+        for (let p = 0; p < polygonEntries.length; p++) {
+          const [polyKey, poly] = polygonEntries[p];
           const inside = pointInPolygon(sampleX, sampleZ, poly);
           const edgeDist = distanceToPolygonEdge(sampleX, sampleZ, poly);
           if (edgeDist < minEdgeDist) minEdgeDist = edgeDist;
           if (inside) {
             isLand = true;
+            if (polyKey === 'northAfrica') {
+              inNorthAfrica = true;
+            }
           }
         }
 
         const signedCoastDist = isLand ? minEdgeDist : -minEdgeDist;
         this.coastDistance[idx] = signedCoastDist;
+        this.isNorthAfrica[idx] = inNorthAfrica ? 1 : 0;
 
         const mNoise = fbm2D(wx * 0.075 + 41.2, wz * 0.075 + 9.8, 3);
         this.moisture[idx] = mNoise;
@@ -1068,6 +1361,89 @@ export class MapGrid {
           const depth = Math.min(2.6, 0.28 + minEdgeDist * 0.24);
           this.elevation[idx] = -depth;
           seaCells += 1;
+          continue;
+        }
+
+        // Nordafrika / Karthago: Dünen-, Steilküsten-, Oasen- und Küstenebenen-Topografie (Single Source of Truth)
+        if (inNorthAfrica) {
+          northAfricaLandCells += 1;
+          const coastStep = Math.min(1, signedCoastDist / 2.2);
+          const duneFlow = fbm2D(wx * 0.09 + 13.7, wz * 0.09 + 31.1, 3);
+          const windRipple = Math.sin(wx * 0.42 + wz * 0.26 + duneFlow * 3.4) * 0.5 + 0.5;
+
+          // Basis-Höhe: warme Küstenebene (mit dezentem Sandstein-Klippen-Absatz westlich von Utica)
+          let elev = 0.44 + coastStep * 0.46 + (duneFlow - 0.45) * 0.45;
+          if (wx < -25 && signedCoastDist < 2.2) {
+            elev += 0.28 * Math.min(1, signedCoastDist / 1.4);
+          }
+
+          // 1) Unpassierbare Steildünen & Sandsteinklippen
+          let steepInfluence = 0;
+          let maxSteepBoost = 0;
+          for (let s = 0; s < NORTH_AFRICA_STEEP_ZONES.length; s++) {
+            const zone = NORTH_AFRICA_STEEP_ZONES[s];
+            const info = nearestPolylineInfo(wx, wz, zone.points);
+            const effWidth = zone.width * (0.88 + duneFlow * 0.28);
+            if (info.dist < effWidth * 1.45) {
+              const t = smoothstep(Math.max(0, 1 - info.dist / (effWidth * 1.45)));
+              const coreT = smoothstep(Math.max(0, 1 - info.dist / effWidth));
+              const crest = 0.72 + windRipple * 0.34;
+              const boost = t * zone.cliffHeight * crest;
+              if (boost > maxSteepBoost) maxSteepBoost = boost;
+              if (coreT > steepInfluence) steepInfluence = coreT;
+            }
+          }
+
+          // 2) Passierbare, sanft geschwungene Sanddünen-Ketten (keine spitzen Alpen-Kegel)
+          let duneInfluence = 0;
+          let maxDuneBoost = 0;
+          for (let dIdx = 0; dIdx < NORTH_AFRICA_DUNE_RIDGES.length; dIdx++) {
+            const ridge = NORTH_AFRICA_DUNE_RIDGES[dIdx];
+            const info = nearestPolylineInfo(wx, wz, ridge.points);
+            const effWidth = ridge.width * (0.85 + duneFlow * 0.3);
+            if (info.dist < effWidth * 1.5) {
+              const t = smoothstep(Math.max(0, 1 - info.dist / (effWidth * 1.5)));
+              const coreT = smoothstep(Math.max(0, 1 - info.dist / effWidth));
+              const wave = 0.62 + 0.38 * (Math.sin(info.across * 0.85 + duneFlow * 3.0) * 0.5 + 0.5);
+              const boost = t * ridge.duneHeight * wave;
+              if (boost > maxDuneBoost) maxDuneBoost = boost;
+              if (coreT > duneInfluence) duneInfluence = coreT;
+            }
+          }
+
+          // 3) Fruchtbare Oasen- & Olivenstreifen (Medjerda, Kap Bon, Hinterland)
+          let oasisInfluence = 0;
+          for (let o = 0; o < NORTH_AFRICA_OASES.length; o++) {
+            const oasis = NORTH_AFRICA_OASES[o];
+            const distO = Math.hypot(wx - oasis.center[0], wz - oasis.center[1]);
+            if (distO < oasis.radius) {
+              const oT = smoothstep(1 - distO / oasis.radius);
+              if (oT > oasisInfluence) oasisInfluence = oT;
+            }
+          }
+
+          let naTerrainId = TERRAIN_ID.DESERT_PLAINS;
+          if (steepInfluence > 0.24 && signedCoastDist > 1.1) {
+            naTerrainId = TERRAIN_ID.STEEP_DUNES;
+            elev = Math.min(2.85, Math.max(1.75, 0.9 + maxSteepBoost));
+            steepDuneCells += 1;
+            mountainBlockadeCells += 1;
+          } else if (oasisInfluence > 0.34 && duneInfluence < 0.45) {
+            naTerrainId = TERRAIN_ID.OASIS;
+            elev = Math.min(1.18, elev + maxDuneBoost * 0.15);
+            landPassableCells += 1;
+          } else if (duneInfluence > 0.2 || (wz > 54.5 && signedCoastDist > 2.4 && duneFlow > 0.44)) {
+            naTerrainId = TERRAIN_ID.DUNES;
+            elev = Math.min(1.98, elev + maxDuneBoost + windRipple * 0.24);
+            landPassableCells += 1;
+          } else {
+            naTerrainId = TERRAIN_ID.DESERT_PLAINS;
+            elev = Math.min(1.45, elev + maxDuneBoost * 0.35 + maxSteepBoost * 0.16);
+            landPassableCells += 1;
+          }
+
+          this.terrain[idx] = naTerrainId;
+          this.elevation[idx] = elev;
           continue;
         }
 
@@ -1233,6 +1609,8 @@ export class MapGrid {
       landPassableCells,
       mountainBlockadeCells,
       mountainPassCells,
+      northAfricaLandCells,
+      steepDuneCells,
     };
   }
 }

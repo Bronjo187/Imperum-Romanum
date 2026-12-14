@@ -73,6 +73,11 @@ export class MapRenderer3D {
     this._fogMaterialTargets = [];
     /** @type {Array<{ id: string, group: THREE.Group, col: number, row: number, baseY: number, isSea: boolean }>} */
     this._poiLandmarks = [];
+    /**
+     * Animierte Hafenschiffe (strikt über gameDeltaTime animiert -> frieren bei Pause sofort ein).
+     * @type {Array<{ mesh: THREE.Object3D, orbitRadius: number, baseAngle: number, speed: number, baseY: number, phase: number, mode: 'orbit' | 'bob' }>}
+     */
+    this._animatedHarborBoats = [];
     /** @type {RiverRenderer | null} */
     this._riverRenderer = null;
 
@@ -84,7 +89,9 @@ export class MapRenderer3D {
     this._buildMountainPeaks();
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
+    this._buildNorthAfricaPalms();
     this._buildRomaMarker();
+    this._buildCitiesAndPorts();
     this._buildSecondaryPoiMarkers();
     this._buildLogicOverlay();
     this._buildHoverCursor();
@@ -259,6 +266,17 @@ export class MapRenderer3D {
     const cEtnaAsh = new THREE.Color('#6c6460');
     const cSardiniaRock = new THREE.Color('#86816f');
     const cSnow = new THREE.Color('#f4f7fb');
+    // Nordafrika / Karthago Palette (gemäß Referenzbildern: warme Terrakotta-Ebene, helle Dünen, Sandsteinklippen, Oasen)
+    const cDesertCoast = new THREE.Color('#e6cc93');
+    const cDesertPlainWarm = new THREE.Color('#cc8452');
+    const cDesertPlainOchre = new THREE.Color('#dba66b');
+    const cDuneLight = new THREE.Color('#ead7ad');
+    const cDuneMid = new THREE.Color('#ddbe86');
+    const cDuneShadow = new THREE.Color('#c5985b');
+    const cSteepCliff = new THREE.Color('#b05e39');
+    const cSteepCliffDark = new THREE.Color('#8c4629');
+    const cOasisGreen = new THREE.Color('#52893e');
+    const cOasisLush = new THREE.Color('#7ca34b');
 
     for (let i = 0; i < fPos.count; i += 3) {
       const cx = (fPos.getX(i) + fPos.getX(i + 1) + fPos.getX(i + 2)) / 3;
@@ -275,6 +293,37 @@ export class MapRenderer3D {
       if (cy < 0.08 || tid === TERRAIN_ID.DEEP_SEA || tid === TERRAIN_ID.COASTAL_SEA) {
         const shallowT = Math.max(0, Math.min(1, 1 + cy / 1.8));
         color.copy(cDeepSeaBed).lerp(cShallowSand, shallowT * 0.85);
+      } else if (tid === TERRAIN_ID.STEEP_DUNES) {
+        // Warme ocker-rötliche Sandsteinklippen & Steildünen (ohne Alpen-Schnee)
+        const cliffH = Math.max(0, Math.min(1, (cy - 1.45) / 1.3));
+        color.copy(cSteepCliff).lerp(cSteepCliffDark, ny < 0.82 ? 0.55 : cliffH * 0.35);
+        if (ny > 0.88 && cy > 2.05) {
+          color.lerp(cDuneMid, 0.38);
+        }
+      } else if (tid === TERRAIN_ID.DUNES) {
+        // Sanfte geschwungene beige-goldene Sanddünen mit Licht-/Schattenseite
+        const crestT = Math.max(0, Math.min(1, (cy - 0.72) / 1.15));
+        color.copy(cDuneMid).lerp(cDuneLight, crestT * 0.72);
+        if (ny < 0.9) {
+          color.lerp(cDuneShadow, Math.min(0.55, (0.9 - ny) * 2.4));
+        }
+      } else if (tid === TERRAIN_ID.OASIS) {
+        // Grüne Oasen- & Olivenstreifen in Nordafrika
+        color.copy(cOasisGreen).lerp(cOasisLush, 0.28 + moisture * 0.45);
+        if (coastDist < 1.2) {
+          color.lerp(cDesertCoast, 0.35);
+        }
+      } else if (tid === TERRAIN_ID.DESERT_PLAINS) {
+        // Warme rötliche Terrakotta-/Ocker-Küstenebene (wie Referenzbild 4)
+        if (coastDist < 1.05 && cy < 0.75) {
+          color.copy(cDesertCoast).lerp(cDesertPlainOchre, Math.max(0, (cy - 0.25) / 0.45));
+        } else {
+          const dryT = Math.max(0, Math.min(1, (cy - 0.5) / 0.95));
+          color.copy(cDesertPlainWarm).lerp(cDesertPlainOchre, 0.32 + dryT * 0.52);
+          if (ny < 0.82) {
+            color.lerp(cSteepCliff, Math.min(0.45, (0.82 - ny) * 1.8));
+          }
+        }
       } else if (tid === TERRAIN_ID.MOUNTAIN_PASS) {
         // Klar erkennbarer, heller Gebirgspass-Sattel
         color.copy(cPassRoad);
@@ -346,13 +395,18 @@ export class MapRenderer3D {
         }
       }
 
-      // Steile Flanken leicht abtönen: bei Hügeln warmer Kalkstein statt dunkler Alpenfelsen
+      // Steile Flanken leicht abtönen: bei Hügeln warmer Kalkstein, bei Nordafrika warmer Sandstein
+      const isNorthAfricaTile =
+        tid === TERRAIN_ID.DESERT_PLAINS ||
+        tid === TERRAIN_ID.DUNES ||
+        tid === TERRAIN_ID.OASIS ||
+        tid === TERRAIN_ID.STEEP_DUNES;
       if (tid === TERRAIN_ID.HILLS) {
         if (ny < 0.8) {
           const softSlopeT = Math.min(0.28, (0.8 - ny) * 1.15);
           color.lerp(cHillsLimestone, softSlopeT);
         }
-      } else if (ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
+      } else if (!isNorthAfricaTile && ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
         const cliffT = Math.min(0.65, (0.74 - ny) * 1.9);
         color.lerp(cRockWarm, cliffT);
       }
@@ -1091,6 +1145,110 @@ export class MapRenderer3D {
    * @param {string} [opts.textColor='#fff8e7']
    * @param {number} [opts.fontSize=30]
    */
+  /**
+   * Low-Poly-Oasenpalmen für Nordafrika (OASIS & fruchtbare Küstenstreifen) per InstancedMesh (2 Draw-Calls).
+   * Registriert am Fog-Shader (mode: 'prop'), damit im unerkundeten Pergament nichts heraussticht.
+   */
+  _buildNorthAfricaPalms() {
+    const grid = this._mapGrid;
+    const cities = typeof grid.getAllCities === 'function' ? grid.getAllCities() : [];
+    /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, tilt: number, color: THREE.Color }>} */
+    const palms = [];
+
+    const cPalm1 = new THREE.Color('#4d853a');
+    const cPalm2 = new THREE.Color('#6ba147');
+    const cPalm3 = new THREE.Color('#3f7031');
+
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        const idx = grid.index(gx, gz);
+        const tid = grid.terrain[idx];
+        if (tid !== TERRAIN_ID.OASIS && tid !== TERRAIN_ID.DESERT_PLAINS) continue;
+
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        let nearSettlement = false;
+        for (let c = 0; c < cities.length; c++) {
+          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < 2.2) {
+            nearSettlement = true;
+            break;
+          }
+        }
+        if (nearSettlement) continue;
+
+        const coastDist = grid.coastDistance[idx];
+        const chance = tid === TERRAIN_ID.OASIS ? 0.56 : coastDist > 0.9 && coastDist < 2.2 ? 0.08 : 0.015;
+        if (seededRand(gx, gz, 2111) > chance) continue;
+
+        const count = tid === TERRAIN_ID.OASIS ? 2 : 1;
+        for (let t = 0; t < count; t++) {
+          const ox = (seededRand(gx, gz, 2131 + t * 17) - 0.5) * 0.68;
+          const oz = (seededRand(gx, gz, 2143 + t * 19) - 0.5) * 0.68;
+          const px = wx + ox;
+          const pz = wz + oz;
+          const py = grid.getTerrainHeight(px, pz);
+          if (py <= grid.waterSurfaceY + 0.14) continue;
+
+          const pick = seededRand(gx, gz, 2153 + t * 23);
+          const col = new THREE.Color(pick < 0.33 ? cPalm1 : pick < 0.7 ? cPalm2 : cPalm3);
+          col.offsetHSL(0, 0, (seededRand(gx, gz, 2161 + t * 11) - 0.5) * 0.06);
+
+          palms.push({
+            x: px,
+            y: py,
+            z: pz,
+            scale: 0.78 + seededRand(gx, gz, 2179 + t * 13) * 0.45,
+            rot: seededRand(gx, gz, 2203 + t * 7) * Math.PI * 2,
+            tilt: (seededRand(gx, gz, 2213 + t * 5) - 0.5) * 0.24,
+            color: col,
+          });
+        }
+      }
+    }
+
+    if (palms.length === 0) return;
+
+    const trunkGeo = new THREE.CylinderGeometry(0.055, 0.1, 1.05, 5);
+    trunkGeo.translate(0, 0.52, 0);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: '#8c6239',
+      flatShading: true,
+      roughness: 0.92,
+    });
+    this._fogMaterialTargets.push({ material: trunkMat, mode: 'prop' });
+
+    const crownGeo = new THREE.ConeGeometry(0.58, 0.36, 5);
+    crownGeo.scale(1.15, 0.85, 1.15);
+    crownGeo.translate(0, 1.08, 0);
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      flatShading: true,
+      roughness: 0.82,
+    });
+    this._fogMaterialTargets.push({ material: crownMat, mode: 'prop' });
+
+    const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, palms.length);
+    const crownMesh = new THREE.InstancedMesh(crownGeo, crownMat, palms.length);
+    trunkMesh.castShadow = true;
+    crownMesh.castShadow = true;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < palms.length; i++) {
+      const p = palms[i];
+      dummy.position.set(p.x, p.y - 0.04, p.z);
+      dummy.rotation.set(p.tilt, p.rot, p.tilt * 0.6);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      trunkMesh.setMatrixAt(i, dummy.matrix);
+      crownMesh.setMatrixAt(i, dummy.matrix);
+      crownMesh.setColorAt(i, p.color);
+    }
+    trunkMesh.instanceMatrix.needsUpdate = true;
+    crownMesh.instanceMatrix.needsUpdate = true;
+    if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
+
+    this.scene.add(trunkMesh, crownMesh);
+  }
+
   _createLabelSprite(text, { borderColor = '#e5a93c', textColor = '#fff8e7', fontSize = 30 } = {}) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -1228,13 +1386,302 @@ export class MapRenderer3D {
   }
 
   /**
-   * Dezente Low-Poly-POI-Marker für Syrakus (Hafen-Steg), Piratenbucht (Fels + Flagge)
-   * und Barbarenlager (Palisade + Zelt). Bleiben im unerkundeten Pergament (Status 0) verborgen!
+   * Baut alle Städte/Feldlager aus mapGrid.getAllCities() (außer Roma & Barbarenlager,
+   * die eigene Marker besitzen) sowie alle gesonderten animierten Seehäfen aus mapGrid.getAllPorts().
+   * Sämtliche Bauwerke respektieren strikt den zweistufigen Kriegsnebel (erst ab FOG_EXPLORED sichtbar).
+   */
+  _buildCitiesAndPorts() {
+    const grid = this._mapGrid;
+    if (typeof grid.getAllCities !== 'function' || typeof grid.getAllPorts !== 'function') return;
+
+    // Gemeinsame Materialien (niedrige Draw-Calls, warmer mediterraner & punischer Stil)
+    const sandstoneMat = new THREE.MeshStandardMaterial({ color: '#e6d3ad', flatShading: true, roughness: 0.74 });
+    const sandstoneDarkMat = new THREE.MeshStandardMaterial({ color: '#c5a574', flatShading: true, roughness: 0.8 });
+    const marbleMat = new THREE.MeshStandardMaterial({ color: '#f2ece0', flatShading: true, roughness: 0.6 });
+    const terracottaMat = new THREE.MeshStandardMaterial({ color: '#b85334', flatShading: true, roughness: 0.72 });
+    const punicPurpleMat = new THREE.MeshStandardMaterial({
+      color: '#73265d',
+      flatShading: true,
+      roughness: 0.62,
+      side: THREE.DoubleSide,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#e2b24a', flatShading: true, roughness: 0.36, metalness: 0.45 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#7a5230', flatShading: true, roughness: 0.84 });
+    const stonePierMat = new THREE.MeshStandardMaterial({ color: '#b7aa94', flatShading: true, roughness: 0.85 });
+    const sailCreamMat = new THREE.MeshStandardMaterial({
+      color: '#f7efd9',
+      flatShading: true,
+      roughness: 0.78,
+      side: THREE.DoubleSide,
+    });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffd166' });
+
+    // Gemeinsame Hafenboot-Geometrien (Zero-Overhead für alle Seehäfen)
+    const boatHullGeo = new THREE.BoxGeometry(0.18, 0.1, 0.44);
+    const boatSailGeo = new THREE.PlaneGeometry(0.24, 0.24);
+    const stakeGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.58, 5);
+    const colGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.92, 6);
+
+    const makeHarborBoat = (sailMat) => {
+      const boat = new THREE.Group();
+      const hull = new THREE.Mesh(boatHullGeo, woodMat);
+      hull.position.y = 0.05;
+      hull.castShadow = true;
+      const sail = new THREE.Mesh(boatSailGeo, sailMat);
+      sail.position.set(0, 0.23, 0.03);
+      boat.add(hull, sail);
+      return boat;
+    };
+
+    // 1) Städte & Feldlager (domain: 'land')
+    const cities = grid.getAllCities();
+    for (let i = 0; i < cities.length; i++) {
+      const city = cities[i];
+      if (city.id === 'rome' || city.id === 'barbarianCamp') continue;
+
+      const g = new THREE.Group();
+      g.name = `CityLandmark_${city.id}`;
+      const baseY = grid.getTerrainHeight(city.x, city.z);
+      g.position.set(city.x, baseY, city.z);
+
+      if (city.id === 'carthage') {
+        // Karthago: mächtige punische Byrsa-Zitadelle mit Säulenhalle, Baal-Tempel & Purpur-Banner
+        const terrace = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.62, 2.15), sandstoneDarkMat);
+        terrace.position.y = 0.12;
+        terrace.castShadow = true;
+        terrace.receiveShadow = true;
+        g.add(terrace);
+
+        const citadel = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.85, 1.35), sandstoneMat);
+        citadel.position.set(-0.15, 0.78, -0.08);
+        citadel.castShadow = true;
+        g.add(citadel);
+
+        const templeRoof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.2, 1.48), goldMat);
+        templeRoof.position.set(-0.15, 1.28, -0.08);
+        templeRoof.castShadow = true;
+        g.add(templeRoof);
+
+        // 4 punische Ecksäulen als 1 InstancedMesh
+        const cols = new THREE.InstancedMesh(colGeo, sandstoneMat, 4);
+        const dummy = new THREE.Object3D();
+        const offsets = [
+          [-0.95, 0.72, -0.82],
+          [0.95, 0.72, -0.82],
+          [-0.95, 0.72, 0.82],
+          [0.95, 0.72, 0.82],
+        ];
+        for (let k = 0; k < offsets.length; k++) {
+          dummy.position.set(offsets[k][0], offsets[k][1], offsets[k][2]);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          cols.setMatrixAt(k, dummy.matrix);
+        }
+        cols.instanceMatrix.needsUpdate = true;
+        cols.castShadow = true;
+        g.add(cols);
+
+        // Wachturm + Purpur-Banner
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.42, 0.55), sandstoneMat);
+        tower.position.set(0.76, 0.88, 0.52);
+        tower.castShadow = true;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.15, 5), woodMat);
+        pole.position.set(0.76, 2.02, 0.52);
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.36), punicPurpleMat);
+        banner.position.set(1.08, 2.34, 0.52);
+        g.add(tower, pole, banner);
+
+        const label = this._createLabelSprite('Karthago', {
+          borderColor: '#c062a6',
+          textColor: '#fff6ea',
+          fontSize: 33,
+        });
+        label.position.set(0, 3.65, 0);
+        label.scale.set(5.4, 1.55, 1);
+        g.add(label);
+      } else if (city.type === 'city') {
+        const isCarthage = city.faction === 'carthage';
+        const baseMat = isCarthage ? sandstoneMat : marbleMat;
+        const roofMat = isCarthage ? sandstoneDarkMat : terracottaMat;
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 1.4), isCarthage ? sandstoneDarkMat : stonePierMat);
+        base.position.y = 0.08;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        g.add(base);
+
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.78, 0.82), baseMat);
+        keep.position.set(-0.22, 0.62, -0.1);
+        keep.castShadow = true;
+        g.add(keep);
+
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.42, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.set(-0.22, 1.2, -0.1);
+        roof.castShadow = true;
+        g.add(roof);
+
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.42), baseMat);
+        tower.position.set(0.45, 0.74, 0.32);
+        tower.castShadow = true;
+        g.add(tower);
+
+        if (isCarthage) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.85, 5), woodMat);
+          pole.position.set(0.45, 1.58, 0.32);
+          const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.26), punicPurpleMat);
+          flag.position.set(0.68, 1.82, 0.32);
+          g.add(pole, flag);
+        }
+
+        const label = this._createLabelSprite(city.name, {
+          borderColor: isCarthage ? '#c062a6' : '#e5a93c',
+          textColor: '#fff8eb',
+          fontSize: 28,
+        });
+        label.position.set(0, 2.75, 0);
+        label.scale.set(4.2, 1.25, 1);
+        g.add(label);
+      } else {
+        // Punisches Feldlager (Kap Bon & Hinterland)
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.12, 6), punicPurpleMat);
+        tent.position.y = 0.5;
+        tent.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.38, 6), goldMat);
+        cap.position.y = 0.96;
+        g.add(tent, cap);
+
+        const stakes = new THREE.InstancedMesh(stakeGeo, woodMat, 6);
+        const dummy = new THREE.Object3D();
+        for (let s = 0; s < 6; s++) {
+          const ang = (s / 6) * Math.PI * 2;
+          dummy.position.set(Math.cos(ang) * 1.04, 0.24, Math.sin(ang) * 1.04);
+          dummy.rotation.set(0, ang, 0);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          stakes.setMatrixAt(s, dummy.matrix);
+        }
+        stakes.instanceMatrix.needsUpdate = true;
+        stakes.castShadow = true;
+        g.add(stakes);
+      }
+
+      g.visible = false;
+      this.scene.add(g);
+      this._poiLandmarks.push({ id: city.id, group: g, col: city.col, row: city.row, baseY, isSea: false });
+    }
+
+    // 2) Gesonderte animierte Seehäfen (domain: 'sea')
+    const ports = grid.getAllPorts();
+    for (let i = 0; i < ports.length; i++) {
+      const port = ports[i];
+      const g = new THREE.Group();
+      g.name = `PortLandmark_${port.id}`;
+      const baseY = grid.waterSurfaceY + 0.04;
+      g.position.set(port.x, baseY, port.z);
+
+      const isCarthage = port.faction === 'carthage';
+      const boatSailMat = isCarthage ? punicPurpleMat : sailCreamMat;
+
+      if (port.harborStyle === 'cothon') {
+        // Kothon von Karthago: ikonischer ringförmiger punischer Kriegshafen mit zentraler Admiralsinsel
+        const outerRingGeo = new THREE.TorusGeometry(0.92, 0.17, 6, 14, Math.PI * 1.72);
+        outerRingGeo.rotateX(Math.PI / 2);
+        outerRingGeo.rotateY(0.45);
+        const outerRing = new THREE.Mesh(outerRingGeo, sandstoneMat);
+        outerRing.position.y = 0.14;
+        outerRing.castShadow = true;
+        outerRing.receiveShadow = true;
+        g.add(outerRing);
+
+        // Zentrale Admiralsinsel im Kothon-Becken
+        const island = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.24, 8), sandstoneDarkMat);
+        island.position.y = 0.12;
+        island.castShadow = true;
+        const pavilion = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.32, 6), sandstoneMat);
+        pavilion.position.y = 0.36;
+        const dome = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.24, 6), goldMat);
+        dome.position.y = 0.62;
+        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), beaconMat);
+        flame.position.y = 0.82;
+        g.add(island, pavilion, dome, flame);
+
+        // 2 animierte punische Hafen-Trieren im Kothon-Ringbecken (laufen strikt auf gameDeltaTime)
+        for (let b = 0; b < 2; b++) {
+          const boat = makeHarborBoat(boatSailMat);
+          const baseAngle = b * Math.PI + 0.5;
+          boat.position.set(Math.cos(baseAngle) * 0.58, 0.04, Math.sin(baseAngle) * 0.58);
+          g.add(boat);
+          this._animatedHarborBoats.push({
+            mesh: boat,
+            orbitRadius: 0.58,
+            baseAngle,
+            speed: 0.55,
+            baseY: 0.04,
+            phase: i * 1.7 + b * 2.4,
+            mode: 'orbit',
+          });
+        }
+
+        const label = this._createLabelSprite('Kothon', {
+          borderColor: '#e5a93c',
+          textColor: '#fff6e4',
+          fontSize: 25,
+        });
+        label.position.set(0, 1.85, 0);
+        label.scale.set(3.4, 1.0, 1);
+        g.add(label);
+      } else {
+        // Standard-Seehafen (Portus Ostiae, Portus Syracusae, Hafen von Utica): Mole, Holzsteg, Leuchtturm & Boot
+        const mole = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.2, 0.42), stonePierMat);
+        mole.position.set(0, 0.09, -0.22);
+        mole.castShadow = true;
+        mole.receiveShadow = true;
+
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.92), woodMat);
+        pier.position.set(-0.34, 0.08, 0.26);
+        pier.castShadow = true;
+
+        const lighthouse = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.17, 0.72, 6),
+          isCarthage ? sandstoneMat : marbleMat
+        );
+        lighthouse.position.set(0.56, 0.44, -0.22);
+        lighthouse.castShadow = true;
+
+        const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), beaconMat);
+        fire.position.set(0.56, 0.88, -0.22);
+        g.add(mole, pier, lighthouse, fire);
+
+        const boat = makeHarborBoat(boatSailMat);
+        boat.position.set(0.18, 0.04, 0.34);
+        boat.rotation.y = 0.55;
+        g.add(boat);
+        this._animatedHarborBoats.push({
+          mesh: boat,
+          orbitRadius: 0.14,
+          baseAngle: 0.55,
+          speed: 1.4,
+          baseY: 0.04,
+          phase: i * 1.9,
+          mode: 'bob',
+        });
+      }
+
+      g.visible = false;
+      this.scene.add(g);
+      this._poiLandmarks.push({ id: port.id, group: g, col: port.col, row: port.row, baseY, isSea: true });
+    }
+  }
+
+  /**
+   * Dezente Low-Poly-POI-Marker für Piratenbucht (Fels + Flagge) und Barbarenlager (Palisade + Zelt).
+   * Bleiben im unerkundeten Pergament (Status 0) verborgen!
    */
   _buildSecondaryPoiMarkers() {
     const grid = this._mapGrid;
     const woodMat = new THREE.MeshStandardMaterial({ color: '#7a5230', flatShading: true, roughness: 0.84 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#9c9588', flatShading: true, roughness: 0.85 });
     const darkRockMat = new THREE.MeshStandardMaterial({ color: '#3b373b', flatShading: true, roughness: 0.9 });
     const darkFlagMat = new THREE.MeshStandardMaterial({
       color: '#7f1d1d',
@@ -1244,26 +1691,7 @@ export class MapRenderer3D {
     });
     const tentMat = new THREE.MeshStandardMaterial({ color: '#395936', flatShading: true, roughness: 0.85 });
 
-    // 1) Hafen von Syrakus: kleiner Holzsteg + Steinpoller
-    const syracuse = grid.getPoi('syracusePort');
-    if (syracuse) {
-      const g = new THREE.Group();
-      const baseY = grid.waterSurfaceY + 0.06;
-      g.position.set(syracuse.x, baseY, syracuse.z);
-
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.55), woodMat);
-      pier.position.y = 0.09;
-      pier.castShadow = true;
-      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.42, 6), stoneMat);
-      bollard.position.set(0.55, 0.28, 0);
-      bollard.castShadow = true;
-      g.add(pier, bollard);
-      g.visible = false;
-      this.scene.add(g);
-      this._poiLandmarks.push({ id: 'syracusePort', group: g, col: syracuse.col, row: syracuse.row, baseY, isSea: true });
-    }
-
-    // 2) Piratenbucht: dunkler Fels + kleine Piratenflagge
+    // 1) Piratenbucht: dunkler Fels + kleine Piratenflagge
     const cove = grid.getPoi('pirateCove');
     if (cove) {
       const g = new THREE.Group();
@@ -1284,7 +1712,7 @@ export class MapRenderer3D {
       this._poiLandmarks.push({ id: 'pirateCove', group: g, col: cove.col, row: cove.row, baseY, isSea: true });
     }
 
-    // 3) Barbarenlager: kleines Stammeszelt + Palisadenpfähle
+    // 2) Barbarenlager: kleines Stammeszelt + Palisadenpfähle
     const camp = grid.getPoi('barbarianCamp');
     if (camp) {
       const g = new THREE.Group();
@@ -1358,7 +1786,7 @@ export class MapRenderer3D {
         const { wx, wz } = grid.gridToWorld(gx, gz);
         const y = grid.elevation[idx] + 0.18;
 
-        if (tid === TERRAIN_ID.MOUNTAIN) {
+        if (tid === TERRAIN_ID.MOUNTAIN || tid === TERRAIN_ID.STEEP_DUNES) {
           blockades.push({ x: wx, y: y + 0.65, z: wz });
         } else if (tid === TERRAIN_ID.MOUNTAIN_PASS) {
           passes.push({ x: wx, y: y + 0.22, z: wz });
@@ -1568,6 +1996,24 @@ export class MapRenderer3D {
     this._waterSimTime += gameDeltaTime;
     this._waterOffset = Math.sin(this._waterSimTime * 1.45) * 0.055;
     this._waterMesh.position.y = this._mapGrid.waterSurfaceY + this._waterOffset;
+
+    // Animierte Hafenschiffe (strikt über gameDeltaTime -> frieren bei Pause sofort ein)
+    const t = this._waterSimTime;
+    for (let i = 0; i < this._animatedHarborBoats.length; i++) {
+      const b = this._animatedHarborBoats[i];
+      if (b.mode === 'orbit') {
+        const ang = b.baseAngle + t * b.speed;
+        b.mesh.position.x = Math.cos(ang) * b.orbitRadius;
+        b.mesh.position.z = Math.sin(ang) * b.orbitRadius;
+        b.mesh.position.y = b.baseY + Math.sin(t * 2.5 + b.phase) * 0.03;
+        b.mesh.rotation.y = -ang;
+        b.mesh.rotation.z = Math.cos(t * 2.1 + b.phase) * 0.06;
+      } else {
+        b.mesh.position.y = b.baseY + Math.sin(t * 2.4 + b.phase) * 0.035;
+        b.mesh.rotation.y = b.baseAngle + Math.sin(t * 0.8 + b.phase) * 0.14;
+        b.mesh.rotation.z = Math.cos(t * 2.0 + b.phase) * 0.065;
+      }
+    }
   }
 
   resize() {
