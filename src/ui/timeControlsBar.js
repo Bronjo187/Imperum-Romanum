@@ -1,11 +1,10 @@
 // @ts-check
 
 /**
- * Topbar-Zeitsteuerungsleiste:
- * - Kalenderdatum & Woche
- * - Play/Pause-Toggle (manuelle Pause)
- * - Geschwindigkeitsstufen 1 / 2 / 3 (1× / 2× / 4×)
- * - Kamera-Reset & Live-FPS-Anzeige
+ * Rechte obere Zeitsteuerungs-Leiste:
+ * - Kompaktes Kalenderdatum & Woche in Sandstein
+ * - Pause-Button (|| / ▶) + Geschwindigkeitsstufen 1x / 2x / 4x
+ * - Kamera-Reset & Live-FPS-Anzeige (im kompakten DEV-Streifen)
  */
 export class TimeControlsBar {
   /**
@@ -23,9 +22,14 @@ export class TimeControlsBar {
     this._dateEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-date]'));
     this._subDateEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-subdate]'));
     this._pauseBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-btn-pause]'));
-    this._pauseBtnLabel = /** @type {HTMLElement} */ (root.querySelector('[data-btn-pause-label]'));
-    this._fpsEl = /** @type {HTMLElement} */ (root.querySelector('[data-hud-fps]'));
-    this._resetCamBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-btn-reset-cam]'));
+    this._pauseBtnLabel = /** @type {HTMLElement | null} */ (root.querySelector('[data-btn-pause-label]'));
+    this._pauseGlyphEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-btn-pause-glyph]'));
+    this._fpsEl = /** @type {HTMLElement | null} */ (
+      root.querySelector('[data-hud-fps]') || document.querySelector('[data-hud-fps]')
+    );
+    this._resetCamBtn = /** @type {HTMLButtonElement | null} */ (
+      root.querySelector('[data-btn-reset-cam]') || document.querySelector('[data-btn-reset-cam]')
+    );
     this._speedButtons = /** @type {HTMLButtonElement[]} */ ([...root.querySelectorAll('[data-speed-level]')]);
 
     this._pauseBtn.addEventListener('click', () => {
@@ -41,10 +45,12 @@ export class TimeControlsBar {
       });
     }
 
-    this._resetCamBtn.addEventListener('click', () => {
-      onResetCamera();
-      this._resetCamBtn.blur();
-    });
+    if (this._resetCamBtn) {
+      this._resetCamBtn.addEventListener('click', () => {
+        onResetCamera();
+        this._resetCamBtn?.blur();
+      });
+    }
 
     this._eventBus.on('time:pauseChanged', () => this.syncControls());
     this._eventBus.on('time:speedChanged', () => this.syncControls());
@@ -59,19 +65,33 @@ export class TimeControlsBar {
 
     this._pauseBtn.classList.toggle('is-paused', isPaused);
     this._pauseBtn.classList.toggle('is-modal-locked', modalPauseCount > 0);
-    this._pauseBtn.setAttribute('aria-pressed', String(isManualPaused));
+    this._pauseBtn.setAttribute('aria-pressed', String(isPaused));
 
-    if (modalPauseCount > 0) {
-      this._pauseBtnLabel.textContent = isManualPaused ? 'Pause (Modal+Manuell)' : 'Pause (Modal)';
-    } else {
-      this._pauseBtnLabel.textContent = isManualPaused ? 'Fortsetzen' : 'Pausieren';
+    if (this._pauseGlyphEl) {
+      this._pauseGlyphEl.textContent = isPaused ? '▶' : '||';
     }
+
+    const label =
+      modalPauseCount > 0
+        ? isManualPaused
+          ? 'Pause (Modal + Manuell)'
+          : 'Pause (Modal aktiv)'
+        : isManualPaused
+          ? 'Fortsetzen (Leertaste)'
+          : 'Pausieren (Leertaste)';
+
+    if (this._pauseBtnLabel) {
+      this._pauseBtnLabel.textContent = label;
+    }
+    this._pauseBtn.title = label;
 
     for (const btn of this._speedButtons) {
       const level = Number(btn.dataset.speedLevel);
-      const isActive = level === snap.speedLevel;
-      btn.classList.toggle('is-active', isActive);
-      btn.setAttribute('aria-pressed', String(isActive));
+      const isActive = !isPaused && level === snap.speedLevel;
+      const isSelected = level === snap.speedLevel;
+      btn.classList.toggle('is-active', isSelected);
+      btn.classList.toggle('is-running', isActive);
+      btn.setAttribute('aria-pressed', String(isSelected));
     }
   }
 
@@ -81,8 +101,14 @@ export class TimeControlsBar {
    * @param {number} fps
    */
   update(timeSnap, fps) {
-    this._dateEl.textContent = timeSnap.date.formatted;
-    this._subDateEl.textContent = `${timeSnap.date.compact} · Tempo ${timeSnap.speedPreset.shortLabel}`;
-    this._fpsEl.textContent = `${Math.round(fps)} FPS`;
+    if (this._dateEl) {
+      this._dateEl.textContent = timeSnap.date.formatted;
+    }
+    if (this._subDateEl) {
+      this._subDateEl.textContent = `${timeSnap.date.compact} · ${timeSnap.speedPreset.shortLabel}`;
+    }
+    if (this._fpsEl) {
+      this._fpsEl.textContent = `${Math.round(fps)} FPS`;
+    }
   }
 }

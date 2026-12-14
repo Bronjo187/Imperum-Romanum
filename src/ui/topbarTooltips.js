@@ -1,0 +1,345 @@
+// @ts-check
+
+import { SHIP_CLASSES } from '../units/unitTypes.js';
+import { CURIA_CONFIG, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+
+/**
+ * Escapet Text sicher für HTML-Ausgabe.
+ * @param {string} str
+ */
+function esc(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/**
+ * Formatiert den Einheiten-Status lesbar auf Deutsch.
+ * @param {import('../units/unitTypes.js').UnitEntity} unit
+ */
+function formatUnitStatus(unit) {
+  if (unit.combatState === 'fighting') return 'Im Gefecht';
+  if (unit.embarkReadyAtTick > 0) {
+    return unit.embarkingAtPort ? 'Einschiffen (Hafen)' : 'Einschiffen (Küste)';
+  }
+  if (unit.isEmbarked) return 'Auf Fähre (See)';
+  if (unit.state === 'intercepting') return 'Fängt ab';
+  if (unit.state === 'patrolling') return 'Patrouilliert';
+  if (unit.state === 'moving') return 'Marschiert';
+  return 'Bereit';
+}
+
+/**
+ * Detaillierte Hover-Tooltips für die 5 Badges oben links (Armeen, Schiffe, Fähren, Gold, Getreide).
+ * Läuft strikt über DOM-Events & realDeltaTime (0 WebGL Draw-Calls, aktiv auch in Pause).
+ */
+export class TopbarTooltips {
+  /**
+   * @param {object} params
+   * @param {HTMLElement} params.tooltipEl
+   * @param {HTMLElement} params.badgesHost
+   * @param {import('../state/gameState.js').GameState} params.gameState
+   * @param {import('../units/unitsModule.js').UnitsModule | null} params.unitsModule
+   * @param {import('../gameplay/campaignModule.js').CampaignModule | null} params.campaignModule
+   */
+  constructor({ tooltipEl, badgesHost, gameState, unitsModule, campaignModule }) {
+    this._el = tooltipEl;
+    this._badgesHost = badgesHost;
+    this._gameState = gameState;
+    this._unitsModule = unitsModule;
+    this._campaignModule = campaignModule;
+
+    /** @type {string | null} */
+    this._activeKey = null;
+    /** @type {HTMLElement | null} */
+    this._anchorEl = null;
+    this._lastRenderKey = '';
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    const badges = this._badgesHost.querySelectorAll('[data-tooltip-key]');
+    badges.forEach((node) => {
+      const btn = /** @type {HTMLElement} */ (node);
+      const key = btn.getAttribute('data-tooltip-key');
+      if (!key) return;
+
+      btn.addEventListener('mouseenter', () => this.show(key, btn));
+      btn.addEventListener('mouseleave', () => this.hide(key));
+      btn.addEventListener('focus', () => this.show(key, btn));
+      btn.addEventListener('blur', () => this.hide(key));
+    });
+  }
+
+  /**
+   * @param {string} key
+   * @param {HTMLElement} anchorEl
+   */
+  show(key, anchorEl) {
+    this._activeKey = key;
+    this._anchorEl = anchorEl;
+    this._lastRenderKey = '';
+    this._el.hidden = false;
+    this._render(true);
+    this._position();
+  }
+
+  /**
+   * @param {string} [key]
+   */
+  hide(key) {
+    if (key && this._activeKey !== key) return;
+    this._activeKey = null;
+    this._anchorEl = null;
+    this._lastRenderKey = '';
+    this._el.hidden = true;
+  }
+
+  /**
+   * Live-Update im realDeltaTime-Loop (aktualisiert nur bei geänderten Werten).
+   */
+  update() {
+    if (!this._activeKey || this._el.hidden) return;
+    this._render(false);
+  }
+
+  _position() {
+    if (!this._anchorEl) return;
+    const rect = this._anchorEl.getBoundingClientRect();
+    const tipWidth = this._el.offsetWidth || 300;
+    const viewportW = window.innerWidth;
+    const left = Math.max(18, Math.min(rect.left, viewportW - tipWidth - 18));
+    const top = Math.round(rect.bottom + 8);
+    this._el.style.left = `${left}px`;
+    this._el.style.top = `${top}px`;
+  }
+
+  /**
+   * @param {boolean} force
+   */
+  _render(force) {
+    if (!this._activeKey) return;
+    const rome = this._gameState.factions.rome;
+    if (!rome) return;
+
+    const units = this._unitsModule ? this._unitsModule.getAllUnits() : [];
+    const politics = ensureCuriaPolitics(rome);
+    const pool = this._unitsModule
+      ? this._unitsModule.getTransportPool('rome')
+      : { total: 0, inUse: 0, available: 0 };
+    const caravan = this._campaignModule ? this._campaignModule.getActiveCaravan() : null;
+
+    let renderKey = `${this._activeKey}|${rome.grain}|${rome.people}|${politics?.treasury ?? 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.faction !== 'rome') continue;
+      renderKey += `${u.id}:${u.hp}:${u.state}:${u.combatState}:${u.allegiance}:${u.shipClass}:${u.shipCount}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
+    }
+
+    if (!force && renderKey === this._lastRenderKey) return;
+    this._lastRenderKey = renderKey;
+
+    let html = '';
+    if (this._activeKey === 'armies') {
+      html = this._buildArmiesHtml(units);
+    } else if (this._activeKey === 'ships') {
+      html = this._buildShipsHtml(units);
+    } else if (this._activeKey === 'ferries') {
+      html = this._buildFerriesHtml(pool, rome);
+    } else if (this._activeKey === 'gold') {
+      html = this._buildGoldHtml(units, politics, rome);
+    } else if (this._activeKey === 'grain') {
+      html = this._buildGrainHtml(rome, caravan);
+    }
+
+    this._el.innerHTML = html;
+    this._position();
+  }
+
+  /**
+   * @param {import('../units/unitTypes.js').UnitEntity[]} units
+   */
+  _buildArmiesHtml(units) {
+    const armies = units.filter((u) => u.alive && u.faction === 'rome' && u.type === 'legion');
+    const rows =
+      armies.length === 0
+        ? `<div class="tip-empty">Keine aktiven römischen Legionen im Feld.</div>`
+        : armies
+            .map((u) => {
+              const mandate = u.allegiance === 'personal' ? 'Klientel-Armee' : 'Mandat: Senat';
+              const mandateCls = u.allegiance === 'personal' ? 'is-personal' : 'is-senate';
+              return `
+                <div class="tip-unit-row">
+                  <div class="tip-unit-head">
+                    <strong>${esc(u.name)}</strong>
+                    <span class="tip-pill ${mandateCls}">${mandate}</span>
+                  </div>
+                  <div class="tip-unit-meta">
+                    <span>Status: <b>${esc(formatUnitStatus(u))}</b></span>
+                    <span class="mono">${u.hp}/${u.maxHp} HP</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    return `
+      <div class="tip-header">
+        <span class="tip-kicker">HEER ROMS</span>
+        <strong>Aktive Armeen (${armies.length})</strong>
+      </div>
+      <div class="tip-list">${rows}</div>
+      <div class="tip-footer">Klick öffnet Armee &amp; Rekrutierung</div>
+    `;
+  }
+
+  /**
+   * @param {import('../units/unitTypes.js').UnitEntity[]} units
+   */
+  _buildShipsHtml(units) {
+    const fleets = units.filter((u) => u.alive && u.faction === 'rome' && u.type === 'fleet');
+    let totalShips = 0;
+    for (let i = 0; i < fleets.length; i++) {
+      totalShips += fleets[i].shipCount || 1;
+    }
+
+    const rows =
+      fleets.length === 0
+        ? `<div class="tip-empty">Keine aktiven römischen Flottillen auf See.</div>`
+        : fleets
+            .map((u) => {
+              const spec = SHIP_CLASSES[u.shipClass || 'trireme'];
+              const count = u.shipCount || 1;
+              const shipWord = count === 1 ? 'Schiff' : 'Schiffe';
+              return `
+                <div class="tip-unit-row">
+                  <div class="tip-unit-head">
+                    <strong>${esc(u.name)}</strong>
+                    <span class="tip-pill is-sea">${esc(spec.label)} · ${count} ${shipWord}</span>
+                  </div>
+                  <div class="tip-unit-meta">
+                    <span>Status: <b>${esc(formatUnitStatus(u))}</b></span>
+                    <span class="mono">${u.hp}/${u.maxHp} HP</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    return `
+      <div class="tip-header">
+        <span class="tip-kicker">CLASSIS ROMANA</span>
+        <strong>Flottillen (${fleets.length}) · ${totalShips} ${totalShips === 1 ? 'Schiff' : 'Schiffe'}</strong>
+      </div>
+      <div class="tip-list">${rows}</div>
+      <div class="tip-footer">Klick öffnet Armee &amp; Rekrutierung</div>
+    `;
+  }
+
+  /**
+   * @param {{ total: number, inUse: number, available: number }} pool
+   * @param {any} rome
+   */
+  _buildFerriesHtml(pool, rome) {
+    const queuedFerries = Array.isArray(rome.recruitmentQueue)
+      ? rome.recruitmentQueue.filter((o) => o.kind === 'transport').length
+      : 0;
+
+    return `
+      <div class="tip-header">
+        <span class="tip-kicker">TRANSPORTSCHIFFE (POOL)</span>
+        <strong>Fähren-Kapazität: ${pool.available} / ${pool.total} frei</strong>
+      </div>
+      <div class="tip-kv-list">
+        <div class="tip-kv"><span>Freie Fähren</span><strong class="mono is-good">${pool.available}</strong></div>
+        <div class="tip-kv"><span>Aktuell im Einsatz</span><strong class="mono">${pool.inUse}</strong></div>
+        <div class="tip-kv"><span>Gesamtbestand</span><strong class="mono">${pool.total}</strong></div>
+        ${queuedFerries > 0 ? `<div class="tip-kv"><span>Im Bau (Werft)</span><strong class="mono is-gold">+${queuedFerries}</strong></div>` : ''}
+      </div>
+      <p class="tip-note">
+        Jede Legion benötigt für Seeüberquerungen <strong>1 freie Fähre</strong>. Das Einschiffen an einem Seehafen erfolgt 6× schneller als an einer offenen Küste.
+      </p>
+      <div class="tip-footer">Klick öffnet Werft &amp; Fährenbau</div>
+    `;
+  }
+
+  /**
+   * @param {import('../units/unitTypes.js').UnitEntity[]} units
+   * @param {any} politics
+   * @param {any} rome
+   */
+  _buildGoldHtml(units, politics, rome) {
+    const treasury = politics ? Math.round(politics.treasury) : 0;
+    let personalCount = 0;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.faction !== 'rome') continue;
+      if (u.type !== 'legion' && u.type !== 'fleet') continue;
+      if (u.allegiance === 'personal') personalCount += 1;
+    }
+
+    const dailyUpkeep = personalCount * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
+    const netDaily = -dailyUpkeep;
+    const netLabel = netDaily === 0 ? '±0 Gold/Tag' : `${netDaily} Gold/Tag`;
+    const netCls = netDaily < 0 ? 'is-danger' : 'is-good';
+
+    return `
+      <div class="tip-header">
+        <span class="tip-kicker">PERSÖNLICHE KRIEGSKASSE</span>
+        <strong>${treasury} Gold</strong>
+      </div>
+      <div class="tip-kv-list">
+        <div class="tip-kv">
+          <span>Klientel-Unterhalt (${personalCount} ${personalCount === 1 ? 'Einheit' : 'Einheiten'})</span>
+          <strong class="mono ${dailyUpkeep > 0 ? 'is-danger' : ''}">${dailyUpkeep > 0 ? `-${dailyUpkeep}/Tag` : '0/Tag'}</strong>
+        </div>
+        <div class="tip-kv">
+          <span>Gelegentliche Einnahmen</span>
+          <strong class="mono is-gold">+${CURIA_CONFIG.CARAVAN_TREASURY_REWARD} Karawane · +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY}/${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Siege</strong>
+        </div>
+        <div class="tip-kv tip-kv-total">
+          <span>Tagesbilanz (Netto)</span>
+          <strong class="mono ${netCls}">${netLabel}</strong>
+        </div>
+      </div>
+      <p class="tip-note">
+        Bisherige Lieferungen: ${rome.stats?.caravansDelivered ?? 0} · Siege: ${(rome.stats?.piratesDefeated ?? 0) + (rome.stats?.barbariansDefeated ?? 0)}.
+      </p>
+      <div class="tip-footer">Klick öffnet Senat (Curia Iulia)</div>
+    `;
+  }
+
+  /**
+   * @param {any} rome
+   * @param {import('../units/unitTypes.js').UnitEntity | null} caravan
+   */
+  _buildGrainHtml(rome, caravan) {
+    const grain = Math.round(rome.grain ?? 0);
+    const people = Math.round(rome.people ?? 0);
+    const caravanStatus = caravan && caravan.alive
+      ? `Unterwegs nach Ostia (+35 bei Ankunft)`
+      : `Wartet auf Abfahrt in Syrakus (+35)`;
+    const moodEffect =
+      grain === 0
+        ? 'Hungersnot in Rom! Starke Unruhe beim Volk.'
+        : grain < 35
+          ? 'Knappe Vorräte — Unzufriedenheit droht.'
+          : 'Stabile Versorgung — das Volk bleibt ruhig.';
+
+    return `
+      <div class="tip-header">
+        <span class="tip-kicker">KORNSPEICHER ROMS</span>
+        <strong>${grain} / 200 Getreide</strong>
+      </div>
+      <div class="tip-kv-list">
+        <div class="tip-kv"><span>Täglicher Grundverbrauch</span><strong class="mono is-danger">-2 / Tag</strong></div>
+        <div class="tip-kv"><span>See-Karawane (Syrakus–Ostia)</span><strong class="is-good">+35</strong></div>
+        <div class="tip-kv"><span>Volkszufriedenheit</span><strong class="mono">${people} / 100</strong></div>
+      </div>
+      <p class="tip-note">${esc(caravanStatus)}. ${esc(moodEffect)}</p>
+    `;
+  }
+}

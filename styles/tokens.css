@@ -1,34 +1,53 @@
-/* Design-Tokens: Dunkle Kartografie-Oberfläche mit warmen Gold-/Bernstein-Akzenten */
+/* Design-Tokens: Imperium Romanum — Walnuss-Bronze-Braun, Umbra-Pergament, Sandstein & Antikes Gold */
 :root {
-  --bg-canvas: #0d1219;
-  --bg-surface: rgba(16, 23, 33, 0.9);
-  --bg-surface-solid: #111822;
-  --bg-elevated: rgba(25, 35, 50, 0.92);
-  --bg-subtle: rgba(148, 163, 184, 0.08);
+  /* Walnuss-Bronze-Braun (Primär-Rahmen & Eck-Leisten) */
+  --frame-walnut-top: #5d402c;
+  --frame-walnut-mid: #473020;
+  --frame-walnut-deep: #342216;
+  --frame-walnut-shadow: #1f130c;
+  --frame-thickness: 12px;
 
-  --border-subtle: rgba(148, 163, 184, 0.16);
-  --border-gold: rgba(229, 169, 60, 0.35);
-  --border-gold-strong: rgba(245, 199, 107, 0.65);
+  /* Umbra-Pergament (Fenster, Tooltips, HUD-Karten) */
+  --bg-canvas: #1c130d;
+  --bg-surface: rgba(42, 27, 18, 0.96);
+  --bg-surface-solid: #2d1d13;
+  --bg-elevated: rgba(58, 38, 25, 0.95);
+  --bg-subtle: rgba(201, 162, 75, 0.08);
+  --bg-inset: rgba(24, 15, 10, 0.72);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #8b9bb4;
+  /* Antikes Gold (Zierlinien, Doppelrahmen, aktive Highlights) */
+  --accent-gold: #c9a24b;
+  --accent-gold-bright: #dfb862;
+  --accent-gold-soft: rgba(201, 162, 75, 0.24);
+  --border-subtle: rgba(201, 162, 75, 0.24);
+  --border-gold: rgba(201, 162, 75, 0.52);
+  --border-gold-strong: rgba(223, 184, 98, 0.85);
 
-  --accent-gold: #e5a93c;
-  --accent-gold-bright: #f5c76b;
-  --accent-real: #5eb4eb;
-  --accent-day: #6ee7b7;
-  --accent-danger: #f87171;
+  /* Sandstein (Schrift & Icons) */
+  --text-primary: #eadcc3;
+  --text-secondary: #cbb898;
+  --text-muted: #9f8a6b;
 
-  --shadow-hud: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --shadow-banner: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 24px rgba(229, 169, 60, 0.18);
+  /* Semantische Statusfarben (warm auf Umbra-Pergament abgestimmt) */
+  --accent-real: #7eb6d4;
+  --accent-day: #7ec495;
+  --accent-warn: #e5ad52;
+  --accent-danger: #d96b5c;
+  --accent-imperial: #b84239;
+
+  /* Schatten & Radien */
+  --shadow-hud: 0 14px 36px rgba(14, 8, 4, 0.62);
+  --shadow-panel: 0 20px 54px rgba(10, 6, 3, 0.72), 0 0 0 1px rgba(201, 162, 75, 0.28);
+  --shadow-banner: 0 12px 30px rgba(10, 6, 3, 0.68), 0 0 24px rgba(201, 162, 75, 0.16);
 
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 
+  /* Typografie: klassische Serif-Akzente + gestochen scharfe UI-Sans */
+  --font-display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  --topbar-height: 60px;
+  --topbar-height: 54px;
 }

@@ -6,13 +6,15 @@ import { UnitHud } from './unitHud.js';
 import { DilemmaModal } from './dilemmaModal.js';
 import { CuriaModal } from './curiaModal.js';
 import { RecruitmentModal } from './recruitmentModal.js';
+import { TopbarTooltips } from './topbarTooltips.js';
+import { RightDrawer } from './rightDrawer.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 
 /**
  * UI-Manager (arbeitet strikt über realDeltaTime — bleibt auch bei Pause flüssig).
- * Koordiniert Topbar, Pause-Banner, Telemetrie-Inspector und einen stapelbaren
- * Demo-Modal-Dialog zum Testen von modalPauseCount.
+ * Koordiniert Flügel-Leisten, Hover-Tooltips, abgesetztes rechtes Submenü-Fenster,
+ * Pause-Banner, Einheiten-HUD und Entwickler-Inspector.
  */
 export class UIManager {
   /**
@@ -136,6 +138,34 @@ export class UIManager {
           })
         : null;
 
+    const leftWingEl = document.getElementById('hud-wing-left');
+    const hoverTooltipEl = document.getElementById('topbar-hover-tooltip');
+    /** @type {TopbarTooltips | null} */
+    this.topbarTooltips =
+      leftWingEl && hoverTooltipEl
+        ? new TopbarTooltips({
+            tooltipEl: hoverTooltipEl,
+            badgesHost: leftWingEl,
+            gameState,
+            unitsModule,
+            campaignModule,
+          })
+        : null;
+
+    const rightDrawerEl = document.getElementById('right-drawer');
+    /** @type {RightDrawer | null} */
+    this.rightDrawer = rightDrawerEl
+      ? new RightDrawer({
+          root: rightDrawerEl,
+          gameState,
+          unitsModule,
+          recruitmentModule,
+          unitInput,
+          commandDispatcher,
+          eventBus,
+        })
+      : null;
+
     this._refs = {
       realDt: /** @type {HTMLElement} */ (document.getElementById('val-real-dt')),
       gameDt: /** @type {HTMLElement} */ (document.getElementById('val-game-dt')),
@@ -173,20 +203,21 @@ export class UIManager {
       campPeople: document.getElementById('val-camp-people'),
       campStats: document.getElementById('val-camp-stats'),
       campActors: document.getElementById('val-camp-actors'),
-      hudPillGrain: document.getElementById('hud-pill-grain'),
-      hudPillGold: document.getElementById('hud-pill-gold'),
-      hudResGold: document.getElementById('hud-res-gold'),
-      hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
-      hudPillFerries: document.getElementById('hud-pill-ferries'),
+
+      // 5 obere linke Badges (Armeen, Schiffe, Fähren, Gold, Getreide)
+      hudBadgeArmies: document.getElementById('hud-badge-armies'),
+      hudResArmies: document.getElementById('hud-res-armies'),
+      hudBadgeShips: document.getElementById('hud-badge-ships'),
+      hudResShips: document.getElementById('hud-res-ships'),
+      hudBadgeFerries: document.getElementById('hud-badge-ferries'),
       hudResFerries: document.getElementById('hud-res-ferries'),
       hudResFerriesTotal: document.getElementById('hud-res-ferries-total'),
-      hudResFerriesMeta: document.getElementById('hud-res-ferries-meta'),
-      hudPillSenate: document.getElementById('hud-pill-senate'),
+      hudBadgeGold: document.getElementById('hud-badge-gold'),
+      hudResGold: document.getElementById('hud-res-gold'),
+      hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
+      hudBadgeGrain: document.getElementById('hud-badge-grain'),
       hudResGrain: document.getElementById('hud-res-grain'),
-      hudResSenate: document.getElementById('hud-res-senate'),
-      hudBarSenate: document.getElementById('hud-bar-senate'),
-      hudResPeople: document.getElementById('hud-res-people'),
-      hudBarPeople: document.getElementById('hud-bar-people'),
+
       inspectorPanel: document.getElementById('inspector-panel'),
       devUiToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-dev-ui')),
       inspectorHideBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-inspector')),
@@ -454,42 +485,27 @@ export class UIManager {
     }
 
     const openCuriaBtn = document.getElementById('btn-open-curia');
-    if (openCuriaBtn && this.curiaModal) {
+    if (openCuriaBtn) {
       openCuriaBtn.addEventListener('click', () => {
-        this.curiaModal?.toggle();
+        this.rightDrawer?.toggle('senate');
         openCuriaBtn.blur();
       });
     }
 
-    if (this._refs.hudPillGold && this.curiaModal) {
-      this._refs.hudPillGold.addEventListener('click', () => {
-        this.recruitmentModal?.close();
-        this.curiaModal?.toggle();
-        if (this._refs.hudPillGold instanceof HTMLElement) {
-          this._refs.hudPillGold.blur();
+    const bindBadgeDrawer = (el, tab) => {
+      if (!el || !this.rightDrawer) return;
+      el.addEventListener('click', () => {
+        this.rightDrawer?.toggle(tab);
+        if (el instanceof HTMLElement) {
+          el.blur();
         }
       });
-    }
+    };
 
-    if (this._refs.hudPillFerries && this.recruitmentModal) {
-      this._refs.hudPillFerries.addEventListener('click', () => {
-        this.curiaModal?.close();
-        this.recruitmentModal?.toggle();
-        if (this._refs.hudPillFerries instanceof HTMLElement) {
-          this._refs.hudPillFerries.blur();
-        }
-      });
-    }
-
-    if (this._refs.hudPillSenate && this.curiaModal) {
-      this._refs.hudPillSenate.addEventListener('click', () => {
-        this.recruitmentModal?.close();
-        this.curiaModal?.toggle();
-        if (this._refs.hudPillSenate instanceof HTMLElement) {
-          this._refs.hudPillSenate.blur();
-        }
-      });
-    }
+    bindBadgeDrawer(this._refs.hudBadgeArmies, 'army');
+    bindBadgeDrawer(this._refs.hudBadgeShips, 'army');
+    bindBadgeDrawer(this._refs.hudBadgeFerries, 'army');
+    bindBadgeDrawer(this._refs.hudBadgeGold, 'senate');
 
     const testDilemmaBtn = document.getElementById('btn-test-dilemma');
     if (testDilemmaBtn && this._politicsModule) {
@@ -734,6 +750,12 @@ export class UIManager {
     if (this.recruitmentModal) {
       this.recruitmentModal.update();
     }
+    if (this.topbarTooltips) {
+      this.topbarTooltips.update();
+    }
+    if (this.rightDrawer) {
+      this.rightDrawer.update();
+    }
 
     // Ereignis-Protokoll nur bei Änderung neu rendern
     const headId = this._gameState.eventLog[0]?.id ?? -1;
@@ -814,13 +836,21 @@ export class UIManager {
       : { total: 0, inUse: 0, available: 0 };
     const queueCount = Array.isArray(rome.recruitmentQueue) ? rome.recruitmentQueue.length : 0;
 
-    // Aktive persönliche Klientel-Einheiten zählen (Zero-GC for-Schleife)
+    // Aktive römische Armeen, Schiffe & persönliche Klientel-Einheiten zählen (Zero-GC for-Schleife)
+    let armyCount = 0;
+    let shipCount = 0;
     let personalUnits = 0;
     const entities = this._gameState.units.entities;
     for (let i = 0; i < entities.length; i++) {
       const u = entities[i];
       if (!u.alive || u.faction !== 'rome') continue;
-      if (u.type !== 'legion' && u.type !== 'fleet') continue;
+      if (u.type === 'legion') {
+        armyCount += 1;
+      } else if (u.type === 'fleet') {
+        shipCount += u.shipCount || 1;
+      } else {
+        continue;
+      }
       if (u.allegiance === 'personal') personalUnits += 1;
     }
     const dailyGoldCost = personalUnits * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
@@ -830,6 +860,8 @@ export class UIManager {
       rome.senate,
       rome.people,
       treasury,
+      armyCount,
+      shipCount,
       personalUnits,
       pool.available,
       pool.inUse,
@@ -866,33 +898,12 @@ export class UIManager {
         `Lief:${s.caravansDelivered} · Verl:${s.caravansLost} · Pir:${s.piratesDefeated} · Barb:${s.barbariansDefeated}`;
     }
 
-    // Oberes kompaktes Ressourcen-HUD (Getreide / Gold / Fähren / Senat / Volk) aktualisieren
-    if (this._refs.hudResGrain) {
-      this._refs.hudResGrain.textContent = String(rome.grain);
+    // 5 obere linke Badges (Armeen / Schiffe / Fähren / Gold / Getreide) aktualisieren
+    if (this._refs.hudResArmies) {
+      this._refs.hudResArmies.textContent = String(armyCount);
     }
-    if (this._refs.hudPillGrain) {
-      this._refs.hudPillGrain.dataset.level =
-        rome.grain === 0 ? 'danger' : rome.grain < 35 ? 'warn' : 'ok';
-    }
-    if (this._refs.hudResGold) {
-      this._refs.hudResGold.textContent = String(treasury);
-    }
-    if (this._refs.hudPillGold) {
-      const goldLevel = treasury <= 0 ? 'danger' : treasury < 30 ? 'warn' : 'ok';
-      this._refs.hudPillGold.dataset.level = goldLevel;
-      this._refs.hudPillGold.title =
-        dailyGoldCost > 0
-          ? `Persönliche Kriegskasse: ${treasury} Gold · Unterhalt: -${dailyGoldCost}/Tag (${personalUnits} Klientel-${personalUnits === 1 ? 'Einheit' : 'Einheiten'}) — Klick öffnet Curia Iulia`
-          : `Persönliche Kriegskasse: ${treasury} Gold — Klick öffnet Curia Iulia`;
-    }
-    if (this._refs.hudResGoldDelta) {
-      if (dailyGoldCost > 0) {
-        this._refs.hudResGoldDelta.hidden = false;
-        this._refs.hudResGoldDelta.textContent = `-${dailyGoldCost}/Tag`;
-        this._refs.hudResGoldDelta.dataset.tone = treasury < 30 ? 'danger' : 'warn';
-      } else {
-        this._refs.hudResGoldDelta.hidden = true;
-      }
+    if (this._refs.hudResShips) {
+      this._refs.hudResShips.textContent = String(shipCount);
     }
     if (this._refs.hudResFerries) {
       this._refs.hudResFerries.textContent = String(pool.available);
@@ -900,42 +911,33 @@ export class UIManager {
     if (this._refs.hudResFerriesTotal) {
       this._refs.hudResFerriesTotal.textContent = `/${pool.total}`;
     }
-    if (this._refs.hudPillFerries) {
+    if (this._refs.hudBadgeFerries) {
       const ferryLevel =
         pool.total === 0 ? 'empty' : pool.available === 0 && pool.inUse > 0 ? 'busy' : 'ok';
-      this._refs.hudPillFerries.dataset.level = ferryLevel;
-      const queueHint = queueCount > 0 ? ` · ${queueCount} im Bau` : '';
-      this._refs.hudPillFerries.title = `Fähren-Pool: ${pool.available} frei · ${pool.inUse} im Einsatz · ${pool.total} gesamt${queueHint} — Klick öffnet Aushebung & Werft`;
+      this._refs.hudBadgeFerries.dataset.level = ferryLevel;
     }
-    if (this._refs.hudResFerriesMeta) {
-      if (pool.inUse > 0) {
-        this._refs.hudResFerriesMeta.hidden = false;
-        this._refs.hudResFerriesMeta.textContent = `${pool.inUse} aktiv`;
-        this._refs.hudResFerriesMeta.dataset.tone = pool.available === 0 ? 'warn' : 'info';
-      } else if (queueCount > 0) {
-        this._refs.hudResFerriesMeta.hidden = false;
-        this._refs.hudResFerriesMeta.textContent = `${queueCount} Bau`;
-        this._refs.hudResFerriesMeta.dataset.tone = 'info';
+    if (this._refs.hudResGold) {
+      this._refs.hudResGold.textContent = String(treasury);
+    }
+    if (this._refs.hudBadgeGold) {
+      const goldLevel = treasury <= 0 ? 'danger' : treasury < 30 ? 'warn' : 'ok';
+      this._refs.hudBadgeGold.dataset.level = goldLevel;
+    }
+    if (this._refs.hudResGoldDelta) {
+      if (dailyGoldCost > 0) {
+        this._refs.hudResGoldDelta.hidden = false;
+        this._refs.hudResGoldDelta.textContent = `-${dailyGoldCost}/T`;
+        this._refs.hudResGoldDelta.dataset.tone = treasury < 30 ? 'danger' : 'warn';
       } else {
-        this._refs.hudResFerriesMeta.hidden = true;
+        this._refs.hudResGoldDelta.hidden = true;
       }
     }
-    if (this._refs.hudResSenate) {
-      this._refs.hudResSenate.textContent = String(rome.senate);
+    if (this._refs.hudResGrain) {
+      this._refs.hudResGrain.textContent = String(rome.grain);
     }
-    if (this._refs.hudPillSenate) {
-      const blockaded = isSenateSupplyBlockaded(rome);
-      const isAutocracy = Boolean(rome.politics && rome.politics.senateMode === 'autocracy');
-      this._refs.hudPillSenate.dataset.level = isAutocracy ? 'imperial' : blockaded ? 'danger' : 'ok';
-    }
-    if (this._refs.hudBarSenate) {
-      this._refs.hudBarSenate.style.width = `${rome.senate}%`;
-    }
-    if (this._refs.hudResPeople) {
-      this._refs.hudResPeople.textContent = String(rome.people);
-    }
-    if (this._refs.hudBarPeople) {
-      this._refs.hudBarPeople.style.width = `${rome.people}%`;
+    if (this._refs.hudBadgeGrain) {
+      this._refs.hudBadgeGrain.dataset.level =
+        rome.grain === 0 ? 'danger' : rome.grain < 35 ? 'warn' : 'ok';
     }
 
     if (this._refs.campActors) {

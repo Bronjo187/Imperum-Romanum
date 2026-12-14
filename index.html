@@ -3,125 +3,304 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grand Strategy Engine — Schritt 2: Italien-Diorama</title>
+    <title>Imperium Romanum — Chronicle Engine</title>
     <link rel="stylesheet" href="./styles/tokens.css" />
     <link rel="stylesheet" href="./styles/base.css" />
     <link rel="stylesheet" href="./styles/ui.css" />
   </head>
   <body>
     <div class="app-shell">
-      <!-- Topbar: Datum, Pause/Play, Geschwindigkeit 1/2/3 -->
-      <header id="time-controls-bar" class="topbar">
-        <div class="topbar-brand">
-          <div class="brand-crest" aria-hidden="true"></div>
-          <div class="brand-text">
-            <span class="brand-title">CHRONICLE ENGINE</span>
-            <span class="brand-stage">Schritt 5C · Senat, Volk &amp; Vertical Slice</span>
-          </div>
+      <!-- Vollbild-3D-Diorama (füllt den gesamten Viewport hinter dem Bilderrahmen) -->
+      <main class="viewport-stage">
+        <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
+        <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
+
+        <!-- Umlaufender antiker Bilderrahmen (Walnuss-Bronze & Antikes Gold, pointer-events: none) -->
+        <div id="screen-frame" class="screen-frame" aria-hidden="true">
+          <div class="frame-edge frame-edge-top"></div>
+          <div class="frame-edge frame-edge-bottom"></div>
+          <div class="frame-edge frame-edge-left"></div>
+          <div class="frame-edge frame-edge-right"></div>
+          <div class="frame-inner-line"></div>
+          <span class="frame-corner frame-corner-tl"></span>
+          <span class="frame-corner frame-corner-tr"></span>
+          <span class="frame-corner frame-corner-bl"></span>
+          <span class="frame-corner frame-corner-br"></span>
         </div>
 
-        <!-- Kompaktes Ressourcen-HUD oben (Getreide, Gold, Senat, Volk) -->
-        <div class="topbar-resources" aria-label="Römische Ressourcen">
-          <div class="res-pill" id="hud-pill-grain" data-level="ok" title="Getreidevorrat Roms (Verbrauch: -2/Tag)">
-            <span class="res-label">Getreide</span>
-            <span class="res-value-row">
-              <strong id="hud-res-grain">100</strong><small>/200</small>
-            </span>
+        <!-- Obere Flügel-Leisten (links 5 Badges + filigrane Stufe | Mitte frei | rechts Stufe + Zeit & 4 Piktogramme) -->
+        <header id="time-controls-bar" class="hud-top-bar">
+          <!-- LINKER FLÜGEL: 5 Ressourcen- & Truppen-Badges mit Hover-Tooltips -->
+          <div class="hud-wing-wrap hud-wing-wrap-left">
+            <div id="hud-wing-left" class="hud-wing hud-wing-left" aria-label="Streitkräfte und Ressourcen Roms">
+              <!-- 1. Armeen -->
+              <button
+                type="button"
+                class="res-badge"
+                id="hud-badge-armies"
+                data-tooltip-key="armies"
+                aria-label="Armeen Roms"
+              >
+                <span class="res-badge-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z" />
+                    <path d="M12 7v9M9 11h6" />
+                  </svg>
+                </span>
+                <span class="res-badge-body">
+                  <span class="res-badge-label">Armeen</span>
+                  <strong id="hud-res-armies" class="res-badge-val">1</strong>
+                </span>
+              </button>
+
+              <!-- 2. Schiffe -->
+              <button
+                type="button"
+                class="res-badge"
+                id="hud-badge-ships"
+                data-tooltip-key="ships"
+                aria-label="Kriegsschiffe Roms"
+              >
+                <span class="res-badge-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 16l2.5 3.5h13L21 16H3z" />
+                    <path d="M12 4v12" />
+                    <path d="M12 5c3.5 1.2 5.5 3.8 5.5 7.5H12" />
+                    <path d="M2 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0" />
+                  </svg>
+                </span>
+                <span class="res-badge-body">
+                  <span class="res-badge-label">Schiffe</span>
+                  <strong id="hud-res-ships" class="res-badge-val">1</strong>
+                </span>
+              </button>
+
+              <!-- 3. Fähren -->
+              <button
+                type="button"
+                class="res-badge"
+                id="hud-badge-ferries"
+                data-tooltip-key="ferries"
+                data-level="empty"
+                aria-label="Fähren-Pool Roms"
+              >
+                <span class="res-badge-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 15l2 3.5h12l2-3.5H4z" />
+                    <path d="M7 15V9.5h10V15" />
+                    <path d="M10 9.5V6.5h4v3" />
+                    <path d="M2.5 20.2c2.2.9 4.3.9 6.5 0s4.3-.9 6.5 0 4 .9 6 0" />
+                  </svg>
+                </span>
+                <span class="res-badge-body">
+                  <span class="res-badge-label">Fähren</span>
+                  <span class="res-badge-val-row">
+                    <strong id="hud-res-ferries" class="res-badge-val">0</strong><small id="hud-res-ferries-total">/0</small>
+                  </span>
+                </span>
+              </button>
+
+              <!-- 4. Gold -->
+              <button
+                type="button"
+                class="res-badge res-badge-gold"
+                id="hud-badge-gold"
+                data-tooltip-key="gold"
+                data-level="ok"
+                aria-label="Kriegskasse Gold"
+              >
+                <span class="res-badge-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="8" />
+                    <circle cx="12" cy="12" r="4.6" />
+                    <path d="M12 7.4v9.2" />
+                  </svg>
+                </span>
+                <span class="res-badge-body">
+                  <span class="res-badge-top">
+                    <span class="res-badge-label">Gold</span>
+                    <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/T</span>
+                  </span>
+                  <strong id="hud-res-gold" class="res-badge-val">150</strong>
+                </span>
+              </button>
+
+              <!-- 5. Getreide -->
+              <button
+                type="button"
+                class="res-badge"
+                id="hud-badge-grain"
+                data-tooltip-key="grain"
+                data-level="ok"
+                aria-label="Getreidevorrat Roms"
+              >
+                <span class="res-badge-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20V5" />
+                    <path d="M12 8c-2.8-1-4.5-2.6-4.5-4.5C9.5 3.8 11 5.4 12 8z" />
+                    <path d="M12 8c2.8-1 4.5-2.6 4.5-4.5C14.5 3.8 13 5.4 12 8z" />
+                    <path d="M12 13c-3-1-4.8-2.6-4.8-4.5C9.4 8.9 11 10.4 12 13z" />
+                    <path d="M12 13c3-1 4.8-2.6 4.8-4.5C14.6 8.9 13 10.4 12 13z" />
+                    <path d="M12 17.5c-2.6-.8-4.2-2.2-4.2-3.8 2 .4 3.4 1.6 4.2 3.8z" />
+                    <path d="M12 17.5c2.6-.8 4.2-2.2 4.2-3.8-2 .4-3.4 1.6-4.2 3.8z" />
+                  </svg>
+                </span>
+                <span class="res-badge-body">
+                  <span class="res-badge-label">Getreide</span>
+                  <span class="res-badge-val-row">
+                    <strong id="hud-res-grain" class="res-badge-val">100</strong><small>/200</small>
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <!-- Filigrane, geschwungen-abgeschrägte Übergangsstufe in den schmalen oberen Rahmen -->
+            <svg class="wing-transition wing-transition-left" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="wingGradL" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#5d402c" />
+                  <stop offset="60%" stop-color="#452e1f" />
+                  <stop offset="100%" stop-color="#342216" />
+                </linearGradient>
+              </defs>
+              <path d="M0,0 L58,0 L58,12 C42,12 36,16 26,32 C18,45 12,54 0,54 Z" fill="url(#wingGradL)" />
+              <path d="M0,52.5 C11.5,52.5 17.5,44 25.5,31 C35.5,15 42,11.5 58,11.5" fill="none" stroke="#c9a24b" stroke-width="2" />
+              <path d="M0,48 C10,48 15,40.5 22.5,28.5 C31.5,14 38,8.5 58,8.5" fill="none" stroke="rgba(223, 184, 98, 0.42)" stroke-width="1" />
+            </svg>
           </div>
-          <button
-            type="button"
-            class="res-pill res-pill-btn res-pill-gold"
-            id="hud-pill-gold"
-            data-level="ok"
-            title="Persönliche Kriegskasse (Gold) — Klick öffnet Curia Iulia"
-          >
-            <div class="res-top">
-              <span class="res-label">Gold</span>
-              <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/Tag</span>
-            </div>
-            <span class="res-value-row">
-              <strong id="hud-res-gold">150</strong>
-            </span>
-          </button>
-          <button
-            type="button"
-            class="res-pill res-pill-btn res-pill-ferries"
-            id="hud-pill-ferries"
-            data-level="empty"
-            title="Fähren-Pool (Frei / Gesamt) & Aushebung / Werft öffnen"
-          >
-            <div class="res-top">
-              <span class="res-label">Fähren <em class="res-curia-hint">Werft</em></span>
-              <span id="hud-res-ferries-meta" class="res-delta" data-tone="info" hidden>0 aktiv</span>
-            </div>
-            <span class="res-value-row">
-              <strong id="hud-res-ferries">0</strong><small id="hud-res-ferries-total">/0</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            class="res-pill res-pill-btn"
-            id="hud-pill-senate"
-            title="Curia Iulia öffnen — 30 Senatssitze, Fraktionen & Klientel-Armeen"
-          >
-            <div class="res-top">
-              <span class="res-label">Senat <em class="res-curia-hint">Curia</em></span>
-              <strong id="hud-res-senate">70</strong>
-            </div>
-            <div class="res-bar-track">
-              <div id="hud-bar-senate" class="res-bar-fill fill-senate" style="width: 70%"></div>
-            </div>
-          </button>
-          <div class="res-pill" id="hud-pill-people" title="Zufriedenheit des Volkes (0–100)">
-            <div class="res-top">
-              <span class="res-label">Volk</span>
-              <strong id="hud-res-people">65</strong>
-            </div>
-            <div class="res-bar-track">
-              <div id="hud-bar-people" class="res-bar-fill fill-people" style="width: 65%"></div>
+
+          <!-- RECHTER FLÜGEL: Filigrane Stufe + Zeitsteuerung + 4 Submenü-Piktogramme -->
+          <div class="hud-wing-wrap hud-wing-wrap-right">
+            <svg class="wing-transition wing-transition-right" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="wingGradR" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#5d402c" />
+                  <stop offset="60%" stop-color="#452e1f" />
+                  <stop offset="100%" stop-color="#342216" />
+                </linearGradient>
+              </defs>
+              <path d="M0,0 L58,0 L58,54 C46,54 40,45 32,32 C22,16 16,12 0,12 Z" fill="url(#wingGradR)" />
+              <path d="M0,11.5 C16,11.5 22.5,15 32.5,31 C40.5,44 46.5,52.5 58,52.5" fill="none" stroke="#c9a24b" stroke-width="2" />
+              <path d="M0,8.5 C20,8.5 26.5,14 35.5,28.5 C43,40.5 48,48 58,48" fill="none" stroke="rgba(223, 184, 98, 0.42)" stroke-width="1" />
+            </svg>
+
+            <div id="hud-wing-right" class="hud-wing hud-wing-right">
+              <!-- Zeitsteuerung (Datum + 4 kompakte runde/abgerundete Zeit-Buttons) -->
+              <div class="wing-time-block">
+                <div class="wing-calendar" aria-live="off">
+                  <span class="wing-date-main" data-hud-date>1. Januar, Jahr 1</span>
+                  <span class="wing-date-sub" data-hud-subdate>Woche 1 · 1×</span>
+                </div>
+                <div class="wing-time-buttons" role="group" aria-label="Zeitsteuerung">
+                  <button
+                    type="button"
+                    class="time-btn time-btn-pause is-paused"
+                    data-btn-pause
+                    aria-pressed="true"
+                    title="Pause umschalten (Leertaste)"
+                  >
+                    <span class="time-pause-glyph" data-btn-pause-glyph aria-hidden="true">||</span>
+                    <span class="sr-only" data-btn-pause-label>Fortsetzen</span>
+                  </button>
+                  <button type="button" class="time-btn is-active" data-speed-level="1" aria-pressed="true" title="Normales Tempo (Taste 1)">1x</button>
+                  <button type="button" class="time-btn" data-speed-level="2" aria-pressed="false" title="Schnell (Taste 2)">2x</button>
+                  <button type="button" class="time-btn" data-speed-level="3" aria-pressed="false" title="Sehr schnell (Taste 3)">4x</button>
+                </div>
+              </div>
+
+              <span class="wing-divider" aria-hidden="true"></span>
+
+              <!-- 4 Submenü-Piktogramm-Buttons (Armee & Rekrutierung, Bauen, Senat, Forschung) -->
+              <nav class="wing-submenu-icons" aria-label="Reichsverwaltung">
+                <button
+                  type="button"
+                  class="submenu-icon-btn"
+                  id="btn-submenu-army"
+                  data-drawer-tab="army"
+                  aria-pressed="false"
+                  title="Armee & Rekrutierung"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 13a7 7 0 0 1 14 0v4l-2.5 2h-9L5 17v-4z" />
+                    <path d="M8 6c1.5-2.2 6.5-2.2 8 0" />
+                    <path d="M12 3v3" />
+                    <path d="M9 13h6M12 13v4" />
+                  </svg>
+                  <span class="submenu-icon-tip">Armee</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="submenu-icon-btn"
+                  id="btn-submenu-build"
+                  data-drawer-tab="build"
+                  aria-pressed="false"
+                  title="Bauen & Provinzen"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14.5 5.5l4 4-8.5 8.5-4-4 8.5-8.5z" />
+                    <path d="M13 4l2.5-1.5 5 5L19 10" />
+                    <path d="M6 18l-2 2" />
+                  </svg>
+                  <span class="submenu-icon-tip">Bauen</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="submenu-icon-btn"
+                  id="btn-submenu-senate"
+                  data-drawer-tab="senate"
+                  aria-pressed="false"
+                  title="Senat — Curia Iulia"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 10h18L12 4 3 10z" />
+                    <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
+                    <path d="M3 18h18M2 20.5h20" />
+                  </svg>
+                  <span class="submenu-icon-tip">Senat</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="submenu-icon-btn"
+                  id="btn-submenu-research"
+                  data-drawer-tab="research"
+                  aria-pressed="false"
+                  title="Forschung & Doktrinen"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+                    <path d="M8 8h6M8 12h6M8 16h4" />
+                    <path d="M18 7h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-2" />
+                  </svg>
+                  <span class="submenu-icon-tip">Forschung</span>
+                </button>
+              </nav>
             </div>
           </div>
-        </div>
+        </header>
 
-        <div class="topbar-calendar" aria-live="off">
-          <div class="calendar-main" data-hud-date>1. Januar, Jahr 1</div>
-          <div class="calendar-sub" data-hud-subdate>Tag 1 · Woche 1 · Tempo 1×</div>
-        </div>
+        <!-- Detaillierter Hover-Tooltip für die 5 oberen linken Badges -->
+        <div id="topbar-hover-tooltip" class="topbar-hover-tooltip" role="tooltip" hidden></div>
 
-        <div class="topbar-controls">
+        <!-- Kompakter DEV- & Kamera-Streifen direkt unter der linken oberen Leiste -->
+        <div id="dev-controls-strip" class="dev-controls-strip" aria-label="Entwickler- und Kamera-Werkzeuge">
           <button
+            id="btn-dev-fog-top"
             type="button"
-            class="btn btn-pause"
-            data-btn-pause
-            title="Manuelle Pause umschalten (Leertaste)"
+            class="dev-chip is-active"
+            aria-pressed="true"
+            title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
           >
-            <span class="pause-dot" aria-hidden="true"></span>
-            <span data-btn-pause-label>Fortsetzen</span>
-            <kbd>Space</kbd>
-          </button>
-
-          <div class="speed-group" role="group" aria-label="Simulationsgeschwindigkeit">
-            <button type="button" class="btn-speed is-active" data-speed-level="1" title="Normal (Taste 1)">
-              <span>1×</span>
-              <kbd>1</kbd>
-            </button>
-            <button type="button" class="btn-speed" data-speed-level="2" title="Schnell (Taste 2)">
-              <span>2×</span>
-              <kbd>2</kbd>
-            </button>
-            <button type="button" class="btn-speed" data-speed-level="3" title="Sehr schnell (Taste 3)">
-              <span>4×</span>
-              <kbd>3</kbd>
-            </button>
-          </div>
-
-          <button type="button" class="btn btn-ghost" data-btn-reset-cam title="3D-Kamera zurücksetzen">
-            Kamera-Reset
+            <span class="dev-fog-dot" aria-hidden="true"></span>
+            <span id="val-dev-fog-top-label">DEV · Nebel: AN</span>
+            <kbd>F</kbd>
           </button>
           <button
             type="button"
             id="btn-toggle-dev-ui"
-            class="btn btn-dev-ui"
+            class="dev-chip"
             aria-pressed="false"
             aria-controls="inspector-panel"
             title="Engine- & Karten-Inspector ein- oder ausblenden"
@@ -129,29 +308,45 @@
             <span class="dev-ui-dot" aria-hidden="true"></span>
             <span>Entwickler-UI</span>
           </button>
-          <span class="fps-pill" data-hud-fps>60 FPS</span>
+          <button
+            type="button"
+            class="dev-chip"
+            data-btn-reset-cam
+            title="3D-Kamera zurücksetzen"
+          >
+            Kamera-Reset
+          </button>
+          <span class="dev-fps-chip" data-hud-fps>60 FPS</span>
         </div>
-      </header>
 
-      <!-- Hauptbereich: Viewport-Canvas (Kamera auf realDeltaTime) + Pause-Banner + Inspector -->
-      <main class="viewport-stage">
-        <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
-        <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
-
-        <!-- Oben links: Entwickler-Toggle für 3D-Kriegsnebel (Hotkey F, auch in Pause) -->
-        <button
-          id="btn-dev-fog-top"
-          type="button"
-          class="btn dev-fog-toggle is-active"
-          aria-pressed="true"
-          title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
+        <!-- Abgesetztes rechtes Submenü-Fenster (Armee & Rekrutierung, Bauen, Senat, Forschung) -->
+        <aside
+          id="right-drawer"
+          class="right-drawer"
+          role="dialog"
+          aria-label="Reichsverwaltung"
+          aria-hidden="true"
+          hidden
         >
-          <span class="dev-fog-dot" aria-hidden="true"></span>
-          <span id="val-dev-fog-top-label">DEV · Nebel: AN</span>
-          <kbd>F</kbd>
-        </button>
+          <div class="right-drawer-inner">
+            <header class="right-drawer-header">
+              <div class="right-drawer-titles">
+                <span class="right-drawer-kicker" data-drawer-kicker>SENATVS POPVLVSQVE ROMANVS</span>
+                <h2 class="right-drawer-title" data-drawer-title>Armee &amp; Rekrutierung</h2>
+              </div>
+              <button
+                type="button"
+                class="right-drawer-close"
+                data-drawer-close
+                aria-label="Fenster schließen"
+                title="Schließen (ESC)"
+              >✕</button>
+            </header>
+            <div id="right-drawer-body" class="right-drawer-body"></div>
+          </div>
+        </aside>
 
-        <!-- Sichtbares Pause-Banner -->
+        <!-- Zentriertes Pause-Banner (erscheint nur bei aktiver Pause knapp unter der dünnen oberen Rahmenlinie) -->
         <aside
           id="pause-banner"
           class="pause-banner is-visible"
@@ -187,10 +382,10 @@
           <span>Linksklick zum Setzen, ESC / Rechtsklick zum Abbrechen</span>
         </div>
 
-        <!-- Dezentes Befehls-Feedback (z. B. "Unpassierbares Terrain") -->
+        <!-- Dezentes Befehls-Feedback -->
         <div id="ui-feedback-toast" class="feedback-toast" role="alert" aria-live="assertive"></div>
 
-        <!-- Kurzzeitige Ereignis-Benachrichtigungen (Karawane, Piraten, Barbaren) -->
+        <!-- Kurzzeitige Ereignis-Benachrichtigungen -->
         <div id="event-toast-stack" class="event-toast-stack" aria-live="polite"></div>
 
         <!-- Kompaktes Einheiten-HUD (unten links, sichtbar bei aktiver Einzel- oder Gruppen-Auswahl) -->
@@ -262,12 +457,11 @@
           <div id="tt-passability" class="tt-pass" data-state="ok">Land passierbar</div>
         </div>
 
-        <!-- Unten links: Steuerungshinweis -->
+        <!-- Unten links knapp über dem unteren Rahmen: dezente Hotkey-Legende -->
         <div class="viewport-hints" aria-hidden="true">
           <span><kbd>Space</kbd> Pause</span>
-          <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Tempo</span>
+          <span><kbd>1</kbd>–<kbd>3</kbd> Tempo</span>
           <span><kbd>LMB</kbd> Auswahl / Rechteck</span>
-          <span><kbd>MMB</kbd> / Rand Schwenken</span>
           <span><kbd>RMB</kbd> Marsch / Drehen</span>
           <span data-hint-patrol hidden><kbd>P</kbd> Patrouille</span>
           <span><kbd>C</kbd> Zentrieren</span>
@@ -275,7 +469,7 @@
           <span><kbd>F</kbd> Nebel</span>
         </div>
 
-        <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector (standardmäßig geschlossen, Toggle über Topbar "Entwickler-UI") -->
+        <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector (standardmäßig ausgeblendet, Toggle via "Entwickler-UI") -->
         <aside id="inspector-panel" class="inspector-panel is-hidden" aria-hidden="true">
           <div class="inspector-header">
             <h2>Engine- &amp; Karten-Inspector</h2>
@@ -283,7 +477,7 @@
           </div>
 
           <div class="inspector-body">
-            <!-- 0. 3D-Diorama & 2D-Logik (Schritt 2) -->
+            <!-- 0. 3D-Diorama & 2D-Logik -->
             <section class="card">
               <h3 class="card-title">Italien-Diorama &amp; 2D-Logik</h3>
               <div class="preset-grid">
@@ -309,7 +503,8 @@
                 <code id="val-draw-calls">0 Calls</code>
               </div>
             </section>
-            <!-- 1b. Kriegsnebel (2D-Logik & 3D-Debug, Schritt 4A/4B) -->
+
+            <!-- 1b. Kriegsnebel -->
             <section class="card">
               <h3 class="card-title">Kriegsnebel (2D-Logik &amp; 3D)</h3>
               <div class="stack-pills">
@@ -341,7 +536,7 @@
               </div>
             </section>
 
-            <!-- 1c. Spielkreislauf (2D-Logik, Schritt 5A) -->
+            <!-- 1c. Spielkreislauf -->
             <section class="card">
               <h3 class="card-title">Spielkreislauf (2D-Logik)</h3>
               <div class="stack-pills">
@@ -368,7 +563,7 @@
                   id="btn-open-curia"
                   type="button"
                   class="btn btn-primary btn-xs"
-                  title="Curia Iulia (30 Senatoren & Kriegskasse) öffnen"
+                  title="Senat / Curia Iulia öffnen"
                 >
                   Curia Iulia
                 </button>
@@ -501,7 +696,7 @@
       </main>
     </div>
 
-    <!-- Host für gestapelte Modals -->
+    <!-- Host für gestapelte Modals (Dilemmata & Demo-Modals) -->
     <div id="modal-stack-host" class="modal-stack-host" aria-live="polite"></div>
 
     <script type="module" src="./src/main.js"></script>
