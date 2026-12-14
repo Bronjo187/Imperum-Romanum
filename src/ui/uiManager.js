@@ -6,7 +6,7 @@ import { UnitHud } from './unitHud.js';
 import { DilemmaModal } from './dilemmaModal.js';
 import { CuriaModal } from './curiaModal.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
-import { isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
+import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 
 /**
  * UI-Manager (arbeitet strikt über realDeltaTime — bleibt auch bei Pause flüssig).
@@ -157,12 +157,18 @@ export class UIManager {
       campStats: document.getElementById('val-camp-stats'),
       campActors: document.getElementById('val-camp-actors'),
       hudPillGrain: document.getElementById('hud-pill-grain'),
+      hudPillGold: document.getElementById('hud-pill-gold'),
+      hudResGold: document.getElementById('hud-res-gold'),
+      hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
       hudPillSenate: document.getElementById('hud-pill-senate'),
       hudResGrain: document.getElementById('hud-res-grain'),
       hudResSenate: document.getElementById('hud-res-senate'),
       hudBarSenate: document.getElementById('hud-bar-senate'),
       hudResPeople: document.getElementById('hud-res-people'),
       hudBarPeople: document.getElementById('hud-bar-people'),
+      inspectorPanel: document.getElementById('inspector-panel'),
+      devUiToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-dev-ui')),
+      inspectorHideBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-inspector')),
       eventToastStack: document.getElementById('event-toast-stack'),
       feedbackToast: document.getElementById('ui-feedback-toast'),
       terrainTooltip: document.getElementById('terrain-tooltip'),
@@ -172,6 +178,8 @@ export class UIManager {
       ttCoords: document.getElementById('tt-coords'),
     };
 
+    /** Engine- & Karten-Inspector startet standardmäßig ausgeblendet */
+    this._isInspectorOpen = false;
     this._modalCounter = 0;
     this._lastLogHeadId = -1;
     this._lastUnitsRenderKey = '';
@@ -189,6 +197,11 @@ export class UIManager {
       this._pushEventToast('Getreide-Karawane in Ostia eingetroffen (+35 Getreide)', 'success');
     });
 
+    this._eventBus.on('politics:curiaUpdated', () => {
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+    });
+
     this._eventBus.on('politics:dilemmaResolved', ({ resultText }) => {
       if (resultText) {
         this._pushEventToast(resultText, 'gold');
@@ -197,6 +210,8 @@ export class UIManager {
 
     this._eventBus.on('politics:unitBoundPersonal', ({ unitName }) => {
       this._pushEventToast(`${unitName} schwört persönliche Treue (Klientel-Armee, −3 Gold/Tag)`, 'gold');
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
     });
 
     this._eventBus.on('politics:senateSubverted', ({ seatBonus }) => {
@@ -395,6 +410,15 @@ export class UIManager {
       });
     }
 
+    if (this._refs.hudPillGold && this.curiaModal) {
+      this._refs.hudPillGold.addEventListener('click', () => {
+        this.curiaModal?.toggle();
+        if (this._refs.hudPillGold instanceof HTMLElement) {
+          this._refs.hudPillGold.blur();
+        }
+      });
+    }
+
     if (this._refs.hudPillSenate && this.curiaModal) {
       this._refs.hudPillSenate.addEventListener('click', () => {
         this.curiaModal?.toggle();
@@ -420,15 +444,22 @@ export class UIManager {
       });
     }
 
-    const toggleHudBtn = document.getElementById('btn-toggle-inspector');
-    const inspectorPanel = document.getElementById('inspector-panel');
-    if (toggleHudBtn && inspectorPanel) {
-      toggleHudBtn.addEventListener('click', () => {
-        const collapsed = inspectorPanel.classList.toggle('is-collapsed');
-        toggleHudBtn.textContent = collapsed ? 'Inspector anzeigen' : 'Ausblenden';
-        toggleHudBtn.blur();
+    const devUiToggleBtn = this._refs.devUiToggleBtn;
+    const inspectorHideBtn = this._refs.inspectorHideBtn;
+    if (devUiToggleBtn) {
+      devUiToggleBtn.addEventListener('click', () => {
+        this._setInspectorOpen(!this._isInspectorOpen);
+        devUiToggleBtn.blur();
       });
     }
+    if (inspectorHideBtn) {
+      inspectorHideBtn.addEventListener('click', () => {
+        this._setInspectorOpen(false);
+        inspectorHideBtn.blur();
+      });
+    }
+    // Startzustand explizit synchronisieren (standardmäßig ausgeblendet)
+    this._setInspectorOpen(this._isInspectorOpen);
 
     const overlayBtn = document.getElementById('btn-toggle-logic-overlay');
     if (overlayBtn && this._onToggleLogicOverlay) {
@@ -455,6 +486,31 @@ export class UIManager {
         }
         if (btn instanceof HTMLElement) btn.blur();
       });
+    }
+  }
+
+  /**
+   * Blendet den rechten Engine- & Karten-Inspector synchron mit dem Topbar-Toggle ein/aus.
+   * Funktioniert jederzeit über realDeltaTime / DOM-Events (auch im Pause-Modus).
+   * @param {boolean} isOpen
+   */
+  _setInspectorOpen(isOpen) {
+    this._isInspectorOpen = Boolean(isOpen);
+    const inspectorPanel = this._refs.inspectorPanel;
+    const devUiBtn = this._refs.devUiToggleBtn;
+    const inspectorHideBtn = this._refs.inspectorHideBtn;
+
+    if (inspectorPanel) {
+      inspectorPanel.classList.toggle('is-hidden', !this._isInspectorOpen);
+      inspectorPanel.classList.remove('is-collapsed');
+      inspectorPanel.setAttribute('aria-hidden', String(!this._isInspectorOpen));
+    }
+    if (devUiBtn) {
+      devUiBtn.classList.toggle('is-active', this._isInspectorOpen);
+      devUiBtn.setAttribute('aria-pressed', String(this._isInspectorOpen));
+    }
+    if (inspectorHideBtn) {
+      inspectorHideBtn.textContent = 'Ausblenden';
     }
   }
 
@@ -685,12 +741,26 @@ export class UIManager {
     const barb = this._campaignModule ? this._campaignModule.getActiveBarbarian() : null;
     const s = rome.stats;
 
-    const politics = rome.politics;
+    const politics = ensureCuriaPolitics(rome);
+    const treasury = politics ? Math.round(politics.treasury) : 0;
+
+    // Aktive persönliche Klientel-Einheiten zählen (Zero-GC for-Schleife)
+    let personalUnits = 0;
+    const entities = this._gameState.units.entities;
+    for (let i = 0; i < entities.length; i++) {
+      const u = entities[i];
+      if (!u.alive || u.faction !== 'rome') continue;
+      if (u.type !== 'legion' && u.type !== 'fleet') continue;
+      if (u.allegiance === 'personal') personalUnits += 1;
+    }
+    const dailyGoldCost = personalUnits * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
+
     const key = [
       rome.grain,
       rome.senate,
       rome.people,
-      politics ? politics.treasury : 0,
+      treasury,
+      personalUnits,
       politics ? politics.senateMode : 'republic',
       politics ? politics.seatBonus : 0,
       s.caravansDelivered,
@@ -722,13 +792,33 @@ export class UIManager {
         `Lief:${s.caravansDelivered} · Verl:${s.caravansLost} · Pir:${s.piratesDefeated} · Barb:${s.barbariansDefeated}`;
     }
 
-    // Oberes kompaktes Ressourcen-HUD (Getreide / Senat / Volk) aktualisieren
+    // Oberes kompaktes Ressourcen-HUD (Getreide / Gold / Senat / Volk) aktualisieren
     if (this._refs.hudResGrain) {
       this._refs.hudResGrain.textContent = String(rome.grain);
     }
     if (this._refs.hudPillGrain) {
       this._refs.hudPillGrain.dataset.level =
         rome.grain === 0 ? 'danger' : rome.grain < 35 ? 'warn' : 'ok';
+    }
+    if (this._refs.hudResGold) {
+      this._refs.hudResGold.textContent = String(treasury);
+    }
+    if (this._refs.hudPillGold) {
+      const goldLevel = treasury <= 0 ? 'danger' : treasury < 30 ? 'warn' : 'ok';
+      this._refs.hudPillGold.dataset.level = goldLevel;
+      this._refs.hudPillGold.title =
+        dailyGoldCost > 0
+          ? `Persönliche Kriegskasse: ${treasury} Gold · Unterhalt: -${dailyGoldCost}/Tag (${personalUnits} Klientel-${personalUnits === 1 ? 'Einheit' : 'Einheiten'}) — Klick öffnet Curia Iulia`
+          : `Persönliche Kriegskasse: ${treasury} Gold — Klick öffnet Curia Iulia`;
+    }
+    if (this._refs.hudResGoldDelta) {
+      if (dailyGoldCost > 0) {
+        this._refs.hudResGoldDelta.hidden = false;
+        this._refs.hudResGoldDelta.textContent = `-${dailyGoldCost}/Tag`;
+        this._refs.hudResGoldDelta.dataset.tone = treasury < 30 ? 'danger' : 'warn';
+      } else {
+        this._refs.hudResGoldDelta.hidden = true;
+      }
     }
     if (this._refs.hudResSenate) {
       this._refs.hudResSenate.textContent = String(rome.senate);

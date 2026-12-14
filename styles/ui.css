@@ -83,6 +83,35 @@
   color: var(--text-muted);
 }
 
+.res-pill-gold {
+  min-width: 74px;
+}
+
+.res-pill-gold strong {
+  color: var(--accent-gold-bright);
+}
+
+.res-pill-gold[data-level='warn'] strong {
+  color: #fbbf24;
+}
+
+.res-pill-gold[data-level='danger'] strong {
+  color: var(--accent-danger);
+}
+
+.res-delta {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #fbbf24;
+}
+
+.res-delta[data-tone='danger'] {
+  color: #fca5a5;
+}
+
 .res-bar-track {
   height: 4px;
   border-radius: 999px;
@@ -107,7 +136,7 @@
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -131,41 +160,46 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--accent-gold-bright);
+  white-space: nowrap;
 }
 
 .brand-stage {
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .topbar-calendar {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 4px 11px;
+  padding: 4px 10px;
   border-radius: var(--radius-sm);
   background: rgba(8, 12, 18, 0.55);
   border: 1px solid var(--border-subtle);
-  min-width: 170px;
+  min-width: 158px;
 }
 
 .calendar-main {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .calendar-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   font-family: var(--font-mono);
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 /* ================= Buttons ================= */
@@ -785,6 +819,44 @@ body:not(.is-game-paused) .event-toast-stack {
   border: 1px solid rgba(94, 180, 235, 0.25);
   min-width: 60px;
   text-align: center;
+  white-space: nowrap;
+}
+
+/* ================= Entwickler-UI Toggle in der Topbar ================= */
+.btn-dev-ui {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: rgba(11, 16, 24, 0.85);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.btn-dev-ui:hover {
+  border-color: rgba(245, 199, 107, 0.5);
+  background: rgba(26, 36, 52, 0.92);
+  color: var(--text-primary);
+}
+
+.btn-dev-ui.is-active {
+  border-color: var(--border-gold-strong);
+  background: linear-gradient(180deg, rgba(229, 169, 60, 0.22), rgba(140, 92, 22, 0.22));
+  color: var(--accent-gold-bright);
+  box-shadow: 0 0 12px rgba(229, 169, 60, 0.18);
+}
+
+.dev-ui-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.btn-dev-ui.is-active .dev-ui-dot {
+  background: var(--accent-gold-bright);
+  box-shadow: 0 0 8px rgba(245, 199, 107, 0.85);
 }
 
 /* ================= Entwickler-Toggle oben links (3D-Kriegsnebel, Taste F) ================= */
@@ -966,6 +1038,10 @@ body:not(.is-game-paused) .event-toast-stack {
   z-index: 25;
   overflow: hidden;
   transition: height 180ms ease;
+}
+
+.inspector-panel.is-hidden {
+  display: none;
 }
 
 .inspector-panel.is-collapsed {
@@ -1864,6 +1940,44 @@ body:not(.is-game-paused) .event-toast-stack {
   .curia-factions-grid,
   .curia-actions {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1400px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .brand-stage {
+    display: none;
+  }
+
+  .topbar-resources {
+    gap: 5px;
+  }
+
+  .res-pill {
+    padding: 4px 7px;
+    min-width: 66px;
+  }
+
+  .topbar-calendar {
+    min-width: 142px;
+    padding: 4px 8px;
+  }
+
+  .topbar-controls {
+    gap: 5px;
+  }
+
+  .topbar-controls .btn {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+
+  .btn-pause {
+    min-width: 118px;
   }
 }
 

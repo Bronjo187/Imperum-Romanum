@@ -20,7 +20,7 @@
           </div>
         </div>
 
-        <!-- Kompaktes Ressourcen-HUD oben (Getreide, Senat, Volk) -->
+        <!-- Kompaktes Ressourcen-HUD oben (Getreide, Gold, Senat, Volk) -->
         <div class="topbar-resources" aria-label="Römische Ressourcen">
           <div class="res-pill" id="hud-pill-grain" data-level="ok" title="Getreidevorrat Roms (Verbrauch: -2/Tag)">
             <span class="res-label">Getreide</span>
@@ -28,6 +28,21 @@
               <strong id="hud-res-grain">100</strong><small>/200</small>
             </span>
           </div>
+          <button
+            type="button"
+            class="res-pill res-pill-btn res-pill-gold"
+            id="hud-pill-gold"
+            data-level="ok"
+            title="Persönliche Kriegskasse (Gold) — Klick öffnet Curia Iulia"
+          >
+            <div class="res-top">
+              <span class="res-label">Gold</span>
+              <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/Tag</span>
+            </div>
+            <span class="res-value-row">
+              <strong id="hud-res-gold">150</strong>
+            </span>
+          </button>
           <button
             type="button"
             class="res-pill res-pill-btn"
@@ -87,6 +102,17 @@
 
           <button type="button" class="btn btn-ghost" data-btn-reset-cam title="3D-Kamera zurücksetzen">
             Kamera-Reset
+          </button>
+          <button
+            type="button"
+            id="btn-toggle-dev-ui"
+            class="btn btn-dev-ui"
+            aria-pressed="false"
+            aria-controls="inspector-panel"
+            title="Engine- & Karten-Inspector ein- oder ausblenden"
+          >
+            <span class="dev-ui-dot" aria-hidden="true"></span>
+            <span>Entwickler-UI</span>
           </button>
           <span class="fps-pill" data-hud-fps>60 FPS</span>
         </div>
@@ -228,8 +254,8 @@
           <span><kbd>F</kbd> Nebel</span>
         </div>
 
-        <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector -->
-        <aside id="inspector-panel" class="inspector-panel">
+        <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector (standardmäßig geschlossen, Toggle über Topbar "Entwickler-UI") -->
+        <aside id="inspector-panel" class="inspector-panel is-hidden" aria-hidden="true">
           <div class="inspector-header">
             <h2>Engine- &amp; Karten-Inspector</h2>
             <button id="btn-toggle-inspector" type="button" class="btn-text">Ausblenden</button>
