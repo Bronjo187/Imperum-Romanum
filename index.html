@@ -136,6 +136,7 @@
       <!-- Hauptbereich: Viewport-Canvas (Kamera auf realDeltaTime) + Pause-Banner + Inspector -->
       <main class="viewport-stage">
         <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
+        <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
 
         <!-- Oben links: Entwickler-Toggle für 3D-Kriegsnebel (Hotkey F, auch in Pause) -->
         <button
@@ -192,13 +193,13 @@
         <!-- Kurzzeitige Ereignis-Benachrichtigungen (Karawane, Piraten, Barbaren) -->
         <div id="event-toast-stack" class="event-toast-stack" aria-live="polite"></div>
 
-        <!-- Kompaktes Einheiten-HUD (unten links, sichtbar bei aktiver Einheiten-Auswahl) -->
-        <section id="unit-hud" class="unit-hud" aria-label="Ausgewählte Einheit" aria-hidden="true">
+        <!-- Kompaktes Einheiten-HUD (unten links, sichtbar bei aktiver Einzel- oder Gruppen-Auswahl) -->
+        <section id="unit-hud" class="unit-hud" aria-label="Ausgewählte Einheiten" aria-hidden="true">
           <div class="unit-hud-header">
             <strong class="unit-hud-name" data-uh-name>Legio I Italica</strong>
             <span class="unit-hud-badge" data-uh-badge data-domain="land">Legion · Land</span>
           </div>
-          <div class="unit-hud-stats">
+          <div class="unit-hud-stats" data-uh-single-stats>
             <div class="uh-stat">
               <span>Status</span>
               <strong data-uh-status data-state="idle">Bereit</strong>
@@ -224,8 +225,12 @@
               <code data-uh-zone>Budget: 50 Tiles</code>
             </div>
           </div>
+          <div id="unit-hud-group" class="unit-hud-group" data-uh-group hidden>
+            <div class="unit-hud-group-hint">Rechtsklick auf Karte bewegt alle ausgewählten Einheiten gemeinsam</div>
+            <div id="unit-hud-group-list" class="unit-hud-group-list" data-uh-group-list></div>
+          </div>
           <div class="unit-hud-actions">
-            <button type="button" class="btn btn-secondary btn-xs" data-uh-center title="Kamera auf Einheit zentrieren (C)">
+            <button type="button" class="btn btn-secondary btn-xs" data-uh-center title="Kamera auf Auswahl zentrieren (C)">
               Zentrieren <kbd>C</kbd>
             </button>
             <button type="button" class="btn btn-primary btn-xs" data-uh-patrol title="See-Patrouillenzone setzen (P)" hidden>
@@ -261,7 +266,8 @@
         <div class="viewport-hints" aria-hidden="true">
           <span><kbd>Space</kbd> Pause</span>
           <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Tempo</span>
-          <span><kbd>LMB</kbd> Auswahl / Schwenken</span>
+          <span><kbd>LMB</kbd> Auswahl / Rechteck</span>
+          <span><kbd>MMB</kbd> / Rand Schwenken</span>
           <span><kbd>RMB</kbd> Marsch / Drehen</span>
           <span data-hint-patrol hidden><kbd>P</kbd> Patrouille</span>
           <span><kbd>C</kbd> Zentrieren</span>

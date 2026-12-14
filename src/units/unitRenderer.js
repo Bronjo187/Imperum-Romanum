@@ -70,14 +70,17 @@ export class UnitRenderer {
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
 
-    /** @type {number | null} */
-    this._selectedUnitId = null;
+    /** @type {Set<number>} */
+    this._selectedUnitIds = new Set();
+    /** @type {Set<number> | null} */
+    this._previewSelectedUnitIds = null;
     /** @type {number | null} */
     this._hoveredEnemyId = null;
 
     // Wiederverwendbare Scratch-Objekte (zero-GC im Render-Loop)
     this._raycaster = new THREE.Raycaster();
     this._scratchNdc = new THREE.Vector2();
+    this._scratchProj = new THREE.Vector3();
     this._animTime = 0;
     this._simAnimTime = 0;
 
@@ -87,8 +90,10 @@ export class UnitRenderer {
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
 
-    this._selectionRing = this._createSelectionRing();
-    this._rootGroup.add(this._selectionRing);
+    // Wiederverwendbarer Pool goldener Auswahlringe für Einzel- & Mehrfachauswahl (0 GC pro Frame)
+    /** @type {THREE.Mesh[]} */
+    this._selectionRings = [];
+    this._selectionRing = this._getOrCreateSelectionRing(0);
 
     this._enemyHoverRing = this._createEnemyHoverRing();
     this._rootGroup.add(this._enemyHoverRing);
@@ -402,17 +407,36 @@ export class UnitRenderer {
     group.visible = false;
     group.renderOrder = 8;
 
-    const innerGeo = this._trackGeo(new THREE.RingGeometry(1.18, 1.46, 28));
-    innerGeo.rotateX(-Math.PI / 2);
-    const inner = new THREE.Mesh(innerGeo, this._materials.selectionInner);
+    if (!this._selectionInnerGeo) {
+      this._selectionInnerGeo = this._trackGeo(new THREE.RingGeometry(1.18, 1.46, 28));
+      this._selectionInnerGeo.rotateX(-Math.PI / 2);
+    }
+    if (!this._selectionOuterGeo) {
+      this._selectionOuterGeo = this._trackGeo(new THREE.RingGeometry(1.48, 1.82, 28));
+      this._selectionOuterGeo.rotateX(-Math.PI / 2);
+    }
+
+    const inner = new THREE.Mesh(this._selectionInnerGeo, this._materials.selectionInner);
     group.add(inner);
 
-    const outerGeo = this._trackGeo(new THREE.RingGeometry(1.48, 1.82, 28));
-    outerGeo.rotateX(-Math.PI / 2);
-    const outer = new THREE.Mesh(outerGeo, this._materials.selectionOuter);
+    const outer = new THREE.Mesh(this._selectionOuterGeo, this._materials.selectionOuter);
     group.add(outer);
 
     return group;
+  }
+
+  /**
+   * Liefert den Auswahlring am Pool-Index (erzeugt ihn bei Bedarf mit geteilter Geometrie).
+   * @param {number} index
+   * @returns {THREE.Group}
+   */
+  _getOrCreateSelectionRing(index) {
+    while (this._selectionRings.length <= index) {
+      const ring = this._createSelectionRing();
+      this._rootGroup.add(ring);
+      this._selectionRings.push(ring);
+    }
+    return this._selectionRings[index];
   }
 
   _createEnemyHoverRing() {
@@ -1186,16 +1210,79 @@ export class UnitRenderer {
   }
 
   /**
-   * Setzt die aktuell ausgewählte Einheiten-ID für den goldenen Auswahlring.
+   * Setzt eine einzelne ausgewählte Einheiten-ID (abwärtskompatibel).
    * @param {number | null} unitId
    */
   setSelectedUnitId(unitId) {
-    this._selectedUnitId = unitId;
+    this._selectedUnitIds.clear();
+    if (typeof unitId === 'number') {
+      this._selectedUnitIds.add(unitId);
+    }
+  }
+
+  /**
+   * Setzt mehrere ausgewählte Einheiten-IDs für die goldenen Auswahlringe.
+   * @param {number[]} unitIds
+   */
+  setSelectedUnitIds(unitIds) {
+    this._selectedUnitIds.clear();
+    if (!Array.isArray(unitIds)) return;
+    for (let i = 0; i < unitIds.length; i++) {
+      this._selectedUnitIds.add(unitIds[i]);
+    }
+  }
+
+  /**
+   * Setzt eine temporäre Vorschau-Auswahl während des Rechteck-Aufziehens (oder null zum Beenden).
+   * @param {number[] | null} unitIds
+   */
+  setPreviewSelectedUnitIds(unitIds) {
+    if (!unitIds) {
+      this._previewSelectedUnitIds = null;
+      return;
+    }
+    this._previewSelectedUnitIds = new Set(unitIds);
   }
 
   /** @returns {number | null} */
   getSelectedUnitId() {
-    return this._selectedUnitId;
+    for (const id of this._selectedUnitIds) {
+      return id;
+    }
+    return null;
+  }
+
+  /**
+   * Projiziert alle auswählbaren eigenen Einheiten (Legion & Flottille) auf Client-Koordinaten
+   * für die Rechteck-Auswahl (Marquee-Box).
+   * @returns {Array<{ unitId: number, x: number, y: number, inView: boolean }>}
+   */
+  getSelectableScreenPositions() {
+    const rect = this._canvas.getBoundingClientRect();
+    /** @type {Array<{ unitId: number, x: number, y: number, inView: boolean }>} */
+    const out = [];
+    if (rect.width <= 0 || rect.height <= 0) return out;
+
+    const units = this._unitsModule.getAllUnits();
+    const proj = this._scratchProj;
+
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i];
+      if (!unit.alive || unit.faction !== 'rome') continue;
+      if (unit.type !== 'legion' && unit.type !== 'fleet') continue;
+      const visual = this._unitVisuals.get(unit.id);
+      if (!visual || !visual.group.visible) continue;
+
+      proj.set(visual.worldX, visual.worldY + 0.85, visual.worldZ);
+      proj.project(this._camera);
+
+      const inView = proj.z >= -1 && proj.z <= 1;
+      const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      out.push({ unitId: unit.id, x: sx, y: sy, inView });
+    }
+
+    return out;
   }
 
   /**
@@ -1304,7 +1391,10 @@ export class UnitRenderer {
     const cellSize = grid.cellSize;
     const rotAlpha = 1 - Math.exp(-10 * Math.max(0, realDeltaTime));
 
-    let selectedVisual = null;
+    const activeSelectionSet = this._previewSelectedUnitIds || this._selectedUnitIds;
+    const pulse = 1 + Math.sin(this._animTime * 4.2) * 0.06;
+    const ringYaw = this._animTime * 0.5;
+    let selectionRingIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
 
     for (let i = 0; i < units.length; i++) {
@@ -1415,24 +1505,18 @@ export class UnitRenderer {
         this._updateMarchArrow(unit, visual, onWater ? waterOffset : 0);
       }
 
-      if (unit.id === this._selectedUnitId) {
-        selectedVisual = visual;
+      if (activeSelectionSet.has(unit.id)) {
+        const ring = this._getOrCreateSelectionRing(selectionRingIdx++);
+        ring.visible = true;
+        ring.position.set(visual.worldX, visual.worldY + 0.16, visual.worldZ);
+        ring.scale.set(pulse, 1, pulse);
+        ring.rotation.y = ringYaw;
       }
     }
 
-    // 5) Goldener Auswahlring unter der ausgewählten Einheit
-    if (selectedVisual) {
-      this._selectionRing.visible = true;
-      this._selectionRing.position.set(
-        selectedVisual.worldX,
-        selectedVisual.worldY + 0.16,
-        selectedVisual.worldZ
-      );
-      const pulse = 1 + Math.sin(this._animTime * 4.2) * 0.06;
-      this._selectionRing.scale.set(pulse, 1, pulse);
-      this._selectionRing.rotation.y = this._animTime * 0.5;
-    } else {
-      this._selectionRing.visible = false;
+    // 5) Alle nicht benötigten Auswahlringe im Pool ausblenden
+    for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
+      this._selectionRings[r].visible = false;
     }
 
     // 5b) Rotes Ziel-Highlight unter einem angepeilten sichtbaren Gegner (Hover-Feedback)

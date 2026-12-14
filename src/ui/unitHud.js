@@ -56,6 +56,9 @@ export class UnitHud {
 
     this._nameEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-name]'));
     this._badgeEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-badge]'));
+    this._singleStatsEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-single-stats]'));
+    this._groupWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group]'));
+    this._groupListEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-list]'));
     this._statusEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-status]'));
     this._hpEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hp]'));
     this._coordsEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-coords]'));
@@ -73,6 +76,29 @@ export class UnitHud {
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
+    this._lastGroupRenderKey = '';
+
+    if (this._groupListEl) {
+      this._groupListEl.addEventListener('click', (e) => {
+        const target = /** @type {HTMLElement | null} */ (e.target);
+        if (!target) return;
+        const removeBtn = target.closest('[data-uh-remove]');
+        if (removeBtn) {
+          const id = Number(removeBtn.getAttribute('data-uh-remove'));
+          if (Number.isFinite(id)) {
+            this._unitInput.deselectUnit(id);
+          }
+          return;
+        }
+        const chipBtn = target.closest('[data-uh-focus-unit]');
+        if (chipBtn) {
+          const id = Number(chipBtn.getAttribute('data-uh-focus-unit'));
+          if (Number.isFinite(id)) {
+            this._unitInput.selectUnit(id);
+          }
+        }
+      });
+    }
 
     if (this._bindBtn) {
       this._bindBtn.addEventListener('click', () => {
@@ -135,17 +161,27 @@ export class UnitHud {
    * Aktualisiert das Einheiten-HUD auf Basis von realDeltaTime (auch bei Pause!).
    */
   update() {
-    const selectedId = this._unitInput.selectedUnitId;
-    const unit = selectedId !== null ? this._unitsModule.getUnitById(selectedId) : null;
+    const selectedIds = this._unitInput.selectedUnitIds || [];
+    /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+    const selectedUnits = [];
+    for (let i = 0; i < selectedIds.length; i++) {
+      const u = this._unitsModule.getUnitById(selectedIds[i]);
+      if (u && u.alive) {
+        selectedUnits.push(u);
+      }
+    }
 
-    const visible = Boolean(unit);
+    const visible = selectedUnits.length > 0;
     this._root.classList.toggle('is-visible', visible);
     this._root.setAttribute('aria-hidden', String(!visible));
     document.body.classList.toggle('has-unit-hud', visible);
 
-    if (!unit) {
+    if (!visible) {
+      this._lastGroupRenderKey = '';
       this._zoneRowEl.hidden = true;
       this._patrolBtn.hidden = true;
+      if (this._singleStatsEl) this._singleStatsEl.hidden = false;
+      if (this._groupWrapEl) this._groupWrapEl.hidden = true;
       if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
       if (this._bindWrapEl) this._bindWrapEl.hidden = true;
       if (this._patrolHintEl) {
@@ -153,6 +189,18 @@ export class UnitHud {
       }
       return;
     }
+
+    // Gruppen-Ansicht (2+ Einheiten ausgewählt)
+    if (selectedUnits.length > 1) {
+      this._renderGroupView(selectedUnits);
+      return;
+    }
+
+    // Einzel-Ansicht (1 Einheit ausgewählt — bestehende Logik unverändert)
+    this._lastGroupRenderKey = '';
+    if (this._singleStatsEl) this._singleStatsEl.hidden = false;
+    if (this._groupWrapEl) this._groupWrapEl.hidden = true;
+    const unit = selectedUnits[0];
 
     this._nameEl.textContent = unit.name;
 
@@ -257,5 +305,89 @@ export class UnitHud {
     const hasOrder =
       unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting';
     this._cancelBtn.disabled = !hasOrder;
+  }
+
+  /**
+   * Rendert die kompakte Gruppen-Ansicht im Einheiten-HUD (2+ ausgewählte Einheiten).
+   * @param {import('../units/unitTypes.js').UnitEntity[]} selectedUnits
+   */
+  _renderGroupView(selectedUnits) {
+    if (this._singleStatsEl) this._singleStatsEl.hidden = true;
+    if (this._groupWrapEl) this._groupWrapEl.hidden = false;
+    this._zoneRowEl.hidden = true;
+    this._patrolBtn.hidden = true;
+    if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
+    if (this._bindWrapEl) this._bindWrapEl.hidden = true;
+    if (this._patrolHintEl) this._patrolHintEl.hidden = true;
+
+    let landCount = 0;
+    let seaCount = 0;
+    let anyHasOrder = false;
+    let renderKey = '';
+
+    for (let i = 0; i < selectedUnits.length; i++) {
+      const u = selectedUnits[i];
+      if (u.domain === 'sea') seaCount += 1;
+      else landCount += 1;
+      if (u.state === 'moving' || u.state === 'patrolling' || u.state === 'intercepting') {
+        anyHasOrder = true;
+      }
+      renderKey += `${u.id}:${u.hp}:${u.state}:${u.combatState}:${u.isEmbarked ? 1 : 0}|`;
+    }
+
+    this._nameEl.textContent = `${selectedUnits.length} Einheiten ausgewählt`;
+    const parts = [];
+    if (landCount > 0) parts.push(`${landCount} Land`);
+    if (seaCount > 0) parts.push(`${seaCount} See`);
+    this._badgeEl.textContent = parts.join(' · ') || 'Gruppe';
+    this._badgeEl.dataset.domain = landCount > 0 && seaCount === 0 ? 'land' : 'sea';
+    this._cancelBtn.disabled = !anyHasOrder;
+
+    if (!this._groupListEl || renderKey === this._lastGroupRenderKey) {
+      return;
+    }
+    this._lastGroupRenderKey = renderKey;
+
+    let html = '';
+    for (let i = 0; i < selectedUnits.length; i++) {
+      const u = selectedUnits[i];
+      const domainTag = u.domain === 'sea' ? 'See' : u.isEmbarked ? 'Fähre' : 'Land';
+      const domainAttr = u.domain === 'sea' || u.isEmbarked ? 'sea' : 'land';
+      const stateText =
+        u.combatState === 'fighting'
+          ? 'Kampf'
+          : u.state === 'moving'
+            ? 'Marsch'
+            : u.state === 'patrolling'
+              ? 'Patrouille'
+              : u.state === 'intercepting'
+                ? 'Abfang'
+                : 'Bereit';
+
+      html += `
+        <div class="uh-group-row" data-uh-group-unit="${u.id}">
+          <button
+            type="button"
+            class="uh-group-focus"
+            data-uh-focus-unit="${u.id}"
+            title="Nur ${u.name} auswählen"
+          >
+            <span class="uh-group-main">
+              <span class="uh-group-tag" data-domain="${domainAttr}">${domainTag}</span>
+              <span class="uh-group-name">${u.name}</span>
+            </span>
+            <span class="uh-group-meta">${u.hp}/${u.maxHp} · ${stateText}</span>
+          </button>
+          <button
+            type="button"
+            class="uh-group-remove"
+            data-uh-remove="${u.id}"
+            title="${u.name} aus Auswahl entfernen"
+            aria-label="${u.name} aus Auswahl entfernen"
+          >×</button>
+        </div>
+      `;
+    }
+    this._groupListEl.innerHTML = html;
   }
 }

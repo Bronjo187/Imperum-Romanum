@@ -13,6 +13,8 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
   MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 4.5,
   DAMPING: 10.5,
+  EDGE_SCROLL_MARGIN_PX: 28,
+  EDGE_SCROLL_SPEED_MULT: 1.05,
 });
 
 function clamp(v, min, max) {
@@ -20,15 +22,16 @@ function clamp(v, min, max) {
 }
 
 /**
- * Flüssige 3D-Strategie-Kamera (Schwenken, Zoomen, Drehen).
+ * Flüssige 3D-Strategie-Kamera im Hearts-of-Iron-IV-Stil (Edge-Scrolling, Schwenken, Zoomen, Drehen).
  *
  * Arbeitet ausschließlich über realDeltaTime mit framerate-unabhängiger
  * exponentieller Dämpfung — bleibt also auch während einer Pause zu 100% reaktiv.
  *
- * Steuerung:
- * - Linke Maustaste ziehen / WASD / Pfeiltasten: Schwenken (Pan)
+ * Steuerung (HOI4-inspiriert):
+ * - Mauszeiger am Bildschirmrand (Edge-Scroll) / Mittelklick ziehen / WASD / Pfeiltasten: Schwenken (Pan)
  * - Rechte Maustaste ziehen / Q & E: Drehen (Yaw & Pitch)
  * - Mausrad: Zoomen
+ * - Linke Maustaste bleibt vollständig frei für Einzel- & Rechteck-Auswahl (Marquee)
  */
 export class CameraController3D {
   /**
@@ -71,23 +74,55 @@ export class CameraController3D {
     this._lastPointerX = 0;
     this._lastPointerY = 0;
 
+    // HOI4 Edge-Scrolling Zustand (nur aktiv wenn Mauszeiger über dem Karten-Canvas am Rand steht)
+    this._edgeScrollEnabled = true;
+    this._pointerOverCanvas = false;
+    this._pointerClientX = 0;
+    this._pointerClientY = 0;
+
     this._bindEvents();
     this._applyCameraTransform();
     this._syncState();
   }
 
+  /**
+   * Aktiviert oder deaktiviert Bildschirmrand-Scrolling (HOI4-Stil).
+   * @param {boolean} enabled
+   */
+  setEdgeScrollEnabled(enabled) {
+    this._edgeScrollEnabled = Boolean(enabled);
+  }
+
+  get isEdgeScrollEnabled() {
+    return this._edgeScrollEnabled;
+  }
+
   _bindEvents() {
-    // Kontextmenü auf Canvas unterdrücken, damit Rechtsklick-Drehen sauber funktioniert
+    // Kontextmenü auf Canvas unterdrücken, damit Rechtsklick-Drehen & Rechtsklick-Befehle sauber funktionieren
     this._canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
 
+    // Globale Mausposition für HOI4-Randscrolling (pausiert automatisch über UI-Panels/Modals)
+    window.addEventListener('pointermove', (e) => {
+      this._pointerClientX = e.clientX;
+      this._pointerClientY = e.clientY;
+      this._pointerOverCanvas = e.target === this._canvas;
+    });
+
+    document.documentElement.addEventListener('mouseleave', () => {
+      this._pointerOverCanvas = false;
+    });
+
     this._canvas.addEventListener('pointerdown', (e) => {
-      // Rechtsklick, Mittelklick oder Shift+Linksklick -> Drehen (Orbit)
-      if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
-        this._dragMode = 'rotate';
-      } else if (e.button === 0) {
+      // Linksklick (button 0) gehört vollständig der Einzel- & Rechteck-Auswahl!
+      // Mittelklick (button 1) -> Kamera schwenken (HOI4-Standard)
+      // Rechtsklick (button 2) -> Kamera drehen (ab 5px Deadzone, kurzer Klick = Einheitenbefehl)
+      if (e.button === 1) {
+        e.preventDefault();
         this._dragMode = 'pan';
+      } else if (e.button === 2) {
+        this._dragMode = 'rotate';
       } else {
         return;
       }
@@ -156,6 +191,7 @@ export class CameraController3D {
     this._canvas.addEventListener('pointercancel', endDrag);
 
     this._canvas.addEventListener('pointerleave', () => {
+      this._pointerOverCanvas = false;
       if (this._dragMode === 'none' && this._onHoverLeave) {
         this._onHoverLeave();
       }
@@ -203,6 +239,7 @@ export class CameraController3D {
 
     window.addEventListener('blur', () => {
       this._keysPressed.clear();
+      this._pointerOverCanvas = false;
       endDrag();
     });
   }
@@ -250,13 +287,70 @@ export class CameraController3D {
   }
 
   /**
+   * Berechnet den sanften HOI4-Randscroll-Vektor (forward/right im Bereich -1..1),
+   * wenn der Mauszeiger am Rand des sichtbaren Karten-Canvas liegt.
+   * @returns {{ forward: number, right: number }}
+   */
+  _computeEdgeScrollVector() {
+    if (
+      !this._edgeScrollEnabled ||
+      !this._pointerOverCanvas ||
+      this._dragMode !== 'none' ||
+      this._canvas.classList.contains('is-box-selecting')
+    ) {
+      return { forward: 0, right: 0 };
+    }
+    // Kein Edge-Scroll solange ein Modal (Curia / Werft / Dilemma) geöffnet ist
+    if (document.querySelector('#modal-stack-host .modal-layer')) {
+      return { forward: 0, right: 0 };
+    }
+
+    const rect = this._canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { forward: 0, right: 0 };
+    }
+
+    const margin = CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX;
+    const relX = this._pointerClientX - rect.left;
+    const relY = this._pointerClientY - rect.top;
+
+    if (relX < 0 || relX > rect.width || relY < 0 || relY > rect.height) {
+      return { forward: 0, right: 0 };
+    }
+
+    let right = 0;
+    let forward = 0;
+
+    if (relX < margin) {
+      const t = (margin - relX) / margin;
+      right -= t * t;
+    } else if (relX > rect.width - margin) {
+      const t = (relX - (rect.width - margin)) / margin;
+      right += t * t;
+    }
+
+    if (relY < margin) {
+      const t = (margin - relY) / margin;
+      forward += t * t;
+    } else if (relY > rect.height - margin) {
+      const t = (relY - (rect.height - margin)) / margin;
+      forward -= t * t;
+    }
+
+    return {
+      forward: forward * CAMERA_LIMITS.EDGE_SCROLL_SPEED_MULT,
+      right: right * CAMERA_LIMITS.EDGE_SCROLL_SPEED_MULT,
+    };
+  }
+
+  /**
    * Echtzeit-Update der 3D-Kamera (läuft JEDEN Frame über realDeltaTime, auch bei Pause!).
    * @param {number} realDeltaTime
    */
   update(realDeltaTime) {
     if (realDeltaTime <= 0) return;
 
-    // 1) Tastatur-Schwenken (WASD / Pfeile) relativ zum aktuellen Yaw
+    // 1) Tastatur-Schwenken (WASD / Pfeile) + HOI4 Bildschirmrand-Schwenken (Edge-Scroll)
     let forward = 0;
     let right = 0;
     if (this._keysPressed.has('KeyW') || this._keysPressed.has('ArrowUp')) forward += 1;
@@ -264,10 +358,17 @@ export class CameraController3D {
     if (this._keysPressed.has('KeyD') || this._keysPressed.has('ArrowRight')) right += 1;
     if (this._keysPressed.has('KeyA') || this._keysPressed.has('ArrowLeft')) right -= 1;
 
+    if (forward === 0 && right === 0) {
+      const edge = this._computeEdgeScrollVector();
+      forward = edge.forward;
+      right = edge.right;
+    }
+
     if (forward !== 0 || right !== 0) {
       const len = Math.hypot(forward, right);
-      const nf = forward / len;
-      const nr = right / len;
+      const scale = len > 1 ? 1 / len : 1;
+      const nf = forward * scale;
+      const nr = right * scale;
       const speed = (24 + this._target.distance * 0.52) * realDeltaTime;
 
       const sinY = Math.sin(this._current.yaw);

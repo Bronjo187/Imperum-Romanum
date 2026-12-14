@@ -126,6 +126,8 @@ export class GameState {
       initialized: true,
       entities: [],
       selectedUnitId: null,
+      /** @type {number[]} */
+      selectedUnitIds: [],
       accumulatedSimTime: 0,
       lastSimDelta: 0,
       baseTicksProcessed: 0,

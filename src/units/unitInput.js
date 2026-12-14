@@ -1,6 +1,13 @@
 // @ts-check
 
 import { computePatrolTileBudget, computePatrolZone } from './patrolZone.js';
+import {
+  dispatchGroupAttackOrder,
+  dispatchGroupCancelOrder,
+  dispatchGroupMoveOrder,
+  normalizeSelectionBox,
+  selectUnitsInScreenBox,
+} from './unitSelection.js';
 
 const CLICK_THRESHOLD_PX = 5;
 
@@ -8,11 +15,13 @@ const CLICK_THRESHOLD_PX = 5;
  * Einheiten-Maus- & Tastatur-Steuerung (läuft über realDeltaTime — funktioniert
  * im Pause-Modus genauso direkt wie bei laufender Zeit).
  *
- * Strikte Architektur-Regel:
- * - Manipuliert niemals unit.path oder unit.patrolZone direkt, sondern schickt jede
- *   Spieler-Aktion ausschließlich über commandDispatcher.dispatch(cmd).
- * - Unterscheidet strikt zwischen Drag (>= 5 px = Kamera) und Klick (< 5 px = Auswahl/Befehl).
- * - Interaktiver Patrouillen-Platzierungsmodus (Taste P) mit tile-gecachter Live-Vorschau.
+ * HOI4-inspirierte Bedienung:
+ * - Linksklick (< 5 px): Einzelauswahl (mit Shift: Einheit hinzufügen/entfernen).
+ * - Linksklick ziehen (>= 5 px): Auswahl-Rechteck (Marquee-Box wie Windows-Desktop) —
+ *   wählt alle eigenen Einheiten im Rechteck gemeinsam aus (mit Shift: additiv).
+ * - Rechtsklick (< 5 px): Bewegt alle ausgewählten Einheiten gemeinsam zum Ziel
+ *   bzw. greift sichtbaren Gegner an (Rechtsklick ziehen >= 5 px = Kamera drehen).
+ * - Alle Spieler-Aktionen laufen strikt über commandDispatcher.dispatch(cmd).
  */
 export class UnitInput {
   /**
@@ -53,33 +62,43 @@ export class UnitInput {
     this._gameState = gameState;
     this._eventBus = eventBus;
 
-    /** @type {number | null} */
-    this._selectedUnitId = null;
+    /** Stabil sortierte Liste aktuell ausgewählter eigener Einheiten-IDs */
+    /** @type {number[]} */
+    this._selectedUnitIds = [];
 
-    /** Interaktiver Patrouillen-Platzierungsmodus */
+    /** Interaktiver Patrouillen-Platzierungsmodus (nur bei genau 1 eigener Flottille) */
     this._patrolPlacementMode = false;
     this._lastPreviewCol = -9999;
     this._lastPreviewRow = -9999;
 
+    // Pointer- & Rechteck-Auswahl-Zustand
     this._pointerActive = false;
     this._downButton = -1;
     this._downShift = false;
     this._downX = 0;
     this._downY = 0;
+    this._currX = 0;
+    this._currY = 0;
     this._maxDragDist = 0;
+    this._isBoxSelecting = false;
+
+    /** @type {HTMLElement | null} */
+    this._selectionBoxEl = document.getElementById('selection-box-overlay');
 
     this._boundPointerDown = this._onPointerDown.bind(this);
     this._boundPointerMove = this._onPointerMove.bind(this);
     this._boundPointerUp = this._onPointerUp.bind(this);
     this._boundPointerLeave = this._onPointerLeave.bind(this);
+    this._boundWindowBlur = this._cancelBoxSelection.bind(this);
     this._boundKeyDown = this._onKeyDown.bind(this);
 
     this._attached = false;
 
-    // Falls eine ausgewählte Einheit versenkt/besiegt wird: aktiven Patrouillen-Platzierungsmodus sofort beenden
+    // Falls eine ausgewählte Einheit versenkt/besiegt wird: sauber aus Auswahl entfernen
     this._eventBus.on('units:removed', ({ unitId }) => {
-      if (this._selectedUnitId === unitId && this._patrolPlacementMode) {
-        this.setPatrolPlacementMode(false);
+      if (this._selectedUnitIds.includes(unitId)) {
+        const remaining = this._selectedUnitIds.filter((id) => id !== unitId);
+        this.selectUnits(remaining);
       }
     });
   }
@@ -87,8 +106,10 @@ export class UnitInput {
   attach() {
     if (this._attached) return;
     this._canvas.addEventListener('pointerdown', this._boundPointerDown);
-    this._canvas.addEventListener('pointermove', this._boundPointerMove);
-    this._canvas.addEventListener('pointerup', this._boundPointerUp);
+    window.addEventListener('pointermove', this._boundPointerMove);
+    window.addEventListener('pointerup', this._boundPointerUp);
+    window.addEventListener('pointercancel', this._boundWindowBlur);
+    window.addEventListener('blur', this._boundWindowBlur);
     this._canvas.addEventListener('pointerleave', this._boundPointerLeave);
     window.addEventListener('keydown', this._boundKeyDown);
     this._attached = true;
@@ -97,16 +118,24 @@ export class UnitInput {
   detach() {
     if (!this._attached) return;
     this._canvas.removeEventListener('pointerdown', this._boundPointerDown);
-    this._canvas.removeEventListener('pointermove', this._boundPointerMove);
-    this._canvas.removeEventListener('pointerup', this._boundPointerUp);
+    window.removeEventListener('pointermove', this._boundPointerMove);
+    window.removeEventListener('pointerup', this._boundPointerUp);
+    window.removeEventListener('pointercancel', this._boundWindowBlur);
+    window.removeEventListener('blur', this._boundWindowBlur);
     this._canvas.removeEventListener('pointerleave', this._boundPointerLeave);
     window.removeEventListener('keydown', this._boundKeyDown);
+    this._cancelBoxSelection();
     this._attached = false;
   }
 
-  /** @returns {number | null} */
+  /** @returns {number | null} Primäre ausgewählte Einheiten-ID (abwärtskompatibel) */
   get selectedUnitId() {
-    return this._selectedUnitId;
+    return this._selectedUnitIds.length > 0 ? this._selectedUnitIds[0] : null;
+  }
+
+  /** @returns {number[]} Alle aktuell ausgewählten Einheiten-IDs (sortiert) */
+  get selectedUnitIds() {
+    return this._selectedUnitIds;
   }
 
   /** @returns {boolean} */
@@ -114,23 +143,101 @@ export class UnitInput {
     return this._patrolPlacementMode;
   }
 
+  /** @returns {boolean} */
+  get isBoxSelecting() {
+    return this._isBoxSelecting;
+  }
+
   /**
-   * Setzt die aktive Einheiten-Auswahl und synchronisiert Renderer & State.
+   * Setzt eine einzelne aktive Einheit (oder null zum Abwählen).
    * @param {number | null} unitId
    */
   selectUnit(unitId) {
-    if (this._selectedUnitId === unitId) return;
+    if (unitId === null || unitId === undefined) {
+      this.selectUnits([]);
+    } else {
+      this.selectUnits([unitId]);
+    }
+  }
+
+  /**
+   * Setzt eine Liste ausgewählter eigener Einheiten und synchronisiert Renderer & State.
+   * @param {number[]} unitIds
+   */
+  selectUnits(unitIds) {
+    /** @type {Set<number>} */
+    const valid = new Set();
+    if (Array.isArray(unitIds)) {
+      for (let i = 0; i < unitIds.length; i++) {
+        const id = unitIds[i];
+        const unit = this._unitsModule.getUnitById(id);
+        if (this._isSelectableOwnUnit(unit)) {
+          valid.add(id);
+        }
+      }
+    }
+
+    const nextIds = Array.from(valid).sort((a, b) => a - b);
+    const same =
+      nextIds.length === this._selectedUnitIds.length &&
+      nextIds.every((id, idx) => id === this._selectedUnitIds[idx]);
+    if (same) return;
 
     if (this._patrolPlacementMode) {
       this.setPatrolPlacementMode(false);
     }
 
-    this._selectedUnitId = unitId;
-    this._unitRenderer.setSelectedUnitId(unitId);
+    this._selectedUnitIds = nextIds;
+    const primaryId = nextIds.length > 0 ? nextIds[0] : null;
+
+    this._unitRenderer.setSelectedUnitIds(nextIds);
     this._unitRenderer.setHoveredEnemyId(null);
     this._canvas.classList.remove('is-attack-hover');
-    this._gameState.units.selectedUnitId = unitId;
-    this._eventBus.emit('units:selectionChanged', { unitId });
+
+    this._gameState.units.selectedUnitId = primaryId;
+    this._gameState.units.selectedUnitIds = nextIds;
+
+    this._eventBus.emit('units:selectionChanged', {
+      unitId: primaryId,
+      unitIds: nextIds,
+    });
+  }
+
+  /**
+   * Fügt eine eigene Einheit per Shift+Klick zur Auswahl hinzu oder entfernt sie.
+   * @param {number} unitId
+   */
+  toggleUnitInSelection(unitId) {
+    const unit = this._unitsModule.getUnitById(unitId);
+    if (!this._isSelectableOwnUnit(unit)) return;
+
+    if (this._selectedUnitIds.includes(unitId)) {
+      this.selectUnits(this._selectedUnitIds.filter((id) => id !== unitId));
+    } else {
+      this.selectUnits([...this._selectedUnitIds, unitId]);
+    }
+  }
+
+  /**
+   * Entfernt eine einzelne Einheit aus der Mehrfachauswahl (z. B. über Chip im Gruppen-HUD).
+   * @param {number} unitId
+   */
+  deselectUnit(unitId) {
+    if (!this._selectedUnitIds.includes(unitId)) return;
+    this.selectUnits(this._selectedUnitIds.filter((id) => id !== unitId));
+  }
+
+  /**
+   * @param {import('./unitTypes.js').UnitEntity | null | undefined} unit
+   * @returns {boolean}
+   */
+  _isSelectableOwnUnit(unit) {
+    return Boolean(
+      unit &&
+        unit.alive &&
+        unit.faction === 'rome' &&
+        (unit.type === 'legion' || unit.type === 'fleet')
+    );
   }
 
   /**
@@ -143,13 +250,14 @@ export class UnitInput {
   }
 
   /**
-   * Aktiviert oder beendet den interaktiven Patrouillen-Platzierungsmodus (nur für eigene Flottillen).
+   * Aktiviert oder beendet den interaktiven Patrouillen-Platzierungsmodus (nur bei genau 1 eigener Flottille).
    * @param {boolean} active
    */
   setPatrolPlacementMode(active) {
     const next = Boolean(active);
     if (next) {
-      const unit = this._selectedUnitId !== null ? this._unitsModule.getUnitById(this._selectedUnitId) : null;
+      if (this._selectedUnitIds.length !== 1) return false;
+      const unit = this._unitsModule.getUnitById(this._selectedUnitIds[0]);
       if (!this._isOwnFleet(unit)) {
         return false;
       }
@@ -167,7 +275,7 @@ export class UnitInput {
 
     this._eventBus.emit('units:patrolModeChanged', {
       active: next,
-      unitId: next ? this._selectedUnitId : null,
+      unitId: next ? this.selectedUnitId : null,
     });
     return next;
   }
@@ -193,28 +301,40 @@ export class UnitInput {
   }
 
   /**
-   * Zentriert die 3D-Kamera sanft auf die aktuell ausgewählte Einheit (Taste C / HUD-Button).
+   * Zentriert die 3D-Kamera sanft auf die ausgewählte Einheit bzw. den Mittelpunkt der Gruppe (Taste C / HUD).
    */
   centerOnSelectedUnit() {
-    if (this._selectedUnitId === null) return false;
-    const unit = this._unitsModule.getUnitById(this._selectedUnitId);
-    if (!unit) return false;
-    const world = this._mapGrid.gridToWorld(unit.currPos.x, unit.currPos.y);
-    this._mapModule.focusWorldPoint(world.x, world.z, 54);
+    if (this._selectedUnitIds.length === 0) return false;
+
+    let sumX = 0;
+    let sumZ = 0;
+    let count = 0;
+    for (let i = 0; i < this._selectedUnitIds.length; i++) {
+      const unit = this._unitsModule.getUnitById(this._selectedUnitIds[i]);
+      if (!unit || !unit.alive) continue;
+      const world = this._mapGrid.gridToWorld(unit.currPos.x, unit.currPos.y);
+      sumX += world.x;
+      sumZ += world.z;
+      count += 1;
+    }
+    if (count === 0) return false;
+
+    const targetDist = count > 1 ? 66 : 54;
+    this._mapModule.focusWorldPoint(sumX / count, sumZ / count, targetDist);
     return true;
   }
 
   /**
-   * Bricht den laufenden Befehl der ausgewählten Einheit per CommandDispatcher ab (Taste X / HUD-Button).
+   * Bricht laufende Befehle aller ausgewählten Einheiten per CommandDispatcher ab (Taste X / HUD).
    */
   cancelSelectedOrder() {
-    if (this._selectedUnitId === null) return false;
-    const res = this._dispatcher.dispatch({
-      type: 'CANCEL_ORDER',
+    if (this._selectedUnitIds.length === 0) return false;
+    const stopped = dispatchGroupCancelOrder({
+      unitIds: this._selectedUnitIds,
+      dispatcher: this._dispatcher,
       faction: 'rome',
-      unitId: this._selectedUnitId,
     });
-    return Boolean(res.ok);
+    return stopped > 0;
   }
 
   /**
@@ -229,7 +349,10 @@ export class UnitInput {
     this._lastPreviewCol = col;
     this._lastPreviewRow = row;
 
-    const unit = this._selectedUnitId !== null ? this._unitsModule.getUnitById(this._selectedUnitId) : null;
+    const unit =
+      this._selectedUnitIds.length === 1
+        ? this._unitsModule.getUnitById(this._selectedUnitIds[0])
+        : null;
     if (!this._isOwnFleet(unit)) {
       this._patrolRenderer.clearPreview();
       return;
@@ -244,6 +367,49 @@ export class UnitInput {
     }
   }
 
+  /**
+   * Aktualisiert das visuelle Rechteck-Overlay und die 3D-Ring-Vorschau beim Aufziehen.
+   */
+  _updateSelectionBoxVisual() {
+    const rect = this._canvas.getBoundingClientRect();
+    const clampedX1 = Math.max(rect.left, Math.min(rect.right, this._downX));
+    const clampedY1 = Math.max(rect.top, Math.min(rect.bottom, this._downY));
+    const clampedX2 = Math.max(rect.left, Math.min(rect.right, this._currX));
+    const clampedY2 = Math.max(rect.top, Math.min(rect.bottom, this._currY));
+    const box = normalizeSelectionBox(clampedX1, clampedY1, clampedX2, clampedY2);
+
+    if (this._selectionBoxEl) {
+      this._selectionBoxEl.hidden = false;
+      this._selectionBoxEl.style.left = `${box.left}px`;
+      this._selectionBoxEl.style.top = `${box.top}px`;
+      this._selectionBoxEl.style.width = `${Math.max(1, box.width)}px`;
+      this._selectionBoxEl.style.height = `${Math.max(1, box.height)}px`;
+    }
+
+    const projected = this._unitRenderer.getSelectableScreenPositions();
+    const previewIds = selectUnitsInScreenBox(projected, box, {
+      additive: this._downShift,
+      currentIds: this._selectedUnitIds,
+    });
+    this._unitRenderer.setPreviewSelectedUnitIds(previewIds);
+  }
+
+  /**
+   * Beendet oder bricht ein aktives Auswahl-Rechteck sauber ab.
+   */
+  _cancelBoxSelection() {
+    this._pointerActive = false;
+    this._downButton = -1;
+    if (this._isBoxSelecting) {
+      this._isBoxSelecting = false;
+      this._canvas.classList.remove('is-box-selecting');
+      if (this._selectionBoxEl) {
+        this._selectionBoxEl.hidden = true;
+      }
+      this._unitRenderer.setPreviewSelectedUnitIds(null);
+    }
+  }
+
   /** @param {PointerEvent} e */
   _onPointerDown(e) {
     if (e.button !== 0 && e.button !== 2) return;
@@ -252,16 +418,37 @@ export class UnitInput {
     this._downShift = e.shiftKey;
     this._downX = e.clientX;
     this._downY = e.clientY;
+    this._currX = e.clientX;
+    this._currY = e.clientY;
     this._maxDragDist = 0;
+    this._isBoxSelecting = false;
   }
 
   /** @param {PointerEvent} e */
   _onPointerMove(e) {
     if (this._pointerActive) {
+      this._currX = e.clientX;
+      this._currY = e.clientY;
       const d = Math.hypot(e.clientX - this._downX, e.clientY - this._downY);
       if (d > this._maxDragDist) {
         this._maxDragDist = d;
       }
+
+      // Linksklick-Drag >= 5 px -> Rechteck-Auswahl (Marquee-Box wie Windows-Desktop / HOI4)
+      if (this._downButton === 0 && !this._patrolPlacementMode && this._maxDragDist >= CLICK_THRESHOLD_PX) {
+        if (!this._isBoxSelecting) {
+          this._isBoxSelecting = true;
+          this._canvas.classList.add('is-box-selecting');
+          this._unitRenderer.setHoveredEnemyId(null);
+          this._canvas.classList.remove('is-attack-hover');
+        }
+        this._updateSelectionBoxVisual();
+      }
+      return;
+    }
+
+    // Hover-Aktionen nur, wenn Zeiger direkt über dem Karten-Canvas steht
+    if (e.target !== this._canvas) {
       return;
     }
 
@@ -280,16 +467,14 @@ export class UnitInput {
       return;
     }
 
-    // Optionales Hover-Feedback: rotes Ziel-Highlight beim Überfahren eines sichtbaren Gegners
-    if (this._selectedUnitId !== null) {
-      const selected = this._unitsModule.getUnitById(this._selectedUnitId);
-      if (selected && selected.alive && selected.faction === 'rome') {
-        const enemyId = this._findVisibleEnemyAtScreen(e.clientX, e.clientY, selected.domain);
-        this._unitRenderer.setHoveredEnemyId(enemyId);
-        this._canvas.classList.toggle('is-attack-hover', enemyId !== null);
-        return;
-      }
+    // Hover-Feedback: rotes Ziel-Highlight beim Überfahren eines sichtbaren Gegners passender Domain
+    if (this._selectedUnitIds.length > 0) {
+      const enemyId = this._findVisibleEnemyForSelectionAtScreen(e.clientX, e.clientY);
+      this._unitRenderer.setHoveredEnemyId(enemyId);
+      this._canvas.classList.toggle('is-attack-hover', enemyId !== null);
+      return;
     }
+
     this._unitRenderer.setHoveredEnemyId(null);
     this._canvas.classList.remove('is-attack-hover');
   }
@@ -311,16 +496,46 @@ export class UnitInput {
     const travel = Math.max(this._maxDragDist, finalDist);
     const button = this._downButton;
     const hadShift = this._downShift;
+    const wasBoxSelecting = this._isBoxSelecting;
+    const downX = this._downX;
+    const downY = this._downY;
+
     this._pointerActive = false;
     this._downButton = -1;
 
-    // Strikte Unterscheidung: >= 5 px war ein Kamera-Drag -> KEIN Einheiten-Klick!
+    // 1) Rechteck-Auswahl abschließen
+    if (button === 0 && wasBoxSelecting) {
+      this._isBoxSelecting = false;
+      this._canvas.classList.remove('is-box-selecting');
+      if (this._selectionBoxEl) {
+        this._selectionBoxEl.hidden = true;
+      }
+      this._unitRenderer.setPreviewSelectedUnitIds(null);
+
+      const rect = this._canvas.getBoundingClientRect();
+      const box = normalizeSelectionBox(
+        Math.max(rect.left, Math.min(rect.right, downX)),
+        Math.max(rect.top, Math.min(rect.bottom, downY)),
+        Math.max(rect.left, Math.min(rect.right, e.clientX)),
+        Math.max(rect.top, Math.min(rect.bottom, e.clientY))
+      );
+
+      const projected = this._unitRenderer.getSelectableScreenPositions();
+      const selectedIds = selectUnitsInScreenBox(projected, box, {
+        additive: hadShift,
+        currentIds: this._selectedUnitIds,
+      });
+      this.selectUnits(selectedIds);
+      return;
+    }
+
+    // 2) Rechtsklick-Drag >= 5 px war Kamera-Rotation -> KEIN Einheiten-Befehl!
     if (travel >= CLICK_THRESHOLD_PX) {
       return;
     }
 
     if (this._patrolPlacementMode) {
-      if (button === 0 && !hadShift) {
+      if (button === 0) {
         this._handlePatrolConfirmClick(e.clientX, e.clientY);
       } else if (button === 2) {
         this.setPatrolPlacementMode(false);
@@ -328,8 +543,8 @@ export class UnitInput {
       return;
     }
 
-    if (button === 0 && !hadShift) {
-      this._handleLeftClick(e.clientX, e.clientY);
+    if (button === 0) {
+      this._handleLeftClick(e.clientX, e.clientY, hadShift);
     } else if (button === 2) {
       this._handleRightClick(e.clientX, e.clientY);
     }
@@ -337,19 +552,18 @@ export class UnitInput {
 
   /**
    * Bestätigt die Patrouillenzone im Platzierungs-Modus über CommandDispatcher.
-   * Klickt der Spieler stattdessen per Linksklick auf eine andere eigene Einheit (z. B. Legion),
-   * wird der Platzierungsmodus sofort sauber beendet und die neue Einheit ausgewählt.
    * @param {number} clientX
    * @param {number} clientY
    */
   _handlePatrolConfirmClick(clientX, clientY) {
-    if (this._selectedUnitId === null) {
+    const primaryId = this.selectedUnitId;
+    if (primaryId === null) {
       this.setPatrolPlacementMode(false);
       return;
     }
 
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
-    if (pickedUnitId !== null && pickedUnitId !== this._selectedUnitId) {
+    if (pickedUnitId !== null && pickedUnitId !== primaryId) {
       this.selectUnit(pickedUnitId);
       return;
     }
@@ -363,7 +577,7 @@ export class UnitInput {
     const res = this._dispatcher.dispatch({
       type: 'SET_PATROL_ZONE',
       faction: 'rome',
-      unitId: this._selectedUnitId,
+      unitId: primaryId,
       centerCol: cell.gx,
       centerRow: cell.gz,
     });
@@ -400,7 +614,7 @@ export class UnitInput {
     let closestDist = 1.15;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u.alive || u.faction !== 'rome' || (u.type !== 'legion' && u.type !== 'fleet')) continue;
+      if (!this._isSelectableOwnUnit(u)) continue;
       const d = Math.hypot(u.currPos.x - cell.gx, u.currPos.y - cell.gz);
       if (d < closestDist) {
         closestDist = d;
@@ -411,18 +625,52 @@ export class UnitInput {
   }
 
   /**
-   * Linksklick (< 5 px): Einheit per 3D-Hitbox oder Tile auswählen, sonst Auswahl aufheben.
+   * Linksklick (< 5 px): Einzelauswahl (oder Shift+Klick für Mehrfachauswahl).
    * @param {number} clientX
    * @param {number} clientY
+   * @param {boolean} additive
    */
-  _handleLeftClick(clientX, clientY) {
+  _handleLeftClick(clientX, clientY, additive) {
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
     if (pickedUnitId !== null) {
-      this.selectUnit(pickedUnitId);
+      if (additive) {
+        this.toggleUnitInSelection(pickedUnitId);
+      } else {
+        this.selectUnit(pickedUnitId);
+      }
       return;
     }
 
-    this.selectUnit(null);
+    if (!additive) {
+      this.selectUnits([]);
+    }
+  }
+
+  /**
+   * Prüft, ob unter dem Mauszeiger ein sichtbarer Gegner liegt, der mindestens
+   * eine der ausgewählten Einheiten (passende Domain) angreifen kann.
+   * @param {number} clientX
+   * @param {number} clientY
+   * @returns {number | null}
+   */
+  _findVisibleEnemyForSelectionAtScreen(clientX, clientY) {
+    let hasLand = false;
+    let hasSea = false;
+    for (let i = 0; i < this._selectedUnitIds.length; i++) {
+      const u = this._unitsModule.getUnitById(this._selectedUnitIds[i]);
+      if (!u || !u.alive) continue;
+      if (u.domain === 'land') hasLand = true;
+      if (u.domain === 'sea') hasSea = true;
+    }
+    if (hasLand) {
+      const landEnemy = this._findVisibleEnemyAtScreen(clientX, clientY, 'land');
+      if (landEnemy !== null) return landEnemy;
+    }
+    if (hasSea) {
+      const seaEnemy = this._findVisibleEnemyAtScreen(clientX, clientY, 'sea');
+      if (seaEnemy !== null) return seaEnemy;
+    }
+    return null;
   }
 
   /**
@@ -467,62 +715,90 @@ export class UnitInput {
 
   /**
    * Rechtsklick (< 5 px):
-   * 1. Trifft sichtbaren Gegner mit passender Domain -> ATTACK_UNIT via dispatchCommand()
-   * 2. Sonst -> MOVE_UNIT zum angeklickten Terrain-Tile
+   * 1. Trifft sichtbaren Gegner -> Gruppen-ATTACK_UNIT über CommandDispatcher
+   * 2. Sonst -> Gruppen-MOVE_UNIT für alle ausgewählten Einheiten über CommandDispatcher
    * @param {number} clientX
    * @param {number} clientY
    */
   _handleRightClick(clientX, clientY) {
-    if (this._selectedUnitId === null) return;
-    const selected = this._unitsModule.getUnitById(this._selectedUnitId);
-    if (!selected || !selected.alive) return;
+    if (this._selectedUnitIds.length === 0) return;
 
-    // 1) Sichtbaren Gegner mit passender Domain prüfen
-    const targetEnemyId = this._findVisibleEnemyAtScreen(clientX, clientY, selected.domain);
+    // 1) Sichtbaren Gegner prüfen
+    const targetEnemyId = this._findVisibleEnemyForSelectionAtScreen(clientX, clientY);
     if (targetEnemyId !== null) {
-      const attackRes = this._dispatcher.dispatch({
-        type: 'ATTACK_UNIT',
-        faction: 'rome',
-        unitId: selected.id,
+      const attackSummary = dispatchGroupAttackOrder({
+        unitIds: this._selectedUnitIds,
+        unitsModule: this._unitsModule,
+        dispatcher: this._dispatcher,
         targetUnitId: targetEnemyId,
+        faction: 'rome',
       });
 
-      if (!attackRes.ok) {
+      if (!attackSummary.ok) {
         const enemy = this._unitsModule.getUnitById(targetEnemyId);
         if (enemy) {
           this._unitRenderer.flashRejectedTile(enemy.currentTile.col, enemy.currentTile.row);
         }
-        const message = attackRes.needsTransport
-          ? `Keine freie Fähre verfügbar (${attackRes.availableTransports ?? 0}/${attackRes.totalTransports ?? 0}) — baue Transportschiffe in der Werft`
-          : 'Ziel nicht erreichbar (kein direkter Weg)';
+        const message =
+          attackSummary.needsTransportCount > 0
+            ? `Keine freie Fähre verfügbar (${attackSummary.availableTransports}/${attackSummary.totalTransports}) — baue Transportschiffe in der Werft`
+            : 'Ziel nicht erreichbar (kein direkter Weg)';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message });
+      } else if (attackSummary.total > 1) {
         this._eventBus.emit('ui:feedback', {
-          tone: 'error',
-          message,
+          tone: 'info',
+          message:
+            attackSummary.attackingIds.length === attackSummary.total
+              ? `${attackSummary.attackingIds.length} Einheiten greifen an`
+              : `${attackSummary.attackingIds.length}/${attackSummary.total} Einheiten greifen an`,
         });
       }
       return;
     }
 
-    // 2) Regulärer Marschbefehl zum angeklickten Terrain-Tile
+    // 2) Regulärer Marsch-/Segelbefehl für alle ausgewählten Einheiten zum angeklickten Terrain-Tile
     const cell = this._mapRenderer3D.pickCellAtScreen(clientX, clientY);
     if (!cell) return;
 
-    const res = this._dispatcher.dispatch({
-      type: 'MOVE_UNIT',
-      faction: 'rome',
-      unitId: this._selectedUnitId,
+    const moveSummary = dispatchGroupMoveOrder({
+      unitIds: this._selectedUnitIds,
+      unitsModule: this._unitsModule,
+      dispatcher: this._dispatcher,
       targetCol: cell.gx,
       targetRow: cell.gz,
+      faction: 'rome',
     });
 
-    if (!res.ok) {
+    if (!moveSummary.ok) {
       this._unitRenderer.flashRejectedTile(cell.gx, cell.gz);
-      const message = res.needsTransport
-        ? `Keine freie Fähre verfügbar (${res.availableTransports ?? 0}/${res.totalTransports ?? 0}) — baue Transportschiffe in der Werft`
-        : res.reason === 'unreachable'
-          ? 'Ziel nicht erreichbar (kein Land-/Seeweg)'
-          : 'Unpassierbares Terrain';
+      const firstReason = moveSummary.failed[0]?.reason;
+      const message =
+        moveSummary.needsTransportCount > 0
+          ? `Keine freie Fähre verfügbar (${moveSummary.availableTransports}/${moveSummary.totalTransports}) — baue Transportschiffe in der Werft`
+          : firstReason === 'unreachable'
+            ? 'Ziel nicht erreichbar (kein Land-/Seeweg)'
+            : 'Unpassierbares Terrain';
       this._eventBus.emit('ui:feedback', { tone: 'error', message });
+      return;
+    }
+
+    if (moveSummary.total > 1) {
+      if (moveSummary.movedIds.length === moveSummary.total) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${moveSummary.movedIds.length} Einheiten in Bewegung gesetzt`,
+        });
+      } else if (moveSummary.needsTransportCount > 0) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${moveSummary.movedIds.length}/${moveSummary.total} Einheiten bewegt (${moveSummary.needsTransportCount} ohne freie Fähre)`,
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${moveSummary.movedIds.length}/${moveSummary.total} Einheiten bewegt (andere Domain übersprungen)`,
+        });
+      }
     }
   }
 
@@ -532,21 +808,26 @@ export class UnitInput {
     if (this._isEditableTarget(e.target)) return;
 
     if (e.code === 'Escape') {
+      if (this._isBoxSelecting) {
+        e.preventDefault();
+        this._cancelBoxSelection();
+        return;
+      }
       if (this._patrolPlacementMode) {
         e.preventDefault();
         this.setPatrolPlacementMode(false);
         return;
       }
-      if (this._selectedUnitId !== null) {
+      if (this._selectedUnitIds.length > 0) {
         e.preventDefault();
-        this.selectUnit(null);
+        this.selectUnits([]);
       }
       return;
     }
 
     if (e.code === 'KeyP' && !e.repeat) {
-      if (this._selectedUnitId !== null) {
-        const unit = this._unitsModule.getUnitById(this._selectedUnitId);
+      if (this._selectedUnitIds.length === 1) {
+        const unit = this._unitsModule.getUnitById(this._selectedUnitIds[0]);
         if (this._isOwnFleet(unit)) {
           e.preventDefault();
           this.togglePatrolPlacementMode();
@@ -556,7 +837,7 @@ export class UnitInput {
     }
 
     if (e.code === 'KeyC' && !e.repeat) {
-      if (this._selectedUnitId !== null) {
+      if (this._selectedUnitIds.length > 0) {
         e.preventDefault();
         this.centerOnSelectedUnit();
       }
@@ -564,7 +845,7 @@ export class UnitInput {
     }
 
     if (e.code === 'KeyX' && !e.repeat) {
-      if (this._selectedUnitId !== null) {
+      if (this._selectedUnitIds.length > 0) {
         e.preventDefault();
         if (this._patrolPlacementMode) {
           this.setPatrolPlacementMode(false);
