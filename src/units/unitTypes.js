@@ -69,6 +69,8 @@
  * @property {number} transportCost
  * @property {boolean} isEmbarked
  * @property {number} embarkedTransports
+ * @property {number} embarkReadyAtTick
+ * @property {boolean} embarkingAtPort
  * @property {CombatState} combatState
  * @property {number | null} interceptTargetId
  * @property {boolean} alive

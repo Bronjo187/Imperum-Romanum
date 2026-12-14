@@ -2,8 +2,8 @@
 
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
 
-/** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (140 Basis-Ticks = 2 Spielwochen) */
-export const DILEMMA_COOLDOWN_TICKS = 140;
+/** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (560 Basis-Ticks = 8 Spielwochen / 56 Tage) */
+export const DILEMMA_COOLDOWN_TICKS = 560;
 
 /**
  * Zentrale Konfiguration für die Curia Iulia (30 Senatoren, Klientel-Armeen & Prinzipat).

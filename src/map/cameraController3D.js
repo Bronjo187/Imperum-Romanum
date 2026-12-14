@@ -13,8 +13,9 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
   MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 4.5,
   DAMPING: 10.5,
-  EDGE_SCROLL_MARGIN_PX: 28,
+  EDGE_SCROLL_MARGIN_PX: 96,
   EDGE_SCROLL_SPEED_MULT: 1.05,
+  EDGE_SCROLL_CURVE_POWER: 1.35,
 });
 
 function clamp(v, min, max) {
@@ -310,7 +311,9 @@ export class CameraController3D {
       return { forward: 0, right: 0 };
     }
 
-    const margin = CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX;
+    const marginX = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.width * 0.16);
+    const marginY = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.height * 0.18);
+    const curve = CAMERA_LIMITS.EDGE_SCROLL_CURVE_POWER;
     const relX = this._pointerClientX - rect.left;
     const relY = this._pointerClientY - rect.top;
 
@@ -321,20 +324,20 @@ export class CameraController3D {
     let right = 0;
     let forward = 0;
 
-    if (relX < margin) {
-      const t = (margin - relX) / margin;
-      right -= t * t;
-    } else if (relX > rect.width - margin) {
-      const t = (relX - (rect.width - margin)) / margin;
-      right += t * t;
+    if (relX < marginX) {
+      const t = (marginX - relX) / marginX;
+      right -= Math.pow(t, curve);
+    } else if (relX > rect.width - marginX) {
+      const t = (relX - (rect.width - marginX)) / marginX;
+      right += Math.pow(t, curve);
     }
 
-    if (relY < margin) {
-      const t = (margin - relY) / margin;
-      forward += t * t;
-    } else if (relY > rect.height - margin) {
-      const t = (relY - (rect.height - margin)) / margin;
-      forward -= t * t;
+    if (relY < marginY) {
+      const t = (marginY - relY) / marginY;
+      forward += Math.pow(t, curve);
+    } else if (relY > rect.height - marginY) {
+      const t = (relY - (rect.height - marginY)) / marginY;
+      forward -= Math.pow(t, curve);
     }
 
     return {

@@ -11,6 +11,10 @@ import {
 
 export { computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
 
+/** Deterministische Einschiffungsdauer in Basis-Ticks: am Seehafen 6× schneller als an wilder Küste */
+export const EMBARK_TICKS_PORT = 2;
+export const EMBARK_TICKS_BEACH = 12;
+
 /** @type {UnitsModule | null} */
 let activeUnitsModule = null;
 
@@ -188,6 +192,8 @@ export class UnitsModule {
       transportCost,
       isEmbarked: false,
       embarkedTransports: 0,
+      embarkReadyAtTick: 0,
+      embarkingAtPort: false,
       hp: template.maxHp,
       maxHp: template.maxHp,
       attack: template.attack,
@@ -344,7 +350,12 @@ export class UnitsModule {
       this._releaseTransports(unit.faction, unit.embarkedTransports, { destroyTransports: true });
       unit.isEmbarked = false;
       unit.embarkedTransports = 0;
+    } else if (unit.embarkReadyAtTick > 0 && unit.embarkedTransports > 0) {
+      this._releaseTransports(unit.faction, unit.embarkedTransports, { destroyTransports: false });
+      unit.embarkedTransports = 0;
     }
+    unit.embarkReadyAtTick = 0;
+    unit.embarkingAtPort = false;
 
     unit.alive = false;
     unit.combatState = 'none';
@@ -496,6 +507,7 @@ export class UnitsModule {
     }
 
     if (result.path.length === 0) {
+      this._cancelPendingEmbark(unit);
       unit.patrolZone = null;
       unit.interceptTargetId = null;
       unit.path.length = 0;
@@ -504,6 +516,7 @@ export class UnitsModule {
       return { ok: true, unitId: unit.id, pathLength: 0, etaDays: 0, usesWater: false };
     }
 
+    this._cancelPendingEmbark(unit);
     unit.patrolZone = null;
     unit.interceptTargetId = null;
     unit.path = result.path;
@@ -724,7 +737,10 @@ export class UnitsModule {
     unit.lastTargetCol = -1;
     unit.lastTargetRow = -1;
 
-    // Falls Einheit noch auf einem Land-Tile steht, aber gerade am Einschiffen war: Fähre freigeben
+    // Falls Einschiffungs-Countdown lief: abbrechen und vorreservierte Fähre freigeben
+    this._cancelPendingEmbark(unit);
+
+    // Falls Einheit noch auf einem Land-Tile steht, aber bereits eingeschifft war: Fähre freigeben
     if (
       unit.domain === 'land' &&
       unit.isEmbarked &&
@@ -734,6 +750,21 @@ export class UnitsModule {
       this._disembarkUnit(unit);
     }
     return true;
+  }
+
+  /**
+   * Bricht eine laufende Verlade-/Einschiffungsphase am Ufer ab und gibt vorreservierte Fähren frei.
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   */
+  _cancelPendingEmbark(unit) {
+    if (unit.embarkReadyAtTick <= 0) return;
+    unit.embarkReadyAtTick = 0;
+    unit.embarkingAtPort = false;
+    if (!unit.isEmbarked && unit.embarkedTransports > 0) {
+      const qty = unit.embarkedTransports;
+      unit.embarkedTransports = 0;
+      this._releaseTransports(unit.faction, qty, { destroyTransports: false });
+    }
   }
 
   /**
@@ -830,6 +861,7 @@ export class UnitsModule {
    */
   _onBaseTick() {
     this._gameState.units.baseTicksProcessed += 1;
+    const currentTick = this._gameState.units.baseTicksProcessed;
 
     const units = this._units;
     const count = units.length;
@@ -868,14 +900,34 @@ export class UnitsModule {
       }
 
       const isLandUnit = unit.domain === 'land';
+
+      // Laufende Einschiffungs-Verladung am Ufer (Hafen = 2 Ticks, Nicht-Hafen = 12 Ticks)
+      if (isLandUnit && !unit.isEmbarked && unit.embarkReadyAtTick > 0) {
+        if (currentTick < unit.embarkReadyAtTick) {
+          continue;
+        }
+        unit.embarkReadyAtTick = 0;
+        unit.embarkingAtPort = false;
+        unit.isEmbarked = true;
+        if (this._eventBus) {
+          this._eventBus.emit('units:embarkChanged', {
+            unitId: unit.id,
+            faction: unit.faction,
+            isEmbarked: true,
+            embarkedTransports: unit.embarkedTransports,
+          });
+        }
+      }
+
       let speedPerDay = unit.isEmbarked ? transportSpeed : unit.speedTilesPerDay;
       let remaining = speedPerDay / ticksPerDay;
       let abortedByShortage = false;
+      let waitingForEmbark = false;
 
       while (remaining > 1e-9 && unit.pathIndex < pathLen) {
         const wp = path[unit.pathIndex];
 
-        // Amphibische Einschiffung prüfen, sobald eine Land-Einheit einen Wasser-Wegpunkt ansteuert
+        // Amphibische Einschiffung starten, sobald eine Land-Einheit einen Wasser-Wegpunkt ansteuert
         if (isLandUnit && mapGrid && !unit.isEmbarked) {
           if (mapGrid.isPassable(wp.col, wp.row, 'sea')) {
             const needed = unit.transportCost > 0 ? unit.transportCost : 1;
@@ -896,17 +948,16 @@ export class UnitsModule {
               }
               break;
             }
-            unit.isEmbarked = true;
+            const atPort =
+              (typeof mapGrid.isPortTile === 'function' && mapGrid.isPortTile(wp.col, wp.row)) ||
+              (typeof mapGrid.isNearPort === 'function' &&
+                mapGrid.isNearPort(unit.currentTile.col, unit.currentTile.row));
+            const delayTicks = atPort ? EMBARK_TICKS_PORT : EMBARK_TICKS_BEACH;
             unit.embarkedTransports = needed;
-            speedPerDay = transportSpeed;
-            if (this._eventBus) {
-              this._eventBus.emit('units:embarkChanged', {
-                unitId: unit.id,
-                faction: unit.faction,
-                isEmbarked: true,
-                embarkedTransports: needed,
-              });
-            }
+            unit.embarkingAtPort = atPort;
+            unit.embarkReadyAtTick = currentTick + delayTicks;
+            waitingForEmbark = true;
+            break;
           }
         }
 
@@ -928,7 +979,7 @@ export class UnitsModule {
         }
       }
 
-      if (abortedByShortage) {
+      if (abortedByShortage || waitingForEmbark) {
         continue;
       }
 

@@ -535,6 +535,34 @@ export class MapGrid {
   }
 
   /**
+   * O(1)-Prüfung (Zero-GC), ob das Tile exakt ein Seehafen-Tile ist.
+   * @param {number} col
+   * @param {number} row
+   * @returns {boolean}
+   */
+  isPortTile(col, row) {
+    if (!this.portMask) return false;
+    const c = Math.round(col);
+    const r = Math.round(row);
+    if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return false;
+    return this.portMask[r * this.cols + c] === 1;
+  }
+
+  /**
+   * O(1)-Prüfung (Zero-GC), ob das Tile ein Seehafen oder ein direkt angrenzendes Hafen-Ufer-Tile ist.
+   * @param {number} col
+   * @param {number} row
+   * @returns {boolean}
+   */
+  isNearPort(col, row) {
+    if (!this.portMask) return false;
+    const c = Math.round(col);
+    const r = Math.round(row);
+    if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return false;
+    return this.portMask[r * this.cols + c] > 0;
+  }
+
+  /**
    * Prüft, ob mindestens eine der 8 Nachbarzellen für die angegebene Domain passierbar ist.
    * @param {number} col
    * @param {number} row
@@ -734,6 +762,27 @@ export class MapGrid {
 
     this.cities = Object.freeze(resolvedCities);
     this.ports = Object.freeze(resolvedPorts);
+
+    // O(1)-Hafenmaske für A* und Basis-Tick-Einschiffung (1 = Seehafen, 2 = direkt angrenzendes Ufer)
+    const portMask = new Uint8Array(this.cols * this.rows);
+    const portList = Object.values(resolvedPorts);
+    for (let i = 0; i < portList.length; i++) {
+      const p = portList[i];
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nc = p.col + dc;
+          const nr = p.row + dr;
+          if (nc < 0 || nr < 0 || nc >= this.cols || nr >= this.rows) continue;
+          const idx = nr * this.cols + nc;
+          if (dc === 0 && dr === 0) {
+            portMask[idx] = 1;
+          } else if (portMask[idx] === 0) {
+            portMask[idx] = 2;
+          }
+        }
+      }
+    }
+    this.portMask = portMask;
 
     const check = this.validateCitiesAndPorts();
     if (!check.valid) {

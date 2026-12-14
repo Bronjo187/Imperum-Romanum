@@ -8,10 +8,11 @@ import { GameState } from '../src/state/gameState.js';
 import { TimeSystem } from '../src/time/timeSystem.js';
 import { TIME_CONFIG } from '../src/time/timeConfig.js';
 import { MapGrid } from '../src/map/mapGrid.js';
-import { UnitsModule } from '../src/units/unitsModule.js';
+import { EMBARK_TICKS_BEACH, EMBARK_TICKS_PORT, UnitsModule } from '../src/units/unitsModule.js';
 import { RecruitmentModule } from '../src/gameplay/recruitmentModule.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { RECRUITMENT_CATALOG, SHIP_CLASSES } from '../src/units/unitTypes.js';
+import { DILEMMA_COOLDOWN_TICKS } from '../src/gameplay/politicsModule.js';
 
 /**
  * Erstellt ein vollständiges, browserfreies Test-Harness für Schritt 7.
@@ -362,3 +363,122 @@ test('Schritt 7 (3): Amphibische Überfahrt reserviert Fähre auf See und gibt s
   assert.equal(shortageEvents >= 1, true, 'Zweite Legion am Ufer muss Transport-Engpass auslösen');
   assert.equal(unitsModule.getTransportPool('rome').inUse <= 1, true);
 });
+
+test('Schritt 8b (4): Einschiffen am Seehafen ist deutlich schneller als am Nicht-Hafen + seltene Politik-Debatten', () => {
+  const { timeSystem, mapGrid, unitsModule, dispatcher } = createHarness();
+  unitsModule.addTransports('rome', 3);
+
+  assert.equal(EMBARK_TICKS_PORT < EMBARK_TICKS_BEACH, true);
+  assert.equal(DILEMMA_COOLDOWN_TICKS >= 560, true, 'Politik-Debatten-Cooldown muss >= 560 Basis-Ticks betragen');
+
+  // 1) Angrenzendes Land-Tile direkt neben Portus Ostiae (Seehafen) suchen
+  const ostiaPort = /** @type {any} */ (mapGrid.getPort('portusOstiae'));
+  let portShore = null;
+  for (let dr = -1; dr <= 1 && !portShore; dr++) {
+    for (let dc = -1; dc <= 1 && !portShore; dc++) {
+      const c = ostiaPort.col + dc;
+      const r = ostiaPort.row + dr;
+      if (mapGrid.isPassable(c, r, 'land') && mapGrid.isNearPort(c, r)) {
+        portShore = { col: c, row: r };
+      }
+    }
+  }
+  assert.ok(portShore, 'Hafen-Ufer neben Portus Ostiae gefunden');
+
+  // 2) Wildes Küsten-Tile (Land neben See, aber KEIN Hafen in der Nähe) suchen
+  let wildShore = null;
+  let wildSea = null;
+  for (let r = 35; r < 90 && !wildShore; r++) {
+    for (let c = 35; c < 95 && !wildShore; c++) {
+      if (!mapGrid.isPassable(c, r, 'land') || mapGrid.isNearPort(c, r)) continue;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dc === 0 && dr === 0) continue;
+          if (Math.abs(dc) + Math.abs(dr) !== 1) continue;
+          const sc = c + dc;
+          const sr = r + dr;
+          if (mapGrid.isPassable(sc, sr, 'sea') && !mapGrid.isPortTile(sc, sr)) {
+            wildShore = { col: c, row: r };
+            wildSea = { col: sc, row: sr };
+            break;
+          }
+        }
+        if (wildShore) break;
+      }
+    }
+  }
+  assert.ok(wildShore && wildSea, 'Wildes Nicht-Hafen-Küsten-Tile gefunden');
+
+  const portLegion = unitsModule.spawnUnit({
+    name: 'Legio Hafen',
+    faction: 'rome',
+    type: 'legion',
+    col: portShore.col,
+    row: portShore.row,
+  });
+  const beachLegion = unitsModule.spawnUnit({
+    name: 'Legio Strand',
+    faction: 'rome',
+    type: 'legion',
+    col: wildShore.col,
+    row: wildShore.row,
+  });
+
+  // Beide erhalten gleichzeitig Befehl aufs direkt angrenzende See-Tile
+  assert.equal(
+    dispatcher.dispatch({
+      type: 'MOVE_UNIT',
+      faction: 'rome',
+      unitId: portLegion.id,
+      targetCol: ostiaPort.col,
+      targetRow: ostiaPort.row,
+    }).ok,
+    true
+  );
+  assert.equal(
+    dispatcher.dispatch({
+      type: 'MOVE_UNIT',
+      faction: 'rome',
+      unitId: beachLegion.id,
+      targetCol: wildSea.col,
+      targetRow: wildSea.row,
+    }).ok,
+    true
+  );
+
+  // Tick 1: beide starten ihre Verladung (Fähren vorreserviert)
+  advanceBaseTicks(timeSystem, 1);
+  assert.equal(portLegion.embarkingAtPort, true);
+  assert.equal(beachLegion.embarkingAtPort, false);
+  assert.equal(portLegion.isEmbarked, false);
+  assert.equal(beachLegion.isEmbarked, false);
+
+  // Nach EMBARK_TICKS_PORT weiteren Ticks ist die Hafen-Legion bereits eingeschifft, die Strand-Legion noch NICHT!
+  advanceBaseTicks(timeSystem, EMBARK_TICKS_PORT);
+  assert.equal(portLegion.isEmbarked, true, 'Hafen-Legion muss nach EMBARK_TICKS_PORT eingeschifft sein');
+  assert.equal(beachLegion.isEmbarked, false, 'Strand-Legion darf noch nicht eingeschifft sein');
+
+  // Abbruch der Strand-Legion während des Verladens gibt vorreservierte Fähre sofort wieder frei
+  const beforeCancelInUse = unitsModule.getTransportPool('rome').inUse;
+  assert.equal(
+    dispatcher.dispatch({ type: 'CANCEL_ORDER', faction: 'rome', unitId: beachLegion.id }).ok,
+    true
+  );
+  assert.equal(beachLegion.embarkReadyAtTick, 0);
+  assert.equal(unitsModule.getTransportPool('rome').inUse, beforeCancelInUse - 1);
+
+  // Erneuter Befehl für Strand-Legion -> nach 1 + EMBARK_TICKS_BEACH Ticks erfolgreich eingeschifft
+  assert.equal(
+    dispatcher.dispatch({
+      type: 'MOVE_UNIT',
+      faction: 'rome',
+      unitId: beachLegion.id,
+      targetCol: wildSea.col,
+      targetRow: wildSea.row,
+    }).ok,
+    true
+  );
+  advanceBaseTicks(timeSystem, 1 + EMBARK_TICKS_BEACH);
+  assert.equal(beachLegion.isEmbarked, true, 'Strand-Legion muss nach EMBARK_TICKS_BEACH eingeschifft sein');
+});
+

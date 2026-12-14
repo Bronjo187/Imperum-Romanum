@@ -221,6 +221,11 @@ export class UnitHud {
     if (unit.combatState === 'fighting') {
       this._statusEl.textContent = 'Im Gefecht';
       this._statusEl.dataset.state = 'fighting';
+    } else if (unit.embarkReadyAtTick > 0) {
+      this._statusEl.textContent = unit.embarkingAtPort
+        ? 'Einschiffen (Hafen)'
+        : 'Einschiffen (Küste)';
+      this._statusEl.dataset.state = 'moving';
     } else if (unit.state === 'intercepting') {
       this._statusEl.textContent = 'Fängt ab';
       this._statusEl.dataset.state = 'intercepting';

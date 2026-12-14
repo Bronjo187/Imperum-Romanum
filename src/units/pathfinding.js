@@ -220,8 +220,11 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
             terrainMultiplier = 1.12;
           }
           if (nextIsSea !== curIsSea) {
-            // Leichter Küsten-Übergangsmalus verhindert unnötiges kurzes Waten ins Meer
-            transitionPenalty = 2.2;
+            // Einschiffen/Ausschiffen am Seehafen ist deutlich schneller & günstiger als an wilder Küste
+            const atPort =
+              typeof mapGrid.isPortTile === 'function' &&
+              (mapGrid.isPortTile(nextCol, nextRow) || mapGrid.isPortTile(curCol, curRow));
+            transitionPenalty = atPort ? 0.6 : 5.5;
           }
         }
       }
