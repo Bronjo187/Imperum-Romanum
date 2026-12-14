@@ -4,12 +4,19 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 
 ---
 
-## 1. Sprache & Git-Workflow
+## 1. Sprache & Vollautomatischer GitHub-Sync (Pflicht nach jeder Änderung)
 
-- **Sprache:** Antworte, dokumentiere und kommentiere **immer auf Deutsch** (Code-Kommentare, JSDoc, UI-Texte, Commit-Vorschläge und Antworten).
-- **Konsequente GitHub-Synchronisation (`main`):**
-  1. Führe nach jeder abgeschlossenen Änderung — sobald Tests und Checks grün sind — einen `git status`-Check durch.
-  2. Schlage anschließend automatisch einen sauber formulierten `git commit` und `git push origin main` vor (oder führe beides direkt aus, wenn vom Nutzer freigegeben), damit zwischen lokalen und Remote-Instanzen kein Stand verloren geht.
+- **Sprache:** Antworte, dokumentiere und kommentiere **immer auf Deutsch** (Code-Kommentare, JSDoc, UI-Texte, Commit-Nachrichten und Antworten).
+- **Vollautomatische GitHub-Synchronisation (`main`):**
+  - Führe nach jeder abgeschlossenen Änderung — sobald alle Node-Tests (`npm test`) und Checks grün sind — **ohne Rückfrage selbstständig** im Terminal folgende Schritte aus:
+    ```bash
+    git status
+    git add -A
+    git commit -m "<prägnante deutsche Beschreibung>"
+    git pull --rebase origin main
+    git push origin main
+    ```
+  - Zeige am Ende der Antwort kurz den ausgeführten **Commit-Hash** und die **Commit-Nachricht** zur Bestätigung an.
 
 ---
 
