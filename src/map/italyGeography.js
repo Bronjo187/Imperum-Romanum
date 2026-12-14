@@ -142,6 +142,7 @@ export const LAND_POLYGONS = Object.freeze({
    * Bucht von Utica, Golf von Tunis mit Lagune, Halbinsel Kap Bon & Golf von Hammamet).
    */
   northAfrica: polyGeo([
+    [3.2, 36.94],   // Off-Map Westrand (verhindert künstlichen Küstenabfall am Westrahmen)
     [5.35, 36.94],
     [6.65, 37.04],
     [7.85, 36.98],
@@ -160,8 +161,9 @@ export const LAND_POLYGONS = Object.freeze({
     [10.56, 36.38], // Golf von Hammamet
     [10.68, 35.92], // Hadrumetum / Sousse
     [11.06, 35.58], // Sahel-Küste
-    [10.85, 35.12], // Südrand Ost
-    [5.35, 35.12],  // Südrand West
+    [10.85, 35.12], // Übergang Sahel-Südrand
+    [10.65, 33.2],  // Off-Map Südrand Ost (nahtloser Landschaftsabschluss am Dioramarahmen)
+    [3.2, 33.2],    // Off-Map Südrand West
   ]),
 });
 
@@ -195,12 +197,14 @@ export const NORTH_AFRICA_DUNE_RIDGES = Object.freeze([
   {
     id: 'dunes-sahel',
     name: 'Südliche Dünenzüge',
-    width: 4.0,
-    duneHeight: 0.95,
+    width: 4.2,
+    duneHeight: 1.0,
     points: polyGeo([
-      [9.35, 35.62],
-      [10.1, 35.55],
-      [10.65, 35.42],
+      [6.1, 35.38],
+      [7.4, 35.34],
+      [8.65, 35.42],
+      [9.65, 35.52],
+      [10.6, 35.4],
     ]),
   },
 ]);

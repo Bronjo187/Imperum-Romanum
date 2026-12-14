@@ -42,18 +42,21 @@ export class PauseBanner {
       return;
     }
 
-    this._titleEl.textContent = 'SIMULATION PAUSIERT';
+    this._titleEl.textContent = 'Pausiert';
 
     if (pauseSnap.pauseSource === 'BOTH') {
-      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Modal';
-      this._reasonEl.textContent = `Manuelle Pause + Modal-Stack (${pauseSnap.modalPauseCount}: ${topModal})`;
-      this._hintEl.textContent = 'Modals schließen & Leertaste drücken';
+      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Entscheidung offen';
+      this._reasonEl.textContent = topModal;
+      this._reasonEl.hidden = false;
+      this._hintEl.textContent = 'Bleibt danach pausiert';
     } else if (pauseSnap.pauseSource === 'MODAL') {
-      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Modal';
-      this._reasonEl.textContent = `Modal-Pause aktiv (Stack: ${pauseSnap.modalPauseCount} · ${topModal})`;
-      this._hintEl.textContent = 'Läuft nach Schließen des Modals automatisch weiter';
+      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Entscheidung offen';
+      this._reasonEl.textContent = topModal;
+      this._reasonEl.hidden = false;
+      this._hintEl.textContent = 'Läuft nach Abschluss weiter';
     } else {
-      this._reasonEl.textContent = 'Manuelle Pause (Kamera & UI laufen über realDeltaTime weiter)';
+      this._reasonEl.textContent = '';
+      this._reasonEl.hidden = true;
       this._hintEl.textContent = 'Leertaste zum Fortsetzen';
     }
   }

@@ -84,6 +84,7 @@ export class MapRenderer3D {
     this._setupLighting();
     this._buildDioramaPlinth();
     this._buildTerrainMesh();
+    this._buildTerrainEdgeSkirts();
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
@@ -168,9 +169,8 @@ export class MapRenderer3D {
       { pos: [0, rimY, -(h * 0.5 + thickness * 0.5)], scale: [w + thickness * 2, rimHeight, thickness] },
       { pos: [0, rimY, h * 0.5 + thickness * 0.5], scale: [w + thickness * 2, rimHeight, thickness] },
       { pos: [-(w * 0.5 + thickness * 0.5), rimY, 0], scale: [thickness, rimHeight, h] },
-      { pos: [w * 0.5 + thickness * 0.5], scale: [thickness, rimHeight, h] },
+      { pos: [w * 0.5 + thickness * 0.5, rimY, 0], scale: [thickness, rimHeight, h] },
     ];
-    rimSpecs[3].pos = [w * 0.5 + thickness * 0.5, rimY, 0];
     for (let i = 0; i < rimSpecs.length; i++) {
       dummy.position.set(rimSpecs[i].pos[0], rimSpecs[i].pos[1], rimSpecs[i].pos[2]);
       dummy.rotation.set(0, 0, 0);
@@ -181,15 +181,18 @@ export class MapRenderer3D {
     rimInstanced.instanceMatrix.needsUpdate = true;
     group.add(rimInstanced);
 
-    // 4 Messing-Zierkanten als 1 InstancedMesh (spart 3 Draw-Calls)
+    // 4 Messing-Zierkanten als 1 InstancedMesh — exakt auf Stoß ohne Eck-Überhang / Z-Fighting
     const trimH = 0.24;
     const trimY = 0.28;
+    const trimW = 0.45;
+    const trimCenterX = w * 0.5 + thickness * 0.5;
+    const trimCenterZ = h * 0.5 + thickness * 0.5;
     const trimInstanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), trimMat, 4);
     const trimSpecs = [
-      { pos: [0, trimY, -(h * 0.5 + thickness * 0.5)], scale: [w + thickness * 2 + 0.1, trimH, 0.45] },
-      { pos: [0, trimY, h * 0.5 + thickness * 0.5], scale: [w + thickness * 2 + 0.1, trimH, 0.45] },
-      { pos: [-(w * 0.5 + thickness * 0.5), trimY, 0], scale: [0.45, trimH, h + thickness * 2] },
-      { pos: [w * 0.5 + thickness * 0.5, trimY, 0], scale: [0.45, trimH, h + thickness * 2] },
+      { pos: [0, trimY, -trimCenterZ], scale: [trimCenterX * 2 + trimW, trimH, trimW] },
+      { pos: [0, trimY, trimCenterZ], scale: [trimCenterX * 2 + trimW, trimH, trimW] },
+      { pos: [-trimCenterX, trimY, 0], scale: [trimW, trimH, trimCenterZ * 2 - trimW] },
+      { pos: [trimCenterX, trimY, 0], scale: [trimW, trimH, trimCenterZ * 2 - trimW] },
     ];
     for (let i = 0; i < trimSpecs.length; i++) {
       dummy.position.set(trimSpecs[i].pos[0], trimSpecs[i].pos[1], trimSpecs[i].pos[2]);
@@ -436,6 +439,172 @@ export class MapRenderer3D {
     mesh.name = 'MediterraneanTerrain';
     this._terrainMesh = mesh;
     this.scene.add(mesh);
+  }
+
+  /**
+   * Schließt alle 4 Außenkanten des 3D-Reliefs mit einer zweischichtigen geologischen
+   * Diorama-Querschnittswand bis tief in den Holzsockel (nur 1 WebGL Draw-Call).
+   * Verhindert jeden Spalt zwischen erhöhter Landschaft (Nordafrika-Dünen, Alpen) und Wasserfläche.
+   */
+  _buildTerrainEdgeSkirts() {
+    const grid = this._mapGrid;
+    const segX = grid.cols;
+    const segZ = grid.rows;
+    const halfW = grid.halfWidth;
+    const halfH = grid.halfHeight;
+    const bottomY = -2.45;
+
+    /** @type {number[]} */
+    const positions = [];
+    /** @type {number[]} */
+    const colors = [];
+
+    const cSandTop = new THREE.Color('#d8b67b');
+    const cSandCut = new THREE.Color('#9f6239');
+    const cCliffTop = new THREE.Color('#a45330');
+    const cCliffCut = new THREE.Color('#703921');
+    const cDesertTop = new THREE.Color('#c78a57');
+    const cDesertCut = new THREE.Color('#8c4f2d');
+    const cOasisTop = new THREE.Color('#6f8f45');
+    const cSoilTop = new THREE.Color('#7b6645');
+    const cSoilCut = new THREE.Color('#574430');
+    const cAlpsTop = new THREE.Color('#6c7480');
+    const cAlpsCut = new THREE.Color('#4a4f59');
+    const cSeaCut = new THREE.Color('#16384d');
+
+    const topCol = new THREE.Color();
+    const botCol = new THREE.Color();
+
+    /**
+     * @param {number} x0
+     * @param {number} yT0
+     * @param {number} z0
+     * @param {number} x1
+     * @param {number} yT1
+     * @param {number} z1
+     * @param {number} yB0
+     * @param {number} yB1
+     * @param {THREE.Color} col
+     */
+    const pushQuad = (x0, yT0, z0, x1, yT1, z1, yB0, yB1, col) => {
+      positions.push(
+        x0, yT0, z0,
+        x0, yB0, z0,
+        x1, yT1, z1,
+        x1, yT1, z1,
+        x0, yB0, z0,
+        x1, yB1, z1
+      );
+      for (let k = 0; k < 6; k++) {
+        colors.push(col.r, col.g, col.b);
+      }
+    };
+
+    /**
+     * @param {number} x0
+     * @param {number} z0
+     * @param {number} ix0
+     * @param {number} iz0
+     * @param {number} x1
+     * @param {number} z1
+     * @param {number} ix1
+     * @param {number} iz1
+     * @param {number} cellCol
+     * @param {number} cellRow
+     */
+    const emitEdgeColumn = (x0, z0, ix0, iz0, x1, z1, ix1, iz1, cellCol, cellRow) => {
+      const yT0 = grid.getVertexElevation(ix0, iz0);
+      const yT1 = grid.getVertexElevation(ix1, iz1);
+      const maxY = Math.max(yT0, yT1);
+      if (maxY <= bottomY + 0.05) return;
+
+      const cell = grid.getCell(cellCol, cellRow);
+      const tid = cell ? cell.terrainId : TERRAIN_ID.DEEP_SEA;
+      const jitter = (seededRand(cellCol, cellRow, 419) - 0.5) * 0.045;
+
+      if (maxY <= 0.14 || tid === TERRAIN_ID.DEEP_SEA || tid === TERRAIN_ID.COASTAL_SEA) {
+        botCol.copy(cSeaCut).offsetHSL(0, 0, jitter * 0.6);
+        pushQuad(x0, yT0, z0, x1, yT1, z1, bottomY, bottomY, botCol);
+        return;
+      }
+
+      if (tid === TERRAIN_ID.STEEP_DUNES) {
+        topCol.copy(cCliffTop);
+        botCol.copy(cCliffCut);
+      } else if (tid === TERRAIN_ID.DUNES) {
+        topCol.copy(cSandTop);
+        botCol.copy(cSandCut);
+      } else if (tid === TERRAIN_ID.DESERT_PLAINS) {
+        topCol.copy(cDesertTop);
+        botCol.copy(cDesertCut);
+      } else if (tid === TERRAIN_ID.OASIS) {
+        topCol.copy(cOasisTop);
+        botCol.copy(cDesertCut);
+      } else if (tid === TERRAIN_ID.MOUNTAIN || tid === TERRAIN_ID.MOUNTAIN_PASS) {
+        topCol.copy(cAlpsTop);
+        botCol.copy(cAlpsCut);
+      } else {
+        topCol.copy(cSoilTop);
+        botCol.copy(cSoilCut);
+      }
+
+      topCol.offsetHSL(0, 0.02, jitter);
+      botCol.offsetHSL(0, 0.01, jitter * 0.8);
+
+      const crustThickness = 0.36;
+      const yM0 = Math.max(bottomY + 0.2, yT0 - crustThickness);
+      const yM1 = Math.max(bottomY + 0.2, yT1 - crustThickness);
+
+      pushQuad(x0, yT0, z0, x1, yT1, z1, yM0, yM1, topCol);
+      pushQuad(x0, yM0, z0, x1, yM1, z1, bottomY, bottomY, botCol);
+    };
+
+    // 1) Südkante (z = +halfH, West -> Ost, Normale +Z) — Nordafrika / Karthago-Dünen
+    for (let ix = 0; ix < segX; ix++) {
+      const x0 = -halfW + ix;
+      const x1 = -halfW + ix + 1;
+      emitEdgeColumn(x0, halfH, ix, segZ, x1, halfH, ix + 1, segZ, ix, segZ - 1);
+    }
+
+    // 2) Nordkante (z = -halfH, Ost -> West, Normale -Z) — Alpenwall
+    for (let ix = segX; ix > 0; ix--) {
+      const x0 = -halfW + ix;
+      const x1 = -halfW + ix - 1;
+      emitEdgeColumn(x0, -halfH, ix, 0, x1, -halfH, ix - 1, 0, ix - 1, 0);
+    }
+
+    // 3) Westkante (x = -halfW, Nord -> Süd, Normale -X) — Westalpen & West-Numidien
+    for (let iz = 0; iz < segZ; iz++) {
+      const z0 = -halfH + iz;
+      const z1 = -halfH + iz + 1;
+      emitEdgeColumn(-halfW, z0, 0, iz, -halfW, z1, 0, iz + 1, 0, iz);
+    }
+
+    // 4) Ostkante (x = +halfW, Süd -> Nord, Normale +X) — Istrien / Ostalpen
+    for (let iz = segZ; iz > 0; iz--) {
+      const z0 = -halfH + iz;
+      const z1 = -halfH + iz - 1;
+      emitEdgeColumn(halfW, z0, segX, iz, halfW, z1, segX, iz - 1, segX - 1, iz - 1);
+    }
+
+    const skirtGeo = new THREE.BufferGeometry();
+    skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    skirtGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    skirtGeo.computeVertexNormals();
+
+    const skirtMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+    this._fogMaterialTargets.push({ material: skirtMat, mode: 'terrain' });
+
+    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+    skirtMesh.receiveShadow = true;
+    skirtMesh.castShadow = true;
+    skirtMesh.name = 'TerrainEdgeSkirts';
+    this.scene.add(skirtMesh);
   }
 
   _buildWaterMesh() {
