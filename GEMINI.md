@@ -1,0 +1,98 @@
+# GEMINI.md — Verbindliche Projektdokumentation (Imperium Romanum / Chronicle Engine)
+
+Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbeitsabläufe für alle Sessions im Repository `Romanum-Imperum`.
+
+---
+
+## 1. Sprache & Git-Workflow
+
+- **Sprache:** Antworte, dokumentiere und kommentiere **immer auf Deutsch** (Code-Kommentare, JSDoc, UI-Texte, Commit-Vorschläge und Antworten).
+- **Konsequente GitHub-Synchronisation (`main`):**
+  1. Führe nach jeder abgeschlossenen Änderung — sobald Tests und Checks grün sind — einen `git status`-Check durch.
+  2. Schlage anschließend automatisch einen sauber formulierten `git commit` und `git push origin main` vor (oder führe beides direkt aus, wenn vom Nutzer freigegeben), damit zwischen lokalen und Remote-Instanzen kein Stand verloren geht.
+
+---
+
+## 2. Tech-Stack & Deployment (Zero-Build)
+
+- **Striktes Zero-Build-Setup beibehalten:**
+  - Reine ES-Module (`"type": "module"`), HTML5, CSS3 und lokal eingebundene Vendor-Bibliotheken (`./vendor/three/three.module.min.js`) mit ausschließlich relativen Pfaden in `index.html`.
+  - **Kein Bundler, kein Transpiler, kein Build-Schritt** (kein Vite, Webpack, TypeScript-Compiler o. Ä.), damit das Spiel ohne Konfiguration **lokal** (`node scripts/serve.mjs` oder `python3 -m http.server 8080`), auf **GitHub Pages** (Branch `main`, Root `/`) und auf dem **Raspberry Pi** läuft.
+- **Qualitätssicherung & Performance:**
+  - Bei jeder Logik-Änderung zwingend die bestehende Node-Testsuite ausführen:
+    ```bash
+    npm test
+    # entspricht: node --test tests/*.test.mjs
+    ```
+  - **WebGL Draw-Calls niedrig halten** (z. B. `InstancedMesh`, zusammengeführte Geometrien, `DataTexture`-Updates nur bei Dirty-Flag).
+  - **GC-Allokationen in Ticks minimieren** (Zero-GC-Schleifen in Basis-Ticks, keine unnötigen temporären Objekte/Arrays/Closures pro Tick, Dirty-Flags nutzen).
+
+---
+
+## 3. Verbindliche Spiel-Architektur (Chronicle Engine)
+
+### 3.1 Strikte Trennung: 2D-Logik vs. 3D-Rendering
+- **2D-Logik-Schicht** (muss vollständig ohne Browser/DOM/Three.js in Node.js lauffähig und testbar bleiben):
+  - Karte & Geodaten: `src/map/mapGrid.js` (`isPassable`, `getTerrainHeight`, `gridToWorld`, `worldToGrid`), `src/map/italyGeography.js`, `src/map/terrainTypes.js`
+  - Wegfindung & Einheiten: `src/units/pathfinding.js`, `src/units/unitsModule.js`, `src/units/unitTypes.js`, `src/units/patrolZone.js`
+  - Kriegsnebel: `src/fog/fogOfWar.js` (flaches `Uint8Array` pro Fraktion unter `gameState.factions[factionId].fogOfWar`)
+  - Spielzustand & Fraktionen: `src/state/gameState.js`, `src/gameplay/campaignModule.js`, `src/gameplay/politicsModule.js`
+- **3D-Rendering-Schicht** (konsumiert ausschließlich die 2D-Logik, hält keine autoritative Spiellogik):
+  - Three.js Diorama: `src/map/mapRenderer3D.js`, `src/map/cameraController3D.js`, `src/map/riverRenderer.js`
+  - Visuelle Overlays & Einheiten: `src/fog/fogRenderer.js`, `src/units/unitRenderer.js`, `src/units/patrolRenderer.js`
+
+### 3.2 Zeitsystem & Pause-Stack
+- Dateien: `src/core/engine.js`, `src/time/timeSystem.js`, `src/time/timeConfig.js`, `src/time/pauseStack.js`.
+- **Strikte Trennung der Zeitebenen:**
+  - `realDeltaTime`: Kamera, Viewport, UI, Auswahl, Befehle, Hover/Tooltips und DEV-Toggles — läuft **immer** weiter, auch bei pausierter Simulation.
+  - `gameDeltaTime`: Gesamte Simulation — ist bei Pause strikt `0`, sonst `realDeltaTime * speedMultiplier * BASE_TIME_SCALE`.
+- **Verbindliche Konstanten (`src/time/timeConfig.js`):**
+  - `BASE_TIME_SCALE = 0.7` (Speed-Stufen `1×`, `2×`, `4×` per Hotkeys `1`/`2`/`3`)
+  - Fixed-Tick-Accumulator:
+    - **Basis-Tick:** `0.1s` Spielzeit (`BASE_TICK_INTERVAL = 0.1`)
+    - **Tages-Tick:** alle `10` Basis-Ticks (`BASE_TICKS_PER_DAY = 10`)
+    - **Politischer Tick:** alle `7` Tage (`DAYS_PER_POLITICAL_TICK = 7`)
+- **Pause-Stack (`src/time/pauseStack.js`):**
+  - Effektive Pause ergibt sich aus `isManualPaused || modalPauseCount > 0`.
+  - Modals/Dilemmata dürfen `isManualPaused` niemals überschreiben oder beim Schließen eine manuelle Pause aufheben.
+
+### 3.3 Determinismus & Multiplayer-Readiness
+- **Kein `Math.random()` in der Simulation:** Ausschließlich den deterministischen Mulberry32-PRNG aus `src/core/prng.js` (`SeededPRNG`, Zustand in `gameState.prngState`) verwenden.
+- **Integer-Ziel-Ticks statt Float-Timer:** Alle Cooldowns, Respawns, Kampf- und Repath-Intervalle strikt als ganzzahlige Ziel-Ticks (`baseTickCount + intervalTicks`) speichern.
+- **Command-Pattern:** Alle Spieleraktionen (Bewegung, Abbruch, Patrouille, Angriff, Dilemma-Entscheidung, Klientel-Bindung, Senatsaktionen) müssen als schlichte, JSON-fähige Befehlsobjekte über `src/core/commandDispatcher.js` (`dispatchCommand` / `CommandDispatcher.dispatch`) abgewickelt werden.
+
+### 3.4 Schutz bestehender Systeme
+Folgende bestehende Systeme dürfen **nicht unaufgefordert überschrieben, vereinfacht oder entfernt** werden:
+- **Zweistufiger Kriegsnebel:** `src/fog/fogOfWar.js` (`FOG_UNEXPLORED = 0`, `FOG_EXPLORED = 1`, `FOG_VISIBLE = 2`, Dirty-Flag-Recompute) inkl. 3D-Pergament-Shader (`src/fog/fogRenderer.js`) und nicht-destruktivem DEV-Toggle (Taste `F`, auch in Pause).
+- **Curia Iulia & Politiksystem:** `src/gameplay/politicsModule.js`, `src/data/dilemmas.js`, `src/ui/curiaModal.js`, `src/ui/dilemmaModal.js` (30 Senatoren, Fraktionen Optimaten / Populares / Militaristen, Senatsmandat vs. persönliche Klientel-Armee, Kriegskasse/Treasury, Dilemma-Auto-Pause).
+- **Kampagnen-Kreislauf & Fraktionen:** `src/gameplay/campaignModule.js` und `src/units/patrolZone.js` (Getreide-Karawane Syrakus–Ostia, Piraten, Barbaren, Abfang/Kampf sowie geplante/integrierte Karthago-Mechaniken).
+- **Flüsse & Geodaten-Relief:** `src/map/italyGeography.js`, `src/map/mapGrid.js`, `src/map/riverRenderer.js` (Italien, Sizilien, Sardinien, Korsika, Alpenwall inkl. Pässe, Apennin, Flüsse wie Tiber/Po/Arno ohne Störung von `isPassable`/A*).
+
+---
+
+## 4. Projektstruktur (Kurzübersicht)
+
+```text
+Romanum-Imperum/
+├── GEMINI.md                   # Verbindliche Projektregeln (diese Datei)
+├── index.html                  # Zero-Build Einstiegspunkt (relative Pfade)
+├── package.json                # Skripte: start, dev, test (keine Runtime-Deps)
+├── scripts/serve.mjs           # Statischer Node-Webserver (lokal / Raspberry Pi)
+├── styles/                     # tokens.css, base.css, ui.css
+├── vendor/three/               # Lokales Three.js ES-Modul (Zero-Build)
+├── src/
+│   ├── main.js                 # Bootstrap & Modulverdrahtung
+│   ├── core/                   # engine.js, eventBus.js, prng.js, commandDispatcher.js
+│   ├── time/                   # timeConfig.js, pauseStack.js, timeSystem.js
+│   ├── state/                  # gameState.js
+│   ├── map/                    # italyGeography.js, terrainTypes.js, mapGrid.js, mapModule.js,
+│   │                           # mapRenderer3D.js, riverRenderer.js, cameraController3D.js
+│   ├── fog/                    # fogOfWar.js, fogRenderer.js
+│   ├── units/                  # unitTypes.js, pathfinding.js, patrolZone.js, unitsModule.js,
+│   │                           # unitRenderer.js, patrolRenderer.js, unitInput.js
+│   ├── gameplay/               # campaignModule.js, politicsModule.js
+│   ├── data/                   # dilemmas.js
+│   └── ui/                     # uiManager.js, hotkeyController.js, timeControlsBar.js,
+│                               # pauseBanner.js, unitHud.js, curiaModal.js, dilemmaModal.js
+└── tests/                      # Node-Testsuite (9 *.test.mjs Dateien, 48 Tests)
+```
