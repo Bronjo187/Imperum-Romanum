@@ -1,0 +1,34 @@
+/* Design-Tokens: Dunkle Kartografie-Oberfläche mit warmen Gold-/Bernstein-Akzenten */
+:root {
+  --bg-canvas: #0d1219;
+  --bg-surface: rgba(16, 23, 33, 0.9);
+  --bg-surface-solid: #111822;
+  --bg-elevated: rgba(25, 35, 50, 0.92);
+  --bg-subtle: rgba(148, 163, 184, 0.08);
+
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-gold: rgba(229, 169, 60, 0.35);
+  --border-gold-strong: rgba(245, 199, 107, 0.65);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8b9bb4;
+
+  --accent-gold: #e5a93c;
+  --accent-gold-bright: #f5c76b;
+  --accent-real: #5eb4eb;
+  --accent-day: #6ee7b7;
+  --accent-danger: #f87171;
+
+  --shadow-hud: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-banner: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 24px rgba(229, 169, 60, 0.18);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --topbar-height: 60px;
+}

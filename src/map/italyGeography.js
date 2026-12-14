@@ -1,0 +1,551 @@
+// @ts-check
+
+/**
+ * Reine 2D-Geografie-Definition des Vertical-Slice-Ausschnitts:
+ * Italien, Sizilien, Mittelmeer, unpassierbare Alpen (mit Pässen) sowie das
+ * passierbare Apennin-Hügelland entlang der italienischen Halbinsel.
+ *
+ * Koordinatenkonvention:
+ * - Geografische Eingabe: [lon, lat] in Grad Ost / Nord
+ * - Weltkoordinaten: X = West(-60) .. Ost(+60), Z = Nord(-65) .. Süd(+65)
+ */
+
+export const MAP_BOUNDS = Object.freeze({
+  WORLD_WIDTH: 120,
+  WORLD_HEIGHT: 130,
+  GRID_COLS: 120,
+  GRID_ROWS: 130,
+  CELL_SIZE: 1.0,
+  WATER_SURFACE_Y: 0.12,
+  LON_CENTER: 12.6,
+  LON_SPAN: 12.6,
+  LAT_CENTER: 41.7,
+  LAT_SPAN: 11.4,
+});
+
+/**
+ * Projiziert geografische Koordinaten [lon, lat] proportional in 2D-Weltkoordinaten [x, z].
+ * @param {number} lon
+ * @param {number} lat
+ * @returns {[number, number]}
+ */
+export function geoToWorld(lon, lat) {
+  const x = ((lon - MAP_BOUNDS.LON_CENTER) / MAP_BOUNDS.LON_SPAN) * 108;
+  const z = ((MAP_BOUNDS.LAT_CENTER - lat) / MAP_BOUNDS.LAT_SPAN) * 116;
+  return [x, z];
+}
+
+/**
+ * @param {Array<[number, number]>} geoPoints
+ * @returns {Array<[number, number]>}
+ */
+function polyGeo(geoPoints) {
+  return geoPoints.map(([lon, lat]) => geoToWorld(lon, lat));
+}
+
+/**
+ * Landmassen-Polygone im Vertical Slice (Italienischer Stiefel + Nordrand, Sizilien, Sardinien, Korsika).
+ */
+export const LAND_POLYGONS = Object.freeze({
+  /** Italienische Halbinsel inkl. Po-Ebene, Alpenbogen & Adriaküste */
+  italyMainland: polyGeo([
+    // Nordwest- bis Nordost-Rand (Alpenhinterland)
+    [6.1, 47.6],
+    [17.6, 47.6],
+    [17.6, 45.1],
+    // Istrien / Golf von Triest / Venetien
+    [14.3, 45.25],
+    [13.65, 45.7],
+    [12.9, 45.65],
+    [12.35, 45.42],
+    [12.52, 44.85],
+    // Adriaküste (Romagna -> Marken -> Abruzzen)
+    [12.58, 44.06],
+    [13.52, 43.62],
+    [13.9, 42.95],
+    [14.28, 42.45],
+    [14.95, 42.02],
+    // Gargano-Sporn
+    [16.18, 41.88],
+    [15.92, 41.52],
+    // Apulien & Absatz
+    [16.87, 41.12],
+    [17.95, 40.63],
+    [18.52, 40.15],
+    [18.38, 39.8],
+    [17.98, 40.04],
+    // Golf von Tarent
+    [17.24, 40.48],
+    [16.52, 39.78],
+    [17.12, 39.1],
+    [16.6, 38.82],
+    // Kalabrien (Stiefelspitze)
+    [16.1, 37.94],
+    [15.66, 38.06],
+    [15.88, 38.68],
+    [16.02, 39.38],
+    // Tyrrhenische Küste (Kampanien -> Latium -> Toskana -> Ligurien)
+    [15.28, 40.04],
+    [14.76, 40.66],
+    [14.12, 40.82],
+    [13.55, 41.22],
+    [12.28, 41.73],
+    [11.78, 42.1],
+    [11.12, 42.42],
+    [10.52, 42.94],
+    [10.28, 43.58],
+    [9.82, 44.1],
+    [8.94, 44.42],
+    [8.45, 44.28],
+    [7.58, 43.82],
+    [6.1, 43.45],
+  ]),
+
+  /** Sizilien (kompakt & maßstabsgetreu zum italienischen Festland, klare Straße von Messina) */
+  sicily: polyGeo([
+    [15.22, 38.12],
+    [15.04, 37.54],
+    [15.16, 37.1],
+    [14.96, 36.84],
+    [14.22, 37.1],
+    [13.52, 37.36],
+    [12.78, 37.76],
+    [13.02, 38.08],
+    [13.68, 38.05],
+    [14.35, 38.0],
+    [14.94, 38.08],
+  ]),
+
+  /** Sardinien (maßstabsgetreu im westlichen Tyrrhenischen Meer) */
+  sardinia: polyGeo([
+    [8.42, 40.98],
+    [9.34, 41.02],
+    [9.58, 40.36],
+    [9.46, 39.28],
+    [8.86, 39.06],
+    [8.44, 39.48],
+    [8.36, 40.34],
+  ]),
+
+  /** Korsika (kompakt & proportional nördlich von Sardinien) */
+  corsica: polyGeo([
+    [9.24, 42.72],
+    [9.38, 42.16],
+    [9.18, 41.58],
+    [8.84, 41.72],
+    [8.78, 42.26],
+    [9.02, 42.64],
+  ]),
+});
+
+/**
+ * Unpassierbare Hochgebirgszüge im einheitlichen 2D-Höhenfeld (DEM-Relief).
+ * - Alpenwall: mächtiges, zusammenhängendes Hochgebirgsmassiv mit Schneegrenze
+ * - Ätna: proportionaler, geschlossener Vulkan im Osten Siziliens (deutlich niedriger als Alpen)
+ * - Sardinien: kompakter, niedriger Mittelgebirgskamm ohne Alpen-Spitzen
+ */
+export const MOUNTAIN_RANGES = Object.freeze([
+  {
+    id: 'alps',
+    name: 'Alpenwall',
+    width: 6.4,
+    peakHeight: 8.8,
+    snowLine: 5.0,
+    points: polyGeo([
+      [6.4, 44.15],
+      [6.95, 44.95],
+      [7.15, 45.75],
+      [8.3, 46.25],
+      [9.7, 46.42],
+      [11.35, 46.72],
+      [12.95, 46.65],
+      [14.25, 46.32],
+      [15.4, 46.18],
+      [16.8, 46.35],
+    ]),
+  },
+  {
+    id: 'etna',
+    name: 'Ätna-Massiv',
+    width: 2.05,
+    peakHeight: 4.1,
+    snowLine: 4.3,
+    points: polyGeo([
+      [14.8, 37.8],
+      [14.92, 37.76],
+    ]),
+  },
+  {
+    id: 'sardinia-ridge',
+    name: 'Gennargentu-Mittelgebirge',
+    width: 1.75,
+    peakHeight: 2.45,
+    snowLine: 9.0,
+    points: polyGeo([
+      [9.16, 40.42],
+      [9.22, 39.94],
+      [9.14, 39.54],
+    ]),
+  },
+]);
+
+/**
+ * Passierbare mediterrane Hügellandschaften entlang der italienischen Halbinsel
+ * (Verteilung entlang des Apennin-Rückgrats von Ligurien über Mittelitalien bis Kalabrien)
+ * sowie sanftes Mittelgebirgs-/Hügelrelief auf Korsika & Sizilien.
+ */
+export const HILL_RANGES = Object.freeze([
+  {
+    id: 'apennine-hills-north',
+    width: 3.7,
+    hillHeight: 1.45,
+    points: polyGeo([
+      [8.55, 44.46],
+      [9.45, 44.36],
+      [10.38, 44.14],
+      [11.35, 43.88],
+      [12.18, 43.55],
+    ]),
+  },
+  {
+    id: 'apennine-hills-central',
+    width: 4.5,
+    hillHeight: 1.8,
+    points: polyGeo([
+      [12.18, 43.55],
+      [12.82, 43.02],
+      [13.42, 42.46],
+      [13.94, 41.88],
+      [14.48, 41.36],
+      [15.02, 40.88],
+    ]),
+  },
+  {
+    id: 'apennine-hills-south',
+    width: 3.4,
+    hillHeight: 1.45,
+    points: polyGeo([
+      [15.02, 40.88],
+      [15.48, 40.42],
+      [15.84, 39.88],
+      [16.12, 39.28],
+      [16.18, 38.68],
+      [15.92, 38.18],
+    ]),
+  },
+  {
+    id: 'tuscan-foothills',
+    width: 2.9,
+    hillHeight: 1.0,
+    points: polyGeo([
+      [10.95, 43.44],
+      [11.55, 43.08],
+      [11.98, 42.68],
+    ]),
+  },
+  {
+    id: 'sicily-hills',
+    width: 1.85,
+    hillHeight: 0.95,
+    points: polyGeo([
+      [13.25, 37.88],
+      [13.82, 37.78],
+      [14.32, 37.62],
+      [14.18, 37.34],
+    ]),
+  },
+  {
+    id: 'corsica-ridge',
+    width: 1.45,
+    hillHeight: 1.1,
+    points: polyGeo([
+      [9.06, 42.45],
+      [9.12, 42.12],
+      [9.06, 41.78],
+    ]),
+  },
+]);
+
+/**
+ * Strukturierte 2D-Flussdaten für Italien:
+ * - Norditalien als echtes baumartiges Einzugsgebiet: Alpen-Zuflüsse (Ticino, Adda, Mincio, Etsch)
+ *   münden nacheinander in EINEN gemeinsamen Hauptstrom (Po), der sich erst kurz vor der
+ *   Adria-Küste in kurze, eng beieinanderliegende Mündungsarme aufspaltet.
+ * - Mittelitalien: Tiber (durch Mittelitalien an Rom vorbei zur Mündung bei Ostia) & Arno.
+ * - Süditalien: dezente Küstenflüsse (Volturno, Ofanto).
+ *
+ * Reine 2D-Kartendaten ohne Einfluss auf isPassable() oder A*-Wegfindung.
+ */
+export const RIVER_DEFINITIONS = Object.freeze([
+  // --- Norditalien: EIN gemeinsamer Hauptstrom (Po) von West nach Ost ---
+  Object.freeze({
+    id: 'po-main',
+    name: 'Po',
+    region: 'north-delta',
+    kind: 'main',
+    widthStart: 0.34,
+    widthEnd: 1.12,
+    points: polyGeo([
+      [7.65, 44.88],
+      [8.38, 45.05],
+      [9.22, 45.12],
+      [10.15, 45.05],
+      [11.05, 44.99],
+      [11.82, 45.02],
+      [12.34, 45.01],
+      [12.82, 44.99],
+    ]),
+  }),
+
+  // --- Alpen-Zuflüsse von Norden in den EINEN Hauptstrom (Po) ---
+  Object.freeze({
+    id: 'ticino',
+    name: 'Ticino',
+    region: 'north-delta',
+    kind: 'tributary',
+    widthStart: 0.24,
+    widthEnd: 0.44,
+    points: polyGeo([
+      [8.68, 45.58],
+      [8.88, 45.33],
+      [9.16, 45.12],
+    ]),
+  }),
+  Object.freeze({
+    id: 'adda',
+    name: 'Adda',
+    region: 'north-delta',
+    kind: 'tributary',
+    widthStart: 0.24,
+    widthEnd: 0.46,
+    points: polyGeo([
+      [9.46, 45.6],
+      [9.62, 45.34],
+      [9.88, 45.08],
+    ]),
+  }),
+  Object.freeze({
+    id: 'mincio',
+    name: 'Mincio',
+    region: 'north-delta',
+    kind: 'tributary',
+    widthStart: 0.24,
+    widthEnd: 0.46,
+    points: polyGeo([
+      [10.64, 45.52],
+      [10.74, 45.25],
+      [10.94, 45.0],
+    ]),
+  }),
+  Object.freeze({
+    id: 'adige',
+    name: 'Etsch',
+    region: 'north-delta',
+    kind: 'tributary',
+    widthStart: 0.26,
+    widthEnd: 0.54,
+    points: polyGeo([
+      [11.28, 45.64],
+      [11.46, 45.36],
+      [11.74, 45.02],
+    ]),
+  }),
+
+  // --- Kurzer, enger Küsten-Deltafächer erst unmittelbar vor der Adria ---
+  Object.freeze({
+    id: 'po-delta-north',
+    name: 'Po-Delta (Nordarm)',
+    region: 'north-delta',
+    kind: 'delta',
+    widthStart: 0.54,
+    widthEnd: 0.86,
+    points: polyGeo([
+      [12.14, 45.02],
+      [12.44, 45.16],
+      [12.78, 45.22],
+    ]),
+  }),
+  Object.freeze({
+    id: 'po-delta-venice',
+    name: 'Venedig-Lagunenarm',
+    region: 'north-delta',
+    kind: 'delta',
+    widthStart: 0.44,
+    widthEnd: 0.82,
+    points: polyGeo([
+      [12.34, 45.12],
+      [12.52, 45.3],
+      [12.76, 45.38],
+    ]),
+  }),
+  Object.freeze({
+    id: 'po-delta-south',
+    name: 'Po-Delta (Südarm)',
+    region: 'north-delta',
+    kind: 'delta',
+    widthStart: 0.52,
+    widthEnd: 0.84,
+    points: polyGeo([
+      [12.16, 45.0],
+      [12.46, 44.84],
+      [12.78, 44.78],
+    ]),
+  }),
+
+  // --- Mittelitalien: Tiber (durch Mittelitalien bis Rom/Ostia) & Arno ---
+  Object.freeze({
+    id: 'tiber',
+    name: 'Tiber',
+    region: 'central',
+    kind: 'main',
+    widthStart: 0.34,
+    widthEnd: 0.96,
+    points: polyGeo([
+      [12.06, 43.76],
+      [12.34, 43.28],
+      [12.44, 42.78],
+      [12.54, 42.34],
+      [12.44, 41.92],
+      [12.24, 41.76],
+      [11.98, 41.68],
+    ]),
+  }),
+  Object.freeze({
+    id: 'arno',
+    name: 'Arno',
+    region: 'central',
+    kind: 'tributary',
+    widthStart: 0.26,
+    widthEnd: 0.58,
+    points: polyGeo([
+      [11.72, 43.72],
+      [11.24, 43.78],
+      [10.74, 43.72],
+      [10.12, 43.68],
+    ]),
+  }),
+
+  // --- Süditalien: dezente Neben-/Küstenflüsse ---
+  Object.freeze({
+    id: 'volturno',
+    name: 'Volturno',
+    region: 'south',
+    kind: 'tributary',
+    widthStart: 0.24,
+    widthEnd: 0.52,
+    points: polyGeo([
+      [14.32, 41.42],
+      [14.15, 41.16],
+      [13.84, 40.98],
+    ]),
+  }),
+  Object.freeze({
+    id: 'ofanto',
+    name: 'Ofanto',
+    region: 'south',
+    kind: 'tributary',
+    widthStart: 0.24,
+    widthEnd: 0.54,
+    points: polyGeo([
+      [15.32, 40.96],
+      [15.78, 41.18],
+      [16.3, 41.44],
+    ]),
+  }),
+]);
+
+/**
+ * Bewusst ausgearbeitete strategische Gebirgspässe (Engpässe durch den Alpenwall).
+ * Schneiden schmale, passierbare Korridore durch die unpassierbare Alpenmauer.
+ */
+export const MOUNTAIN_PASSES = Object.freeze([
+  {
+    id: 'pass-mont-cenis',
+    name: 'Mont-Cenis-Pass (Westalpen)',
+    center: geoToWorld(6.95, 45.22),
+    radius: 2.55,
+  },
+  {
+    id: 'pass-brenner',
+    name: 'Brennerpass (Nordalpen)',
+    center: geoToWorld(11.45, 46.72),
+    radius: 2.6,
+  },
+  {
+    id: 'pass-isonzo',
+    name: 'Isonzo-Engpass (Ostalpen)',
+    center: geoToWorld(14.1, 46.18),
+    radius: 2.55,
+  },
+]);
+
+/**
+ * Benannte Regionen & Wahrzeichen für Karten-Inspektion und spätere Provinzen/Städte.
+ */
+export const NAMED_REGIONS = Object.freeze([
+  { id: 'alps', name: 'Alpenwall', subtitle: 'Unpassierbare Nordgrenze', pos: geoToWorld(10.2, 46.5), radius: 18 },
+  { id: 'po-valley', name: 'Po-Ebene', subtitle: 'Fruchtbares Tiefland', pos: geoToWorld(10.6, 45.15), radius: 14 },
+  { id: 'tuscany', name: 'Toskana & Etrurien', subtitle: 'Hügelland & Zypressenhaine', pos: geoToWorld(11.1, 43.4), radius: 10 },
+  { id: 'latium', name: 'Latium (Rom)', subtitle: 'Tyrrhenischer Korridor', pos: geoToWorld(12.5, 41.9), radius: 9 },
+  { id: 'apennines', name: 'Apennin-Hügelland', subtitle: 'Passierbare Hügellandschaft', pos: geoToWorld(13.6, 42.45), radius: 10 },
+  { id: 'campania', name: 'Kampanien', subtitle: 'Golf von Neapel', pos: geoToWorld(14.4, 40.9), radius: 8 },
+  { id: 'apulia', name: 'Apulien', subtitle: 'Adriatischer Küstenkorridor', pos: geoToWorld(16.9, 40.85), radius: 11 },
+  { id: 'messina', name: 'Straße von Messina', subtitle: 'Meerenge nach Sizilien', pos: geoToWorld(15.48, 38.14), radius: 5.5 },
+  { id: 'sicily', name: 'Sizilien & Ätna', subtitle: 'Strategische Mittelmeerinsel', pos: geoToWorld(14.1, 37.55), radius: 13 },
+  { id: 'sardinia', name: 'Sardinien', subtitle: 'Westliches Mittelmeer', pos: geoToWorld(9.0, 40.1), radius: 11 },
+  { id: 'corsica', name: 'Korsika', subtitle: 'Ligurisches Meer', pos: geoToWorld(9.1, 42.15), radius: 8 },
+  { id: 'adriatic', name: 'Adriatisches Meer', subtitle: 'Östlicher Seeweg', pos: geoToWorld(15.5, 43.2), radius: 18 },
+  { id: 'tyrrhenian', name: 'Tyrrhenisches Meer', subtitle: 'Zentrales Mittelmeer', pos: geoToWorld(11.8, 39.8), radius: 18 },
+]);
+
+/**
+ * Geprüfte Ankerpunkte (POIs / Spawns) in den 2D-Kartendaten für Schritt 3–5.
+ * Jeder POI wird beim Laden der MapGrid strikt gegen isPassable(col, row, domain) validiert.
+ */
+export const MAP_POI_DEFINITIONS = Object.freeze({
+  rome: Object.freeze({
+    id: 'rome',
+    name: 'Roma',
+    subtitle: 'Hauptstadt & Startpunkt der ersten Legion',
+    domain: 'land',
+    geo: Object.freeze([12.52, 41.92]),
+  }),
+  ostiaPort: Object.freeze({
+    id: 'ostiaPort',
+    name: 'Hafen von Ostia',
+    subtitle: 'Flottillen-Startpunkt & Ziel der Getreide-Karawane',
+    domain: 'sea',
+    geo: Object.freeze([12.02, 41.72]),
+  }),
+  syracusePort: Object.freeze({
+    id: 'syracusePort',
+    name: 'Hafen von Syrakus',
+    subtitle: 'Sizilien-Hafen & Start der Getreide-Karawane',
+    domain: 'sea',
+    geo: Object.freeze([15.38, 37.06]),
+  }),
+  pirateCove: Object.freeze({
+    id: 'pirateCove',
+    name: 'Piratenbucht',
+    subtitle: 'Versteck im Tyrrhenischen Meer',
+    domain: 'sea',
+    geo: Object.freeze([10.35, 39.32]),
+  }),
+  barbarianCamp: Object.freeze({
+    id: 'barbarianCamp',
+    name: 'Barbarenlager',
+    subtitle: 'Norditalien nahe den Alpen-Pässen',
+    domain: 'land',
+    geo: Object.freeze([11.35, 45.62]),
+  }),
+});
+
+/**
+ * Kamera-Fokuspunkte für schnelles Springen im Inspector.
+ */
+export const CAMERA_PRESETS = Object.freeze({
+  overview: Object.freeze({ label: 'Gesamtansicht', x: 10, z: 7, distance: 124, yaw: 0.05, pitch: 0.92 }),
+  alps: Object.freeze({ label: 'Alpen & Po-Ebene', x: -6, z: -38, distance: 58, yaw: -0.18, pitch: 0.68 }),
+  apennines: Object.freeze({ label: 'Rom & Apennin', x: 6, z: -4, distance: 50, yaw: 0.3, pitch: 0.66 }),
+  sicily: Object.freeze({ label: 'Sizilien & Messina', x: 18, z: 38, distance: 46, yaw: -0.24, pitch: 0.65 }),
+});

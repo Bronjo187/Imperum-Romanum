@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Grand Strategy Engine — Schritt 2: Italien-Diorama</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/ui.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Topbar: Datum, Pause/Play, Geschwindigkeit 1/2/3 -->
+      <header id="time-controls-bar" class="topbar">
+        <div class="topbar-brand">
+          <div class="brand-crest" aria-hidden="true"></div>
+          <div class="brand-text">
+            <span class="brand-title">CHRONICLE ENGINE</span>
+            <span class="brand-stage">Schritt 5C · Senat, Volk &amp; Vertical Slice</span>
+          </div>
+        </div>
+
+        <!-- Kompaktes Ressourcen-HUD oben (Getreide, Senat, Volk) -->
+        <div class="topbar-resources" aria-label="Römische Ressourcen">
+          <div class="res-pill" id="hud-pill-grain" data-level="ok" title="Getreidevorrat Roms (Verbrauch: -2/Tag)">
+            <span class="res-label">Getreide</span>
+            <span class="res-value-row">
+              <strong id="hud-res-grain">100</strong><small>/200</small>
+            </span>
+          </div>
+          <button
+            type="button"
+            class="res-pill res-pill-btn"
+            id="hud-pill-senate"
+            title="Curia Iulia öffnen — 30 Senatssitze, Fraktionen & Klientel-Armeen"
+          >
+            <div class="res-top">
+              <span class="res-label">Senat <em class="res-curia-hint">Curia</em></span>
+              <strong id="hud-res-senate">70</strong>
+            </div>
+            <div class="res-bar-track">
+              <div id="hud-bar-senate" class="res-bar-fill fill-senate" style="width: 70%"></div>
+            </div>
+          </button>
+          <div class="res-pill" id="hud-pill-people" title="Zufriedenheit des Volkes (0–100)">
+            <div class="res-top">
+              <span class="res-label">Volk</span>
+              <strong id="hud-res-people">65</strong>
+            </div>
+            <div class="res-bar-track">
+              <div id="hud-bar-people" class="res-bar-fill fill-people" style="width: 65%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-calendar" aria-live="off">
+          <div class="calendar-main" data-hud-date>1. Januar, Jahr 1</div>
+          <div class="calendar-sub" data-hud-subdate>Tag 1 · Woche 1 · Tempo 1×</div>
+        </div>
+
+        <div class="topbar-controls">
+          <button
+            type="button"
+            class="btn btn-pause"
+            data-btn-pause
+            title="Manuelle Pause umschalten (Leertaste)"
+          >
+            <span class="pause-dot" aria-hidden="true"></span>
+            <span data-btn-pause-label>Fortsetzen</span>
+            <kbd>Space</kbd>
+          </button>
+
+          <div class="speed-group" role="group" aria-label="Simulationsgeschwindigkeit">
+            <button type="button" class="btn-speed is-active" data-speed-level="1" title="Normal (Taste 1)">
+              <span>1×</span>
+              <kbd>1</kbd>
+            </button>
+            <button type="button" class="btn-speed" data-speed-level="2" title="Schnell (Taste 2)">
+              <span>2×</span>
+              <kbd>2</kbd>
+            </button>
+            <button type="button" class="btn-speed" data-speed-level="3" title="Sehr schnell (Taste 3)">
+              <span>4×</span>
+              <kbd>3</kbd>
+            </button>
+          </div>
+
+          <button type="button" class="btn btn-ghost" data-btn-reset-cam title="3D-Kamera zurücksetzen">
+            Kamera-Reset
+          </button>
+          <span class="fps-pill" data-hud-fps>60 FPS</span>
+        </div>
+      </header>
+
+      <!-- Hauptbereich: Viewport-Canvas (Kamera auf realDeltaTime) + Pause-Banner + Inspector -->
+      <main class="viewport-stage">
+        <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
+
+        <!-- Oben links: Entwickler-Toggle für 3D-Kriegsnebel (Hotkey F, auch in Pause) -->
+        <button
+          id="btn-dev-fog-top"
+          type="button"
+          class="btn dev-fog-toggle is-active"
+          aria-pressed="true"
+          title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
+        >
+          <span class="dev-fog-dot" aria-hidden="true"></span>
+          <span id="val-dev-fog-top-label">DEV · Nebel: AN</span>
+          <kbd>F</kbd>
+        </button>
+
+        <!-- Sichtbares Pause-Banner -->
+        <aside
+          id="pause-banner"
+          class="pause-banner is-visible"
+          role="status"
+          aria-live="polite"
+          aria-hidden="false"
+        >
+          <div class="pause-banner-accent" aria-hidden="true"></div>
+          <div class="pause-banner-content">
+            <div class="pause-banner-heading">
+              <span class="pause-beacon" aria-hidden="true"></span>
+              <strong data-pause-title>SIMULATION PAUSIERT</strong>
+            </div>
+            <div class="pause-banner-meta">
+              <span data-pause-reason>Manuelle Pause</span>
+              <span class="meta-sep">•</span>
+              <span class="pause-banner-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Platzierungs-Modus-Banner für See-Patrouillen (Taste P) -->
+        <div
+          id="patrol-mode-banner"
+          class="patrol-mode-banner"
+          role="status"
+          aria-live="polite"
+          aria-hidden="true"
+        >
+          <span class="patrol-mode-dot" aria-hidden="true"></span>
+          <strong>Patrouillenzone wählen</strong>
+          <span class="meta-sep">–</span>
+          <span>Linksklick zum Setzen, ESC / Rechtsklick zum Abbrechen</span>
+        </div>
+
+        <!-- Dezentes Befehls-Feedback (z. B. "Unpassierbares Terrain") -->
+        <div id="ui-feedback-toast" class="feedback-toast" role="alert" aria-live="assertive"></div>
+
+        <!-- Kurzzeitige Ereignis-Benachrichtigungen (Karawane, Piraten, Barbaren) -->
+        <div id="event-toast-stack" class="event-toast-stack" aria-live="polite"></div>
+
+        <!-- Kompaktes Einheiten-HUD (unten links, sichtbar bei aktiver Einheiten-Auswahl) -->
+        <section id="unit-hud" class="unit-hud" aria-label="Ausgewählte Einheit" aria-hidden="true">
+          <div class="unit-hud-header">
+            <strong class="unit-hud-name" data-uh-name>Legio I Italica</strong>
+            <span class="unit-hud-badge" data-uh-badge data-domain="land">Legion · Land</span>
+          </div>
+          <div class="unit-hud-stats">
+            <div class="uh-stat">
+              <span>Status</span>
+              <strong data-uh-status data-state="idle">Bereit</strong>
+            </div>
+            <div class="uh-stat">
+              <span>Lebenspunkte</span>
+              <code data-uh-hp>120 / 120 HP</code>
+            </div>
+            <div class="uh-stat">
+              <span>Position</span>
+              <code data-uh-coords>(59, 62)</code>
+            </div>
+            <div class="uh-stat">
+              <span>Route / ETA</span>
+              <code data-uh-eta>—</code>
+            </div>
+            <div class="uh-stat" data-uh-allegiance-row hidden>
+              <span>Mandat</span>
+              <strong data-uh-allegiance data-tone="senate">Mandat: Senat</strong>
+            </div>
+            <div class="uh-stat" data-uh-zone-row hidden>
+              <span>Patrouille</span>
+              <code data-uh-zone>Budget: 50 Tiles</code>
+            </div>
+          </div>
+          <div class="unit-hud-actions">
+            <button type="button" class="btn btn-secondary btn-xs" data-uh-center title="Kamera auf Einheit zentrieren (C)">
+              Zentrieren <kbd>C</kbd>
+            </button>
+            <button type="button" class="btn btn-primary btn-xs" data-uh-patrol title="See-Patrouillenzone setzen (P)" hidden>
+              Patrouille <kbd>P</kbd>
+            </button>
+            <button type="button" class="btn btn-secondary btn-xs" data-uh-cancel title="Befehl abbrechen (X)" disabled>
+              Abbrechen <kbd>X</kbd>
+            </button>
+          </div>
+          <div class="unit-hud-allegiance-actions" data-uh-bind-wrap hidden>
+            <button
+              type="button"
+              class="btn btn-imperial btn-xs"
+              data-uh-bind
+              title="Bindet diese Einheit für 60 Gold als eigene Klientel-Armee (ignoriert Senatsblockade, kostet 3 Gold/Tag)"
+            >
+              An mich binden (60 Gold)
+            </button>
+          </div>
+        </section>
+
+        <!-- Unten links: 2D-Logik-Terrain-Tooltip (Hover auf 3D-Diorama) -->
+        <div id="terrain-tooltip" class="terrain-tooltip" role="status" aria-live="off">
+          <div class="tt-header">
+            <strong id="tt-terrain">Mediterrane Ebene</strong>
+            <span id="tt-coords" class="mono">2D-Zelle (0, 0)</span>
+          </div>
+          <div id="tt-region" class="tt-region">Italienische Halbinsel</div>
+          <div id="tt-passability" class="tt-pass" data-state="ok">Land passierbar</div>
+        </div>
+
+        <!-- Unten links: Steuerungshinweis -->
+        <div class="viewport-hints" aria-hidden="true">
+          <span><kbd>Space</kbd> Pause</span>
+          <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Tempo</span>
+          <span><kbd>LMB</kbd> Auswahl / Schwenken</span>
+          <span><kbd>RMB</kbd> Marsch / Drehen</span>
+          <span data-hint-patrol hidden><kbd>P</kbd> Patrouille</span>
+          <span><kbd>C</kbd> Zentrieren</span>
+          <span><kbd>X</kbd> Abbruch</span>
+          <span><kbd>F</kbd> Nebel</span>
+        </div>
+
+        <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector -->
+        <aside id="inspector-panel" class="inspector-panel">
+          <div class="inspector-header">
+            <h2>Engine- &amp; Karten-Inspector</h2>
+            <button id="btn-toggle-inspector" type="button" class="btn-text">Ausblenden</button>
+          </div>
+
+          <div class="inspector-body">
+            <!-- 0. 3D-Diorama & 2D-Logik (Schritt 2) -->
+            <section class="card">
+              <h3 class="card-title">Italien-Diorama &amp; 2D-Logik</h3>
+              <div class="preset-grid">
+                <button type="button" class="btn btn-secondary btn-xs" data-cam-preset="overview">Gesamt</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-cam-preset="alps">Alpen</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-cam-preset="apennines">Apennin</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-cam-preset="sicily">Sizilien</button>
+              </div>
+              <button
+                id="btn-toggle-logic-overlay"
+                type="button"
+                class="btn btn-secondary btn-sm btn-toggle-overlay"
+                aria-pressed="false"
+              >
+                2D-Logik-Overlay: AUS
+              </button>
+              <div class="kv-row">
+                <code id="val-map-logic-stats" class="logic-stats-line">Lade 2D-Logik...</code>
+              </div>
+              <div class="kv-row">
+                <span>WebGL Draw-Calls</span>
+                <code id="val-draw-calls">0 Calls</code>
+              </div>
+            </section>
+            <!-- 1b. Kriegsnebel (2D-Logik & 3D-Debug, Schritt 4A/4B) -->
+            <section class="card">
+              <h3 class="card-title">Kriegsnebel (2D-Logik &amp; 3D)</h3>
+              <div class="stack-pills">
+                <div class="stack-pill">
+                  <span>Erkundet</span>
+                  <strong id="val-fog-explored" data-state="ok">0.0%</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>Aktiv sichtbar</span>
+                  <strong id="val-fog-visible" data-state="ok">0.0%</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>Fog-Updates</span>
+                  <strong id="val-fog-updates" data-state="ok">0</strong>
+                </div>
+              </div>
+              <div class="card-actions">
+                <button
+                  id="btn-dev-fog-inspector"
+                  type="button"
+                  class="btn btn-secondary btn-xs btn-fog-sync is-active"
+                  aria-pressed="true"
+                >
+                  3D-Kriegsnebel: AN
+                </button>
+                <button id="btn-reset-fog" type="button" class="btn btn-secondary btn-xs" title="Erkundung zurücksetzen">
+                  Reset
+                </button>
+              </div>
+            </section>
+
+            <!-- 1c. Spielkreislauf (2D-Logik, Schritt 5A) -->
+            <section class="card">
+              <h3 class="card-title">Spielkreislauf (2D-Logik)</h3>
+              <div class="stack-pills">
+                <div class="stack-pill">
+                  <span>Getreide</span>
+                  <strong id="val-camp-grain" data-state="ok">100</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>Senat</span>
+                  <strong id="val-camp-senate" data-state="ok">60</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>Volk</span>
+                  <strong id="val-camp-people" data-state="ok">65</strong>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span>Bilanz</span>
+                <code id="val-camp-stats">Lief:0 · Verl:0 · Pir:0 · Barb:0</code>
+              </div>
+              <ul id="val-camp-actors" class="units-inspector-list"></ul>
+              <div class="card-actions">
+                <button
+                  id="btn-open-curia"
+                  type="button"
+                  class="btn btn-primary btn-xs"
+                  title="Curia Iulia (30 Senatoren & Kriegskasse) öffnen"
+                >
+                  Curia Iulia
+                </button>
+                <button
+                  id="btn-test-dilemma"
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  title="Nächstes politisches Dilemma sofort auslösen (Dev-Test)"
+                >
+                  Dilemma testen
+                </button>
+              </div>
+            </section>
+
+            <!-- 1. Delta-Zeit-Trennung -->
+            <section class="card">
+              <h3 class="card-title">Delta-Zeit-Trennung</h3>
+              <div class="metric-grid">
+                <div class="metric-box metric-real">
+                  <span class="metric-label">realDeltaTime (Kamera/UI)</span>
+                  <strong id="val-real-dt" class="metric-value">0.00 ms</strong>
+                  <span class="metric-sub">Gesamt: <span id="val-total-real">0.0 s</span></span>
+                </div>
+                <div class="metric-box metric-game">
+                  <span class="metric-label">gameDeltaTime (Sim)</span>
+                  <strong id="val-game-dt" class="metric-value is-frozen">0.00 ms</strong>
+                  <span class="metric-sub">Gesamt: <span id="val-total-game">0.0 s</span></span>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span>Kamera (realDeltaTime)</span>
+                <code id="val-camera-pos">(0, 0) · 1.00×</code>
+              </div>
+            </section>
+
+            <!-- 2. Fixed-Tick-Accumulator -->
+            <section class="card">
+              <h3 class="card-title">Fixed-Tick-Accumulator</h3>
+
+              <div class="tick-row">
+                <div class="tick-row-head">
+                  <span>Basis-Tick <small>(0.1s fix)</small></span>
+                  <strong id="val-base-count" class="mono">0</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="bar-base-progress" class="progress-fill fill-base"></div>
+                </div>
+              </div>
+
+              <div class="tick-row">
+                <div class="tick-row-head">
+                  <span>Tages-Tick <small>(10 Basis-Ticks)</small></span>
+                  <strong id="val-day-count" class="mono">0</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="bar-day-progress" class="progress-fill fill-day"></div>
+                </div>
+              </div>
+
+              <div class="tick-row">
+                <div class="tick-row-head">
+                  <span>Politischer Tick <small>(alle 7 Tage)</small></span>
+                  <strong id="val-political-count" class="mono">0</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="bar-political-progress" class="progress-fill fill-political"></div>
+                </div>
+              </div>
+
+              <div class="kv-row">
+                <span>Units-Modul Ticks</span>
+                <code id="val-units-ticks">B:0 · T:0 · P:0</code>
+              </div>
+              <ul id="val-units-list" class="units-inspector-list"></ul>
+              <div class="fleet-test-box">
+                <div class="fleet-test-head">
+                  <span>Flottillen-Test (Classis)</span>
+                  <code id="fleet-test-budget">50 Tiles</code>
+                </div>
+                <div class="fleet-test-controls">
+                  <select id="fleet-test-class" class="fleet-select" aria-label="Schiffsklasse">
+                    <option value="liburna">Liburne (70)</option>
+                    <option value="trireme" selected>Trireme (50)</option>
+                    <option value="quinquereme">Quinquereme (35)</option>
+                  </select>
+                  <div class="fleet-stepper">
+                    <button id="btn-fleet-dec" type="button" class="btn btn-secondary btn-xs" title="Schiff entfernen">−</button>
+                    <span id="fleet-test-count" class="mono">1</span>
+                    <button id="btn-fleet-inc" type="button" class="btn btn-secondary btn-xs" title="Schiff hinzufügen">+</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 3. Pause-Stack -->
+            <section class="card">
+              <h3 class="card-title">Pause-Stack</h3>
+              <div class="stack-pills">
+                <div class="stack-pill">
+                  <span>isManualPaused</span>
+                  <strong id="val-manual-paused" data-state="warn">true</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>modalPauseCount</span>
+                  <strong id="val-modal-count" data-state="ok">0</strong>
+                </div>
+                <div class="stack-pill">
+                  <span>isPaused</span>
+                  <strong id="val-effective-paused" data-state="warn">PAUSIERT</strong>
+                </div>
+              </div>
+
+              <div class="card-actions">
+                <button id="btn-open-demo-modal" type="button" class="btn btn-primary btn-sm">
+                  + Modal öffnen (Stack +1)
+                </button>
+                <button id="btn-reset-clock" type="button" class="btn btn-secondary btn-sm">
+                  Uhr zurücksetzen
+                </button>
+              </div>
+            </section>
+
+            <!-- 4. Protokoll -->
+            <section class="card">
+              <h3 class="card-title">Tick- &amp; Pause-Protokoll</h3>
+              <ul id="engine-event-log" class="event-log"></ul>
+            </section>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Host für gestapelte Modals -->
+    <div id="modal-stack-host" class="modal-stack-host" aria-live="polite"></div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
