@@ -21,6 +21,7 @@
           <div class="frame-edge frame-edge-bottom"></div>
           <div class="frame-edge frame-edge-left"></div>
           <div class="frame-edge frame-edge-right"></div>
+          <div class="frame-inner-line"></div>
           <span class="frame-corner frame-corner-tl"></span>
           <span class="frame-corner frame-corner-tr"></span>
           <span class="frame-corner frame-corner-bl"></span>
@@ -153,8 +154,8 @@
               </button>
             </div>
 
-            <!-- Filigrane, C1-glatte Übergangsstufe (exakte 2px-Goldkante auf y=53 -> y=11) -->
-            <svg class="wing-transition wing-transition-left" viewBox="0 0 64 54" preserveAspectRatio="none" aria-hidden="true">
+            <!-- Filigrane, geschwungen-abgeschrägte Übergangsstufe in den schmalen oberen Rahmen -->
+            <svg class="wing-transition wing-transition-left" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="wingGradL" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stop-color="#442c1d" />
@@ -162,14 +163,15 @@
                   <stop offset="100%" stop-color="#311f14" />
                 </linearGradient>
               </defs>
-              <path d="M -2,0 L 66,0 L 66,11 L 64,11 C 36,11 28,53 0,53 L -2,53 Z" fill="url(#wingGradL)" />
-              <path d="M -2,53 L 0,53 C 28,53 36,11 64,11 L 66,11" fill="none" stroke="#c9a24b" stroke-width="2" stroke-linecap="butt" vector-effect="non-scaling-stroke" />
+              <path d="M0,0 L58,0 L58,12 C42,12 36,16 26,32 C18,45 12,54 0,54 Z" fill="url(#wingGradL)" />
+              <path d="M0,53 C11.5,53 17.5,44.5 25.5,31.5 C35.5,15.5 42,11.25 58,11.25" fill="none" stroke="#c9a24b" stroke-width="1.6" />
+              <path d="M0,48.5 C10,48.5 15,41 22.5,29 C31.5,14.5 38,8.5 58,8.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
             </svg>
           </div>
 
           <!-- RECHTER FLÜGEL: Filigrane Stufe + Zeitsteuerung + 4 Submenü-Piktogramme -->
           <div class="hud-wing-wrap hud-wing-wrap-right">
-            <svg class="wing-transition wing-transition-right" viewBox="0 0 64 54" preserveAspectRatio="none" aria-hidden="true">
+            <svg class="wing-transition wing-transition-right" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="wingGradR" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stop-color="#442c1d" />
@@ -177,8 +179,9 @@
                   <stop offset="100%" stop-color="#311f14" />
                 </linearGradient>
               </defs>
-              <path d="M -2,0 L 66,0 L 66,53 L 64,53 C 36,53 28,11 0,11 L -2,11 Z" fill="url(#wingGradR)" />
-              <path d="M -2,11 L 0,11 C 28,11 36,53 64,53 L 66,53" fill="none" stroke="#c9a24b" stroke-width="2" stroke-linecap="butt" vector-effect="non-scaling-stroke" />
+              <path d="M0,0 L58,0 L58,54 C46,54 40,45 32,32 C22,16 16,12 0,12 Z" fill="url(#wingGradR)" />
+              <path d="M0,11.25 C16,11.25 22.5,15.5 32.5,31.5 C40.5,44.5 46.5,53 58,53" fill="none" stroke="#c9a24b" stroke-width="1.6" />
+              <path d="M0,8.5 C20,8.5 26.5,14.5 35.5,29 C43,41 48,48.5 58,48.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
             </svg>
 
             <div id="hud-wing-right" class="hud-wing hud-wing-right">
@@ -341,7 +344,7 @@
           </div>
         </aside>
 
-        <!-- Schmale, am oberen Rahmen aufgehängte Pause-Plakette (nur bei aktiver Pause sichtbar) -->
+        <!-- Zentriertes Pause-Banner (erscheint nur bei aktiver Pause knapp unter der dünnen oberen Rahmenlinie) -->
         <aside
           id="pause-banner"
           class="pause-banner is-visible"
@@ -349,16 +352,18 @@
           aria-live="polite"
           aria-hidden="false"
         >
-          <span class="pause-glyph" aria-hidden="true">
-            <svg viewBox="0 0 12 12" fill="currentColor">
-              <rect x="2" y="1.5" width="2.8" height="9" rx="0.6" />
-              <rect x="7.2" y="1.5" width="2.8" height="9" rx="0.6" />
-            </svg>
-          </span>
-          <strong class="pause-title" data-pause-title>Pausiert</strong>
-          <span class="pause-sep" aria-hidden="true"></span>
-          <span class="pause-reason" data-pause-reason hidden></span>
-          <span class="pause-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
+          <div class="pause-banner-accent" aria-hidden="true"></div>
+          <div class="pause-banner-content">
+            <div class="pause-banner-heading">
+              <span class="pause-beacon" aria-hidden="true"></span>
+              <strong data-pause-title>SIMULATION PAUSIERT</strong>
+            </div>
+            <div class="pause-banner-meta">
+              <span data-pause-reason>Manuelle Pause</span>
+              <span class="meta-sep">•</span>
+              <span class="pause-banner-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
+            </div>
+          </div>
         </aside>
 
         <!-- Platzierungs-Modus-Banner für See-Patrouillen (Taste P) -->

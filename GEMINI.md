@@ -18,6 +18,9 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
     git push origin main
     ```
   - Zeige am Ende der Antwort kurz den ausgeführten **Commit-Hash** und die **Commit-Nachricht** zur Bestätigung an.
+- **Automatischer GitHub-Sync nach Undo / Rollback (Pflicht):**
+  - Ein lokales Undo im Editor/Client löst keinen eigenen Git-Push aus. Prüfe deshalb **zu Beginn jeder neuen Aufgabe bzw. bei Hinweis auf ein Undo** kurz `git status`:
+  - Liegen nicht-committete Rücksetzungen gegenüber `HEAD` / `origin/main` vor (lokaler Arbeitsbaum wurde auf einen früheren Commit zurückgesetzt), übernimm diesen rückgesetzten Zustand **sofort selbstständig** als sauberen Rollback-Commit (`git add -A && git commit -m "Rückgängig: <Commit> auf Stand <Ziel-Commit> zurückgesetzt" && git pull --rebase origin main && git push origin main`) auf GitHub (`main`), statt ihn zu verwerfen — und fahre erst danach mit eventuellen neuen Änderungen fort.
 
 ---
 

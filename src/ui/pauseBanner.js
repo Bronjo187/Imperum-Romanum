@@ -42,21 +42,18 @@ export class PauseBanner {
       return;
     }
 
-    this._titleEl.textContent = 'Pausiert';
+    this._titleEl.textContent = 'SIMULATION PAUSIERT';
 
     if (pauseSnap.pauseSource === 'BOTH') {
-      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Entscheidung offen';
-      this._reasonEl.textContent = topModal;
-      this._reasonEl.hidden = false;
-      this._hintEl.textContent = 'Bleibt danach pausiert';
+      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Modal';
+      this._reasonEl.textContent = `Manuelle Pause + Modal-Stack (${pauseSnap.modalPauseCount}: ${topModal})`;
+      this._hintEl.textContent = 'Modals schließen & Leertaste drücken';
     } else if (pauseSnap.pauseSource === 'MODAL') {
-      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Entscheidung offen';
-      this._reasonEl.textContent = topModal;
-      this._reasonEl.hidden = false;
-      this._hintEl.textContent = 'Läuft nach Abschluss weiter';
+      const topModal = pauseSnap.activeModals[pauseSnap.activeModals.length - 1]?.reason || 'Modal';
+      this._reasonEl.textContent = `Modal-Pause aktiv (Stack: ${pauseSnap.modalPauseCount} · ${topModal})`;
+      this._hintEl.textContent = 'Läuft nach Schließen des Modals automatisch weiter';
     } else {
-      this._reasonEl.textContent = '';
-      this._reasonEl.hidden = true;
+      this._reasonEl.textContent = 'Manuelle Pause (Kamera & UI laufen über realDeltaTime weiter)';
       this._hintEl.textContent = 'Leertaste zum Fortsetzen';
     }
   }
