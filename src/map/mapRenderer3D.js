@@ -84,6 +84,7 @@ export class MapRenderer3D {
     this._setupLighting();
     this._buildDioramaPlinth();
     this._buildTerrainMesh();
+    this._buildDioramaSkirts();
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
@@ -134,7 +135,7 @@ export class MapRenderer3D {
     const group = new THREE.Group();
 
     // Innerer dunkler Tischsockel unter dem Meeresboden
-    const baseGeo = new THREE.BoxGeometry(w + 3.2, 4.2, h + 3.2);
+    const baseGeo = new THREE.BoxGeometry(w + 3.6, 4.2, h + 3.6);
     const baseMat = new THREE.MeshStandardMaterial({
       color: '#2c221b',
       roughness: 0.78,
@@ -160,17 +161,18 @@ export class MapRenderer3D {
     const thickness = 1.8;
     const rimHeight = 3.2;
     const rimY = -1.35;
+    const halfRimX = w * 0.5 + thickness * 0.5;
+    const halfRimZ = h * 0.5 + thickness * 0.5;
     const dummy = new THREE.Object3D();
 
     // 4 Rahmen-Seiten als 1 InstancedMesh (spart 3 Draw-Calls)
     const rimInstanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), rimMat, 4);
     const rimSpecs = [
-      { pos: [0, rimY, -(h * 0.5 + thickness * 0.5)], scale: [w + thickness * 2, rimHeight, thickness] },
-      { pos: [0, rimY, h * 0.5 + thickness * 0.5], scale: [w + thickness * 2, rimHeight, thickness] },
-      { pos: [-(w * 0.5 + thickness * 0.5), rimY, 0], scale: [thickness, rimHeight, h] },
-      { pos: [w * 0.5 + thickness * 0.5], scale: [thickness, rimHeight, h] },
+      { pos: [0, rimY, -halfRimZ], scale: [w + thickness * 2, rimHeight, thickness] },
+      { pos: [0, rimY, halfRimZ], scale: [w + thickness * 2, rimHeight, thickness] },
+      { pos: [-halfRimX, rimY, 0], scale: [thickness, rimHeight, h] },
+      { pos: [halfRimX, rimY, 0], scale: [thickness, rimHeight, h] },
     ];
-    rimSpecs[3].pos = [w * 0.5 + thickness * 0.5, rimY, 0];
     for (let i = 0; i < rimSpecs.length; i++) {
       dummy.position.set(rimSpecs[i].pos[0], rimSpecs[i].pos[1], rimSpecs[i].pos[2]);
       dummy.rotation.set(0, 0, 0);
@@ -181,15 +183,16 @@ export class MapRenderer3D {
     rimInstanced.instanceMatrix.needsUpdate = true;
     group.add(rimInstanced);
 
-    // 4 Messing-Zierkanten als 1 InstancedMesh (spart 3 Draw-Calls)
+    // 4 Messing-Zierkanten als 1 InstancedMesh — exakt bündig auf Stoß an allen 4 Ecken (kein Überstand)
+    const trimW = 0.45;
     const trimH = 0.24;
     const trimY = 0.28;
     const trimInstanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), trimMat, 4);
     const trimSpecs = [
-      { pos: [0, trimY, -(h * 0.5 + thickness * 0.5)], scale: [w + thickness * 2 + 0.1, trimH, 0.45] },
-      { pos: [0, trimY, h * 0.5 + thickness * 0.5], scale: [w + thickness * 2 + 0.1, trimH, 0.45] },
-      { pos: [-(w * 0.5 + thickness * 0.5), trimY, 0], scale: [0.45, trimH, h + thickness * 2] },
-      { pos: [w * 0.5 + thickness * 0.5, trimY, 0], scale: [0.45, trimH, h + thickness * 2] },
+      { pos: [0, trimY, -halfRimZ], scale: [2 * halfRimX + trimW, trimH, trimW] },
+      { pos: [0, trimY, halfRimZ], scale: [2 * halfRimX + trimW, trimH, trimW] },
+      { pos: [-halfRimX, trimY, 0], scale: [trimW, trimH, 2 * halfRimZ - trimW] },
+      { pos: [halfRimX, trimY, 0], scale: [trimW, trimH, 2 * halfRimZ - trimW] },
     ];
     for (let i = 0; i < trimSpecs.length; i++) {
       dummy.position.set(trimSpecs[i].pos[0], trimSpecs[i].pos[1], trimSpecs[i].pos[2]);
@@ -438,11 +441,200 @@ export class MapRenderer3D {
     this.scene.add(mesh);
   }
 
+  /**
+   * Schließt alle 4 Außenkanten des Dioramas lückenlos mit einer geologischen
+   * Querschnittswand (Sandstein-/Erdschichten unter Land, Tiefseeschicht unter Wasser)
+   * bis tief in den dunklen Holzsockel — als 1 zusammengeführtes Mesh (1 Draw-Call).
+   */
+  _buildDioramaSkirts() {
+    const grid = this._mapGrid;
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const halfW = grid.halfWidth;
+    const halfH = grid.halfHeight;
+    const waterY = grid.waterSurfaceY;
+    const bottomY = -3.1;
+
+    const totalSegments = cols * 2 + rows * 2;
+    const vertsPerSegment = 3 * 6; // 3 geologische Bänder × 2 Dreiecke × 3 Vertices
+    const positions = new Float32Array(totalSegments * vertsPerSegment * 3);
+    const colors = new Float32Array(totalSegments * vertsPerSegment * 3);
+
+    const cNaTopSand = new THREE.Color('#d4a86a');
+    const cNaTopOchre = new THREE.Color('#bc7f48');
+    const cNaMidRock = new THREE.Color('#8e5633');
+    const cEuTopSoil = new THREE.Color('#7a6248');
+    const cEuTopStone = new THREE.Color('#847b6e');
+    const cEuMidRock = new THREE.Color('#5a4b3d');
+    const cDeepBaseRock = new THREE.Color('#37271c');
+
+    const cSeaEdgeShallow = new THREE.Color('#1c8ab5');
+    const cSeaEdgeDeep = new THREE.Color('#0c4870');
+    const cSeaBedRock = new THREE.Color('#2a3a45');
+    const cSeaBaseDark = new THREE.Color('#292019');
+
+    const tmpTop = new THREE.Color();
+    const tmpMid = new THREE.Color();
+    const tmpBot = new THREE.Color();
+
+    let vCursor = 0;
+
+    /**
+     * Schreibt ein vertikal orientiertes Quad (CCW von außen betrachtet) mit Vertex-Farbe.
+     * (x0, z0) liegt von außen gesehen links, (x1, z1) rechts.
+     */
+    const pushQuad = (x0, z0, x1, z1, yTop0, yTop1, yBot0, yBot1, col) => {
+      // Dreieck 1: TopLeft -> BotLeft -> BotRight
+      positions[vCursor * 3] = x0;
+      positions[vCursor * 3 + 1] = yTop0;
+      positions[vCursor * 3 + 2] = z0;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+
+      positions[vCursor * 3] = x0;
+      positions[vCursor * 3 + 1] = yBot0;
+      positions[vCursor * 3 + 2] = z0;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+
+      positions[vCursor * 3] = x1;
+      positions[vCursor * 3 + 1] = yBot1;
+      positions[vCursor * 3 + 2] = z1;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+
+      // Dreieck 2: TopLeft -> BotRight -> TopRight
+      positions[vCursor * 3] = x0;
+      positions[vCursor * 3 + 1] = yTop0;
+      positions[vCursor * 3 + 2] = z0;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+
+      positions[vCursor * 3] = x1;
+      positions[vCursor * 3 + 1] = yBot1;
+      positions[vCursor * 3 + 2] = z1;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+
+      positions[vCursor * 3] = x1;
+      positions[vCursor * 3 + 1] = yTop1;
+      positions[vCursor * 3 + 2] = z1;
+      colors[vCursor * 3] = col.r;
+      colors[vCursor * 3 + 1] = col.g;
+      colors[vCursor * 3 + 2] = col.b;
+      vCursor += 1;
+    };
+
+    /**
+     * Erzeugt 3 geologische Querschnittsbänder für ein Außenkanten-Segment.
+     */
+    const pushEdgeSegment = (vx0, vz0, vx1, vz1, cellCol, cellRow) => {
+      const x0 = -halfW + vx0 * grid.cellSize;
+      const z0 = -halfH + vz0 * grid.cellSize;
+      const x1 = -halfW + vx1 * grid.cellSize;
+      const z1 = -halfH + vz1 * grid.cellSize;
+
+      const raw0 = grid.getVertexElevation(vx0, vz0);
+      const raw1 = grid.getVertexElevation(vx1, vz1);
+      const cIdx = grid.index(cellCol, cellRow);
+      const tid = grid.terrain[cIdx];
+      const isNA = grid.isNorthAfrica[cIdx] === 1;
+      const isLandSeg = raw0 > waterY || raw1 > waterY || (tid !== TERRAIN_ID.DEEP_SEA && tid !== TERRAIN_ID.COASTAL_SEA);
+      const jitter = (seededRand(cellCol, cellRow, 913) - 0.5) * 0.04;
+
+      if (isLandSeg) {
+        const y0 = Math.max(waterY, raw0);
+        const y1 = Math.max(waterY, raw1);
+        const m10 = Math.max(-0.35, y0 - 0.52);
+        const m11 = Math.max(-0.35, y1 - 0.52);
+        const m20 = -0.95;
+        const m21 = -0.95;
+
+        if (isNA) {
+          tmpTop.copy(tid === TERRAIN_ID.DUNES ? cNaTopSand : cNaTopOchre);
+          tmpMid.copy(cNaMidRock);
+        } else {
+          tmpTop.copy(tid === TERRAIN_ID.MOUNTAIN ? cEuTopStone : cEuTopSoil);
+          tmpMid.copy(cEuMidRock);
+        }
+        tmpBot.copy(cDeepBaseRock);
+        tmpTop.offsetHSL(0, 0.01, jitter);
+        tmpMid.offsetHSL(0, 0, jitter * 0.7);
+
+        pushQuad(x0, z0, x1, z1, y0, y1, m10, m11, tmpTop);
+        pushQuad(x0, z0, x1, z1, m10, m11, m20, m21, tmpMid);
+        pushQuad(x0, z0, x1, z1, m20, m21, bottomY, bottomY, tmpBot);
+      } else {
+        const bed0 = Math.max(-2.35, Math.min(waterY - 0.16, raw0));
+        const bed1 = Math.max(-2.35, Math.min(waterY - 0.16, raw1));
+        const sub0 = Math.max(bottomY + 0.3, bed0 - 0.48);
+        const sub1 = Math.max(bottomY + 0.3, bed1 - 0.48);
+
+        const shallowT = tid === TERRAIN_ID.COASTAL_SEA ? 0.65 : 0.15;
+        tmpTop.copy(cSeaEdgeDeep).lerp(cSeaEdgeShallow, shallowT);
+        tmpMid.copy(cSeaBedRock);
+        tmpBot.copy(cSeaBaseDark);
+        tmpTop.offsetHSL(0, 0.01, jitter * 0.5);
+
+        pushQuad(x0, z0, x1, z1, waterY, waterY, bed0, bed1, tmpTop);
+        pushQuad(x0, z0, x1, z1, bed0, bed1, sub0, sub1, tmpMid);
+        pushQuad(x0, z0, x1, z1, sub0, sub1, bottomY, bottomY, tmpBot);
+      }
+    };
+
+    // 1) Südwand (z = +halfH, Normal +Z): West -> Ost
+    for (let ix = 0; ix < cols; ix++) {
+      pushEdgeSegment(ix, rows, ix + 1, rows, ix, rows - 1);
+    }
+    // 2) Nordwand (z = -halfH, Normal -Z): Ost -> West
+    for (let ix = cols - 1; ix >= 0; ix--) {
+      pushEdgeSegment(ix + 1, 0, ix, 0, ix, 0);
+    }
+    // 3) Westwand (x = -halfW, Normal -X): Nord -> Süd
+    for (let iz = 0; iz < rows; iz++) {
+      pushEdgeSegment(0, iz, 0, iz + 1, 0, iz);
+    }
+    // 4) Ostwand (x = +halfW, Normal +X): Süd -> Nord
+    for (let iz = rows - 1; iz >= 0; iz--) {
+      pushEdgeSegment(cols, iz + 1, cols, iz, cols - 1, iz);
+    }
+
+    const skirtGeo = new THREE.BufferGeometry();
+    skirtGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    skirtGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    skirtGeo.computeVertexNormals();
+
+    const skirtMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    this._fogMaterialTargets.push({ material: skirtMat, mode: 'terrain' });
+
+    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+    skirtMesh.receiveShadow = true;
+    skirtMesh.castShadow = true;
+    skirtMesh.name = 'DioramaGeologicalSkirts';
+    this.scene.add(skirtMesh);
+  }
+
   _buildWaterMesh() {
     const grid = this._mapGrid;
     const segX = 64;
     const segZ = 70;
-    const geo = new THREE.PlaneGeometry(grid.worldWidth, grid.worldHeight, segX, segZ);
+    // Minimal eingerückt, damit das Wasser-Mesh niemals durch die Querschnittswände flimmert
+    const geo = new THREE.PlaneGeometry(grid.worldWidth - 0.06, grid.worldHeight - 0.06, segX, segZ);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;

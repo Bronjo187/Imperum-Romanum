@@ -8,6 +8,7 @@ import { CuriaModal } from './curiaModal.js';
 import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
+import { TopFrameSvg } from './topFrameSvg.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 
@@ -70,6 +71,17 @@ export class UIManager {
 
     const topBarRoot = /** @type {HTMLElement} */ (document.getElementById('time-controls-bar'));
     const pauseBannerEl = /** @type {HTMLElement} */ (document.getElementById('pause-banner'));
+
+    const topFrameSvgEl = /** @type {SVGSVGElement | null} */ (
+      /** @type {unknown} */ (document.getElementById('top-frame-svg'))
+    );
+    const leftWingEl = document.getElementById('hud-wing-left');
+    const rightWingEl = document.getElementById('hud-wing-right');
+    /** @type {TopFrameSvg | null} */
+    this.topFrameSvg =
+      topFrameSvgEl && leftWingEl && rightWingEl
+        ? new TopFrameSvg({ svg: topFrameSvgEl, leftWing: leftWingEl, rightWing: rightWingEl })
+        : null;
 
     this.timeControlsBar = new TimeControlsBar({
       root: topBarRoot,
@@ -138,7 +150,6 @@ export class UIManager {
           })
         : null;
 
-    const leftWingEl = document.getElementById('hud-wing-left');
     const hoverTooltipEl = document.getElementById('topbar-hover-tooltip');
     /** @type {TopbarTooltips | null} */
     this.topbarTooltips =

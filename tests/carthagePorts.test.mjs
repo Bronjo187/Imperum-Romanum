@@ -252,3 +252,74 @@ test('Schritt 6 (4): Fraktion Karthago, stationierte/patrouillierende Einheiten 
   assert.equal(fogOfWar.isTileExplored('rome', carthage.col, carthage.row), true);
   assert.equal(fogOfWar.isTileVisible('rome', kothon.col, kothon.row), true);
 });
+
+test('Schritt 6 (5): Nordafrika-Südrand ohne Wasserstreifen (echtes Dünenland bis zur Kante) & durchgehender oberer Rahmen-SVG-Pfad', async () => {
+  const { buildTopFramePaths } = await import('../src/ui/topFrameSvg.js');
+  const grid = new MapGrid();
+  const lastRow = grid.rows - 1;
+
+  // 1) Jede Spalte, die im nordafrikanischen Hinterland (z. B. row 124) Land besitzt, muss bis zur Südkante (row 129)
+  //    ohne einen einzigen Wasser-Tile durchgehend echtes, passierbares Dünen-/Wüstenland sein.
+  let southBorderLandCols = 0;
+  let minElev = Infinity;
+  let maxElev = -Infinity;
+
+  for (let col = 0; col < grid.cols; col++) {
+    const northAfricaAbove = grid.isNorthAfrica[grid.index(col, lastRow - 5)] === 1;
+    if (!northAfricaAbove) continue;
+
+    // Von row 125 bis zum südlichen Kartenrand darf kein Wasserstreifen dazwischen liegen
+    for (let r = lastRow - 4; r <= lastRow; r++) {
+      const idx = grid.index(col, r);
+      assert.equal(
+        grid.isNorthAfrica[idx],
+        1,
+        `Spalte ${col}, Zeile ${r} im Nordafrika-Südrand darf kein Wasserstreifen sein`
+      );
+      assert.ok(
+        grid.elevation[idx] > grid.waterSurfaceY + 0.3,
+        `Südrand (${col}, ${r}) muss deutlich über Meeresspiegel liegen (ist ${grid.elevation[idx]})`
+      );
+    }
+
+    // Der äußerste Südrand (lastRow) muss vollständig passierbares Land sein
+    assert.equal(
+      grid.isPassable(col, lastRow, 'land'),
+      true,
+      `Nordafrika-Südrand-Tile (${col}, ${lastRow}) muss Land-passierbar sein`
+    );
+    assert.equal(grid.isPassable(col, lastRow, 'sea'), false);
+
+    // Auch die äußerste Vertex-Kante (vz = grid.rows) liegt klar über dem Meeresspiegel
+    const edgeVertexY = grid.getVertexElevation(col, grid.rows);
+    assert.ok(
+      edgeVertexY > grid.waterSurfaceY + 0.3,
+      `Südkanten-Vertex (${col}, ${grid.rows}) liegt zu tief: ${edgeVertexY}`
+    );
+
+    const e = grid.elevation[grid.index(col, lastRow)];
+    if (e < minElev) minElev = e;
+    if (e > maxElev) maxElev = e;
+    southBorderLandCols += 1;
+  }
+
+  assert.ok(southBorderLandCols >= 40, `Erwartete >= 40 Südrand-Landspalten, erhalten ${southBorderLandCols}`);
+  assert.ok(
+    maxElev - minElev >= 0.35,
+    `Südrand-Dünen brauchen plastische Höhenvariation (min=${minElev.toFixed(2)}, max=${maxElev.toFixed(2)})`
+  );
+
+  // Alle Städte und Häfen bleiben nach der Südrand-Erweiterung zu 100 % gültig
+  const validation = grid.validateCitiesAndPorts();
+  assert.equal(validation.valid, true, validation.errors.join('; '));
+
+  // 2) Durchgehendes oberes Rahmen-SVG: exakt ein einziger kontinuierlicher Gold- & Innenpfad
+  const paths = buildTopFramePaths(1280, 448, 436);
+  assert.equal(paths.width, 1280);
+  assert.equal((paths.gold.match(/M /g) || []).length, 1, 'Goldlinie muss genau ein durchgehender Pfad sein');
+  assert.equal((paths.inner.match(/M /g) || []).length, 1, 'Innenlinie muss genau ein durchgehender Pfad sein');
+  assert.equal((paths.gold.match(/ C /g) || []).length, 2, 'Goldlinie muss genau 2 glatte S-Kurven besitzen');
+  assert.ok(paths.gold.startsWith('M 0,54') && paths.gold.endsWith('L 1280,54'));
+  assert.ok(paths.inner.startsWith('M 0,50') && paths.inner.endsWith('L 1280,50'));
+});
+

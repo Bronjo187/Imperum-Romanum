@@ -140,8 +140,11 @@ export const LAND_POLYGONS = Object.freeze({
   /**
    * Nordafrika / Karthago (historisch orientierte Küstenlinie: Ost-Numidien, Bizerte,
    * Bucht von Utica, Golf von Tunis mit Lagune, Halbinsel Kap Bon & Golf von Hammamet).
+   * Süd- und Westrand ragen weit über die Kartengrenzen hinaus, damit am Diorama-Sockel
+   * durchgehend echtes Binnenland ohne künstliche Südküste oder Wasserstreifen entsteht.
    */
   northAfrica: polyGeo([
+    [3.6, 36.92],   // Überstand weit hinter Westrand (x < -75)
     [5.35, 36.94],
     [6.65, 37.04],
     [7.85, 36.98],
@@ -160,8 +163,9 @@ export const LAND_POLYGONS = Object.freeze({
     [10.56, 36.38], // Golf von Hammamet
     [10.68, 35.92], // Hadrumetum / Sousse
     [11.06, 35.58], // Sahel-Küste
-    [10.85, 35.12], // Südrand Ost
-    [5.35, 35.12],  // Südrand West
+    [11.12, 35.05], // Südost-Küstenfortführung über Südrand hinaus
+    [11.15, 33.2],  // Überstand weit hinter Südrand Ost (z > +85)
+    [3.6, 33.2],    // Überstand weit hinter Südrand West
   ]),
 });
 
@@ -201,6 +205,30 @@ export const NORTH_AFRICA_DUNE_RIDGES = Object.freeze([
       [9.35, 35.62],
       [10.1, 35.55],
       [10.65, 35.42],
+    ]),
+  },
+  {
+    id: 'dunes-south-border-west',
+    name: 'Südwestliche Erg-Dünen',
+    width: 4.4,
+    duneHeight: 0.78,
+    points: polyGeo([
+      [5.1, 35.38],
+      [6.25, 35.28],
+      [7.45, 35.34],
+      [8.55, 35.22],
+    ]),
+  },
+  {
+    id: 'dunes-south-border-east',
+    name: 'Südöstliche Sahara-Ausläufer',
+    width: 4.0,
+    duneHeight: 0.72,
+    points: polyGeo([
+      [8.6, 35.24],
+      [9.55, 35.32],
+      [10.35, 35.24],
+      [10.95, 35.28],
     ]),
   },
 ]);

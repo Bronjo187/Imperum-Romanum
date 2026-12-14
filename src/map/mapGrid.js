@@ -1472,7 +1472,8 @@ export class MapGrid {
           }
 
           let naTerrainId = TERRAIN_ID.DESERT_PLAINS;
-          if (steepInfluence > 0.24 && signedCoastDist > 1.1) {
+          const isSouthBorderRow = gz >= this.rows - 2;
+          if (steepInfluence > 0.24 && signedCoastDist > 1.1 && !isSouthBorderRow) {
             naTerrainId = TERRAIN_ID.STEEP_DUNES;
             elev = Math.min(2.85, Math.max(1.75, 0.9 + maxSteepBoost));
             steepDuneCells += 1;
@@ -1481,13 +1482,20 @@ export class MapGrid {
             naTerrainId = TERRAIN_ID.OASIS;
             elev = Math.min(1.18, elev + maxDuneBoost * 0.15);
             landPassableCells += 1;
-          } else if (duneInfluence > 0.2 || (wz > 54.5 && signedCoastDist > 2.4 && duneFlow > 0.44)) {
+          } else if (
+            duneInfluence > 0.24 ||
+            (wz > 54.5 && signedCoastDist > 2.4 && duneFlow > 0.46) ||
+            (isSouthBorderRow && signedCoastDist > 1.4 && (duneFlow > 0.48 || windRipple > 0.56))
+          ) {
             naTerrainId = TERRAIN_ID.DUNES;
-            elev = Math.min(1.98, elev + maxDuneBoost + windRipple * 0.24);
+            // Plastische geschwungene Sanddünen-Kämme & Dünen-Täler bis direkt an die Südkante
+            const southSwirl = wz > 58 ? (windRipple - 0.3) * 0.34 : 0;
+            elev = Math.min(2.05, Math.max(0.76, elev + maxDuneBoost * 0.85 + windRipple * 0.22 + southSwirl));
             landPassableCells += 1;
           } else {
             naTerrainId = TERRAIN_ID.DESERT_PLAINS;
-            elev = Math.min(1.45, elev + maxDuneBoost * 0.35 + maxSteepBoost * 0.16);
+            const southShelf = wz > 58 && signedCoastDist > 1.5 ? 0.14 * (0.4 + duneFlow) : 0;
+            elev = Math.min(1.52, Math.max(0.62, elev + maxDuneBoost * 0.35 + maxSteepBoost * 0.16 + southShelf));
             landPassableCells += 1;
           }
 

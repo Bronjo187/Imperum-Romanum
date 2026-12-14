@@ -17,7 +17,39 @@
 
         <!-- Umlaufender antiker Bilderrahmen (Walnuss-Bronze & Antikes Gold, pointer-events: none) -->
         <div id="screen-frame" class="screen-frame" aria-hidden="true">
-          <div class="frame-edge frame-edge-top"></div>
+          <!-- Ein einziges durchgehendes SVG für linken Flügel, S-Kurve, Mittelsteg, S-Kurve & rechten Flügel -->
+          <svg id="top-frame-svg" class="top-frame-svg" viewBox="0 0 1280 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="topFrameGrad" x1="0" y1="0" x2="0" y2="54" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#442c1d" />
+                <stop offset="22.2%" stop-color="#3b2518" />
+                <stop offset="100%" stop-color="#311f14" />
+              </linearGradient>
+            </defs>
+            <path
+              id="top-frame-fill"
+              fill="url(#topFrameGrad)"
+              d="M 0,0 L 1280,0 L 1280,54 L 840,54 C 813,54 811,12 784,12 L 506,12 C 479,12 477,54 450,54 L 0,54 Z"
+            />
+            <path
+              id="top-frame-inner"
+              fill="none"
+              stroke="rgba(201, 162, 75, 0.3)"
+              stroke-width="1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M 0,50 L 450,50 C 477,50 479,8 506,8 L 784,8 C 811,8 813,50 840,50 L 1280,50"
+            />
+            <path
+              id="top-frame-gold"
+              fill="none"
+              stroke="#c9a24b"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M 0,54 L 450,54 C 477,54 479,12 506,12 L 784,12 C 811,12 813,54 840,54 L 1280,54"
+            />
+          </svg>
           <div class="frame-edge frame-edge-bottom"></div>
           <div class="frame-edge frame-edge-left"></div>
           <div class="frame-edge frame-edge-right"></div>
@@ -153,37 +185,10 @@
                 </span>
               </button>
             </div>
-
-            <!-- Filigrane, geschwungen-abgeschrägte Übergangsstufe in den schmalen oberen Rahmen -->
-            <svg class="wing-transition wing-transition-left" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="wingGradL" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#442c1d" />
-                  <stop offset="22.2%" stop-color="#3b2518" />
-                  <stop offset="100%" stop-color="#311f14" />
-                </linearGradient>
-              </defs>
-              <path d="M0,0 L58,0 L58,12 C42,12 36,16 26,32 C18,45 12,54 0,54 Z" fill="url(#wingGradL)" />
-              <path d="M0,53 C11.5,53 17.5,44.5 25.5,31.5 C35.5,15.5 42,11.25 58,11.25" fill="none" stroke="#c9a24b" stroke-width="1.6" />
-              <path d="M0,48.5 C10,48.5 15,41 22.5,29 C31.5,14.5 38,8.5 58,8.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
-            </svg>
           </div>
 
-          <!-- RECHTER FLÜGEL: Filigrane Stufe + Zeitsteuerung + 4 Submenü-Piktogramme -->
+          <!-- RECHTER FLÜGEL: Zeitsteuerung + 4 Submenü-Piktogramme -->
           <div class="hud-wing-wrap hud-wing-wrap-right">
-            <svg class="wing-transition wing-transition-right" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="wingGradR" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#442c1d" />
-                  <stop offset="22.2%" stop-color="#3b2518" />
-                  <stop offset="100%" stop-color="#311f14" />
-                </linearGradient>
-              </defs>
-              <path d="M0,0 L58,0 L58,54 C46,54 40,45 32,32 C22,16 16,12 0,12 Z" fill="url(#wingGradR)" />
-              <path d="M0,11.25 C16,11.25 22.5,15.5 32.5,31.5 C40.5,44.5 46.5,53 58,53" fill="none" stroke="#c9a24b" stroke-width="1.6" />
-              <path d="M0,8.5 C20,8.5 26.5,14.5 35.5,29 C43,41 48,48.5 58,48.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
-            </svg>
-
             <div id="hud-wing-right" class="hud-wing hud-wing-right">
               <!-- Zeitsteuerung (Datum + 4 kompakte runde/abgerundete Zeit-Buttons) -->
               <div class="wing-time-block">
@@ -344,7 +349,7 @@
           </div>
         </aside>
 
-        <!-- Zentriertes Pause-Banner (erscheint nur bei aktiver Pause knapp unter der dünnen oberen Rahmenlinie) -->
+        <!-- Schlichte, oben bündig angedockte Strategie-Pause-Plakette -->
         <aside
           id="pause-banner"
           class="pause-banner is-visible"
@@ -352,18 +357,15 @@
           aria-live="polite"
           aria-hidden="false"
         >
-          <div class="pause-banner-accent" aria-hidden="true"></div>
-          <div class="pause-banner-content">
-            <div class="pause-banner-heading">
-              <span class="pause-beacon" aria-hidden="true"></span>
-              <strong data-pause-title>SIMULATION PAUSIERT</strong>
-            </div>
-            <div class="pause-banner-meta">
-              <span data-pause-reason>Manuelle Pause</span>
-              <span class="meta-sep">•</span>
-              <span class="pause-banner-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
-            </div>
-          </div>
+          <span class="pause-plaque-status">
+            <svg class="pause-plaque-icon" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true">
+              <rect x="1" y="1" width="2.8" height="10" rx="0.6" />
+              <rect x="6.2" y="1" width="2.8" height="10" rx="0.6" />
+            </svg>
+            <strong class="pause-plaque-label" data-pause-title>PAUSIERT</strong>
+          </span>
+          <span class="pause-plaque-sep" aria-hidden="true"></span>
+          <span class="pause-plaque-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
         </aside>
 
         <!-- Platzierungs-Modus-Banner für See-Patrouillen (Taste P) -->
