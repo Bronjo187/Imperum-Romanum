@@ -26,7 +26,7 @@ export const DILEMMAS = Object.freeze([
       any: Object.freeze([
         Object.freeze({ grainLt: 70 }),
         Object.freeze({ caravansLostGte: 1 }),
-        Object.freeze({ dayCountGte: 42 }),
+        Object.freeze({ dayCountGte: 84 }),
       ]),
     }),
     choices: Object.freeze([
@@ -66,7 +66,7 @@ export const DILEMMAS = Object.freeze([
     condition: Object.freeze({
       all: Object.freeze([
         Object.freeze({ barbariansDefeatedEq: 0 }),
-        Object.freeze({ dayCountGte: 70 }),
+        Object.freeze({ dayCountGte: 140 }),
       ]),
     }),
     choices: Object.freeze([

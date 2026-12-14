@@ -13,7 +13,7 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
   MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 4.5,
   DAMPING: 10.5,
-  EDGE_SCROLL_MARGIN_PX: 124,
+  EDGE_SCROLL_MARGIN_PX: 168,
   EDGE_SCROLL_SPEED_MULT: 1.05,
   EDGE_SCROLL_CURVE_POWER: 1.15,
 });
@@ -311,8 +311,8 @@ export class CameraController3D {
       return { forward: 0, right: 0 };
     }
 
-    const marginX = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.width * 0.19);
-    const marginY = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.height * 0.21);
+    const marginX = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.width * 0.24);
+    const marginY = Math.min(CAMERA_LIMITS.EDGE_SCROLL_MARGIN_PX, rect.height * 0.26);
     const curve = CAMERA_LIMITS.EDGE_SCROLL_CURVE_POWER;
     const relX = this._pointerClientX - rect.left;
     const relY = this._pointerClientY - rect.top;

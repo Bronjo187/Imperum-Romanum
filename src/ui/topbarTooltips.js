@@ -188,7 +188,6 @@ export class TopbarTooltips {
 
     return `
       <div class="tip-header">
-        <span class="tip-kicker">HEER ROMS</span>
         <strong>Aktive Armeen (${armies.length})</strong>
       </div>
       <div class="tip-list">${rows}</div>
@@ -231,7 +230,6 @@ export class TopbarTooltips {
 
     return `
       <div class="tip-header">
-        <span class="tip-kicker">CLASSIS ROMANA</span>
         <strong>Flottillen (${fleets.length}) · ${totalShips} ${totalShips === 1 ? 'Schiff' : 'Schiffe'}</strong>
       </div>
       <div class="tip-list">${rows}</div>
@@ -250,8 +248,7 @@ export class TopbarTooltips {
 
     return `
       <div class="tip-header">
-        <span class="tip-kicker">TRANSPORTSCHIFFE (POOL)</span>
-        <strong>Fähren-Kapazität: ${pool.available} / ${pool.total} frei</strong>
+        <strong>Fähren-Pool: ${pool.available} / ${pool.total} frei</strong>
       </div>
       <div class="tip-kv-list">
         <div class="tip-kv"><span>Freie Fähren</span><strong class="mono is-good">${pool.available}</strong></div>
@@ -288,8 +285,7 @@ export class TopbarTooltips {
 
     return `
       <div class="tip-header">
-        <span class="tip-kicker">PERSÖNLICHE KRIEGSKASSE</span>
-        <strong>${treasury} Gold</strong>
+        <strong>Kriegskasse · ${treasury} Gold</strong>
       </div>
       <div class="tip-kv-list">
         <div class="tip-kv">
@@ -331,8 +327,7 @@ export class TopbarTooltips {
 
     return `
       <div class="tip-header">
-        <span class="tip-kicker">KORNSPEICHER ROMS</span>
-        <strong>${grain} / 200 Getreide</strong>
+        <strong>Kornspeicher · ${grain} / 200</strong>
       </div>
       <div class="tip-kv-list">
         <div class="tip-kv"><span>Täglicher Grundverbrauch</span><strong class="mono is-danger">-2 / Tag</strong></div>

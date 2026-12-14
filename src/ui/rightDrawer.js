@@ -55,10 +55,10 @@ const FACTION_META = Object.freeze([
 ]);
 
 const TAB_HEADER_META = Object.freeze({
-  army: { kicker: 'EXERCITVS ET CLASSIS', title: 'Armee & Rekrutierung' },
-  build: { kicker: 'AEDIFICIA ET PROVINCIAE', title: 'BAUWESEN & PROVINZEN' },
-  senate: { kicker: 'SENATVS POPVLVSQVE ROMANVS', title: 'Senat — Curia Iulia' },
-  research: { kicker: 'DOCTRINAE ET SCIENTIA', title: 'FORSCHUNG & DOKTRINEN' },
+  army: { title: 'Armee & Rekrutierung' },
+  build: { title: 'Bauwesen & Provinzen' },
+  senate: { title: 'Senat — Curia Iulia' },
+  research: { title: 'Forschung & Doktrinen' },
 });
 
 /**
@@ -116,7 +116,6 @@ export class RightDrawer {
     eventBus,
   }) {
     this._root = root;
-    this._kickerEl = /** @type {HTMLElement} */ (root.querySelector('[data-drawer-kicker]'));
     this._titleEl = /** @type {HTMLElement} */ (root.querySelector('[data-drawer-title]'));
     this._bodyEl = /** @type {HTMLElement} */ (root.querySelector('#right-drawer-body'));
     this._closeBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-drawer-close]'));
@@ -251,7 +250,6 @@ export class RightDrawer {
   _render(force) {
     if (!this._activeTab) return;
     const meta = TAB_HEADER_META[this._activeTab];
-    this._kickerEl.textContent = meta.kicker;
     this._titleEl.textContent = meta.title;
 
     if (this._activeTab === 'army') {
@@ -783,6 +781,7 @@ export class RightDrawer {
           <path d="M13 4l2.5-1.5 5 5L19 10" />
           <path d="M6 18l-2 2" />
         </svg>
+        <span class="drawer-empty-rule" aria-hidden="true"></span>
         <strong>Noch keine Bauprojekte verfügbar</strong>
         <p>Provinz-Ausbauten, Aquädukte, Straßen und Hafenbefestigungen werden in einem künftigen Ausbauschritt freigeschaltet.</p>
       </div>
@@ -825,6 +824,7 @@ export class RightDrawer {
           <path d="M6 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
           <path d="M8 8h6M8 12h6M8 16h4" />
         </svg>
+        <span class="drawer-empty-rule" aria-hidden="true"></span>
         <strong>Noch keine Forschungen verfügbar</strong>
         <p>Römische Militärdoktrinen, Schiffbaukunst und Staatsreformen werden in einem späteren Schritt hier verwaltet.</p>
       </div>

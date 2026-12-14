@@ -158,14 +158,14 @@
             <svg class="wing-transition wing-transition-left" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="wingGradL" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#5d402c" />
-                  <stop offset="60%" stop-color="#452e1f" />
-                  <stop offset="100%" stop-color="#342216" />
+                  <stop offset="0%" stop-color="#442c1d" />
+                  <stop offset="22.2%" stop-color="#3b2518" />
+                  <stop offset="100%" stop-color="#311f14" />
                 </linearGradient>
               </defs>
               <path d="M0,0 L58,0 L58,12 C42,12 36,16 26,32 C18,45 12,54 0,54 Z" fill="url(#wingGradL)" />
-              <path d="M0,52.5 C11.5,52.5 17.5,44 25.5,31 C35.5,15 42,11.5 58,11.5" fill="none" stroke="#c9a24b" stroke-width="2" />
-              <path d="M0,48 C10,48 15,40.5 22.5,28.5 C31.5,14 38,8.5 58,8.5" fill="none" stroke="rgba(223, 184, 98, 0.42)" stroke-width="1" />
+              <path d="M0,53 C11.5,53 17.5,44.5 25.5,31.5 C35.5,15.5 42,11.25 58,11.25" fill="none" stroke="#c9a24b" stroke-width="1.6" />
+              <path d="M0,48.5 C10,48.5 15,41 22.5,29 C31.5,14.5 38,8.5 58,8.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
             </svg>
           </div>
 
@@ -174,14 +174,14 @@
             <svg class="wing-transition wing-transition-right" viewBox="0 0 58 54" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="wingGradR" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#5d402c" />
-                  <stop offset="60%" stop-color="#452e1f" />
-                  <stop offset="100%" stop-color="#342216" />
+                  <stop offset="0%" stop-color="#442c1d" />
+                  <stop offset="22.2%" stop-color="#3b2518" />
+                  <stop offset="100%" stop-color="#311f14" />
                 </linearGradient>
               </defs>
               <path d="M0,0 L58,0 L58,54 C46,54 40,45 32,32 C22,16 16,12 0,12 Z" fill="url(#wingGradR)" />
-              <path d="M0,11.5 C16,11.5 22.5,15 32.5,31 C40.5,44 46.5,52.5 58,52.5" fill="none" stroke="#c9a24b" stroke-width="2" />
-              <path d="M0,8.5 C20,8.5 26.5,14 35.5,28.5 C43,40.5 48,48 58,48" fill="none" stroke="rgba(223, 184, 98, 0.42)" stroke-width="1" />
+              <path d="M0,11.25 C16,11.25 22.5,15.5 32.5,31.5 C40.5,44.5 46.5,53 58,53" fill="none" stroke="#c9a24b" stroke-width="1.6" />
+              <path d="M0,8.5 C20,8.5 26.5,14.5 35.5,29 C43,41 48,48.5 58,48.5" fill="none" stroke="rgba(223, 184, 98, 0.28)" stroke-width="1" />
             </svg>
 
             <div id="hud-wing-right" class="hud-wing hud-wing-right">
@@ -316,7 +316,6 @@
           >
             Kamera-Reset
           </button>
-          <span class="dev-fps-chip" data-hud-fps>60 FPS</span>
         </div>
 
         <!-- Abgesetztes rechtes Submenü-Fenster (Armee & Rekrutierung, Bauen, Senat, Forschung) -->
@@ -331,7 +330,6 @@
           <div class="right-drawer-inner">
             <header class="right-drawer-header">
               <div class="right-drawer-titles">
-                <span class="right-drawer-kicker" data-drawer-kicker>SENATVS POPVLVSQVE ROMANVS</span>
                 <h2 class="right-drawer-title" data-drawer-title>Armee &amp; Rekrutierung</h2>
               </div>
               <button
@@ -457,16 +455,19 @@
           <div id="tt-passability" class="tt-pass" data-state="ok">Land passierbar</div>
         </div>
 
-        <!-- Unten links knapp über dem unteren Rahmen: dezente Hotkey-Legende -->
-        <div class="viewport-hints" aria-hidden="true">
-          <span><kbd>Space</kbd> Pause</span>
-          <span><kbd>1</kbd>–<kbd>3</kbd> Tempo</span>
-          <span><kbd>LMB</kbd> Auswahl / Rechteck</span>
-          <span><kbd>RMB</kbd> Marsch / Drehen</span>
-          <span data-hint-patrol hidden><kbd>P</kbd> Patrouille</span>
-          <span><kbd>C</kbd> Zentrieren</span>
-          <span><kbd>X</kbd> Abbruch</span>
-          <span><kbd>F</kbd> Nebel</span>
+        <!-- Unten links knapp über dem unteren Rahmen: FPS-Anzeige & dezente Hotkey-Legende -->
+        <div class="viewport-bottom-left">
+          <span class="dev-fps-chip" data-hud-fps aria-label="Bildrate">60 FPS</span>
+          <div class="viewport-hints" aria-hidden="true">
+            <span><kbd>Space</kbd> Pause</span>
+            <span><kbd>1</kbd>–<kbd>3</kbd> Tempo</span>
+            <span><kbd>LMB</kbd> Auswahl / Rechteck</span>
+            <span><kbd>RMB</kbd> Marsch / Drehen</span>
+            <span data-hint-patrol hidden><kbd>P</kbd> Patrouille</span>
+            <span><kbd>C</kbd> Zentrieren</span>
+            <span><kbd>X</kbd> Abbruch</span>
+            <span><kbd>F</kbd> Nebel</span>
+          </div>
         </div>
 
         <!-- Rechts: Engine-Telemetrie & Verifikations-Inspector (standardmäßig ausgeblendet, Toggle via "Entwickler-UI") -->
