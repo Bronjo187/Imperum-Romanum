@@ -125,7 +125,6 @@ export class CuriaModal {
     this._mount();
     this._render(true);
     window.addEventListener('keydown', this._onKeyDown, true);
-    this._eventBus.emit('ui:drawerStateChanged', { panel: 'senate', open: true });
   }
 
   close() {
@@ -136,7 +135,6 @@ export class CuriaModal {
       this._backdrop.remove();
       this._backdrop = null;
     }
-    this._eventBus.emit('ui:drawerStateChanged', { panel: 'senate', open: false });
   }
 
   /**
@@ -151,11 +149,17 @@ export class CuriaModal {
     if (!this._modalHost) return;
     const backdrop = document.createElement('div');
     backdrop.id = 'curia-modal-backdrop';
-    backdrop.className = 'drawer-layer curia-layer';
+    backdrop.className = 'modal-layer curia-layer';
     backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'false');
+    backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-labelledby', 'curia-modal-title');
-    backdrop.style.zIndex = '220';
+    backdrop.style.zIndex = '230';
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        this.close();
+      }
+    });
 
     const card = document.createElement('div');
     card.className = 'curia-card';

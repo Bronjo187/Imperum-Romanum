@@ -10,274 +10,112 @@
   </head>
   <body>
     <div class="app-shell">
-      <!-- Umlaufender mediterraner Bilderrahmen mit filigranen Übergängen (pointer-events: none -> blockiert keine Karten-Interaktion) -->
-      <div id="med-frame" class="med-frame" aria-hidden="true">
-        <div class="med-frame-top"></div>
-        <div class="med-frame-left"></div>
-        <div class="med-frame-right"></div>
-        <div class="med-frame-bottom"></div>
-        <div class="med-frame-corner corner-tl"></div>
-        <div class="med-frame-corner corner-tr"></div>
-        <div class="med-frame-corner corner-bl"></div>
-        <div class="med-frame-corner corner-br"></div>
-      </div>
-
-      <!-- Top-HUD: Linker Flügel (Armeen, Schiffe, Fähren, Gold, Getreide) + Rechter Flügel (Zeit + 4 Piktogramme) -->
+      <!-- Topbar: Datum, Pause/Play, Geschwindigkeit 1/2/3 -->
       <header id="time-controls-bar" class="topbar">
-        <!-- Linker Bilderrahmen-Flügel mit filigranem Übergang -->
-        <div class="frame-wing frame-wing-left" id="topbar-metrics-bar" aria-label="Streitkräfte und Ressourcen">
-          <div class="topbar-resources">
-            <button
-              type="button"
-              class="res-pill res-pill-btn res-pill-metric"
-              id="hud-pill-armies"
-              data-hover-metric="armies"
-              aria-label="Aktive Armeen"
-            >
-              <span class="metric-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 2.5L4.5 5v5c0 3.6 2.3 6.2 5.5 7.5 3.2-1.3 5.5-3.9 5.5-7.5V5L10 2.5z" />
-                  <path d="M10 6v7.5M7 9.5h6" />
-                </svg>
-              </span>
-              <span class="metric-body">
-                <span class="res-label">Armeen</span>
-                <span class="res-value-row"><strong id="hud-res-armies">1</strong></span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="res-pill res-pill-btn res-pill-metric"
-              id="hud-pill-ships"
-              data-hover-metric="ships"
-              aria-label="Aktive Kriegsschiffe"
-            >
-              <span class="metric-icon icon-sea" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 3v9M10 4l5 5.5H10" />
-                  <path d="M3 13.5h14l-1.8 3H4.8L3 13.5z" />
-                </svg>
-              </span>
-              <span class="metric-body">
-                <span class="res-label">Schiffe</span>
-                <span class="res-value-row"><strong id="hud-res-ships">1</strong></span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="res-pill res-pill-btn res-pill-ferries res-pill-metric"
-              id="hud-pill-ferries"
-              data-level="empty"
-              data-hover-metric="ferries"
-              aria-label="Fähren-Pool und Werft"
-            >
-              <span class="metric-icon icon-ferry" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 12.5h12l-1.5 3.2h-9L4 12.5z" />
-                  <path d="M6.5 12.5V8.5h7v4M10 5v3.5" />
-                </svg>
-              </span>
-              <span class="metric-body">
-                <span class="res-top">
-                  <span class="res-label">Fähren</span>
-                  <span id="hud-res-ferries-meta" class="res-delta" data-tone="info" hidden>0 aktiv</span>
-                </span>
-                <span class="res-value-row">
-                  <strong id="hud-res-ferries">0</strong><small id="hud-res-ferries-total">/0</small>
-                </span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="res-pill res-pill-btn res-pill-gold res-pill-metric"
-              id="hud-pill-gold"
-              data-level="ok"
-              data-hover-metric="gold"
-              aria-label="Kriegskasse Gold"
-            >
-              <span class="metric-icon icon-gold" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="10" cy="10" r="6.8" />
-                  <path d="M10 6.5v7M7.8 8.3c0-1 1-1.6 2.2-1.6s2.2.6 2.2 1.5-1 1.5-2.2 1.8-2.2.8-2.2 1.8 1 1.5 2.2 1.5 2.2-.6 2.2-1.5" />
-                </svg>
-              </span>
-              <span class="metric-body">
-                <span class="res-top">
-                  <span class="res-label">Gold</span>
-                  <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/Tag</span>
-                </span>
-                <span class="res-value-row">
-                  <strong id="hud-res-gold">150</strong>
-                </span>
-              </span>
-            </button>
-
-            <div
-              class="res-pill res-pill-metric"
-              id="hud-pill-grain"
-              data-level="ok"
-              data-hover-metric="grain"
-              tabindex="0"
-              aria-label="Getreidevorrat Roms"
-            >
-              <span class="metric-icon icon-grain" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 17V4" />
-                  <path d="M10 7c-2.5 0-4-1.2-4-3 2.2 0 4 1.2 4 3zM10 7c2.5 0 4-1.2 4-3-2.2 0-4 1.2-4 3z" />
-                  <path d="M10 11.5c-2.6 0-4.2-1.3-4.2-3.1 2.3 0 4.2 1.3 4.2 3.1zM10 11.5c2.6 0 4.2-1.3 4.2-3.1-2.3 0-4.2 1.3-4.2 3.1z" />
-                </svg>
-              </span>
-              <span class="metric-body">
-                <span class="res-label">Getreide</span>
-                <span class="res-value-row">
-                  <strong id="hud-res-grain">100</strong><small>/200</small>
-                </span>
-              </span>
-            </div>
+        <div class="topbar-brand">
+          <div class="brand-crest" aria-hidden="true"></div>
+          <div class="brand-text">
+            <span class="brand-title">CHRONICLE ENGINE</span>
+            <span class="brand-stage">Schritt 5C · Senat, Volk &amp; Vertical Slice</span>
           </div>
-          <!-- Versteckte Kompatibilitäts-Spiegel für bestehende UI-Refs -->
-          <span id="hud-res-senate" hidden>70</span>
-          <span id="hud-bar-senate" hidden></span>
-          <span id="hud-res-people" hidden>65</span>
-          <span id="hud-bar-people" hidden></span>
         </div>
 
-        <!-- Rechter Bilderrahmen-Flügel: Zeitsteuerung + 4 runde Piktogramm-Medaillons -->
-        <div class="frame-wing frame-wing-right">
-          <div class="topbar-time-cluster">
-            <div class="topbar-calendar" aria-live="off">
-              <div class="calendar-main" data-hud-date>1. Januar, Jahr 1</div>
-              <div class="calendar-sub" data-hud-subdate>Tag 1 · Woche 1 · Tempo 1×</div>
+        <!-- Kompaktes Ressourcen-HUD oben (Getreide, Gold, Senat, Volk) -->
+        <div class="topbar-resources" aria-label="Römische Ressourcen">
+          <div class="res-pill" id="hud-pill-grain" data-level="ok" title="Getreidevorrat Roms (Verbrauch: -2/Tag)">
+            <span class="res-label">Getreide</span>
+            <span class="res-value-row">
+              <strong id="hud-res-grain">100</strong><small>/200</small>
+            </span>
+          </div>
+          <button
+            type="button"
+            class="res-pill res-pill-btn res-pill-gold"
+            id="hud-pill-gold"
+            data-level="ok"
+            title="Persönliche Kriegskasse (Gold) — Klick öffnet Curia Iulia"
+          >
+            <div class="res-top">
+              <span class="res-label">Gold</span>
+              <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/Tag</span>
             </div>
-
-            <div class="time-medallions" role="group" aria-label="Zeitsteuerung">
-              <button
-                type="button"
-                class="medallion-btn medallion-pause is-paused"
-                data-btn-pause
-                title="Fortsetzen (Leertaste)"
-                aria-label="Fortsetzen"
-              >
-                <span data-btn-pause-icon aria-hidden="true">▶</span>
-                <span class="sr-only" data-btn-pause-label>Fortsetzen</span>
-              </button>
-              <button type="button" class="medallion-btn medallion-speed is-active" data-speed-level="1" title="Normal (Taste 1)">
-                1×
-              </button>
-              <button type="button" class="medallion-btn medallion-speed" data-speed-level="2" title="Schnell (Taste 2)">
-                2×
-              </button>
-              <button type="button" class="medallion-btn medallion-speed" data-speed-level="3" title="Sehr schnell (Taste 3)">
-                4×
-              </button>
+            <span class="res-value-row">
+              <strong id="hud-res-gold">150</strong>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="res-pill res-pill-btn res-pill-ferries"
+            id="hud-pill-ferries"
+            data-level="empty"
+            title="Fähren-Pool (Frei / Gesamt) & Aushebung / Werft öffnen"
+          >
+            <div class="res-top">
+              <span class="res-label">Fähren <em class="res-curia-hint">Werft</em></span>
+              <span id="hud-res-ferries-meta" class="res-delta" data-tone="info" hidden>0 aktiv</span>
+            </div>
+            <span class="res-value-row">
+              <strong id="hud-res-ferries">0</strong><small id="hud-res-ferries-total">/0</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="res-pill res-pill-btn"
+            id="hud-pill-senate"
+            title="Curia Iulia öffnen — 30 Senatssitze, Fraktionen & Klientel-Armeen"
+          >
+            <div class="res-top">
+              <span class="res-label">Senat <em class="res-curia-hint">Curia</em></span>
+              <strong id="hud-res-senate">70</strong>
+            </div>
+            <div class="res-bar-track">
+              <div id="hud-bar-senate" class="res-bar-fill fill-senate" style="width: 70%"></div>
+            </div>
+          </button>
+          <div class="res-pill" id="hud-pill-people" title="Zufriedenheit des Volkes (0–100)">
+            <div class="res-top">
+              <span class="res-label">Volk</span>
+              <strong id="hud-res-people">65</strong>
+            </div>
+            <div class="res-bar-track">
+              <div id="hud-bar-people" class="res-bar-fill fill-people" style="width: 65%"></div>
             </div>
           </div>
-
-          <span class="wing-divider" aria-hidden="true"></span>
-
-          <!-- 4 Subthemen-Piktogramme (Aushebung/Werft, Bauen, Senat, Forschung) -->
-          <nav class="subpanel-icons" aria-label="Reichsverwaltung">
-            <button
-              type="button"
-              id="nav-icon-recruit"
-              class="pict-btn"
-              data-subpanel="recruit"
-              aria-pressed="false"
-              title="Armee & Werft — Legionen, Kriegsschiffe & Fähren ausheben"
-            >
-              <!-- Soldat / Römischer Helm (Galea) -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M6 12a6 6 0 0 1 12 0v3.5l-2.5 2.5h-7L6 15.5V12z" />
-                <path d="M9 5.5C9.8 3.5 11 2.8 12 2.8s2.2.7 3 2.7" />
-                <path d="M8.5 12h7M12 12v5.5" />
-                <path d="M5 19.5c2-1.5 4.3-2 7-2s5 .5 7 2" />
-              </svg>
-              <span class="pict-badge" id="nav-badge-recruit" hidden>0</span>
-            </button>
-
-            <button
-              type="button"
-              id="nav-icon-build"
-              class="pict-btn is-soon"
-              data-subpanel="build"
-              aria-pressed="false"
-              title="Bauen — Provinzausbau (in Vorbereitung)"
-            >
-              <!-- Bauen / Hammer & Tempelgiebel -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14.5 6.5l3 3-8.5 8.5-3-3 8.5-8.5z" />
-                <path d="M13 5l2-2 6 6-2 2-6-6z" />
-                <path d="M4.5 19.5h15" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              id="nav-icon-senate"
-              class="pict-btn"
-              data-subpanel="senate"
-              data-level="ok"
-              aria-pressed="false"
-              title="Senat (Curia Iulia) — 30 Senatoren, Fraktionen & Mandat"
-            >
-              <!-- Senat / Curia-Halbkreis & Säulen -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 17a8 8 0 0 1 16 0" />
-                <path d="M7.5 17a4.5 4.5 0 0 1 9 0" />
-                <path d="M3 19.5h18" />
-                <circle cx="12" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
-                <circle cx="7.8" cy="8.2" r="1" fill="currentColor" stroke="none" />
-                <circle cx="16.2" cy="8.2" r="1" fill="currentColor" stroke="none" />
-              </svg>
-              <span class="pict-status-dot" id="nav-dot-senate" hidden></span>
-            </button>
-
-            <button
-              type="button"
-              id="nav-icon-research"
-              class="pict-btn is-soon"
-              data-subpanel="research"
-              aria-pressed="false"
-              title="Forschung — Lehren & Reformen (in Vorbereitung)"
-            >
-              <!-- Forschung / Antike Schriftrolle -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />
-                <path d="M8.5 9h7M8.5 12.5h7M8.5 16h4.5" />
-                <path d="M5 7.5H3.8a1.3 1.3 0 0 0 0 2.6H5M19 14h1.2a1.3 1.3 0 0 1 0 2.6H19" />
-              </svg>
-            </button>
-          </nav>
         </div>
-      </header>
 
-      <!-- Live-Hover-Tooltip für die linken Ressourcen-/Streitkräfte-Kacheln -->
-      <div id="topbar-rich-tooltip" class="topbar-rich-tooltip" role="tooltip" hidden></div>
+        <div class="topbar-calendar" aria-live="off">
+          <div class="calendar-main" data-hud-date>1. Januar, Jahr 1</div>
+          <div class="calendar-sub" data-hud-subdate>Tag 1 · Woche 1 · Tempo 1×</div>
+        </div>
 
-      <!-- Hauptbereich: Full-Viewport-Canvas + HUD-Overlays + Inspector -->
-      <main class="viewport-stage">
-        <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
-        <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
+        <div class="topbar-controls">
+          <button
+            type="button"
+            class="btn btn-pause"
+            data-btn-pause
+            title="Manuelle Pause umschalten (Leertaste)"
+          >
+            <span class="pause-dot" aria-hidden="true"></span>
+            <span data-btn-pause-label>Fortsetzen</span>
+            <kbd>Space</kbd>
+          </button>
 
-        <!-- Oben links unter dem Flügel: Entwickler-Toggle für 3D-Kriegsnebel (Hotkey F, auch in Pause) -->
-        <button
-          id="btn-dev-fog-top"
-          type="button"
-          class="btn dev-fog-toggle is-active"
-          aria-pressed="true"
-          title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
-        >
-          <span class="dev-fog-dot" aria-hidden="true"></span>
-          <span id="val-dev-fog-top-label">DEV · Nebel: AN</span>
-          <kbd>F</kbd>
-        </button>
+          <div class="speed-group" role="group" aria-label="Simulationsgeschwindigkeit">
+            <button type="button" class="btn-speed is-active" data-speed-level="1" title="Normal (Taste 1)">
+              <span>1×</span>
+              <kbd>1</kbd>
+            </button>
+            <button type="button" class="btn-speed" data-speed-level="2" title="Schnell (Taste 2)">
+              <span>2×</span>
+              <kbd>2</kbd>
+            </button>
+            <button type="button" class="btn-speed" data-speed-level="3" title="Sehr schnell (Taste 3)">
+              <span>4×</span>
+              <kbd>3</kbd>
+            </button>
+          </div>
 
-        <!-- Unten rechts über dem Rahmen: Dezente Utility-Leiste (Kamera-Reset, Entwickler-UI, FPS) -->
-        <div class="viewport-utils" aria-label="Werkzeuge">
-          <button type="button" class="btn btn-util" data-btn-reset-cam title="3D-Kamera zurücksetzen">
+          <button type="button" class="btn btn-ghost" data-btn-reset-cam title="3D-Kamera zurücksetzen">
             Kamera-Reset
           </button>
           <button
@@ -293,6 +131,25 @@
           </button>
           <span class="fps-pill" data-hud-fps>60 FPS</span>
         </div>
+      </header>
+
+      <!-- Hauptbereich: Viewport-Canvas (Kamera auf realDeltaTime) + Pause-Banner + Inspector -->
+      <main class="viewport-stage">
+        <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
+        <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
+
+        <!-- Oben links: Entwickler-Toggle für 3D-Kriegsnebel (Hotkey F, auch in Pause) -->
+        <button
+          id="btn-dev-fog-top"
+          type="button"
+          class="btn dev-fog-toggle is-active"
+          aria-pressed="true"
+          title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
+        >
+          <span class="dev-fog-dot" aria-hidden="true"></span>
+          <span id="val-dev-fog-top-label">DEV · Nebel: AN</span>
+          <kbd>F</kbd>
+        </button>
 
         <!-- Sichtbares Pause-Banner -->
         <aside
