@@ -533,6 +533,41 @@ export class UnitRenderer {
     wings.castShadow = true;
     body.add(wings);
 
+    // 5) Ausklappbare Transportfähre (nur sichtbar, wenn Legion auf See eingeschifft ist)
+    const embarkBoat = new THREE.Group();
+    const boatHullGeo = this._trackGeo(new THREE.BoxGeometry(1.55, 0.36, 2.75));
+    const boatHull = new THREE.Mesh(boatHullGeo, this._materials.woodDark);
+    boatHull.position.set(0, -0.06, 0);
+    boatHull.castShadow = true;
+    boatHull.receiveShadow = true;
+    embarkBoat.add(boatHull);
+
+    const boatDeckGeo = this._trackGeo(new THREE.BoxGeometry(1.42, 0.08, 2.55));
+    const boatDeck = new THREE.Mesh(boatDeckGeo, this._materials.woodWarm);
+    boatDeck.position.set(0, 0.14, 0);
+    embarkBoat.add(boatDeck);
+
+    const boatProwGeo = this._trackGeo(new THREE.ConeGeometry(0.66, 0.95, 4));
+    boatProwGeo.rotateX(Math.PI / 2);
+    boatProwGeo.rotateZ(Math.PI / 4);
+    const boatProw = new THREE.Mesh(boatProwGeo, this._materials.woodDark);
+    boatProw.position.set(0, -0.02, 1.75);
+    embarkBoat.add(boatProw);
+
+    const boatMastGeo = this._trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 2.05, 6));
+    const boatMast = new THREE.Mesh(boatMastGeo, this._materials.woodWarm);
+    boatMast.position.set(0, 1.12, -0.82);
+    embarkBoat.add(boatMast);
+
+    const boatSailGeo = this._trackGeo(new THREE.BoxGeometry(1.45, 1.05, 0.07));
+    const boatSail = new THREE.Mesh(boatSailGeo, this._materials.caravanSail);
+    boatSail.position.set(0, 1.48, -0.76);
+    boatSail.castShadow = true;
+    embarkBoat.add(boatSail);
+
+    embarkBoat.visible = false;
+    body.add(embarkBoat);
+
     // Großzügige unsichtbare Hitbox für zuverlässiges Linksklick-Raycasting
     const hitGeo = this._trackGeo(new THREE.CylinderGeometry(1.35, 1.35, 2.9, 8));
     const hitbox = new THREE.Mesh(hitGeo, this._materials.hitbox);
@@ -540,7 +575,7 @@ export class UnitRenderer {
     hitbox.userData.unitId = unitId;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, embarkBoat };
   }
 
   /**
@@ -1135,6 +1170,7 @@ export class UnitRenderer {
         domain: unit.domain,
         group: built.root,
         bodyGroup: built.body,
+        embarkBoat: built.embarkBoat || null,
         hitbox: built.hitbox,
         hpBarGroup: attachments.hpBarGroup,
         hpFill: attachments.hpFill,
@@ -1295,11 +1331,17 @@ export class UnitRenderer {
       const interpRow = unit.prevPos.y + (unit.currPos.y - unit.prevPos.y) * alpha;
 
       // 2) Exakte 1:1-Umrechnung in 3D-Weltkoordinaten + exakte Höhe via getTerrainHeight()
-      //    Bei See-Einheiten wird der aktuelle Wasserstand (+ kleiner Offset gegen Z-Fighting) mitgeführt.
+      //    Bei See-Einheiten und eingeschifften Legionen wird der aktuelle Wasserstand (+ kleiner Offset) mitgeführt.
+      const isEmbarked = Boolean(unit.isEmbarked);
+      const onWater = unit.domain === 'sea' || isEmbarked;
       const wx = -halfW + (interpCol + 0.5) * cellSize;
       const wz = -halfH + (interpRow + 0.5) * cellSize;
-      const seaShift = unit.domain === 'sea' ? waterOffset + 0.03 : 0;
+      const seaShift = onWater ? waterOffset + 0.03 : 0;
       const wy = grid.getTerrainHeight(wx, wz) + seaShift;
+
+      if (visual.embarkBoat) {
+        visual.embarkBoat.visible = isEmbarked;
+      }
 
       visual.worldX = wx;
       visual.worldY = wy;
@@ -1328,9 +1370,11 @@ export class UnitRenderer {
       visual.bodyGroup.rotation.y = visual.yaw;
 
       // Sichtbares Y-Wippen sowie sanfte Roll- & Nick-Rotation für alle See-Einheiten
-      // (Trireme, Karawane, Piraten) über gameDeltaTime; friert bei Pause sauber ein
-      if (unit.domain === 'sea') {
-        visual.bodyGroup.position.y = Math.sin(this._simAnimTime * 2.6 + unit.id) * 0.055;
+      // (Trireme, Karawane, Piraten & eingeschiffte Legionen) über gameDeltaTime; friert bei Pause sauber ein
+      if (onWater) {
+        const deckLift = isEmbarked ? 0.22 : 0;
+        visual.bodyGroup.position.y =
+          deckLift + Math.sin(this._simAnimTime * 2.6 + unit.id) * 0.055;
         visual.bodyGroup.rotation.z = Math.cos(this._simAnimTime * 2.1 + unit.id) * 0.06;
         visual.bodyGroup.rotation.x = Math.sin(this._simAnimTime * 1.7 + unit.id * 1.3) * 0.038;
       } else {
@@ -1368,7 +1412,7 @@ export class UnitRenderer {
 
       // 4) 3D-Marsch-/Abfangpfeil entlang gecachtem A*-Pfad aktualisieren (sofort sichtbar, auch in Pause!)
       if (visual.arrow) {
-        this._updateMarchArrow(unit, visual, unit.domain === 'sea' ? waterOffset : 0);
+        this._updateMarchArrow(unit, visual, onWater ? waterOffset : 0);
       }
 
       if (unit.id === this._selectedUnitId) {

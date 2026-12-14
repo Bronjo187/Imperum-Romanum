@@ -73,6 +73,11 @@ export class GameState {
         fogOfWar: null,
         cities: ['rome', 'syracuse'],
         ports: ['portusOstiae', 'portusSyracusae'],
+        transports: {
+          total: 0,
+          inUse: 0,
+        },
+        recruitmentQueue: [],
         grain: 100,
         senate: 70,
         people: 65,
@@ -104,6 +109,11 @@ export class GameState {
         fogOfWar: null,
         cities: ['carthage', 'utica', 'capBonCamp', 'numidianCamp'],
         ports: ['kothon', 'uticaPort'],
+        transports: {
+          total: 2,
+          inUse: 0,
+        },
+        recruitmentQueue: [],
         stats: {
           unitsLost: 0,
           shipsLost: 0,

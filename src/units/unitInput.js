@@ -492,9 +492,12 @@ export class UnitInput {
         if (enemy) {
           this._unitRenderer.flashRejectedTile(enemy.currentTile.col, enemy.currentTile.row);
         }
+        const message = attackRes.needsTransport
+          ? `Keine freie Fähre verfügbar (${attackRes.availableTransports ?? 0}/${attackRes.totalTransports ?? 0}) — baue Transportschiffe in der Werft`
+          : 'Ziel nicht erreichbar (kein direkter Weg)';
         this._eventBus.emit('ui:feedback', {
           tone: 'error',
-          message: 'Ziel nicht erreichbar (kein direkter Weg)',
+          message,
         });
       }
       return;
@@ -514,8 +517,9 @@ export class UnitInput {
 
     if (!res.ok) {
       this._unitRenderer.flashRejectedTile(cell.gx, cell.gz);
-      const message =
-        res.reason === 'unreachable'
+      const message = res.needsTransport
+        ? `Keine freie Fähre verfügbar (${res.availableTransports ?? 0}/${res.totalTransports ?? 0}) — baue Transportschiffe in der Werft`
+        : res.reason === 'unreachable'
           ? 'Ziel nicht erreichbar (kein Land-/Seeweg)'
           : 'Unpassierbares Terrain';
       this._eventBus.emit('ui:feedback', { tone: 'error', message });

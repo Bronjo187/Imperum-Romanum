@@ -10,6 +10,7 @@ import { MapModule } from './map/mapModule.js';
 import { UnitsModule } from './units/unitsModule.js';
 import { CampaignModule } from './gameplay/campaignModule.js';
 import { PoliticsModule } from './gameplay/politicsModule.js';
+import { RecruitmentModule } from './gameplay/recruitmentModule.js';
 import { FogOfWarModule } from './fog/fogOfWar.js';
 import { FogRenderer } from './fog/fogRenderer.js';
 import { UnitRenderer } from './units/unitRenderer.js';
@@ -80,9 +81,18 @@ function bootstrap() {
     eventBus,
   });
 
+  // Aushebung & Werft (Fähren-Pool, 3 Kriegsschiff-Klassen & römische Legionen)
+  const recruitmentModule = new RecruitmentModule({
+    gameState,
+    mapGrid: mapModule.grid,
+    unitsModule,
+    eventBus,
+  });
+
   const commandDispatcher = new CommandDispatcher({
     unitsModule,
     politicsModule,
+    recruitmentModule,
     eventBus,
   });
 
@@ -127,6 +137,7 @@ function bootstrap() {
     unitsModule,
     campaignModule,
     politicsModule,
+    recruitmentModule,
     commandDispatcher,
     fogOfWar,
     fogRenderer,
@@ -179,6 +190,7 @@ function bootstrap() {
     unitsModule,
     campaignModule,
     politicsModule,
+    recruitmentModule,
     fogOfWar,
     fogRenderer,
     commandDispatcher,

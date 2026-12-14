@@ -162,6 +162,9 @@ export class UnitHud {
       const shipWord = count === 1 ? 'Schiff' : 'Schiffe';
       this._badgeEl.textContent = `${spec.label} · ${count} ${shipWord}`;
       this._badgeEl.dataset.domain = 'sea';
+    } else if (unit.isEmbarked) {
+      this._badgeEl.textContent = 'Legion · Auf Fähre (See)';
+      this._badgeEl.dataset.domain = 'sea';
     } else {
       this._badgeEl.textContent = 'Legion · Land';
       this._badgeEl.dataset.domain = 'land';

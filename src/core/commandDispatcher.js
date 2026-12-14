@@ -13,6 +13,8 @@
  * - { type: 'BIND_UNIT_PERSONAL', faction: 'rome', unitId }
  * - { type: 'SUBVERT_SENATE', faction: 'rome' }
  * - { type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' }
+ * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
+ * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -27,7 +29,9 @@ let activeDispatcher = null;
  * @typedef {{ type: 'BIND_UNIT_PERSONAL', faction: string, unitId: number }} BindUnitPersonalCommand
  * @typedef {{ type: 'SUBVERT_SENATE', faction: string }} SubvertSenateCommand
  * @typedef {{ type: 'ABOLISH_SENATE_AUTHORITY', faction: string }} AbolishSenateAuthorityCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand} GameCommand
+ * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
+ * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -35,11 +39,13 @@ export class CommandDispatcher {
    * @param {object} params
    * @param {import('../units/unitsModule.js').UnitsModule} params.unitsModule
    * @param {import('../gameplay/politicsModule.js').PoliticsModule | null} [params.politicsModule]
+   * @param {import('../gameplay/recruitmentModule.js').RecruitmentModule | null} [params.recruitmentModule]
    * @param {import('./eventBus.js').EventBus} [params.eventBus]
    */
-  constructor({ unitsModule, politicsModule = null, eventBus = null }) {
+  constructor({ unitsModule, politicsModule = null, recruitmentModule = null, eventBus = null }) {
     this._unitsModule = unitsModule;
     this._politicsModule = politicsModule;
+    this._recruitmentModule = recruitmentModule;
     this._eventBus = eventBus;
     activeDispatcher = this;
   }
@@ -52,9 +58,16 @@ export class CommandDispatcher {
   }
 
   /**
+   * @param {import('../gameplay/recruitmentModule.js').RecruitmentModule | null} recruitmentModule
+   */
+  setRecruitmentModule(recruitmentModule) {
+    this._recruitmentModule = recruitmentModule;
+  }
+
+  /**
    * Validiert und führt einen JSON-fähigen Spielbefehl lokal aus.
    * @param {GameCommand} cmd
-   * @returns {{ ok: boolean, reason?: string, unitId?: number, pathLength?: number, etaDays?: number }}
+   * @returns {any}
    */
   dispatch(cmd) {
     if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') {
@@ -93,6 +106,14 @@ export class CommandDispatcher {
       return this._handleAbolishSenateAuthority(cmd);
     }
 
+    if (cmd.type === 'RECRUIT_UNIT') {
+      return this._handleRecruitUnit(cmd);
+    }
+
+    if (cmd.type === 'CANCEL_RECRUITMENT') {
+      return this._handleCancelRecruitment(cmd);
+    }
+
     return this._reject(cmd, 'unknown_command');
   }
 
@@ -120,7 +141,7 @@ export class CommandDispatcher {
     );
 
     if (!result.ok) {
-      return this._reject(cmd, result.reason || 'rejected');
+      return this._reject(cmd, result.reason || 'rejected', result);
     }
 
     if (this._eventBus) {
@@ -218,7 +239,7 @@ export class CommandDispatcher {
 
     const result = this._unitsModule.issueAttackUnitOrder(unit.id, target.id);
     if (!result.ok) {
-      return this._reject(cmd, result.reason || 'rejected');
+      return this._reject(cmd, result.reason || 'rejected', result);
     }
 
     if (this._eventBus) {
@@ -241,7 +262,6 @@ export class CommandDispatcher {
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
     const result = this._politicsModule.resolveDilemma(factionId, cmd.dilemmaId, cmd.choiceId);
-
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected');
     }
@@ -316,11 +336,69 @@ export class CommandDispatcher {
   }
 
   /**
+   * @param {RecruitUnitCommand} cmd
+   */
+  _handleRecruitUnit(cmd) {
+    if (!this._recruitmentModule) {
+      return this._reject(cmd, 'no_recruitment_module');
+    }
+    if (typeof cmd.itemId !== 'string' || !cmd.itemId) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._recruitmentModule.enqueueRecruitment({
+      faction: factionId,
+      itemId: cmd.itemId,
+      cityId: typeof cmd.cityId === 'string' ? cmd.cityId : null,
+      portId: typeof cmd.portId === 'string' ? cmd.portId : null,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {CancelRecruitmentCommand} cmd
+   */
+  _handleCancelRecruitment(cmd) {
+    if (!this._recruitmentModule) {
+      return this._reject(cmd, 'no_recruitment_module');
+    }
+    if (!Number.isFinite(cmd.orderId)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._recruitmentModule.cancelRecruitment({
+      faction: factionId,
+      orderId: Math.round(cmd.orderId),
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
    * @param {any} cmd
    * @param {string} reason
+   * @param {any} [extra]
    */
-  _reject(cmd, reason) {
-    const result = { ok: false, reason };
+  _reject(cmd, reason, extra = null) {
+    const result =
+      extra && typeof extra === 'object'
+        ? { ...extra, ok: false, reason }
+        : { ok: false, reason };
     if (this._eventBus) {
       this._eventBus.emit('command:rejected', { command: cmd, result });
     }

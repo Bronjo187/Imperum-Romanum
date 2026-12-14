@@ -5,6 +5,7 @@ import { TimeControlsBar } from './timeControlsBar.js';
 import { UnitHud } from './unitHud.js';
 import { DilemmaModal } from './dilemmaModal.js';
 import { CuriaModal } from './curiaModal.js';
+import { RecruitmentModal } from './recruitmentModal.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 
@@ -23,6 +24,7 @@ export class UIManager {
    * @param {import('../units/unitsModule.js').UnitsModule} [params.unitsModule]
    * @param {import('../gameplay/campaignModule.js').CampaignModule} [params.campaignModule]
    * @param {import('../gameplay/politicsModule.js').PoliticsModule} [params.politicsModule]
+   * @param {import('../gameplay/recruitmentModule.js').RecruitmentModule} [params.recruitmentModule]
    * @param {import('../core/commandDispatcher.js').CommandDispatcher} [params.commandDispatcher]
    * @param {import('../fog/fogOfWar.js').FogOfWarModule} [params.fogOfWar]
    * @param {import('../fog/fogRenderer.js').FogRenderer} [params.fogRenderer]
@@ -39,6 +41,7 @@ export class UIManager {
     unitsModule = null,
     campaignModule = null,
     politicsModule = null,
+    recruitmentModule = null,
     commandDispatcher = null,
     fogOfWar = null,
     fogRenderer = null,
@@ -54,6 +57,7 @@ export class UIManager {
     this._unitsModule = unitsModule;
     this._campaignModule = campaignModule;
     this._politicsModule = politicsModule;
+    this._recruitmentModule = recruitmentModule;
     this._commandDispatcher = commandDispatcher;
     this._fogOfWar = fogOfWar;
     this._fogRenderer = fogRenderer;
@@ -119,6 +123,19 @@ export class UIManager {
           })
         : null;
 
+    /** @type {RecruitmentModal | null} */
+    this.recruitmentModal =
+      this._modalHost && commandDispatcher && unitsModule && recruitmentModule
+        ? new RecruitmentModal({
+            modalHost: this._modalHost,
+            gameState,
+            unitsModule,
+            recruitmentModule,
+            commandDispatcher,
+            eventBus,
+          })
+        : null;
+
     this._refs = {
       realDt: /** @type {HTMLElement} */ (document.getElementById('val-real-dt')),
       gameDt: /** @type {HTMLElement} */ (document.getElementById('val-game-dt')),
@@ -160,6 +177,10 @@ export class UIManager {
       hudPillGold: document.getElementById('hud-pill-gold'),
       hudResGold: document.getElementById('hud-res-gold'),
       hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
+      hudPillFerries: document.getElementById('hud-pill-ferries'),
+      hudResFerries: document.getElementById('hud-res-ferries'),
+      hudResFerriesTotal: document.getElementById('hud-res-ferries-total'),
+      hudResFerriesMeta: document.getElementById('hud-res-ferries-meta'),
       hudPillSenate: document.getElementById('hud-pill-senate'),
       hudResGrain: document.getElementById('hud-res-grain'),
       hudResSenate: document.getElementById('hud-res-senate'),
@@ -200,6 +221,34 @@ export class UIManager {
     this._eventBus.on('politics:curiaUpdated', () => {
       this._lastCampaignRenderKey = '';
       this._renderCampaignInspector();
+    });
+
+    this._eventBus.on('transports:changed', () => {
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+    });
+
+    this._eventBus.on('recruitment:completed', ({ order, unit, pool }) => {
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+      if (order?.kind === 'transport') {
+        this._pushEventToast(
+          `Transportschiff (Fähre) fertiggestellt — Pool: ${pool?.available ?? 0}/${pool?.total ?? 0} frei`,
+          'success'
+        );
+      } else if (unit) {
+        this._pushEventToast(
+          `${unit.name} in ${order.locationName} einsatzbereit!`,
+          'gold'
+        );
+      }
+    });
+
+    this._eventBus.on('units:transportShortage', ({ unitName }) => {
+      this._pushEventToast(
+        `${unitName} gestoppt: Keine freie Fähre mehr für die Überfahrt verfügbar!`,
+        'danger'
+      );
     });
 
     this._eventBus.on('politics:dilemmaResolved', ({ resultText }) => {
@@ -414,6 +463,7 @@ export class UIManager {
 
     if (this._refs.hudPillGold && this.curiaModal) {
       this._refs.hudPillGold.addEventListener('click', () => {
+        this.recruitmentModal?.close();
         this.curiaModal?.toggle();
         if (this._refs.hudPillGold instanceof HTMLElement) {
           this._refs.hudPillGold.blur();
@@ -421,8 +471,19 @@ export class UIManager {
       });
     }
 
+    if (this._refs.hudPillFerries && this.recruitmentModal) {
+      this._refs.hudPillFerries.addEventListener('click', () => {
+        this.curiaModal?.close();
+        this.recruitmentModal?.toggle();
+        if (this._refs.hudPillFerries instanceof HTMLElement) {
+          this._refs.hudPillFerries.blur();
+        }
+      });
+    }
+
     if (this._refs.hudPillSenate && this.curiaModal) {
       this._refs.hudPillSenate.addEventListener('click', () => {
+        this.recruitmentModal?.close();
         this.curiaModal?.toggle();
         if (this._refs.hudPillSenate instanceof HTMLElement) {
           this._refs.hudPillSenate.blur();
@@ -670,6 +731,9 @@ export class UIManager {
     if (this.curiaModal) {
       this.curiaModal.update();
     }
+    if (this.recruitmentModal) {
+      this.recruitmentModal.update();
+    }
 
     // Ereignis-Protokoll nur bei Änderung neu rendern
     const headId = this._gameState.eventLog[0]?.id ?? -1;
@@ -707,7 +771,7 @@ export class UIManager {
         this._refs.ttPassability.textContent = `Land passierbar (Kosten ${cell.meta.movementCost.toFixed(1)}×)`;
         this._refs.ttPassability.dataset.state = 'ok';
       } else {
-        this._refs.ttPassability.textContent = 'Seeweg (nur Marine · Land blockiert)';
+        this._refs.ttPassability.textContent = 'Seeweg (Marine · Land mit Fähre)';
         this._refs.ttPassability.dataset.state = 'sea';
       }
     }
@@ -745,6 +809,10 @@ export class UIManager {
 
     const politics = ensureCuriaPolitics(rome);
     const treasury = politics ? Math.round(politics.treasury) : 0;
+    const pool = this._unitsModule
+      ? this._unitsModule.getTransportPool('rome')
+      : { total: 0, inUse: 0, available: 0 };
+    const queueCount = Array.isArray(rome.recruitmentQueue) ? rome.recruitmentQueue.length : 0;
 
     // Aktive persönliche Klientel-Einheiten zählen (Zero-GC for-Schleife)
     let personalUnits = 0;
@@ -763,6 +831,10 @@ export class UIManager {
       rome.people,
       treasury,
       personalUnits,
+      pool.available,
+      pool.inUse,
+      pool.total,
+      queueCount,
       politics ? politics.senateMode : 'republic',
       politics ? politics.seatBonus : 0,
       s.caravansDelivered,
@@ -794,7 +866,7 @@ export class UIManager {
         `Lief:${s.caravansDelivered} · Verl:${s.caravansLost} · Pir:${s.piratesDefeated} · Barb:${s.barbariansDefeated}`;
     }
 
-    // Oberes kompaktes Ressourcen-HUD (Getreide / Gold / Senat / Volk) aktualisieren
+    // Oberes kompaktes Ressourcen-HUD (Getreide / Gold / Fähren / Senat / Volk) aktualisieren
     if (this._refs.hudResGrain) {
       this._refs.hudResGrain.textContent = String(rome.grain);
     }
@@ -820,6 +892,32 @@ export class UIManager {
         this._refs.hudResGoldDelta.dataset.tone = treasury < 30 ? 'danger' : 'warn';
       } else {
         this._refs.hudResGoldDelta.hidden = true;
+      }
+    }
+    if (this._refs.hudResFerries) {
+      this._refs.hudResFerries.textContent = String(pool.available);
+    }
+    if (this._refs.hudResFerriesTotal) {
+      this._refs.hudResFerriesTotal.textContent = `/${pool.total}`;
+    }
+    if (this._refs.hudPillFerries) {
+      const ferryLevel =
+        pool.total === 0 ? 'empty' : pool.available === 0 && pool.inUse > 0 ? 'busy' : 'ok';
+      this._refs.hudPillFerries.dataset.level = ferryLevel;
+      const queueHint = queueCount > 0 ? ` · ${queueCount} im Bau` : '';
+      this._refs.hudPillFerries.title = `Fähren-Pool: ${pool.available} frei · ${pool.inUse} im Einsatz · ${pool.total} gesamt${queueHint} — Klick öffnet Aushebung & Werft`;
+    }
+    if (this._refs.hudResFerriesMeta) {
+      if (pool.inUse > 0) {
+        this._refs.hudResFerriesMeta.hidden = false;
+        this._refs.hudResFerriesMeta.textContent = `${pool.inUse} aktiv`;
+        this._refs.hudResFerriesMeta.dataset.tone = pool.available === 0 ? 'warn' : 'info';
+      } else if (queueCount > 0) {
+        this._refs.hudResFerriesMeta.hidden = false;
+        this._refs.hudResFerriesMeta.textContent = `${queueCount} Bau`;
+        this._refs.hudResFerriesMeta.dataset.tone = 'info';
+      } else {
+        this._refs.hudResFerriesMeta.hidden = true;
       }
     }
     if (this._refs.hudResSenate) {

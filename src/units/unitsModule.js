@@ -155,6 +155,11 @@ export class UnitsModule {
       if (!classSpec) {
         throw new Error(`Unbekannte Schiffsklasse: "${classKey}"`);
       }
+      if (classSpec.isPoolOnly) {
+        throw new Error(
+          `Schiffsklasse "${classKey}" ist eine reine Pool-Einheit (Fähre) und spawnt nicht auf der Karte.`
+        );
+      }
       resolvedShipClass = classSpec.key;
       resolvedShipCount = Math.max(1, Math.floor(Number.isFinite(shipCount) ? /** @type {number} */ (shipCount) : 1));
       speedTilesPerDay = classSpec.speedTilesPerDay;
@@ -164,6 +169,9 @@ export class UnitsModule {
     if (unitId >= this._nextUnitId) {
       this._nextUnitId = unitId + 1;
     }
+
+    const transportCost =
+      typeof template.transportCost === 'number' ? Math.max(0, template.transportCost) : 0;
 
     /** @type {import('./unitTypes.js').UnitEntity} */
     const unit = {
@@ -177,6 +185,9 @@ export class UnitsModule {
       shipCount: resolvedShipCount,
       speedTilesPerDay,
       visionRadius: template.visionRadius,
+      transportCost,
+      isEmbarked: false,
+      embarkedTransports: 0,
       hp: template.maxHp,
       maxHp: template.maxHp,
       attack: template.attack,
@@ -211,6 +222,115 @@ export class UnitsModule {
   }
 
   /**
+   * Stellt sicher, dass der Fähren-Pool einer Fraktion initialisiert ist.
+   * @param {string} factionId
+   * @returns {{ total: number, inUse: number }}
+   */
+  _ensureTransportPool(factionId) {
+    const factions = this._gameState.factions;
+    if (!factions[factionId]) {
+      factions[factionId] = {
+        id: factionId,
+        name: factionId,
+        transports: { total: 0, inUse: 0 },
+      };
+    }
+    if (!factions[factionId].transports) {
+      factions[factionId].transports = { total: 0, inUse: 0 };
+    }
+    return factions[factionId].transports;
+  }
+
+  /**
+   * Gibt den aktuellen Fähren-Pool (Gesamt, im Einsatz, frei) einer Fraktion zurück.
+   * @param {string} [factionId='rome']
+   * @returns {{ total: number, inUse: number, available: number }}
+   */
+  getTransportPool(factionId = 'rome') {
+    const pool = this._ensureTransportPool(factionId);
+    const total = Math.max(0, Math.floor(pool.total || 0));
+    const inUse = Math.max(0, Math.min(total, Math.floor(pool.inUse || 0)));
+    return {
+      total,
+      inUse,
+      available: Math.max(0, total - inUse),
+    };
+  }
+
+  /**
+   * Fügt einer Fraktion fertiggestellte Transportschiffe (Fähren) zum Pool hinzu.
+   * @param {string} factionId
+   * @param {number} [count=1]
+   * @returns {{ total: number, inUse: number, available: number }}
+   */
+  addTransports(factionId, count = 1) {
+    const delta = Math.max(0, Math.floor(count));
+    const pool = this._ensureTransportPool(factionId);
+    if (delta > 0) {
+      pool.total = Math.max(0, Math.floor(pool.total || 0)) + delta;
+    }
+    const snapshot = this.getTransportPool(factionId);
+    if (this._eventBus) {
+      this._eventBus.emit('transports:changed', {
+        faction: factionId,
+        total: snapshot.total,
+        inUse: snapshot.inUse,
+        available: snapshot.available,
+      });
+    }
+    return snapshot;
+  }
+
+  /**
+   * Reserviert `count` freie Fähren beim Einschiffen einer Land-Einheit.
+   * @param {string} factionId
+   * @param {number} count
+   * @returns {boolean}
+   */
+  _reserveTransports(factionId, count) {
+    const needed = Math.max(1, Math.floor(count || 1));
+    const pool = this._ensureTransportPool(factionId);
+    const available = Math.max(0, pool.total - pool.inUse);
+    if (available < needed) {
+      return false;
+    }
+    pool.inUse += needed;
+    if (this._eventBus) {
+      this._eventBus.emit('transports:changed', {
+        faction: factionId,
+        total: pool.total,
+        inUse: pool.inUse,
+        available: Math.max(0, pool.total - pool.inUse),
+      });
+    }
+    return true;
+  }
+
+  /**
+   * Gibt gebundene Fähren beim Ausschiffen frei (oder vernichtet sie beim Untergang auf See).
+   * @param {string} factionId
+   * @param {number} count
+   * @param {{ destroyTransports?: boolean }} [opts]
+   */
+  _releaseTransports(factionId, count, { destroyTransports = false } = {}) {
+    const qty = Math.max(0, Math.floor(count || 0));
+    if (qty <= 0) return;
+    const pool = this._ensureTransportPool(factionId);
+    pool.inUse = Math.max(0, pool.inUse - qty);
+    if (destroyTransports) {
+      pool.total = Math.max(pool.inUse, pool.total - qty);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('transports:changed', {
+        faction: factionId,
+        total: pool.total,
+        inUse: pool.inUse,
+        available: Math.max(0, pool.total - pool.inUse),
+      });
+    }
+  }
+
+  /**
    * Entfernt eine besiegte oder abgeschlossene Einheit sauber aus der aktiven Liste
    * (stabile ID-Reihenfolge bleibt erhalten) und benachrichtigt den Kriegsnebel.
    * @param {number} unitId
@@ -219,6 +339,12 @@ export class UnitsModule {
   removeUnit(unitId) {
     const unit = this._unitsById.get(unitId);
     if (!unit) return false;
+
+    if (unit.isEmbarked && unit.embarkedTransports > 0) {
+      this._releaseTransports(unit.faction, unit.embarkedTransports, { destroyTransports: true });
+      unit.isEmbarked = false;
+      unit.embarkedTransports = 0;
+    }
 
     unit.alive = false;
     unit.combatState = 'none';
@@ -275,13 +401,84 @@ export class UnitsModule {
   }
 
   /**
+   * Interne Pfadberechnung für Land-, See- und amphibische Bewegungen (Land + freie Fähre).
+   * Bewahrt bei 0 freien Fähren die exakten Ablehnungsgründe ('impassable' / 'unreachable')
+   * zuzüglich `needsTransport: true` für das UI.
+   *
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   * @param {number} targetCol
+   * @param {number} targetRow
+   */
+  _findPathForUnit(unit, targetCol, targetRow) {
+    const mapGrid = this._mapGrid;
+    if (!mapGrid) {
+      return { ok: false, reason: 'no_map' };
+    }
+
+    const startCol = unit.currentTile.col;
+    const startRow = unit.currentTile.row;
+
+    if (unit.domain !== 'land') {
+      const seaRes = findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow, unit.domain);
+      if (!seaRes.ok) {
+        return { ok: false, reason: seaRes.reason };
+      }
+      return { ok: true, path: seaRes.path, usesWater: true };
+    }
+
+    // Eingeschiffte Land-Einheit (hält bereits ihre Fähre) darf jederzeit amphibisch navigieren
+    if (unit.isEmbarked) {
+      const ampRes = findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow, 'amphibious');
+      if (!ampRes.ok) {
+        return { ok: false, reason: ampRes.reason };
+      }
+      return { ok: true, path: ampRes.path, usesWater: true };
+    }
+
+    // 1) Normalen Landweg ohne Fähre bevorzugen
+    const landRes = findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow, 'land');
+    if (landRes.ok) {
+      return { ok: true, path: landRes.path, usesWater: false };
+    }
+
+    // 2) Prüfen, ob das Ziel überhaupt Land oder See ist (Gebirge/Steildünen bleiben strikt unpassierbar)
+    const tCol = Math.round(targetCol);
+    const tRow = Math.round(targetRow);
+    const targetReachableTerrain =
+      mapGrid.isPassable(tCol, tRow, 'land') || mapGrid.isPassable(tCol, tRow, 'sea');
+    if (!targetReachableTerrain) {
+      return { ok: false, reason: 'impassable' };
+    }
+
+    // 3) Fähren-Verfügbarkeit prüfen
+    const requiredTransports = Math.max(1, unit.transportCost || 1);
+    const pool = this.getTransportPool(unit.faction);
+    if (pool.available < requiredTransports) {
+      return {
+        ok: false,
+        reason: landRes.reason,
+        needsTransport: true,
+        requiredTransports,
+        availableTransports: pool.available,
+        totalTransports: pool.total,
+      };
+    }
+
+    // 4) Amphibische A*-Route über Land + Meer planen
+    const ampRes = findPathAStar(mapGrid, startCol, startRow, tCol, tRow, 'amphibious');
+    if (!ampRes.ok) {
+      return { ok: false, reason: ampRes.reason };
+    }
+    return { ok: true, path: ampRes.path, usesWater: true };
+  }
+
+  /**
    * Berechnet EINMALIG einen A*-Pfad, cacht ihn in unit.path und startet die Bewegung.
    * Bei Ablehnung ('impassable' | 'unreachable') bleibt die aktuelle Bewegung unverändert.
    *
    * @param {number} unitId
    * @param {number} targetCol
    * @param {number} targetRow
-   * @returns {{ ok: true, unitId: number, pathLength: number, etaDays: number } | { ok: false, reason: 'not_found' | 'no_map' | 'impassable' | 'unreachable' }}
    */
   issueMoveOrder(unitId, targetCol, targetRow) {
     const unit = this._unitsById.get(unitId);
@@ -292,17 +489,10 @@ export class UnitsModule {
       return { ok: false, reason: 'no_map' };
     }
 
-    const result = findPathAStar(
-      this._mapGrid,
-      unit.currentTile.col,
-      unit.currentTile.row,
-      targetCol,
-      targetRow,
-      unit.domain
-    );
+    const result = this._findPathForUnit(unit, targetCol, targetRow);
 
     if (!result.ok) {
-      return { ok: false, reason: result.reason };
+      return result;
     }
 
     if (result.path.length === 0) {
@@ -311,7 +501,7 @@ export class UnitsModule {
       unit.path.length = 0;
       unit.pathIndex = 0;
       unit.state = 'idle';
-      return { ok: true, unitId: unit.id, pathLength: 0, etaDays: 0 };
+      return { ok: true, unitId: unit.id, pathLength: 0, etaDays: 0, usesWater: false };
     }
 
     unit.patrolZone = null;
@@ -325,6 +515,7 @@ export class UnitsModule {
       unitId: unit.id,
       pathLength: result.path.length,
       etaDays: estimateEtaDays(unit),
+      usesWater: Boolean(result.usesWater),
     };
   }
 
@@ -352,17 +543,10 @@ export class UnitsModule {
       return { ok: false, reason: 'domain_mismatch' };
     }
 
-    const result = findPathAStar(
-      this._mapGrid,
-      unit.currentTile.col,
-      unit.currentTile.row,
-      target.currentTile.col,
-      target.currentTile.row,
-      unit.domain
-    );
+    const result = this._findPathForUnit(unit, target.currentTile.col, target.currentTile.row);
 
     if (!result.ok) {
-      return { ok: false, reason: result.reason };
+      return result;
     }
 
     unit.patrolZone = null;
@@ -380,6 +564,7 @@ export class UnitsModule {
       targetUnitId: target.id,
       pathLength: result.path.length,
       etaDays: estimateEtaDays(unit),
+      usesWater: Boolean(result.usesWater),
     };
   }
 
@@ -398,17 +583,10 @@ export class UnitsModule {
       return { ok: false, reason: 'not_found' };
     }
 
-    const result = findPathAStar(
-      this._mapGrid,
-      unit.currentTile.col,
-      unit.currentTile.row,
-      targetCol,
-      targetRow,
-      unit.domain
-    );
+    const result = this._findPathForUnit(unit, targetCol, targetRow);
 
     if (!result.ok) {
-      return { ok: false, reason: result.reason };
+      return result;
     }
 
     unit.interceptTargetId = targetUnitId;
@@ -545,7 +723,39 @@ export class UnitsModule {
     unit.interceptTargetId = null;
     unit.lastTargetCol = -1;
     unit.lastTargetRow = -1;
+
+    // Falls Einheit noch auf einem Land-Tile steht, aber gerade am Einschiffen war: Fähre freigeben
+    if (
+      unit.domain === 'land' &&
+      unit.isEmbarked &&
+      this._mapGrid &&
+      this._mapGrid.isPassable(unit.currentTile.col, unit.currentTile.row, 'land')
+    ) {
+      this._disembarkUnit(unit);
+    }
     return true;
+  }
+
+  /**
+   * Schiffet eine Land-Einheit auf Land-Terrain wieder aus und gibt gebundene Fähren frei.
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   */
+  _disembarkUnit(unit) {
+    if (!unit.isEmbarked) return;
+    const qty = unit.embarkedTransports || 0;
+    unit.isEmbarked = false;
+    unit.embarkedTransports = 0;
+    if (qty > 0) {
+      this._releaseTransports(unit.faction, qty, { destroyTransports: false });
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('units:embarkChanged', {
+        unitId: unit.id,
+        faction: unit.faction,
+        isEmbarked: false,
+        embarkedTransports: 0,
+      });
+    }
   }
 
   /**
@@ -563,7 +773,7 @@ export class UnitsModule {
 
     if (shipClass) {
       const spec = SHIP_CLASSES[shipClass];
-      if (!spec) {
+      if (!spec || spec.isPoolOnly) {
         return { ok: false, reason: 'invalid_ship_class' };
       }
       unit.shipClass = spec.key;
@@ -624,6 +834,8 @@ export class UnitsModule {
     const units = this._units;
     const count = units.length;
     const ticksPerDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
+    const mapGrid = this._mapGrid;
+    const transportSpeed = SHIP_CLASSES.transport.speedTilesPerDay;
 
     for (let i = 0; i < count; i++) {
       const unit = units[i];
@@ -655,10 +867,49 @@ export class UnitsModule {
         continue;
       }
 
-      let remaining = unit.speedTilesPerDay / ticksPerDay;
+      const isLandUnit = unit.domain === 'land';
+      let speedPerDay = unit.isEmbarked ? transportSpeed : unit.speedTilesPerDay;
+      let remaining = speedPerDay / ticksPerDay;
+      let abortedByShortage = false;
 
       while (remaining > 1e-9 && unit.pathIndex < pathLen) {
         const wp = path[unit.pathIndex];
+
+        // Amphibische Einschiffung prüfen, sobald eine Land-Einheit einen Wasser-Wegpunkt ansteuert
+        if (isLandUnit && mapGrid && !unit.isEmbarked) {
+          if (mapGrid.isPassable(wp.col, wp.row, 'sea')) {
+            const needed = unit.transportCost > 0 ? unit.transportCost : 1;
+            if (!this._reserveTransports(unit.faction, needed)) {
+              // Keine freie Fähre mehr (z. B. durch andere Legion belegt) -> sauber am Ufer stoppen
+              unit.path.length = 0;
+              unit.pathIndex = 0;
+              unit.state = 'idle';
+              unit.interceptTargetId = null;
+              abortedByShortage = true;
+              if (this._eventBus) {
+                this._eventBus.emit('units:transportShortage', {
+                  unitId: unit.id,
+                  unitName: unit.name,
+                  faction: unit.faction,
+                  required: needed,
+                });
+              }
+              break;
+            }
+            unit.isEmbarked = true;
+            unit.embarkedTransports = needed;
+            speedPerDay = transportSpeed;
+            if (this._eventBus) {
+              this._eventBus.emit('units:embarkChanged', {
+                unitId: unit.id,
+                faction: unit.faction,
+                isEmbarked: true,
+                embarkedTransports: needed,
+              });
+            }
+          }
+        }
+
         const dx = wp.col - unit.currPos.x;
         const dy = wp.row - unit.currPos.y;
         const dist = Math.hypot(dx, dy);
@@ -677,6 +928,10 @@ export class UnitsModule {
         }
       }
 
+      if (abortedByShortage) {
+        continue;
+      }
+
       // 3) Letzter Wegpunkt erreicht -> exakt auf Ziel snappen
       const reachedEnd = unit.pathIndex >= pathLen;
       if (reachedEnd) {
@@ -692,6 +947,19 @@ export class UnitsModule {
         unit.currentTile.col = newCol;
         unit.currentTile.row = newRow;
         unit.movedTile = true;
+      }
+
+      // 4b) Ausschiffen auf Land: sobald die Einheit auf einem Land-Tile angekommen ist und nicht mehr ins Wasser steuert
+      if (isLandUnit && unit.isEmbarked && mapGrid) {
+        if (mapGrid.isPassable(unit.currentTile.col, unit.currentTile.row, 'land')) {
+          const nextIsSea =
+            !reachedEnd &&
+            unit.pathIndex < pathLen &&
+            mapGrid.isPassable(path[unit.pathIndex].col, path[unit.pathIndex].row, 'sea');
+          if (!nextIsSea) {
+            this._disembarkUnit(unit);
+          }
+        }
       }
 
       // 5) Abschluss: 'moving' -> 'idle', 'patrolling' -> nächste Etappe, 'intercepting' -> Pfad leeren (CampaignModule übernimmt)

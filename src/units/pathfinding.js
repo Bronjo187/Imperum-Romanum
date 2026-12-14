@@ -111,7 +111,7 @@ class MinHeap {
  * @param {number} startRow
  * @param {number} targetCol
  * @param {number} targetRow
- * @param {'land' | 'sea'} domain
+ * @param {'land' | 'sea' | 'amphibious'} domain
  * @returns {{ ok: true, path: Array<{ col: number, row: number }>, cost: number } | { ok: false, reason: 'impassable' | 'unreachable', path: null }}
  */
 export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow, domain) {
@@ -120,13 +120,19 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
   const tCol = Math.round(targetCol);
   const tRow = Math.round(targetRow);
 
+  const isAmphibious = domain === 'amphibious';
+  const canEnter = (c, r) =>
+    isAmphibious
+      ? mapGrid.isPassable(c, r, 'land') || mapGrid.isPassable(c, r, 'sea')
+      : mapGrid.isPassable(c, r, domain);
+
   // Ziel-Validierung über strikte 2D-Schnittstelle isPassable()
-  if (!mapGrid.isPassable(tCol, tRow, domain)) {
+  if (!canEnter(tCol, tRow)) {
     return { ok: false, reason: 'impassable', path: null };
   }
 
   // Start-Validierung
-  if (!mapGrid.isPassable(sCol, sRow, domain)) {
+  if (!canEnter(sCol, sRow)) {
     return { ok: false, reason: 'impassable', path: null };
   }
 
@@ -175,6 +181,7 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
     const curCol = currentIdx % cols;
     const curRow = (currentIdx - curCol) / cols;
     const curG = gScore[currentIdx];
+    const curIsSea = isAmphibious ? mapGrid.isPassable(curCol, curRow, 'sea') : false;
 
     for (let d = 0; d < 8; d++) {
       const dir = DIRECTIONS[d];
@@ -186,14 +193,11 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
       const nextCol = curCol + dc;
       const nextRow = curRow + dr;
 
-      if (!mapGrid.isPassable(nextCol, nextRow, domain)) continue;
+      if (!canEnter(nextCol, nextRow)) continue;
 
-      // STRIKT KEIN Corner-Cutting über Gebirgskämme oder Landzungen
+      // STRIKT KEIN Corner-Cutting über Gebirgskämme, Steildünen oder Landzungen
       if (isDiagonal) {
-        if (
-          !mapGrid.isPassable(curCol + dc, curRow, domain) ||
-          !mapGrid.isPassable(curCol, curRow + dr, domain)
-        ) {
+        if (!canEnter(curCol + dc, curRow) || !canEnter(curCol, curRow + dr)) {
           continue;
         }
       }
@@ -201,18 +205,28 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
       const nextIdx = nextRow * cols + nextCol;
       if (closed[nextIdx]) continue;
 
-      // Gebirgspässe (1.3×) und Hügelland (1.15×) erhalten leichte, realistische Bewegungskosten
+      // Gebirgspässe (1.3×), Hügelland (1.15×) und Einschiffungs-Übergänge realistisch gewichten
       let terrainMultiplier = 1.0;
-      if (domain === 'land') {
+      let transitionPenalty = 0;
+      if (domain === 'land' || isAmphibious) {
         const nextTerrain = mapGrid.terrain[nextIdx];
         if (nextTerrain === TERRAIN_ID.MOUNTAIN_PASS) {
           terrainMultiplier = PASS_COST_MULTIPLIER;
-        } else if (nextTerrain === TERRAIN_ID.HILLS) {
+        } else if (nextTerrain === TERRAIN_ID.HILLS || nextTerrain === TERRAIN_ID.DUNES) {
           terrainMultiplier = HILLS_COST_MULTIPLIER;
+        } else if (isAmphibious) {
+          const nextIsSea = mapGrid.isPassable(nextCol, nextRow, 'sea');
+          if (nextIsSea) {
+            terrainMultiplier = 1.12;
+          }
+          if (nextIsSea !== curIsSea) {
+            // Leichter Küsten-Übergangsmalus verhindert unnötiges kurzes Waten ins Meer
+            transitionPenalty = 2.2;
+          }
         }
       }
 
-      const tentativeG = curG + stepCost * terrainMultiplier;
+      const tentativeG = curG + stepCost * terrainMultiplier + transitionPenalty;
       if (tentativeG < gScore[nextIdx]) {
         cameFrom[nextIdx] = currentIdx;
         gScore[nextIdx] = tentativeG;
