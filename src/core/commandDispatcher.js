@@ -9,6 +9,7 @@
  * - { type: 'CANCEL_ORDER', faction: 'rome', unitId }
  * - { type: 'SET_PATROL_ZONE', faction: 'rome', unitId, centerCol, centerRow }
  * - { type: 'ATTACK_UNIT', faction: 'rome', unitId, targetUnitId }
+ * - { type: 'ATTACK_TARGET', faction: 'rome', unitId, targetId, mode: 'raze' | 'occupy' }
  * - { type: 'RESOLVE_DILEMMA', faction: 'rome', dilemmaId, choiceId }
  * - { type: 'BIND_UNIT_PERSONAL', faction: 'rome', unitId }
  * - { type: 'SUBVERT_SENATE', faction: 'rome' }
@@ -25,13 +26,14 @@ let activeDispatcher = null;
  * @typedef {{ type: 'CANCEL_ORDER', faction: string, unitId: number }} CancelOrderCommand
  * @typedef {{ type: 'SET_PATROL_ZONE', faction: string, unitId: number, centerCol: number, centerRow: number }} SetPatrolZoneCommand
  * @typedef {{ type: 'ATTACK_UNIT', faction: string, unitId: number, targetUnitId: number }} AttackUnitCommand
+ * @typedef {{ type: 'ATTACK_TARGET', faction: string, unitId: number, targetId: string, mode: 'raze' | 'occupy' }} AttackTargetCommand
  * @typedef {{ type: 'RESOLVE_DILEMMA', faction: string, dilemmaId: string, choiceId: string }} ResolveDilemmaCommand
  * @typedef {{ type: 'BIND_UNIT_PERSONAL', faction: string, unitId: number }} BindUnitPersonalCommand
  * @typedef {{ type: 'SUBVERT_SENATE', faction: string }} SubvertSenateCommand
  * @typedef {{ type: 'ABOLISH_SENATE_AUTHORITY', faction: string }} AbolishSenateAuthorityCommand
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -88,6 +90,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'ATTACK_UNIT') {
       return this._handleAttackUnit(cmd);
+    }
+
+    if (cmd.type === 'ATTACK_TARGET') {
+      return this._handleAttackTarget(cmd);
     }
 
     if (cmd.type === 'RESOLVE_DILEMMA') {
@@ -238,6 +244,42 @@ export class CommandDispatcher {
     }
 
     const result = this._unitsModule.issueAttackUnitOrder(unit.id, target.id);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {AttackTargetCommand} cmd
+   */
+  _handleAttackTarget(cmd) {
+    const unit = this._unitsModule.getUnitById(cmd.unitId);
+    if (!unit || !unit.alive) {
+      return this._reject(cmd, 'not_found');
+    }
+
+    if (cmd.faction && unit.faction !== cmd.faction) {
+      return this._reject(cmd, 'unauthorized_faction');
+    }
+
+    if (unit.domain !== 'land') {
+      return this._reject(cmd, 'invalid_domain');
+    }
+
+    if (typeof cmd.targetId !== 'string' || !cmd.targetId) {
+      return this._reject(cmd, 'invalid_target');
+    }
+
+    if (cmd.mode !== 'raze' && cmd.mode !== 'occupy') {
+      return this._reject(cmd, 'invalid_mode');
+    }
+
+    const result = this._unitsModule.issueAttackTargetOrder(unit.id, cmd.targetId, cmd.mode);
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
     }

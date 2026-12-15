@@ -199,6 +199,8 @@ export class UnitsModule {
       attack: template.attack,
       combatState: 'none',
       interceptTargetId: null,
+      targetId: null,
+      conquestMode: null,
       alive: true,
       nextRepathAtTick: 0,
       nextCombatAtTick: 0,
@@ -360,6 +362,8 @@ export class UnitsModule {
     unit.alive = false;
     unit.combatState = 'none';
     unit.interceptTargetId = null;
+    unit.targetId = null;
+    unit.conquestMode = null;
     unit.path.length = 0;
     unit.pathIndex = 0;
     unit.state = 'idle';
@@ -510,6 +514,8 @@ export class UnitsModule {
       this._cancelPendingEmbark(unit);
       unit.patrolZone = null;
       unit.interceptTargetId = null;
+      unit.targetId = null;
+      unit.conquestMode = null;
       unit.path.length = 0;
       unit.pathIndex = 0;
       unit.state = 'idle';
@@ -519,6 +525,8 @@ export class UnitsModule {
     this._cancelPendingEmbark(unit);
     unit.patrolZone = null;
     unit.interceptTargetId = null;
+    unit.targetId = null;
+    unit.conquestMode = null;
     unit.path = result.path;
     unit.pathIndex = 0;
     unit.state = 'moving';
@@ -564,6 +572,8 @@ export class UnitsModule {
 
     unit.patrolZone = null;
     unit.interceptTargetId = target.id;
+    unit.targetId = null;
+    unit.conquestMode = null;
     unit.path = result.path;
     unit.pathIndex = 0;
     unit.state = 'intercepting';
@@ -575,6 +585,82 @@ export class UnitsModule {
       ok: true,
       unitId: unit.id,
       targetUnitId: target.id,
+      pathLength: result.path.length,
+      etaDays: estimateEtaDays(unit),
+      usesWater: Boolean(result.usesWater),
+    };
+  }
+
+  /**
+   * Angriff & Eroberung/Plünderung einer feindlichen Stadt oder eines Feldlagers (ATTACK_TARGET):
+   * Plant per A* (inkl. amphibischer Überfahrt bei freien Fähren) den Marsch zum Ziel
+   * und speichert targetId sowie conquestMode ('raze' | 'occupy') auf der Einheit.
+   *
+   * @param {number} unitId
+   * @param {string} targetId
+   * @param {import('./unitTypes.js').ConquestMode} mode
+   */
+  issueAttackTargetOrder(unitId, targetId, mode) {
+    const unit = this._unitsById.get(unitId);
+    if (!unit || !unit.alive) {
+      return { ok: false, reason: 'not_found' };
+    }
+    if (!this._mapGrid) {
+      return { ok: false, reason: 'no_map' };
+    }
+    if (unit.domain !== 'land') {
+      return { ok: false, reason: 'invalid_domain' };
+    }
+    if (mode !== 'raze' && mode !== 'occupy') {
+      return { ok: false, reason: 'invalid_mode' };
+    }
+
+    const target = typeof this._mapGrid.getCity === 'function' ? this._mapGrid.getCity(targetId) : null;
+    if (!target) {
+      return { ok: false, reason: 'target_not_found' };
+    }
+    if (target.razed) {
+      return { ok: false, reason: 'target_razed' };
+    }
+    if (target.faction === unit.faction) {
+      return { ok: false, reason: 'not_hostile' };
+    }
+
+    const result = this._findPathForUnit(unit, target.col, target.row);
+    if (!result.ok) {
+      return result;
+    }
+
+    this._cancelPendingEmbark(unit);
+    unit.patrolZone = null;
+    unit.interceptTargetId = null;
+    unit.targetId = target.id;
+    unit.conquestMode = mode;
+
+    if (result.path.length === 0) {
+      unit.path.length = 0;
+      unit.pathIndex = 0;
+      unit.state = 'idle';
+      return {
+        ok: true,
+        unitId: unit.id,
+        targetId: target.id,
+        mode,
+        pathLength: 0,
+        etaDays: 0,
+        usesWater: false,
+      };
+    }
+
+    unit.path = result.path;
+    unit.pathIndex = 0;
+    unit.state = 'moving';
+
+    return {
+      ok: true,
+      unitId: unit.id,
+      targetId: target.id,
+      mode,
       pathLength: result.path.length,
       etaDays: estimateEtaDays(unit),
       usesWater: Boolean(result.usesWater),
@@ -734,6 +820,8 @@ export class UnitsModule {
     unit.patrolZone = null;
     unit.patrolRoute = null;
     unit.interceptTargetId = null;
+    unit.targetId = null;
+    unit.conquestMode = null;
     unit.lastTargetCol = -1;
     unit.lastTargetRow = -1;
 
@@ -937,6 +1025,8 @@ export class UnitsModule {
               unit.pathIndex = 0;
               unit.state = 'idle';
               unit.interceptTargetId = null;
+              unit.targetId = null;
+              unit.conquestMode = null;
               abortedByShortage = true;
               if (this._eventBus) {
                 this._eventBus.emit('units:transportShortage', {

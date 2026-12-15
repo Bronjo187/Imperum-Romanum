@@ -12,6 +12,7 @@
  * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting'} UnitState
  * @typedef {'none' | 'fighting'} CombatState
  * @typedef {'senate' | 'personal'} UnitAllegiance
+ * @typedef {'raze' | 'occupy'} ConquestMode
  *
  * @typedef {object} ShipClassSpec
  * @property {ShipClassKey} key
@@ -73,9 +74,13 @@
  * @property {boolean} embarkingAtPort
  * @property {CombatState} combatState
  * @property {number | null} interceptTargetId
+ * @property {string | null} targetId
+ * @property {ConquestMode | null} conquestMode
  * @property {boolean} alive
  * @property {number} nextRepathAtTick
  * @property {number} nextCombatAtTick
+ * @property {number} [lastTargetCol]
+ * @property {number} [lastTargetRow]
  * @property {{ x: number, y: number }} prevPos
  * @property {{ x: number, y: number }} currPos
  * @property {{ col: number, row: number }} currentTile

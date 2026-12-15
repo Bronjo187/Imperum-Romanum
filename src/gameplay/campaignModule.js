@@ -61,6 +61,26 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   COMBAT_RANGE: 1.6,
   COMBAT_RANGE_SQ: 1.6 * 1.6,
   COMBAT_INTERVAL_TICKS: 5,
+
+  // Städte- & Lager-Belagerung, Plünderung ('raze') & Besetzung ('occupy')
+  CAMP_RESPAWN_TICKS: 400,
+  CAMP_RESPAWN_BLOCKED_RETRY_TICKS: 50,
+  OCCUPY_INITIAL_LOYALTY: 40,
+  OCCUPY_GARRISON_RATIO: 0.35,
+  OCCUPY_ORDER_RADIUS: 4,
+  OCCUPY_ORDER_RADIUS_SQ: 4 * 4,
+  OCCUPY_PACIFIED_LOYALTY: 60,
+  OCCUPY_LOYALTY_GAIN_GUARDED: 3,
+  OCCUPY_LOYALTY_GAIN_PACIFIED: 1,
+  OCCUPY_LOYALTY_LOSS_UNGUARDED: 4,
+  OCCUPY_LOYALTY_LOSS_STARVATION: 6,
+  OCCUPY_LOYALTY_LOSS_THREATENED: 5,
+  OCCUPY_REVOLT_THRESHOLD: 20,
+  OCCUPY_REVOLT_GRACE_DAYS: 2,
+  OCCUPY_DAILY_GARRISON_REPAIR: 4,
+  RECAPTURE_GARRISON_RATIO: 0.6,
+  REVOLT_GARRISON_RATIO: 0.65,
+  PLUNDER_TREASURY_LOSS: 35,
 });
 
 export const ROMAN_FLEET_RESPAWN_TICKS = CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS;
@@ -203,6 +223,8 @@ export class CampaignModule {
     // Vorallokierte Scratch-Arrays für Kampf-Auswertung (zero-GC im Basis-Tick!)
     /** @type {number[]} */
     this._defeatedIds = [];
+    /** @type {Array<import('../units/unitTypes.js').UnitEntity>} */
+    this._siegeAttackers = [];
 
     this._bindEvents();
 
@@ -458,6 +480,9 @@ export class CampaignModule {
    * @param {number} tick
    */
   _updateCarthageAI(tick) {
+    const cities = typeof this._mapGrid.getAllCities === 'function' ? this._mapGrid.getAllCities() : null;
+    const units = this._unitsModule.getAllUnits();
+
     for (let i = 0; i < this._carthagePatrols.length; i++) {
       const entry = this._carthagePatrols[i];
       const unit = this._unitsModule.getUnitById(entry.unitId);
@@ -466,6 +491,34 @@ export class CampaignModule {
       if (tick < unit.nextRepathAtTick) continue;
 
       if (unit.state === 'idle') {
+        // Schutzpflicht: Unbewachte, von Rom besetzte punische Städte/Lager gezielt zurückerobern
+        let recaptureTarget = null;
+        if (unit.domain === 'land' && cities) {
+          let bestDistSq = Infinity;
+          for (let c = 0; c < cities.length; c++) {
+            const city = cities[c];
+            if (city.initialFaction !== 'carthage' || city.faction !== 'rome' || !city.occupied || city.razed) {
+              continue;
+            }
+            if (this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.OCCUPY_ORDER_RADIUS_SQ)) {
+              continue;
+            }
+            const dx = city.col - unit.currPos.x;
+            const dy = city.row - unit.currPos.y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              recaptureTarget = city;
+            }
+          }
+        }
+
+        if (recaptureTarget) {
+          this._unitsModule.issueMoveOrder(unit.id, recaptureTarget.col, recaptureTarget.row);
+          unit.nextRepathAtTick = tick + CAMPAIGN_CONFIG.CARTHAGE_REPATH_TICKS;
+          continue;
+        }
+
         const target = entry.headingToB ? entry.pointB : entry.pointA;
         if (unit.currentTile.col === target.col && unit.currentTile.row === target.row) {
           entry.headingToB = !entry.headingToB;
@@ -502,18 +555,20 @@ export class CampaignModule {
     this._updateBarbarianAI(tick);
     this._updateCarthageAI(tick);
 
-    // 5) Land- & Seekampf (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
+    // 5) Land- & Seekampf inkl. Städte-/Lager-Belagerung (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
     this._updateCombat(tick);
   }
 
   /**
-   * Tages-Tick: Grundverbrauch Getreide, Hunger-Malus bei grain === 0,
-   * Klientel-Unterhalt aus Treasury, Populares-Kopplung & Senatsblockade bei HP-Regeneration.
+   * Tages-Tick: Grundverbrauch Getreide, besetzte Städte/Stützpunkte (Steuern, Unterhalt,
+   * Loyalität & Aufstandsrisiko), Hunger-Malus bei grain === 0, Klientel-Unterhalt aus Treasury,
+   * Populares-Kopplung & Senatsblockade bei HP-Regeneration.
    */
   _onDayTick() {
     const rome = this._gameState.factions.rome;
     if (!rome) return;
     const politics = ensureCuriaPolitics(rome);
+    const units = this._unitsModule.getAllUnits();
 
     rome.grain = clamp(
       rome.grain - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION,
@@ -522,6 +577,11 @@ export class CampaignModule {
     );
 
     let curiaChanged = false;
+
+    // Besetzte Städte & Stützpunkte: Steuereinnahmen, Getreide-/Sold-Unterhalt, Loyalität & Aufstände
+    if (this._updateOccupiedCitiesDaily(rome, politics, units)) {
+      curiaChanged = true;
+    }
 
     if (rome.grain === 0) {
       rome.people = clamp(
@@ -541,7 +601,6 @@ export class CampaignModule {
       }
     }
 
-    const units = this._unitsModule.getAllUnits();
     let personalCount = 0;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -558,6 +617,7 @@ export class CampaignModule {
 
     if (curiaChanged) {
       syncSenateFromCuria(rome);
+      this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
     }
 
     const blockaded = isSenateSupplyBlockaded(rome);
@@ -584,7 +644,48 @@ export class CampaignModule {
       this.spawnPirate();
     }
     if (this.respawns.barbarianReadyAtTick >= 0 && tick >= this.respawns.barbarianReadyAtTick) {
-      this.spawnBarbarian();
+      const barbCamp =
+        typeof this._mapGrid.getCity === 'function' ? this._mapGrid.getCity('barbarianCamp') : null;
+      if (barbCamp && (barbCamp.razed || barbCamp.faction === 'rome')) {
+        this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_BLOCKED_RETRY_TICKS;
+      } else {
+        this.spawnBarbarian();
+      }
+    }
+
+    // Geräumte feindliche Lager über Integer-Respawn-Cooldown wiederherstellen (falls kein römisches Heer direkt davor steht)
+    if (typeof this._mapGrid.getAllCities === 'function') {
+      const cities = this._mapGrid.getAllCities();
+      const units = this._unitsModule.getAllUnits();
+      for (let i = 0; i < cities.length; i++) {
+        const city = cities[i];
+        if (
+          city.type === 'camp' &&
+          city.razed &&
+          city.respawnReadyAtTick >= 0 &&
+          tick >= city.respawnReadyAtTick
+        ) {
+          if (this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.COMBAT_RANGE_SQ)) {
+            city.respawnReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_BLOCKED_RETRY_TICKS;
+            continue;
+          }
+          city.razed = false;
+          city.occupied = false;
+          city.garrisonHp = city.maxGarrisonHp;
+          city.loyalty = city.initialLoyalty;
+          city.respawnReadyAtTick = -1;
+          city.nextCombatAtTick = 0;
+          city.revoltRiskDays = 0;
+          this._setCityOwnership(city, city.initialFaction);
+          this._gameState.pushLog('system', `${city.name} neu besetzt`, 'Feindliche Truppen haben das Lager wieder errichtet');
+          this._eventBus.emit('campaign:campRespawned', {
+            targetId: city.id,
+            name: city.name,
+            faction: city.faction,
+            tick,
+          });
+        }
+      }
     }
 
     const romanQueue = this.respawns.romanQueue;
@@ -915,6 +1016,10 @@ export class CampaignModule {
       }
     }
 
+    // 1b) Städte- & Lager-Belagerung (römische Landeinheiten gegen feindliche Garnisonen
+    //     sowie feindliche Landeinheiten gegen unbewachte besetzte römische Städte)
+    this._updateSiegeCombat(tick, units, defeated);
+
     // Einheiten außerhalb von Gefechten setzen ihren Kampf-Ziel-Tick zurück
     for (let i = 0; i < count; i++) {
       if (units[i].combatState === 'none') {
@@ -933,6 +1038,7 @@ export class CampaignModule {
     // 3) Falls durch Tod ein Gegner frei wurde, combatState sofort bereinigen
     if (defeated.length > 0) {
       const remaining = this._unitsModule.getAllUnits();
+      const cities = typeof this._mapGrid.getAllCities === 'function' ? this._mapGrid.getAllCities() : null;
       for (let i = 0; i < remaining.length; i++) {
         const u = remaining[i];
         if (u.combatState !== 'fighting') continue;
@@ -948,6 +1054,22 @@ export class CampaignModule {
           if (dx * dx + dy * dy <= rangeSq) {
             stillEngaged = true;
             break;
+          }
+        }
+        if (!stillEngaged && cities && u.domain === 'land' && !u.isEmbarked) {
+          for (let c = 0; c < cities.length; c++) {
+            const city = cities[c];
+            if (city.razed || city.garrisonHp <= 0) continue;
+            const hostileCity =
+              (u.faction === 'rome' && city.faction !== 'rome') ||
+              (areHostile('rome', u.faction) && city.faction === 'rome' && city.occupied);
+            if (!hostileCity) continue;
+            const dx = u.currPos.x - city.col;
+            const dy = u.currPos.y - city.row;
+            if (dx * dx + dy * dy <= rangeSq) {
+              stillEngaged = true;
+              break;
+            }
           }
         }
         if (!stillEngaged) {
@@ -1136,6 +1258,639 @@ export class CampaignModule {
       type: unit.type,
       faction: unit.faction,
       tick,
+    });
+  }
+
+  /**
+   * Prüft Zero-GC, ob eine lebende, ausgeschiffte römische Landeinheit nahe einer Stadt steht.
+   * @param {any} city
+   * @param {Array<import('../units/unitTypes.js').UnitEntity>} units
+   * @param {number} radiusSq
+   */
+  _hasRomanLandGuardNear(city, units, radiusSq) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.faction !== 'rome' || u.domain !== 'land' || u.isEmbarked) continue;
+      const dx = u.currPos.x - city.col;
+      const dy = u.currPos.y - city.row;
+      if (dx * dx + dy * dy <= radiusSq) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Prüft Zero-GC, ob eine lebende, ausgeschiffte feindliche Landeinheit nahe einer Stadt steht.
+   * @param {any} city
+   * @param {Array<import('../units/unitTypes.js').UnitEntity>} units
+   * @param {number} radiusSq
+   */
+  _hasHostileLandThreatNear(city, units, radiusSq) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.domain !== 'land' || u.isEmbarked || !areHostile('rome', u.faction)) continue;
+      const dx = u.currPos.x - city.col;
+      const dy = u.currPos.y - city.row;
+      if (dx * dx + dy * dy <= radiusSq) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Aktualisiert Fraktionsbesitz einer Stadt inkl. verknüpftem Seehafen, gameState.factions
+   * und statischer FogOfWar-Sichtquellen.
+   * @param {any} city
+   * @param {string} newFaction
+   */
+  _setCityOwnership(city, newFaction) {
+    const oldFaction = city.faction;
+    if (oldFaction === newFaction) return;
+
+    const factions = this._gameState.factions;
+    if (oldFaction && factions[oldFaction] && Array.isArray(factions[oldFaction].cities)) {
+      const idx = factions[oldFaction].cities.indexOf(city.id);
+      if (idx >= 0) factions[oldFaction].cities.splice(idx, 1);
+    }
+    if (newFaction && factions[newFaction] && Array.isArray(factions[newFaction].cities)) {
+      if (!factions[newFaction].cities.includes(city.id)) {
+        factions[newFaction].cities.push(city.id);
+      }
+    }
+
+    city.faction = newFaction;
+
+    if (city.portId && typeof this._mapGrid.getPort === 'function') {
+      const port = this._mapGrid.getPort(city.portId);
+      if (port) {
+        if (oldFaction && factions[oldFaction] && Array.isArray(factions[oldFaction].ports)) {
+          const pIdx = factions[oldFaction].ports.indexOf(port.id);
+          if (pIdx >= 0) factions[oldFaction].ports.splice(pIdx, 1);
+        }
+        if (newFaction && factions[newFaction] && Array.isArray(factions[newFaction].ports)) {
+          if (!factions[newFaction].ports.includes(port.id)) {
+            factions[newFaction].ports.push(port.id);
+          }
+        }
+        port.faction = newFaction;
+      }
+    }
+
+    if (this._fogOfWar) {
+      if (oldFaction && typeof this._fogOfWar.removeStaticVisionSource === 'function') {
+        this._fogOfWar.removeStaticVisionSource(oldFaction, city.id);
+      }
+      if (
+        newFaction &&
+        newFaction !== 'neutral' &&
+        typeof this._fogOfWar.addStaticVisionSource === 'function'
+      ) {
+        this._fogOfWar.addStaticVisionSource(newFaction, {
+          id: city.id,
+          col: city.col,
+          row: city.row,
+          visionRadius: city.type === 'capital' ? 8 : 5,
+        });
+      }
+    }
+  }
+
+  /**
+   * Deterministische Städte- & Lager-Belagerung im Basis-Tick (Zero-GC):
+   * - Römische Landeinheiten direkt an einem feindlichen Ziel (dist <= 1.6) bekämpfen die Garnison.
+   * - Feindliche Landeinheiten direkt an einer unbewachten besetzten römischen Stadt erobern/plündern sie.
+   * @param {number} tick
+   * @param {Array<import('../units/unitTypes.js').UnitEntity>} units
+   * @param {number[]} defeated
+   */
+  _updateSiegeCombat(tick, units, defeated) {
+    if (typeof this._mapGrid.getAllCities !== 'function') return;
+
+    const cities = this._mapGrid.getAllCities();
+    const cityCount = cities.length;
+    const unitCount = units.length;
+    const rangeSq = CAMPAIGN_CONFIG.COMBAT_RANGE_SQ;
+    const attackers = this._siegeAttackers;
+    const romeFaction = this._gameState.factions.rome;
+
+    // 1) Veraltete ATTACK_TARGET-Befehle bereinigen (falls Ziel bereits geräumt/eingenommen wurde)
+    for (let i = 0; i < unitCount; i++) {
+      const u = units[i];
+      if (!u.alive || !u.targetId) continue;
+      const target = this._mapGrid.getCity(u.targetId);
+      if (!target || target.razed || target.faction === u.faction) {
+        u.targetId = null;
+        u.conquestMode = null;
+        if (u.state === 'moving') {
+          u.path.length = 0;
+          u.pathIndex = 0;
+          u.state = 'idle';
+        }
+      }
+    }
+
+    // 2) Alle Städte & Lager auf Belagerung prüfen
+    for (let c = 0; c < cityCount; c++) {
+      const city = cities[c];
+      if (city.razed || city.garrisonHp <= 0) {
+        city.nextCombatAtTick = 0;
+        continue;
+      }
+
+      // Fall A: Römische Landeinheiten greifen feindliche Stadt/Lager an
+      if (city.faction !== 'rome') {
+        attackers.length = 0;
+        for (let i = 0; i < unitCount; i++) {
+          const u = units[i];
+          if (!u.alive || u.faction !== 'rome' || u.domain !== 'land' || u.isEmbarked) continue;
+          if (u.combatState === 'fighting') continue;
+          const dx = u.currPos.x - city.col;
+          const dy = u.currPos.y - city.row;
+          if (dx * dx + dy * dy <= rangeSq) {
+            attackers.push(u);
+          }
+        }
+
+        if (attackers.length === 0) {
+          city.nextCombatAtTick = 0;
+          continue;
+        }
+
+        if (city.nextCombatAtTick === 0) {
+          city.nextCombatAtTick = tick + CAMPAIGN_CONFIG.COMBAT_INTERVAL_TICKS;
+        }
+        for (let k = 0; k < attackers.length; k++) {
+          attackers[k].combatState = 'fighting';
+          if (attackers[k].nextCombatAtTick === 0) {
+            attackers[k].nextCombatAtTick = city.nextCombatAtTick;
+          }
+        }
+
+        if (tick >= city.nextCombatAtTick) {
+          let totalDmgToGarrison = 0;
+          for (let k = 0; k < attackers.length; k++) {
+            const atk = getEffectiveAttack(attackers[k], romeFaction);
+            if (atk > 0) {
+              totalDmgToGarrison += Math.round(atk * (0.85 + 0.3 * this._prng.nextFloat()));
+            }
+          }
+
+          const rawDefDmg =
+            city.defenseAttack > 0
+              ? Math.round(city.defenseAttack * (0.85 + 0.3 * this._prng.nextFloat()))
+              : 0;
+          const perAttackerDmg =
+            rawDefDmg > 0 ? Math.max(1, Math.round(rawDefDmg / attackers.length)) : 0;
+
+          // Simultane Schadensverrechnung
+          city.garrisonHp = Math.max(0, city.garrisonHp - totalDmgToGarrison);
+          for (let k = 0; k < attackers.length; k++) {
+            const a = attackers[k];
+            a.hp = Math.max(0, a.hp - perAttackerDmg);
+            if (a.hp <= 0) {
+              a.alive = false;
+              defeated.push(a.id);
+            }
+          }
+
+          const nextTick = tick + CAMPAIGN_CONFIG.COMBAT_INTERVAL_TICKS;
+          city.nextCombatAtTick = nextTick;
+          for (let k = 0; k < attackers.length; k++) {
+            attackers[k].nextCombatAtTick = nextTick;
+          }
+
+          if (city.garrisonHp <= 0) {
+            /** @type {'raze' | 'occupy'} */
+            let chosenMode = city.type === 'camp' ? 'raze' : 'occupy';
+            for (let k = 0; k < attackers.length; k++) {
+              const a = attackers[k];
+              if (a.targetId === city.id && (a.conquestMode === 'raze' || a.conquestMode === 'occupy')) {
+                chosenMode = a.conquestMode;
+                break;
+              }
+            }
+
+            this._resolveCityConquest(city, chosenMode, tick);
+            city.nextCombatAtTick = 0;
+
+            for (let k = 0; k < attackers.length; k++) {
+              const a = attackers[k];
+              if (a.alive) {
+                a.combatState = 'none';
+                a.nextCombatAtTick = 0;
+              }
+              if (a.targetId === city.id) {
+                a.targetId = null;
+                a.conquestMode = null;
+                a.path.length = 0;
+                a.pathIndex = 0;
+                a.state = 'idle';
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      // Fall B: Schutzpflicht — feindliche Landtrupps greifen unbewachte besetzte römische Stadt an
+      if (city.faction === 'rome' && city.occupied) {
+        attackers.length = 0;
+        for (let i = 0; i < unitCount; i++) {
+          const u = units[i];
+          if (!u.alive || u.domain !== 'land' || u.isEmbarked || !areHostile('rome', u.faction)) continue;
+          if (u.combatState === 'fighting') continue;
+          const dx = u.currPos.x - city.col;
+          const dy = u.currPos.y - city.row;
+          if (dx * dx + dy * dy <= rangeSq) {
+            attackers.push(u);
+          }
+        }
+
+        if (attackers.length === 0) {
+          city.nextCombatAtTick = 0;
+          continue;
+        }
+
+        if (city.nextCombatAtTick === 0) {
+          city.nextCombatAtTick = tick + CAMPAIGN_CONFIG.COMBAT_INTERVAL_TICKS;
+        }
+        for (let k = 0; k < attackers.length; k++) {
+          attackers[k].combatState = 'fighting';
+          if (attackers[k].nextCombatAtTick === 0) {
+            attackers[k].nextCombatAtTick = city.nextCombatAtTick;
+          }
+        }
+
+        if (tick >= city.nextCombatAtTick) {
+          let totalDmgToGarrison = 0;
+          for (let k = 0; k < attackers.length; k++) {
+            const atk = getEffectiveAttack(attackers[k], null);
+            if (atk > 0) {
+              totalDmgToGarrison += Math.round(atk * (0.85 + 0.3 * this._prng.nextFloat()));
+            }
+          }
+
+          const rawDefDmg =
+            city.defenseAttack > 0
+              ? Math.round(city.defenseAttack * 0.6 * (0.85 + 0.3 * this._prng.nextFloat()))
+              : 0;
+          const perAttackerDmg =
+            rawDefDmg > 0 ? Math.max(1, Math.round(rawDefDmg / attackers.length)) : 0;
+
+          city.garrisonHp = Math.max(0, city.garrisonHp - totalDmgToGarrison);
+          for (let k = 0; k < attackers.length; k++) {
+            const a = attackers[k];
+            a.hp = Math.max(0, a.hp - perAttackerDmg);
+            if (a.hp <= 0) {
+              a.alive = false;
+              defeated.push(a.id);
+            }
+          }
+
+          const nextTick = tick + CAMPAIGN_CONFIG.COMBAT_INTERVAL_TICKS;
+          city.nextCombatAtTick = nextTick;
+          for (let k = 0; k < attackers.length; k++) {
+            attackers[k].nextCombatAtTick = nextTick;
+          }
+
+          if (city.garrisonHp <= 0) {
+            const leadAttacker = attackers[0];
+            this._resolveHostileCityCapture(city, leadAttacker, tick);
+            city.nextCombatAtTick = 0;
+            for (let k = 0; k < attackers.length; k++) {
+              const a = attackers[k];
+              if (a.alive) {
+                a.combatState = 'none';
+                a.nextCombatAtTick = 0;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Wertet einen römischen Sieg über die Garnison (garrisonHp <= 0) aus:
+   * - mode === 'raze': Hohe Einmal-Beute, Militaristen steigen, Lager -> Respawn-Cooldown / Stadt -> razed: true.
+   * - mode === 'occupy': Stadt wechselt zu 'rome', kleine Beute, tägliche Steuern & Besatzungspflichten (loyalty: 40).
+   * @param {any} city
+   * @param {'raze' | 'occupy'} mode
+   * @param {number} tick
+   */
+  _resolveCityConquest(city, mode, tick) {
+    const rome = this._gameState.factions.rome;
+    if (!rome) return;
+    const politics = ensureCuriaPolitics(rome);
+    const previousFaction = city.faction;
+
+    if (mode === 'raze') {
+      const loot = city.razeLoot || 80;
+      const milDelta = city.razeMilitaristsDelta || 8;
+      if (politics) {
+        politics.treasury += loot;
+        politics.factions.militarists = clamp(politics.factions.militarists + milDelta, 0, 100);
+        syncSenateFromCuria(rome);
+        this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+      }
+
+      city.garrisonHp = 0;
+      city.razed = true;
+      city.occupied = false;
+      city.loyalty = 0;
+      city.revoltRiskDays = 0;
+      city.nextCombatAtTick = 0;
+
+      if (city.type === 'camp') {
+        city.respawnReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_TICKS;
+        if (city.id === 'barbarianCamp' && this.respawns.barbarianReadyAtTick >= 0) {
+          this.respawns.barbarianReadyAtTick = Math.max(
+            this.respawns.barbarianReadyAtTick,
+            city.respawnReadyAtTick
+          );
+        }
+        if (rome.stats) {
+          rome.stats.campsCleared = (rome.stats.campsCleared || 0) + 1;
+        }
+      } else {
+        city.respawnReadyAtTick = -1;
+        if (rome.stats) {
+          rome.stats.citiesRazed = (rome.stats.citiesRazed || 0) + 1;
+        }
+      }
+
+      this._setCityOwnership(city, 'neutral');
+      this._gameState.pushLog(
+        'system',
+        `${city.name} zerstört`,
+        `Beute +${loot} Gold, Militaristen +${milDelta}`
+      );
+      this._eventBus.emit('campaign:targetRazed', {
+        targetId: city.id,
+        name: city.name,
+        targetType: city.type,
+        previousFaction,
+        faction: 'rome',
+        loot,
+        militaristsDelta: milDelta,
+        respawnReadyAtTick: city.respawnReadyAtTick,
+        tick,
+      });
+      return;
+    }
+
+    // mode === 'occupy'
+    const loot = city.occupyLoot || 25;
+    const milDelta = city.occupyMilitaristsDelta || 3;
+    if (politics) {
+      politics.treasury += loot;
+      politics.factions.militarists = clamp(politics.factions.militarists + milDelta, 0, 100);
+      syncSenateFromCuria(rome);
+      this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+    }
+
+    city.razed = false;
+    city.occupied = true;
+    city.respawnReadyAtTick = -1;
+    city.loyalty = CAMPAIGN_CONFIG.OCCUPY_INITIAL_LOYALTY;
+    city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.OCCUPY_GARRISON_RATIO));
+    city.revoltRiskDays = 0;
+    city.nextCombatAtTick = 0;
+
+    this._setCityOwnership(city, 'rome');
+
+    if (rome.stats) {
+      rome.stats.citiesOccupied = (rome.stats.citiesOccupied || 0) + 1;
+    }
+
+    this._gameState.pushLog(
+      'system',
+      `${city.name} eingenommen`,
+      `Beute +${loot} Gold, Steuern +${city.taxIncomePerDay}/Tag, Loyalität ${city.loyalty}%`
+    );
+    this._eventBus.emit('campaign:targetOccupied', {
+      targetId: city.id,
+      name: city.name,
+      targetType: city.type,
+      previousFaction,
+      faction: 'rome',
+      loot,
+      taxIncomePerDay: city.taxIncomePerDay,
+      upkeepGrainPerDay: city.upkeepGrainPerDay,
+      upkeepGoldPerDay: city.upkeepGoldPerDay,
+      loyalty: city.loyalty,
+      tick,
+    });
+  }
+
+  /**
+   * Wertet Rückeroberung oder Plünderung einer unbewachten römisch besetzten Stadt durch Feinde aus.
+   * @param {any} city
+   * @param {import('../units/unitTypes.js').UnitEntity} attacker
+   * @param {number} tick
+   */
+  _resolveHostileCityCapture(city, attacker, tick) {
+    const rome = this._gameState.factions.rome;
+    const politics = rome ? ensureCuriaPolitics(rome) : null;
+    if (rome) {
+      rome.people = clamp(rome.people - 4, CAMPAIGN_CONFIG.POLITICAL_MIN, CAMPAIGN_CONFIG.POLITICAL_MAX);
+      if (rome.stats) {
+        rome.stats.citiesLost = (rome.stats.citiesLost || 0) + 1;
+      }
+    }
+
+    if (attacker.faction === city.initialFaction) {
+      city.occupied = false;
+      city.razed = false;
+      city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.RECAPTURE_GARRISON_RATIO));
+      city.loyalty = 60;
+      city.revoltRiskDays = 0;
+      city.respawnReadyAtTick = -1;
+      this._setCityOwnership(city, attacker.faction);
+
+      this._gameState.pushLog(
+        'system',
+        `${city.name} verloren`,
+        `Von ${attacker.name} zurückerobert (unbewacht)`
+      );
+      this._eventBus.emit('campaign:cityRecaptured', {
+        targetId: city.id,
+        name: city.name,
+        capturedBy: attacker.faction,
+        attackerUnitId: attacker.id,
+        tick,
+      });
+      return;
+    }
+
+    // Fremde Plünderer (z. B. Barbaren plündern unbewachte punische Stadt)
+    let plunderedGold = 0;
+    if (politics) {
+      plunderedGold = Math.min(politics.treasury, CAMPAIGN_CONFIG.PLUNDER_TREASURY_LOSS);
+      politics.treasury = Math.max(0, politics.treasury - plunderedGold);
+      syncSenateFromCuria(rome);
+      this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+    }
+
+    city.occupied = false;
+    city.razed = true;
+    city.garrisonHp = 0;
+    city.loyalty = 0;
+    city.revoltRiskDays = 0;
+    city.respawnReadyAtTick = city.type === 'camp' ? tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_TICKS : -1;
+    this._setCityOwnership(city, 'neutral');
+
+    this._gameState.pushLog(
+      'system',
+      `${city.name} geplündert`,
+      `${attacker.name} plündert die unbewachte Stadt (-${plunderedGold} Gold)`
+    );
+    this._eventBus.emit('campaign:cityPlundered', {
+      targetId: city.id,
+      name: city.name,
+      plunderedBy: attacker.faction,
+      plunderedGold,
+      tick,
+    });
+  }
+
+  /**
+   * Tages-Tick-Pflichten & Erträge für alle von Rom besetzten Städte und Stützpunkte:
+   * - Steuereinnahmen (+taxIncomePerDay) & Garnisons-Sold (-upkeepGoldPerDay)
+   * - Versorgung (-upkeepGrainPerDay)
+   * - Ordnung & Loyalität (0..100; bei < 20 Aufstandsgefahr / Rückfall)
+   * @param {any} rome
+   * @param {any} politics
+   * @param {Array<import('../units/unitTypes.js').UnitEntity>} units
+   * @returns {boolean} true wenn Curia/Treasury geändert wurde
+   */
+  _updateOccupiedCitiesDaily(rome, politics, units) {
+    if (typeof this._mapGrid.getAllCities !== 'function') return false;
+    const cities = this._mapGrid.getAllCities();
+    let changed = false;
+
+    for (let i = 0; i < cities.length; i++) {
+      const city = cities[i];
+      if (city.faction !== 'rome' || !city.occupied || city.razed) continue;
+
+      // a) Tägliche Steuereinnahmen & Garnisons-Sold
+      if (politics) {
+        const netGold = (city.taxIncomePerDay || 0) - (city.upkeepGoldPerDay || 0);
+        if (netGold !== 0) {
+          politics.treasury = Math.max(0, politics.treasury + netGold);
+          changed = true;
+        }
+      }
+
+      // b) Tägliche Versorgung (Getreide-Unterhalt)
+      if (city.upkeepGrainPerDay > 0) {
+        rome.grain = clamp(
+          rome.grain - city.upkeepGrainPerDay,
+          CAMPAIGN_CONFIG.GRAIN_MIN,
+          CAMPAIGN_CONFIG.GRAIN_MAX
+        );
+      }
+
+      // c) Ordnung & Loyalität
+      const hasGrain = rome.grain > 0;
+      const hasRomanGuard = this._hasRomanLandGuardNear(
+        city,
+        units,
+        CAMPAIGN_CONFIG.OCCUPY_ORDER_RADIUS_SQ
+      );
+      const hasHostileThreat = this._hasHostileLandThreatNear(
+        city,
+        units,
+        CAMPAIGN_CONFIG.OCCUPY_ORDER_RADIUS_SQ
+      );
+      const orderSecured =
+        hasRomanGuard ||
+        (city.loyalty >= CAMPAIGN_CONFIG.OCCUPY_PACIFIED_LOYALTY &&
+          !hasHostileThreat &&
+          rome.people >= 30);
+
+      if (!hasGrain) {
+        city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.OCCUPY_LOYALTY_LOSS_STARVATION, 0, 100);
+      } else if (hasHostileThreat && !hasRomanGuard) {
+        city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.OCCUPY_LOYALTY_LOSS_THREATENED, 0, 100);
+      } else if (orderSecured) {
+        const gain = hasRomanGuard
+          ? CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_GUARDED
+          : CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_PACIFIED;
+        city.loyalty = clamp(city.loyalty + gain, 0, 100);
+        city.revoltRiskDays = 0;
+        if (city.nextCombatAtTick === 0 && city.garrisonHp < city.maxGarrisonHp) {
+          city.garrisonHp = Math.min(
+            city.maxGarrisonHp,
+            city.garrisonHp + CAMPAIGN_CONFIG.OCCUPY_DAILY_GARRISON_REPAIR
+          );
+        }
+      } else {
+        city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.OCCUPY_LOYALTY_LOSS_UNGUARDED, 0, 100);
+      }
+
+      // d) Aufstand / Rückfall bei Loyalität < 20
+      if (city.loyalty < CAMPAIGN_CONFIG.OCCUPY_REVOLT_THRESHOLD) {
+        city.revoltRiskDays += 1;
+        this._eventBus.emit('campaign:cityUnrest', {
+          targetId: city.id,
+          name: city.name,
+          loyalty: city.loyalty,
+          revoltRiskDays: city.revoltRiskDays,
+        });
+
+        const revoltTriggered =
+          city.loyalty <= 0 ||
+          (!hasRomanGuard && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS) ||
+          (city.loyalty <= 10 && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS + 1);
+
+        if (revoltTriggered) {
+          this._triggerCityRevolt(city, rome, politics);
+          changed = true;
+        }
+      } else {
+        city.revoltRiskDays = 0;
+      }
+    }
+
+    return changed;
+  }
+
+  /**
+   * Löst bei anhaltend niedriger Loyalität (< 20) den deterministischen Aufstand/Rückfall aus.
+   * @param {any} city
+   * @param {any} rome
+   * @param {any} politics
+   */
+  _triggerCityRevolt(city, rome, politics) {
+    const revertFaction =
+      city.initialFaction && city.initialFaction !== 'rome' ? city.initialFaction : 'barbarians';
+    city.occupied = false;
+    city.razed = false;
+    city.loyalty = 55;
+    city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.REVOLT_GARRISON_RATIO));
+    city.revoltRiskDays = 0;
+    city.nextCombatAtTick = 0;
+
+    this._setCityOwnership(city, revertFaction);
+
+    rome.people = clamp(rome.people - 4, CAMPAIGN_CONFIG.POLITICAL_MIN, CAMPAIGN_CONFIG.POLITICAL_MAX);
+    if (politics) {
+      politics.factions.optimates = clamp(politics.factions.optimates - 3, 0, 100);
+    }
+    if (rome.stats) {
+      rome.stats.citiesLost = (rome.stats.citiesLost || 0) + 1;
+    }
+
+    this._gameState.pushLog(
+      'system',
+      `Aufstand in ${city.name}!`,
+      `Die Stadt fällt an ${revertFaction} zurück`
+    );
+    this._eventBus.emit('campaign:cityRevolted', {
+      targetId: city.id,
+      name: city.name,
+      previousFaction: 'rome',
+      newFaction: revertFaction,
+      tick: this._currentBaseTick,
     });
   }
 }

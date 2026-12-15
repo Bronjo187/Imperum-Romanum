@@ -167,6 +167,44 @@ export class FogOfWarModule {
   }
 
   /**
+   * Fügt einer Fraktion eine statische Sichtquelle (z. B. neu eingenommene Stadt) hinzu.
+   * @param {string} factionId
+   * @param {StaticVisionSource} source
+   */
+  addStaticVisionSource(factionId, source) {
+    const fog = this._getFactionFog(factionId);
+    if (!fog || !source) return false;
+    for (let i = 0; i < fog.staticSources.length; i++) {
+      if (fog.staticSources[i].id === source.id) {
+        fog.staticSources[i] = source;
+        fog.fogDirty = true;
+        return true;
+      }
+    }
+    fog.staticSources.push(source);
+    fog.fogDirty = true;
+    return true;
+  }
+
+  /**
+   * Entfernt eine statische Sichtquelle einer Fraktion (z. B. nach Verlust/Aufstand einer Stadt).
+   * @param {string} factionId
+   * @param {string} sourceId
+   */
+  removeStaticVisionSource(factionId, sourceId) {
+    const fog = this._getFactionFog(factionId);
+    if (!fog) return false;
+    for (let i = 0; i < fog.staticSources.length; i++) {
+      if (fog.staticSources[i].id === sourceId) {
+        fog.staticSources.splice(i, 1);
+        fog.fogDirty = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * @param {string} factionId
    * @returns {FactionFogState | null}
    */

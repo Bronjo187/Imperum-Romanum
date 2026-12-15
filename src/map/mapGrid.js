@@ -263,23 +263,38 @@ export class MapGrid {
 
     /**
      * Getrenntes 2D-Datenmodell für Städte & Feldlager (liegen immer auf domain: 'land').
-     * @type {Readonly<Record<string, Readonly<{
-     *   id: string, name: string, faction: string, col: number, row: number,
-     *   x: number, z: number, y: number, terrainId: number, terrainKey: string,
-     *   type: 'capital' | 'city' | 'camp', portId: string | null
-     * }>>>}
+     * Laufzeit-Statusfelder (faction, garrisonHp, loyalty, razed, occupied, respawnReadyAtTick, nextCombatAtTick)
+     * sind gezielt mutierbar, damit Eroberung, Plünderung & Rückeroberung ohne GC-Allokationen laufen.
+     * @type {Readonly<Record<string, {
+     *   id: string, name: string, faction: string, initialFaction: string,
+     *   col: number, row: number, x: number, z: number, y: number,
+     *   terrainId: number, terrainKey: string,
+     *   type: 'capital' | 'city' | 'camp', portId: string | null,
+     *   garrisonHp: number, maxGarrisonHp: number, defenseAttack: number,
+     *   taxIncomePerDay: number, upkeepGrainPerDay: number, upkeepGoldPerDay: number,
+     *   loyalty: number, initialLoyalty: number,
+     *   razeLoot: number, occupyLoot: number,
+     *   razeMilitaristsDelta: number, occupyMilitaristsDelta: number,
+     *   razed: boolean, occupied: boolean,
+     *   respawnReadyAtTick: number, nextCombatAtTick: number, revoltRiskDays: number
+     * }>>}
      */
     this.cities = Object.freeze({});
+    /** @type {Array<any>} */
+    this._cityList = [];
 
     /**
      * Getrenntes 2D-Datenmodell für gesonderte Seehäfen (liegen immer auf angrenzendem domain: 'sea').
-     * @type {Readonly<Record<string, Readonly<{
-     *   id: string, name: string, cityId: string, faction: string, col: number, row: number,
-     *   x: number, z: number, y: number, terrainId: number, terrainKey: string,
+     * @type {Readonly<Record<string, {
+     *   id: string, name: string, cityId: string, faction: string, initialFaction: string,
+     *   col: number, row: number, x: number, z: number, y: number,
+     *   terrainId: number, terrainKey: string,
      *   waterType: 'mediterranean' | 'river', harborStyle: 'standard' | 'cothon'
-     * }>>>}
+     * }>>}
      */
     this.ports = Object.freeze({});
+    /** @type {Array<any>} */
+    this._portList = [];
 
     /**
      * Strukturierte 2D-Flussdaten (ID, Name, Region, Breite, Weltpunkte & gerasterte Tile-Koordinaten).
@@ -497,10 +512,10 @@ export class MapGrid {
   }
 
   /**
-   * Liefert alle validierten Städte & Feldlager als Array.
+   * Liefert alle validierten Städte & Feldlager als stabiles Array (Zero-GC im Basis-Tick).
    */
   getAllCities() {
-    return Object.values(this.cities);
+    return this._cityList;
   }
 
   /**
@@ -508,7 +523,7 @@ export class MapGrid {
    * @param {string} faction
    */
   getCitiesByFaction(faction) {
-    return Object.values(this.cities).filter((c) => c.faction === faction);
+    return this._cityList.filter((c) => c.faction === faction);
   }
 
   /**
@@ -520,10 +535,10 @@ export class MapGrid {
   }
 
   /**
-   * Liefert alle validierten gesonderten Seehäfen als Array.
+   * Liefert alle validierten gesonderten Seehäfen als stabiles Array (Zero-GC).
    */
   getAllPorts() {
-    return Object.values(this.ports);
+    return this._portList;
   }
 
   /**
@@ -531,7 +546,7 @@ export class MapGrid {
    * @param {string} faction
    */
   getPortsByFaction(faction) {
-    return Object.values(this.ports).filter((p) => p.faction === faction);
+    return this._portList.filter((p) => p.faction === faction);
   }
 
   /**
@@ -704,10 +719,14 @@ export class MapGrid {
       const terrainKey = cell ? cell.meta.key : 'OUT_OF_BOUNDS';
       const y = this.getTerrainHeight(x, z);
 
-      resolvedCities[def.id] = Object.freeze({
+      const maxGarrisonHp = typeof def.maxGarrisonHp === 'number' ? def.maxGarrisonHp : 100;
+      const initialLoyalty = typeof def.loyalty === 'number' ? def.loyalty : 100;
+
+      resolvedCities[def.id] = {
         id: def.id,
         name: def.name,
         faction: def.faction,
+        initialFaction: def.faction,
         type: def.type,
         portId: def.portId,
         col,
@@ -717,7 +736,24 @@ export class MapGrid {
         y,
         terrainId,
         terrainKey,
-      });
+        garrisonHp: maxGarrisonHp,
+        maxGarrisonHp,
+        defenseAttack: typeof def.defenseAttack === 'number' ? def.defenseAttack : 8,
+        taxIncomePerDay: typeof def.taxIncomePerDay === 'number' ? def.taxIncomePerDay : 0,
+        upkeepGrainPerDay: typeof def.upkeepGrainPerDay === 'number' ? def.upkeepGrainPerDay : 0,
+        upkeepGoldPerDay: typeof def.upkeepGoldPerDay === 'number' ? def.upkeepGoldPerDay : 0,
+        loyalty: initialLoyalty,
+        initialLoyalty,
+        razeLoot: typeof def.razeLoot === 'number' ? def.razeLoot : 80,
+        occupyLoot: typeof def.occupyLoot === 'number' ? def.occupyLoot : 25,
+        razeMilitaristsDelta: typeof def.razeMilitaristsDelta === 'number' ? def.razeMilitaristsDelta : 8,
+        occupyMilitaristsDelta: typeof def.occupyMilitaristsDelta === 'number' ? def.occupyMilitaristsDelta : 3,
+        razed: false,
+        occupied: false,
+        respawnReadyAtTick: -1,
+        nextCombatAtTick: 0,
+        revoltRiskDays: 0,
+      };
     }
 
     // 2) Gesonderte Seehäfen auflösen (immer auf gültigem, direkt an Land angrenzendem Wasser-Tile)
@@ -743,11 +779,12 @@ export class MapGrid {
       const terrainKey = cell ? cell.meta.key : 'OUT_OF_BOUNDS';
       const y = this.getTerrainHeight(x, z);
 
-      resolvedPorts[def.id] = Object.freeze({
+      resolvedPorts[def.id] = {
         id: def.id,
         name: def.name,
         cityId: def.cityId,
         faction: def.faction,
+        initialFaction: def.faction,
         waterType: def.waterType,
         harborStyle: def.harborStyle,
         col,
@@ -757,11 +794,13 @@ export class MapGrid {
         y,
         terrainId,
         terrainKey,
-      });
+      };
     }
 
     this.cities = Object.freeze(resolvedCities);
+    this._cityList = Object.values(resolvedCities);
     this.ports = Object.freeze(resolvedPorts);
+    this._portList = Object.values(resolvedPorts);
 
     // O(1)-Hafenmaske für A* und Basis-Tick-Einschiffung (1 = Seehafen, 2 = direkt angrenzendes Ufer)
     const portMask = new Uint8Array(this.cols * this.rows);

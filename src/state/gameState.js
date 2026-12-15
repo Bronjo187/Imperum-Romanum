@@ -88,6 +88,10 @@ export class GameState {
           barbariansDefeated: 0,
           carthageUnitsDefeated: 0,
           romanUnitsLost: 0,
+          citiesOccupied: 0,
+          citiesRazed: 0,
+          campsCleared: 0,
+          citiesLost: 0,
         },
         politics: {
           activeDilemma: null,
