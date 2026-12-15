@@ -24,6 +24,15 @@ export class PauseBanner {
       this.render(pauseSnap);
     });
 
+    // Klick auf die Plakette setzt fort – identisch zur Leertaste, hebt aber ausschließlich
+    // die manuelle Pause auf. Offene Modals (modalPauseCount > 0) bleiben unangetastet.
+    this._container.addEventListener('click', () => {
+      const pauseStack = this._timeSystem.pauseStack;
+      if (pauseStack.isManualPaused) {
+        pauseStack.setManualPaused(false);
+      }
+    });
+
     // Initialzustand direkt spiegeln
     this.render(this._timeSystem.pauseStack.getSnapshot());
   }

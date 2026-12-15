@@ -54,8 +54,6 @@
           <div class="frame-edge frame-edge-left"></div>
           <div class="frame-edge frame-edge-right"></div>
           <div class="frame-inner-line"></div>
-          <span class="frame-corner frame-corner-tl"></span>
-          <span class="frame-corner frame-corner-tr"></span>
           <span class="frame-corner frame-corner-bl"></span>
           <span class="frame-corner frame-corner-br"></span>
         </div>
@@ -349,23 +347,26 @@
           </div>
         </aside>
 
-        <!-- Schlichte, oben bündig angedockte Strategie-Pause-Plakette -->
+        <!-- Römische Bronze-Pause-Plakette, bündig unter dem oberen Rahmen (Klick = Fortsetzen) -->
         <aside
           id="pause-banner"
           class="pause-banner is-visible"
           role="status"
           aria-live="polite"
           aria-hidden="false"
+          title="Klicken zum Fortsetzen"
         >
-          <span class="pause-plaque-status">
-            <svg class="pause-plaque-icon" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true">
-              <rect x="1" y="1" width="2.8" height="10" rx="0.6" />
-              <rect x="6.2" y="1" width="2.8" height="10" rx="0.6" />
-            </svg>
-            <strong class="pause-plaque-label" data-pause-title>PAUSIERT</strong>
-          </span>
-          <span class="pause-plaque-sep" aria-hidden="true"></span>
-          <span class="pause-plaque-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
+          <div class="pause-plaque">
+            <div class="pause-plaque-body">
+              <span class="pause-plaque-status">
+                <span class="pause-plaque-ornament" aria-hidden="true"></span>
+                <strong class="pause-plaque-label" data-pause-title>PAUSIERT</strong>
+                <span class="pause-plaque-ornament" aria-hidden="true"></span>
+              </span>
+              <span class="pause-plaque-sep" aria-hidden="true"></span>
+              <span class="pause-plaque-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
+            </div>
+          </div>
         </aside>
 
         <!-- Platzierungs-Modus-Banner für See-Patrouillen (Taste P) -->

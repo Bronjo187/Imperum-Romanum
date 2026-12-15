@@ -33,12 +33,14 @@
   width: 100%;
   height: 64px;
   display: block;
+  z-index: 2; /* liegt über den Seitenbalken – der obere Hauptbalken wird nirgends überdeckt */
   pointer-events: none;
   filter: drop-shadow(0 4px 10px rgba(10, 5, 2, 0.52));
 }
 
 .frame-edge {
   position: fixed;
+  z-index: 1;
   pointer-events: none;
 }
 
@@ -52,8 +54,13 @@
   box-shadow: 0 -3px 10px rgba(10, 5, 2, 0.48);
 }
 
+/*
+ * Seitenbalken beginnen bündig an der Flügel-Unterkante (Goldlinie bei y = 54, 2px breit → 53–55).
+ * Der Start bei y = 53 liegt unter der Goldlinie des SVG, dadurch entsteht ein sauberer,
+ * nahtloser Anschluss ohne Eck-Kästchen oder Überschneidung der Flügel.
+ */
 .frame-edge-left {
-  top: 0;
+  top: var(--frame-side-top);
   bottom: 0;
   left: 0;
   width: var(--frame-thickness);
@@ -63,7 +70,7 @@
 }
 
 .frame-edge-right {
-  top: 0;
+  top: var(--frame-side-top);
   bottom: 0;
   right: 0;
   width: var(--frame-thickness);
@@ -75,7 +82,8 @@
 /* Zweite, feine antike Gold-Innenlinie entlang der Seiten und unten (oben direkt im SVG integriert) */
 .frame-inner-line {
   position: fixed;
-  top: var(--topbar-height);
+  z-index: 1;
+  top: var(--frame-side-top);
   right: calc(var(--frame-thickness) + 2px);
   bottom: calc(var(--frame-thickness) + 2px);
   left: calc(var(--frame-thickness) + 2px);
@@ -84,7 +92,7 @@
   pointer-events: none;
 }
 
-/* Antike Eck-Medaillons */
+/* Antike Eck-Medaillons (nur unten – oben übernimmt das durchgehende Rahmen-SVG) */
 .frame-corner {
   position: fixed;
   width: 16px;
@@ -92,20 +100,8 @@
   background: radial-gradient(circle at 40% 40%, #cfa44f 0%, #8a652a 60%, #3e281a 100%);
   border: 1px solid rgba(235, 210, 152, 0.56);
   box-shadow: 0 0 6px rgba(10, 5, 2, 0.6);
-  z-index: 46;
+  z-index: 3;
   pointer-events: none;
-}
-
-.frame-corner-tl {
-  top: 0;
-  left: 0;
-  border-bottom-right-radius: 5px;
-}
-
-.frame-corner-tr {
-  top: 0;
-  right: 0;
-  border-bottom-left-radius: 5px;
 }
 
 .frame-corner-bl {
@@ -1445,21 +1441,26 @@
    9. PAUSE-BANNER, PATROUILLEN-BANNER & TOASTS
    ========================================================================== */
 
+/*
+ * Römische Bronze-Plakette, bündig unter der schmalen oberen Rahmenlinie.
+ * Schichtaufbau (alle mit derselben unten abgeschrägten clip-path-Form):
+ *   .pause-plaque          → äußere Goldlinie (#c9a24b)
+ *   .pause-plaque::before  → Bronze-Zwischenfläche (1px eingerückt)
+ *   .pause-plaque::after   → feine innere Goldlinie (3px eingerückt, 30 % Gold)
+ *   .pause-plaque-body     → Bronze-Inhaltsfläche (4px eingerückt)
+ * Oben keine Linie: die Plakette hängt nahtlos an der Goldlinie des Rahmen-SVG.
+ * Der Tiefenschatten liegt als drop-shadow auf dem ungeclippten Container.
+ */
 .pause-banner {
+  --plaque-chamfer: 16px;
+  --plaque-bronze: linear-gradient(180deg, #4a3222 0%, #2b1b11 100%);
   position: fixed;
   top: var(--frame-thickness);
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   z-index: 39;
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 20px;
-  background: rgba(36, 23, 15, 0.94);
-  border: 1px solid var(--accent-gold);
-  border-top: none;
-  border-radius: 0 0 6px 6px;
-  box-shadow: 0 8px 20px rgba(8, 4, 2, 0.54);
+  filter: drop-shadow(0 6px 10px rgba(8, 4, 2, 0.6));
+  cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.16s ease, transform 0.16s ease;
@@ -1468,19 +1469,84 @@
 .pause-banner.is-visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+.pause-plaque {
+  position: relative;
+  padding: 0 4px 4px;
+  background: #c9a24b;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - var(--plaque-chamfer)) 100%,
+    var(--plaque-chamfer) 100%
+  );
+}
+
+.pause-plaque::before,
+.pause-plaque::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.pause-plaque::before {
+  inset: 0 1px 1px;
+  background: var(--plaque-bronze);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - var(--plaque-chamfer) + 0.5px) 100%,
+    calc(var(--plaque-chamfer) - 0.5px) 100%
+  );
+}
+
+.pause-plaque::after {
+  inset: 0 3px 3px;
+  background: rgba(201, 162, 75, 0.3);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - var(--plaque-chamfer) + 1.5px) 100%,
+    calc(var(--plaque-chamfer) - 1.5px) 100%
+  );
+}
+
+.pause-plaque-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 24px;
+  background: var(--plaque-bronze);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - var(--plaque-chamfer) + 2px) 100%,
+    calc(var(--plaque-chamfer) - 2px) 100%
+  );
+  transition: filter 0.14s ease;
+}
+
+.pause-banner:hover .pause-plaque-body {
+  filter: brightness(1.12);
 }
 
 .pause-plaque-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
   white-space: nowrap;
 }
 
-.pause-plaque-icon {
-  width: 9px;
-  height: 11px;
-  color: var(--accent-gold-bright);
+/* Feine antike Gold-Raute links und rechts neben dem Titel */
+.pause-plaque-ornament {
+  width: 5px;
+  height: 5px;
+  background: #c9a24b;
+  transform: rotate(45deg);
   flex-shrink: 0;
 }
 
@@ -1488,16 +1554,18 @@
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.18em;
+  /* Gesperrte Laufweite rechts ausgleichen, damit der Titel optisch zentriert zwischen den Rauten sitzt */
+  margin-right: -0.18em;
   text-transform: uppercase;
-  color: #dfb862;
+  color: #e6c370;
   white-space: nowrap;
 }
 
 .pause-plaque-sep {
   width: 1px;
-  height: 14px;
-  background: rgba(201, 162, 75, 0.35);
+  height: 16px;
+  background: rgba(201, 162, 75, 0.55);
   flex-shrink: 0;
 }
 
@@ -1505,6 +1573,11 @@
   font-size: 12px;
   color: #cbb898;
   white-space: nowrap;
+  transition: color 0.14s ease;
+}
+
+.pause-banner:hover .pause-plaque-hint {
+  color: #eadcc3;
 }
 
 .patrol-mode-banner {

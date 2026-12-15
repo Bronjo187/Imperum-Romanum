@@ -6,6 +6,8 @@
   --frame-walnut-deep: #342216;
   --frame-walnut-shadow: #1f130c;
   --frame-thickness: 12px;
+  /* Seitenbalken starten an der Flügel-Unterkante (Goldlinie des oberen SVG bei y = 54, 2px breit) */
+  --frame-side-top: 53px;
 
   /* Umbra-Pergament (Fenster, Tooltips, HUD-Karten) */
   --bg-canvas: #1c130d;
