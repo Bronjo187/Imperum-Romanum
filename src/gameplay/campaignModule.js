@@ -1,12 +1,32 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
+import { SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
   syncSenateFromCuria,
 } from './politicsModule.js';
+
+/**
+ * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
+ * @param {number} num
+ * @returns {string}
+ */
+function toRomanNumeral(num) {
+  let n = Math.max(1, Math.floor(num));
+  const vals = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+  const syms = ['M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I'];
+  let out = '';
+  for (let i = 0; i < vals.length; i++) {
+    while (n >= vals[i]) {
+      out += syms[i];
+      n -= vals[i];
+    }
+  }
+  return out;
+}
 
 /**
  * Zentrale Konfiguration des Vertical-Slice-Spielkreislaufs (Schritt 5A).
@@ -197,6 +217,8 @@ export class CampaignModule {
     this._fogOfWar = null;
 
     this._currentBaseTick = 0;
+    this._nextShipyardOrderId = 1;
+    this._nextShipyardFleetNum = 2;
 
     // Integer-Ziel-Ticks für Respawns (-1 = kein Respawn geplant)
     this.respawns = {
@@ -534,6 +556,199 @@ export class CampaignModule {
   }
 
   /**
+   * Löst eine Hafen-ID (z. B. 'ostiaPort', 'portusOstiae' oder eroberte Küstenhäfen)
+   * auf ein validiertes, passierbares See-Tile im Besitz der Fraktion auf.
+   * @param {string} factionId
+   * @param {string} [portId='ostiaPort']
+   * @returns {{ id: string, portId: string, name: string, col: number, row: number } | null}
+   */
+  _resolveShipyardPort(factionId, portId = 'ostiaPort') {
+    const requestedId = typeof portId === 'string' && portId ? portId : 'ostiaPort';
+    let port = typeof this._mapGrid.getPort === 'function' ? this._mapGrid.getPort(requestedId) : null;
+
+    if (!port && typeof this._mapGrid.getAllPorts === 'function') {
+      const allPorts = this._mapGrid.getAllPorts();
+      for (let i = 0; i < allPorts.length; i++) {
+        if (allPorts[i].poiId === requestedId) {
+          port = allPorts[i];
+          break;
+        }
+      }
+    }
+
+    if (port) {
+      if (port.faction !== factionId) {
+        return null;
+      }
+      if (!this._mapGrid.isPassable(port.col, port.row, 'sea')) {
+        return null;
+      }
+      return {
+        id: port.id,
+        portId: requestedId,
+        name: port.name,
+        col: port.col,
+        row: port.row,
+      };
+    }
+
+    // Fallback für POI 'ostiaPort' bei minimalen Test-Setups
+    if (factionId === 'rome' && requestedId === 'ostiaPort') {
+      const poi = this._mapGrid.getPoi('ostiaPort');
+      if (poi && this._mapGrid.isPassable(poi.col, poi.row, 'sea')) {
+        return {
+          id: 'ostiaPort',
+          portId: 'ostiaPort',
+          name: poi.name || 'Hafen von Ostia',
+          col: poi.col,
+          row: poi.row,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Legt einen deterministischen Schiffbau-Auftrag in `factions[faction].shipyardQueue` an.
+   *
+   * @param {object} params
+   * @param {string} [params.faction='rome']
+   * @param {string} [params.portId='ostiaPort']
+   * @param {import('../units/unitTypes.js').ShipClassKey | string} params.shipClass
+   */
+  enqueueShipBuild({ faction = 'rome', portId = 'ostiaPort', shipClass }) {
+    const factionObj = this._gameState.factions[faction];
+    if (!factionObj) {
+      return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+
+    const spec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (shipClass)];
+    if (!spec || spec.isPoolOnly) {
+      return { ok: false, reason: 'Ungültige Schiffsklasse' };
+    }
+
+    const resolvedPort = this._resolveShipyardPort(faction, portId);
+    if (!resolvedPort) {
+      return { ok: false, reason: 'Ungültiger Hafen' };
+    }
+
+    const politics = ensureCuriaPolitics(factionObj);
+    const cost = spec.buildCost;
+    if (!politics || politics.treasury < cost) {
+      return {
+        ok: false,
+        reason: 'Nicht genug Gold',
+        requiredGold: cost,
+        treasury: politics ? politics.treasury : 0,
+      };
+    }
+
+    politics.treasury = Math.max(0, Math.round(politics.treasury - cost));
+
+    if (!Array.isArray(factionObj.shipyardQueue)) {
+      factionObj.shipyardQueue = [];
+    }
+    const queue = factionObj.shipyardQueue;
+
+    let lastReadyAtTick = -1;
+    for (let i = 0; i < queue.length; i++) {
+      const existing = queue[i];
+      if (existing.resolvedPortId === resolvedPort.id && existing.readyAtBaseTick > lastReadyAtTick) {
+        lastReadyAtTick = existing.readyAtBaseTick;
+      }
+    }
+
+    const baseStartTick =
+      lastReadyAtTick >= this._currentBaseTick ? lastReadyAtTick : this._currentBaseTick;
+    const readyAtBaseTick = baseStartTick + spec.buildTicks;
+
+    const order = {
+      id: this._nextShipyardOrderId++,
+      faction,
+      portId: resolvedPort.portId,
+      resolvedPortId: resolvedPort.id,
+      portName: resolvedPort.name,
+      shipClass: spec.key,
+      label: spec.label,
+      buildCost: spec.buildCost,
+      buildTicks: spec.buildTicks,
+      startedAtBaseTick: this._currentBaseTick,
+      readyAtBaseTick,
+      col: resolvedPort.col,
+      row: resolvedPort.row,
+    };
+
+    queue.push(order);
+
+    this._eventBus.emit('shipyard:queued', { faction, order, treasury: politics.treasury });
+    this._eventBus.emit('politics:curiaUpdated', { factionId: faction, treasury: politics.treasury });
+
+    return {
+      ok: true,
+      order,
+      treasury: politics.treasury,
+    };
+  }
+
+  /**
+   * Verarbeitet fällige Werft-Aufträge deterministisch im Basis-Tick (zero-GC bei leerer/wartender Queue).
+   * @param {number} tick
+   */
+  _processShipyardQueue(tick) {
+    const rome = this._gameState.factions.rome;
+    if (!rome || !Array.isArray(rome.shipyardQueue) || rome.shipyardQueue.length === 0) {
+      return;
+    }
+
+    const queue = rome.shipyardQueue;
+    for (let i = 0; i < queue.length; ) {
+      const order = queue[i];
+      if (tick < order.readyAtBaseTick) {
+        i += 1;
+        continue;
+      }
+
+      queue.splice(i, 1);
+
+      const spec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (order.shipClass)];
+      if (!spec || spec.isPoolOnly) continue;
+
+      const resolvedPort = this._resolveShipyardPort(order.faction, order.portId);
+      const spawnCol = resolvedPort ? resolvedPort.col : order.col;
+      const spawnRow = resolvedPort ? resolvedPort.row : order.row;
+      if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'sea')) continue;
+
+      const fleetNum = toRomanNumeral(this._nextShipyardFleetNum++);
+      const unit = this._unitsModule.spawnUnit({
+        name: `Classis ${fleetNum} (${spec.label})`,
+        faction: order.faction,
+        allegiance: 'senate',
+        type: 'fleet',
+        shipClass: spec.key,
+        shipCount: 1,
+        col: spawnCol,
+        row: spawnRow,
+      });
+
+      unit.prevPos.x = unit.currPos.x;
+      unit.prevPos.y = unit.currPos.y;
+      unit.state = 'idle';
+      unit.fogDirty = true;
+
+      if (rome.fogOfWar) {
+        rome.fogOfWar.fogDirty = true;
+      }
+
+      this._eventBus.emit('shipyard:completed', {
+        faction: order.faction,
+        order,
+        unit,
+      });
+    }
+  }
+
+  /**
    * Basis-Tick des Spielkreislaufs (läuft NACH UnitsModule, VOR FogOfWarModule).
    * Strikt zero-GC in stabiler ID-Reihenfolge.
    * @param {number} tick
@@ -541,8 +756,9 @@ export class CampaignModule {
   _onBaseTick(tick) {
     this._currentBaseTick = tick;
 
-    // 1) Geplante Respawns über Integer-Ziel-Ticks ausführen
+    // 1) Geplante Respawns & Werft-Bauaufträge über Integer-Ziel-Ticks ausführen
     this._processRespawns(tick);
+    this._processShipyardQueue(tick);
 
     // 2) Karawanen-Ankunft an Ostia prüfen
     this._checkCaravanDelivery(tick);

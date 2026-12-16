@@ -16,6 +16,7 @@
  * - { type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' }
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
+ * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -33,7 +34,8 @@ let activeDispatcher = null;
  * @typedef {{ type: 'ABOLISH_SENATE_AUTHORITY', faction: string }} AbolishSenateAuthorityCommand
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand} GameCommand
+ * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -42,12 +44,14 @@ export class CommandDispatcher {
    * @param {import('../units/unitsModule.js').UnitsModule} params.unitsModule
    * @param {import('../gameplay/politicsModule.js').PoliticsModule | null} [params.politicsModule]
    * @param {import('../gameplay/recruitmentModule.js').RecruitmentModule | null} [params.recruitmentModule]
+   * @param {import('../gameplay/campaignModule.js').CampaignModule | null} [params.campaignModule]
    * @param {import('./eventBus.js').EventBus} [params.eventBus]
    */
-  constructor({ unitsModule, politicsModule = null, recruitmentModule = null, eventBus = null }) {
+  constructor({ unitsModule, politicsModule = null, recruitmentModule = null, campaignModule = null, eventBus = null }) {
     this._unitsModule = unitsModule;
     this._politicsModule = politicsModule;
     this._recruitmentModule = recruitmentModule;
+    this._campaignModule = campaignModule;
     this._eventBus = eventBus;
     activeDispatcher = this;
   }
@@ -64,6 +68,13 @@ export class CommandDispatcher {
    */
   setRecruitmentModule(recruitmentModule) {
     this._recruitmentModule = recruitmentModule;
+  }
+
+  /**
+   * @param {import('../gameplay/campaignModule.js').CampaignModule | null} campaignModule
+   */
+  setCampaignModule(campaignModule) {
+    this._campaignModule = campaignModule;
   }
 
   /**
@@ -118,6 +129,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'CANCEL_RECRUITMENT') {
       return this._handleCancelRecruitment(cmd);
+    }
+
+    if (cmd.type === 'BUILD_SHIP') {
+      return this._handleBuildShip(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -420,6 +435,34 @@ export class CommandDispatcher {
     const result = this._recruitmentModule.cancelRecruitment({
       faction: factionId,
       orderId: Math.round(cmd.orderId),
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {BuildShipCommand} cmd
+   */
+  _handleBuildShip(cmd) {
+    if (!this._campaignModule) {
+      return this._reject(cmd, 'no_campaign_module');
+    }
+    if (typeof cmd.shipClass !== 'string' || !cmd.shipClass) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const portId = typeof cmd.portId === 'string' && cmd.portId ? cmd.portId : 'ostiaPort';
+    const result = this._campaignModule.enqueueShipBuild({
+      faction: factionId,
+      portId,
+      shipClass: cmd.shipClass,
     });
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);

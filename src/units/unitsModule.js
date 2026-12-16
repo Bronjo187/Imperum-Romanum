@@ -1,7 +1,7 @@
 // @ts-check
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { INITIAL_UNIT_SPAWNS, SHIP_CLASSES, UNIT_TYPES } from './unitTypes.js';
+import { INITIAL_UNIT_SPAWNS, SHIP_CLASSES, UNIT_TYPES, applyShipClassStats } from './unitTypes.js';
 import { findPathAStar } from './pathfinding.js';
 import {
   computePatrolTileBudget,
@@ -9,7 +9,7 @@ import {
   isTileInPatrolZone,
 } from './patrolZone.js';
 
-export { computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
+export { applyShipClassStats, computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
 
 /** Deterministische Einschiffungsdauer in Basis-Ticks: am Seehafen 6× schneller als an wilder Küste */
 export const EMBARK_TICKS_PORT = 2;
@@ -197,6 +197,7 @@ export class UnitsModule {
       hp: template.maxHp,
       maxHp: template.maxHp,
       attack: template.attack,
+      upkeepPerDay: 0,
       combatState: 'none',
       interceptTargetId: null,
       targetId: null,
@@ -210,12 +211,20 @@ export class UnitsModule {
       currPos: { x: tileCol, y: tileRow },
       currentTile: { col: tileCol, row: tileRow },
       movedTile: false,
+      fogDirty: false,
       path: [],
       pathIndex: 0,
       state: 'idle',
       patrolZone: null,
       patrolRoute: null,
     };
+
+    if (template.type === 'fleet' && resolvedShipClass) {
+      applyShipClassStats(unit, resolvedShipClass, {
+        isNew: true,
+        gameState: this._gameState,
+      });
+    }
 
     this._unitsById.set(unit.id, unit);
     this._units.push(unit);
@@ -895,8 +904,10 @@ export class UnitsModule {
       if (!spec || spec.isPoolOnly) {
         return { ok: false, reason: 'invalid_ship_class' };
       }
-      unit.shipClass = spec.key;
-      unit.speedTilesPerDay = spec.speedTilesPerDay;
+      applyShipClassStats(unit, spec.key, {
+        isNew: false,
+        gameState: this._gameState,
+      });
     }
 
     if (typeof shipCount === 'number' && Number.isFinite(shipCount)) {

@@ -93,6 +93,7 @@ function bootstrap() {
     unitsModule,
     politicsModule,
     recruitmentModule,
+    campaignModule,
     eventBus,
   });
 

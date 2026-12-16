@@ -17,8 +17,15 @@
  * @typedef {object} ShipClassSpec
  * @property {ShipClassKey} key
  * @property {string} label
+ * @property {string} role
  * @property {number} basePatrolTiles
  * @property {number} speedTilesPerDay
+ * @property {number} maxHp
+ * @property {number} attack
+ * @property {number} visionRadius
+ * @property {number} buildCost
+ * @property {number} buildTicks
+ * @property {number} upkeepPerDay
  * @property {boolean} isPoolOnly
  * @property {number} costGold
  * @property {number} buildDays
@@ -67,6 +74,7 @@
  * @property {number} hp
  * @property {number} maxHp
  * @property {number} attack
+ * @property {number} upkeepPerDay
  * @property {number} transportCost
  * @property {boolean} isEmbarked
  * @property {number} embarkedTransports
@@ -85,6 +93,7 @@
  * @property {{ x: number, y: number }} currPos
  * @property {{ col: number, row: number }} currentTile
  * @property {boolean} movedTile
+ * @property {boolean} [fogDirty]
  * @property {Array<GridPoint>} path
  * @property {number} pathIndex
  * @property {UnitState} state
@@ -100,8 +109,15 @@ export const SHIP_CLASSES = Object.freeze({
   liburna: Object.freeze({
     key: 'liburna',
     label: 'Liburne',
+    role: 'Aufklärer & Piratenjäger',
     basePatrolTiles: 70,
     speedTilesPerDay: 7.0,
+    maxHp: 85,
+    attack: 12,
+    visionRadius: 10,
+    buildCost: 45,
+    buildTicks: 40,
+    upkeepPerDay: 1,
     isPoolOnly: false,
     costGold: 50,
     buildDays: 4,
@@ -109,8 +125,15 @@ export const SHIP_CLASSES = Object.freeze({
   trireme: Object.freeze({
     key: 'trireme',
     label: 'Trireme',
+    role: 'Allround-Kriegsschiff',
     basePatrolTiles: 50,
     speedTilesPerDay: 6.0,
+    maxHp: 120,
+    attack: 16,
+    visionRadius: 8,
+    buildCost: 75,
+    buildTicks: 70,
+    upkeepPerDay: 2,
     isPoolOnly: false,
     costGold: 70,
     buildDays: 5,
@@ -118,8 +141,15 @@ export const SHIP_CLASSES = Object.freeze({
   quinquereme: Object.freeze({
     key: 'quinquereme',
     label: 'Quinquereme',
+    role: 'Schweres Schlachtschiff',
     basePatrolTiles: 35,
     speedTilesPerDay: 4.8,
+    maxHp: 190,
+    attack: 26,
+    visionRadius: 6,
+    buildCost: 130,
+    buildTicks: 110,
+    upkeepPerDay: 4,
     isPoolOnly: false,
     costGold: 100,
     buildDays: 7,
@@ -127,13 +157,78 @@ export const SHIP_CLASSES = Object.freeze({
   transport: Object.freeze({
     key: 'transport',
     label: 'Transportschiff (Fähre)',
+    role: 'Amphibische Fähre (Pool)',
     basePatrolTiles: 0,
     speedTilesPerDay: 4.2,
+    maxHp: 0,
+    attack: 0,
+    visionRadius: 0,
+    buildCost: 30,
+    buildTicks: 30,
+    upkeepPerDay: 0,
     isPoolOnly: true,
     costGold: 30,
     buildDays: 3,
   }),
 });
+
+/**
+ * Wendet alle Schiffsklassen-Werte aus SHIP_CLASSES konsistent auf eine See-Einheit an.
+ * - Bei Neuerstellung (`isNew: true`): setzt `hp = maxHp`.
+ * - Bei Klassenwechsel: skaliert `hp` proportional (oder clampt auf `[0, maxHp]`).
+ * - Setzt bei geänderter `visionRadius` `fogDirty = true` (sowohl auf Einheit als auch im Fraktions-Fog).
+ * - Berechnet eine ggf. aktive `patrolZone` über `onPatrolRecompute` (oder `unitsModule`) mit dem neuen Budget neu.
+ *
+ * @param {UnitEntity} unit
+ * @param {ShipClassKey} shipClass
+ * @param {object} [options]
+ * @param {boolean} [options.isNew=false]
+ * @param {any} [options.gameState=null]
+ * @param {((unit: UnitEntity) => void) | null} [options.onPatrolRecompute=null]
+ * @returns {Readonly<ShipClassSpec>}
+ */
+export function applyShipClassStats(unit, shipClass, options = {}) {
+  const spec = SHIP_CLASSES[shipClass];
+  if (!spec || spec.isPoolOnly) {
+    throw new Error(`Ungültige Kampfschiff-Klasse: "${shipClass}"`);
+  }
+
+  const prevVisionRadius = unit.visionRadius;
+  const prevMaxHp = unit.maxHp;
+  const prevHp = unit.hp;
+
+  unit.shipClass = spec.key;
+  unit.speedTilesPerDay = spec.speedTilesPerDay;
+  unit.visionRadius = spec.visionRadius;
+  unit.maxHp = spec.maxHp;
+  unit.attack = spec.attack;
+  unit.upkeepPerDay = spec.upkeepPerDay;
+
+  if (options.isNew || typeof prevHp !== 'number' || !Number.isFinite(prevHp)) {
+    unit.hp = spec.maxHp;
+  } else if (prevHp <= 0) {
+    unit.hp = 0;
+  } else if (typeof prevMaxHp === 'number' && prevMaxHp > 0) {
+    const ratio = prevHp / prevMaxHp;
+    unit.hp = Math.max(1, Math.min(spec.maxHp, Math.round(ratio * spec.maxHp)));
+  } else {
+    unit.hp = Math.min(prevHp, spec.maxHp);
+  }
+
+  if (prevVisionRadius !== spec.visionRadius) {
+    unit.fogDirty = true;
+    const fogState = options.gameState?.factions?.[unit.faction]?.fogOfWar;
+    if (fogState) {
+      fogState.fogDirty = true;
+    }
+  }
+
+  if (unit.patrolZone && typeof options.onPatrolRecompute === 'function') {
+    options.onPatrolRecompute(unit);
+  }
+
+  return spec;
+}
 
 /** @type {Readonly<Record<UnitTypeKey, Readonly<UnitTemplate>>>} */
 export const UNIT_TYPES = Object.freeze({

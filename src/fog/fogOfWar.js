@@ -233,7 +233,7 @@ export class FogOfWarModule {
       if (!needsRecompute) {
         for (let i = 0; i < uCount; i++) {
           const u = units[i];
-          if (u.faction === factionId && u.movedTile) {
+          if (u.faction === factionId && (u.movedTile || u.fogDirty)) {
             needsRecompute = true;
             break;
           }
@@ -242,6 +242,12 @@ export class FogOfWarModule {
 
       if (needsRecompute) {
         this.recomputeFog(factionId);
+        for (let i = 0; i < uCount; i++) {
+          const u = units[i];
+          if (u.faction === factionId && u.fogDirty) {
+            u.fogDirty = false;
+          }
+        }
       }
     }
   }
