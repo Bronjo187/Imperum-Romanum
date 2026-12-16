@@ -9,6 +9,7 @@ import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
 import { TopFrameSvg } from './topFrameSvg.js';
+import { ConquestOverlay } from './conquestOverlay.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 
@@ -41,7 +42,9 @@ export class UIManager {
     gameState,
     eventBus,
     engine,
+    mapModule = null,
     unitsModule = null,
+    unitRenderer = null,
     campaignModule = null,
     politicsModule = null,
     recruitmentModule = null,
@@ -57,7 +60,9 @@ export class UIManager {
     this._gameState = gameState;
     this._eventBus = eventBus;
     this._engine = engine;
+    this._mapModule = mapModule;
     this._unitsModule = unitsModule;
+    this._unitRenderer = unitRenderer;
     this._campaignModule = campaignModule;
     this._politicsModule = politicsModule;
     this._recruitmentModule = recruitmentModule;
@@ -109,6 +114,23 @@ export class UIManager {
             eventBus,
             gameState,
             commandDispatcher,
+          })
+        : null;
+
+    const conquestMenuEl = document.getElementById('conquest-action-menu');
+    const cityInfoCardEl = document.getElementById('city-info-card');
+    /** @type {ConquestOverlay | null} */
+    this.conquestOverlay =
+      conquestMenuEl && cityInfoCardEl && mapModule && unitsModule && commandDispatcher
+        ? new ConquestOverlay({
+            menuEl: conquestMenuEl,
+            cityCardEl: cityInfoCardEl,
+            mapModule,
+            unitsModule,
+            unitRenderer,
+            commandDispatcher,
+            gameState,
+            eventBus,
           })
         : null;
 
@@ -754,6 +776,9 @@ export class UIManager {
     this._renderCampaignInspector();
     if (this.unitHud) {
       this.unitHud.update();
+    }
+    if (this.conquestOverlay) {
+      this.conquestOverlay.update();
     }
     if (this.curiaModal) {
       this.curiaModal.update();

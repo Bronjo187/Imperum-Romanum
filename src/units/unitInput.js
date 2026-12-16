@@ -8,8 +8,13 @@ import {
   normalizeSelectionBox,
   selectUnitsInScreenBox,
 } from './unitSelection.js';
+import {
+  CONQUEST_CLICK_THRESHOLD_PX,
+  pickConquestTargetAtCell,
+  pickOwnCityAtCell,
+} from '../ui/conquestUiLogic.js';
 
-const CLICK_THRESHOLD_PX = 5;
+const CLICK_THRESHOLD_PX = CONQUEST_CLICK_THRESHOLD_PX;
 
 /**
  * Einheiten-Maus- & Tastatur-Steuerung (läuft über realDeltaTime — funktioniert
@@ -70,6 +75,10 @@ export class UnitInput {
     this._patrolPlacementMode = false;
     this._lastPreviewCol = -9999;
     this._lastPreviewRow = -9999;
+
+    /** Zuletzt gehoverte eigene/besetzte Stadt (Zero-GC-Diff für Info-Karte) */
+    /** @type {string | null} */
+    this._lastHoveredOwnCityId = null;
 
     // Pointer- & Rechteck-Auswahl-Zustand
     this._pointerActive = false;
@@ -467,11 +476,27 @@ export class UnitInput {
       return;
     }
 
-    // Hover-Feedback: rotes Ziel-Highlight beim Überfahren eines sichtbaren Gegners passender Domain
+    // Hover-Feedback: rotes Ziel-Highlight beim Überfahren eines sichtbaren Gegners
+    // oder einer entdeckten feindlichen Stadt / eines Barbarenlagers
+    const hoveredCell = this._mapRenderer3D.pickCellAtScreen(e.clientX, e.clientY);
+    this._updateOwnCityHover(hoveredCell);
+
     if (this._selectedUnitIds.length > 0) {
       const enemyId = this._findVisibleEnemyForSelectionAtScreen(e.clientX, e.clientY);
       this._unitRenderer.setHoveredEnemyId(enemyId);
-      this._canvas.classList.toggle('is-attack-hover', enemyId !== null);
+      let isConquestHover = false;
+      if (enemyId === null && hoveredCell && this._getSelectedOwnLandUnitIds().length > 0) {
+        const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+        isConquestHover =
+          pickConquestTargetAtCell(
+            hoveredCell.gx,
+            hoveredCell.gz,
+            this._mapGrid,
+            this._fogOfWar,
+            devRevealAll
+          ) !== null;
+      }
+      this._canvas.classList.toggle('is-attack-hover', enemyId !== null || isConquestHover);
       return;
     }
 
@@ -482,6 +507,10 @@ export class UnitInput {
   _onPointerLeave() {
     this._unitRenderer.setHoveredEnemyId(null);
     this._canvas.classList.remove('is-attack-hover');
+    if (this._lastHoveredOwnCityId !== null) {
+      this._lastHoveredOwnCityId = null;
+      this._eventBus.emit('ui:cityHover', { cityId: null });
+    }
     if (this._patrolPlacementMode) {
       this._lastPreviewCol = -9999;
       this._lastPreviewRow = -9999;
@@ -625,14 +654,18 @@ export class UnitInput {
   }
 
   /**
-   * Linksklick (< 5 px): Einzelauswahl (oder Shift+Klick für Mehrfachauswahl).
+   * Linksklick (< 5 px): Einzelauswahl (oder Shift+Klick für Mehrfachauswahl),
+   * ansonsten Klick auf eigene/besetzte Stadt -> Info-Karte anheften.
    * @param {number} clientX
    * @param {number} clientY
    * @param {boolean} additive
    */
   _handleLeftClick(clientX, clientY, additive) {
+    this._eventBus.emit('ui:conquestMenuClose');
+
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
     if (pickedUnitId !== null) {
+      this._eventBus.emit('ui:citySelect', { cityId: null });
       if (additive) {
         this.toggleUnitInSelection(pickedUnitId);
       } else {
@@ -641,9 +674,70 @@ export class UnitInput {
       return;
     }
 
+    const cell = this._mapRenderer3D.pickCellAtScreen(clientX, clientY);
+    if (cell) {
+      const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+      const ownCity = pickOwnCityAtCell(
+        cell.gx,
+        cell.gz,
+        this._mapGrid,
+        this._fogOfWar,
+        devRevealAll
+      );
+      if (ownCity) {
+        if (!additive) {
+          this.selectUnits([]);
+        }
+        this._eventBus.emit('ui:citySelect', { cityId: ownCity.id });
+        return;
+      }
+    }
+
+    this._eventBus.emit('ui:citySelect', { cityId: null });
     if (!additive) {
       this.selectUnits([]);
     }
+  }
+
+  /**
+   * Aktualisiert den Hover-Zustand für eigene/besetzte Städte (nur bei Änderung).
+   * @param {{ gx: number, gz: number } | null} cell
+   */
+  _updateOwnCityHover(cell) {
+    let nextCityId = null;
+    if (cell) {
+      const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+      const ownCity = pickOwnCityAtCell(
+        cell.gx,
+        cell.gz,
+        this._mapGrid,
+        this._fogOfWar,
+        devRevealAll
+      );
+      if (ownCity) {
+        nextCityId = ownCity.id;
+      }
+    }
+    if (nextCityId !== this._lastHoveredOwnCityId) {
+      this._lastHoveredOwnCityId = nextCityId;
+      this._eventBus.emit('ui:cityHover', { cityId: nextCityId });
+    }
+  }
+
+  /**
+   * Liefert alle aktuell ausgewählten lebenden eigenen Landeinheiten (Legionen).
+   * @returns {number[]}
+   */
+  _getSelectedOwnLandUnitIds() {
+    /** @type {number[]} */
+    const out = [];
+    for (let i = 0; i < this._selectedUnitIds.length; i++) {
+      const u = this._unitsModule.getUnitById(this._selectedUnitIds[i]);
+      if (u && u.alive && u.faction === 'rome' && u.domain === 'land') {
+        out.push(u.id);
+      }
+    }
+    return out;
   }
 
   /**
@@ -715,15 +809,42 @@ export class UnitInput {
 
   /**
    * Rechtsklick (< 5 px):
-   * 1. Trifft sichtbaren Gegner -> Gruppen-ATTACK_UNIT über CommandDispatcher
-   * 2. Sonst -> Gruppen-MOVE_UNIT für alle ausgewählten Einheiten über CommandDispatcher
+   * 1. Trifft entdeckte feindliche/neutrale Stadt oder Barbarenlager (bei ausgewählter Legion)
+   *    -> öffnet 2-Piktogramme-Auswahlmenü (Zerstören vs. Einnehmen)
+   * 2. Trifft sichtbaren Gegner -> Gruppen-ATTACK_UNIT über CommandDispatcher
+   * 3. Sonst -> Gruppen-MOVE_UNIT für alle ausgewählten Einheiten über CommandDispatcher
    * @param {number} clientX
    * @param {number} clientY
    */
   _handleRightClick(clientX, clientY) {
     if (this._selectedUnitIds.length === 0) return;
 
-    // 1) Sichtbaren Gegner prüfen
+    // 1) Entdeckte feindliche/neutrale Stadt oder Barbarenlager prüfen (nur für ausgewählte Landeinheiten)
+    const clickedCell = this._mapRenderer3D.pickCellAtScreen(clientX, clientY);
+    if (clickedCell) {
+      const landUnitIds = this._getSelectedOwnLandUnitIds();
+      if (landUnitIds.length > 0) {
+        const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+        const conquestTarget = pickConquestTargetAtCell(
+          clickedCell.gx,
+          clickedCell.gz,
+          this._mapGrid,
+          this._fogOfWar,
+          devRevealAll
+        );
+        if (conquestTarget) {
+          this._eventBus.emit('ui:conquestMenuOpen', {
+            targetId: conquestTarget.id,
+            unitIds: landUnitIds,
+          });
+          return;
+        }
+      }
+    }
+
+    this._eventBus.emit('ui:conquestMenuClose');
+
+    // 2) Sichtbaren Gegner prüfen
     const targetEnemyId = this._findVisibleEnemyForSelectionAtScreen(clientX, clientY);
     if (targetEnemyId !== null) {
       const attackSummary = dispatchGroupAttackOrder({

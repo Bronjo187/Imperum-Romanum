@@ -15,6 +15,58 @@
         <canvas id="viewport-canvas" class="viewport-canvas" aria-label="Karten-Viewport"></canvas>
         <div id="selection-box-overlay" class="selection-box-overlay" hidden aria-hidden="true"></div>
 
+        <!-- Schwebendes 2-Piktogramme-Auswahlmenü über Stadt / Barbarenlager -->
+        <div
+          id="conquest-action-menu"
+          class="conquest-action-menu"
+          role="menu"
+          aria-label="Eroberungsbefehl wählen"
+          hidden
+        >
+          <div class="conquest-menu-title">Ziel</div>
+          <div class="conquest-menu-actions">
+            <button
+              type="button"
+              class="conquest-icon-btn is-raze"
+              data-conquest-mode="raze"
+              title="Zerstören &amp; plündern"
+              aria-label="Zerstören &amp; plündern"
+            >
+              <svg viewBox="0 0 24 24" class="conquest-svg" aria-hidden="true">
+                <path
+                  d="M19.5 3.5L14 5l-6.8 6.8-1.9-1.9-1.4 1.4 2.4 2.4-2.8 2.8 1.5 1.5 2.8-2.8 2.4 2.4 1.4-1.4-1.9-1.9L19 9.5l1.5-5.5-1-.5zM6.4 16.2l1.4 1.4-1.6 1.6-1.4-1.4 1.6-1.6z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span class="conquest-btn-tooltip">Zerstören &amp; plündern</span>
+            </button>
+            <button
+              type="button"
+              class="conquest-icon-btn is-occupy"
+              data-conquest-mode="occupy"
+              title="Einnehmen &amp; verschonen"
+              aria-label="Einnehmen &amp; verschonen"
+            >
+              <svg viewBox="0 0 24 24" class="conquest-svg" aria-hidden="true">
+                <path
+                  d="M4 16h16v2.5H4V16zm1-2V8h2.5v2.2h2V6.5h5v3.7h2V8H19v6H5zm6.5-10.2l1.5 1.5 1.5-1.5.9.9-2.4 2.4-2.4-2.4.9-.9z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span class="conquest-btn-tooltip">Einnehmen &amp; verschonen</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Kompakte schwebende Info-Karte für eigene / besetzte Städte -->
+        <div
+          id="city-info-card"
+          class="city-info-card"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+
         <!-- Umlaufender antiker Bilderrahmen (Walnuss-Bronze & Antikes Gold, pointer-events: none) -->
         <div id="screen-frame" class="screen-frame" aria-hidden="true">
           <!-- Ein einziges durchgehendes SVG für linken Flügel, S-Kurve, Mittelsteg, S-Kurve & rechten Flügel -->

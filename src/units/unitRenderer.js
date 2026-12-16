@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 
 const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
@@ -243,6 +244,20 @@ export class UnitRenderer {
       }),
       arrowIntercept: new THREE.MeshBasicMaterial({
         color: '#f97316',
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+      arrowConquestRaze: new THREE.MeshBasicMaterial({
+        color: '#dc2626',
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+      arrowConquestOccupy: new THREE.MeshBasicMaterial({
+        color: '#22c55e',
         transparent: true,
         opacity: 0.94,
         side: THREE.DoubleSide,
@@ -1664,13 +1679,19 @@ export class UnitRenderer {
       arrow.headMesh.rotation.y = Math.atan2(endDx, endDz);
     }
 
-    // Warnendes Orange-Rot bei aktivem Abfangkurs (state === 'intercepting')
+    // Pfeilfarbe nach Befehlsart: Rot-Gold bei 'raze', Gold-Grün bei 'occupy',
+    // Orange-Rot bei Abfangkurs, sonst Standard Land/See
+    const arrowStyle = getConquestArrowStyle(unit);
     const activeMat =
-      unit.state === 'intercepting'
-        ? this._materials.arrowIntercept
-        : unit.domain === 'sea'
-          ? this._materials.arrowSea
-          : this._materials.arrowLand;
+      arrowStyle === 'raze'
+        ? this._materials.arrowConquestRaze
+        : arrowStyle === 'occupy'
+          ? this._materials.arrowConquestOccupy
+          : arrowStyle === 'intercept'
+            ? this._materials.arrowIntercept
+            : unit.domain === 'sea'
+              ? this._materials.arrowSea
+              : this._materials.arrowLand;
     arrow.ribbonMesh.material = activeMat;
     arrow.targetRingMesh.material = activeMat;
 

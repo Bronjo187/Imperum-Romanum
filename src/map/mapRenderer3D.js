@@ -73,6 +73,10 @@ export class MapRenderer3D {
     this._fogMaterialTargets = [];
     /** @type {Array<{ id: string, group: THREE.Group, col: number, row: number, baseY: number, isSea: boolean }>} */
     this._poiLandmarks = [];
+    /** @type {Map<string, { romanBannerGroup: THREE.Group, razedGroup: THREE.Group }>} */
+    this._cityStatusMarkers = new Map();
+    /** Wiederverwendbarer Projektionsvektor (Zero-GC) */
+    this._scratchProj = new THREE.Vector3();
     /**
      * Animierte Hafenschiffe (strikt über gameDeltaTime animiert -> frieren bei Pause sofort ein).
      * @type {Array<{ mesh: THREE.Object3D, orbitRadius: number, baseAngle: number, speed: number, baseY: number, phase: number, mode: 'orbit' | 'bob' }>}
@@ -94,6 +98,7 @@ export class MapRenderer3D {
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
     this._buildSecondaryPoiMarkers();
+    this._buildCityConquestStatusMarkers();
     this._buildLogicOverlay();
     this._buildHoverCursor();
 
@@ -1938,8 +1943,141 @@ export class MapRenderer3D {
   }
 
   /**
-   * Steuert Sichtbarkeit & Wasserstand der dezenten POI-Marker (erst ab FOG_EXPLORED sichtbar
-   * oder bei DEV · Nebel: AUS).
+   * Baut leichtgewichtige 3D-Status-Marker für alle einnehmbaren/zerstörbaren Städte & Lager:
+   * - Besetzt durch Rom (`occupied === true && faction === 'rome'`): Römisch-Rot/Gold-Vexillum-Banner
+   * - Zerstört / geräumt (`razed === true`): dunkle Brand-/Asche-Stelle mit Trümmerblöcken & Rauch
+   * Alle Geometrien & Materialien werden geteilt (geringe Draw-Calls, initial unsichtbar).
+   */
+  _buildCityConquestStatusMarkers() {
+    const grid = this._mapGrid;
+    const cities = grid.getAllCities();
+
+    const poleGeo = new THREE.CylinderGeometry(0.055, 0.065, 2.35, 6);
+    const crossGeo = new THREE.BoxGeometry(0.95, 0.08, 0.08);
+    const finialGeo = new THREE.OctahedronGeometry(0.16, 0);
+    const bannerGeo = new THREE.PlaneGeometry(0.86, 0.96);
+    const goldBandGeo = new THREE.PlaneGeometry(0.88, 0.14);
+
+    const scorchGeo = new THREE.CircleGeometry(1.18, 12);
+    const rubbleGeo = new THREE.BoxGeometry(0.36, 0.24, 0.32);
+    const smokeGeo = new THREE.ConeGeometry(0.45, 1.35, 7);
+
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#eab308',
+      emissive: '#78350f',
+      emissiveIntensity: 0.28,
+      metalness: 0.55,
+      roughness: 0.32,
+      flatShading: true,
+    });
+    const romanRedMat = new THREE.MeshStandardMaterial({
+      color: '#b91c1c',
+      emissive: '#450a0a',
+      emissiveIntensity: 0.24,
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: '#facc15',
+      emissive: '#854d0e',
+      emissiveIntensity: 0.3,
+      roughness: 0.35,
+      metalness: 0.5,
+      side: THREE.DoubleSide,
+    });
+    const scorchMat = new THREE.MeshBasicMaterial({
+      color: '#1c1917',
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const rubbleMat = new THREE.MeshStandardMaterial({
+      color: '#57534e',
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: '#44403c',
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < cities.length; i++) {
+      const city = cities[i];
+      if (!city || city.id === 'rome') continue;
+      const baseY = grid.getTerrainHeight(city.x, city.z);
+
+      // 1) Römisch-Rot/Gold-Banner für besetzte Städte/Lager
+      const romanBannerGroup = new THREE.Group();
+      romanBannerGroup.name = `RomanOccupationBanner_${city.id}`;
+      romanBannerGroup.position.set(city.x + 0.55, baseY + 0.25, city.z + 0.45);
+
+      const pole = new THREE.Mesh(poleGeo, goldMat);
+      pole.position.y = 1.18;
+      const crossbar = new THREE.Mesh(crossGeo, goldMat);
+      crossbar.position.y = 2.08;
+      const finial = new THREE.Mesh(finialGeo, goldMat);
+      finial.position.y = 2.44;
+      const cloth = new THREE.Mesh(bannerGeo, romanRedMat);
+      cloth.position.set(0, 1.58, 0.04);
+      const goldTrim = new THREE.Mesh(goldBandGeo, goldTrimMat);
+      goldTrim.position.set(0, 1.15, 0.05);
+      const romanRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.18, 1.42, 20),
+        goldTrimMat
+      );
+      romanRing.rotation.x = -Math.PI / 2;
+      romanRing.position.set(-0.55, -0.13, -0.45);
+
+      romanBannerGroup.add(pole, crossbar, finial, cloth, goldTrim, romanRing);
+      romanBannerGroup.visible = false;
+      this.scene.add(romanBannerGroup);
+
+      // 2) Zerstörter Zustand (Brandstelle + Trümmer + Rauch-Silhouette)
+      const razedGroup = new THREE.Group();
+      razedGroup.name = `RazedMarker_${city.id}`;
+      razedGroup.position.set(city.x, baseY, city.z);
+
+      const scorch = new THREE.Mesh(scorchGeo, scorchMat);
+      scorch.rotation.x = -Math.PI / 2;
+      scorch.position.y = 0.07;
+      razedGroup.add(scorch);
+
+      const rubble = new THREE.InstancedMesh(rubbleGeo, rubbleMat, 4);
+      const offsets = [
+        [-0.45, 0.12, -0.32, 0.3, 1.0],
+        [0.42, 0.11, -0.18, 1.1, 0.85],
+        [-0.18, 0.1, 0.44, 2.2, 0.9],
+        [0.28, 0.13, 0.36, 0.8, 0.75],
+      ];
+      for (let k = 0; k < offsets.length; k++) {
+        const [ox, oy, oz, rotY, sc] = offsets[k];
+        dummy.position.set(ox, oy, oz);
+        dummy.rotation.set(0.15 * k, rotY, 0.1 * (k - 1));
+        dummy.scale.set(sc, sc * 0.85, sc);
+        dummy.updateMatrix();
+        rubble.setMatrixAt(k, dummy.matrix);
+      }
+      rubble.instanceMatrix.needsUpdate = true;
+      razedGroup.add(rubble);
+
+      const smoke = new THREE.Mesh(smokeGeo, smokeMat);
+      smoke.position.set(0.08, 0.78, -0.05);
+      razedGroup.add(smoke);
+
+      razedGroup.visible = false;
+      this.scene.add(razedGroup);
+
+      this._cityStatusMarkers.set(city.id, { romanBannerGroup, razedGroup });
+    }
+  }
+
+  /**
+   * Steuert Sichtbarkeit, Eroberungs-/Zerstörungs-Zustand & Wasserstand der POI-Marker
+   * (erst ab FOG_EXPLORED sichtbar oder bei DEV · Nebel: AUS).
    *
    * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} fogOfWar
    * @param {boolean} devFogDisabled
@@ -1948,8 +2086,20 @@ export class MapRenderer3D {
     for (let i = 0; i < this._poiLandmarks.length; i++) {
       const poi = this._poiLandmarks[i];
       const revealed = devFogDisabled || !fogOfWar || fogOfWar.isTileExplored('rome', poi.col, poi.row);
-      poi.group.visible = revealed;
-      if (revealed && poi.isSea) {
+      const city = this._mapGrid.getCity(poi.id);
+      const marker = this._cityStatusMarkers.get(poi.id);
+
+      if (city && marker) {
+        const isRazed = Boolean(city.razed);
+        const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied);
+        poi.group.visible = revealed && !isRazed;
+        marker.razedGroup.visible = revealed && isRazed;
+        marker.romanBannerGroup.visible = revealed && isRomanOccupied;
+      } else {
+        poi.group.visible = revealed;
+      }
+
+      if (poi.group.visible && poi.isSea) {
         poi.group.position.y = poi.baseY + this._waterOffset;
       }
     }
@@ -2101,6 +2251,34 @@ export class MapRenderer3D {
   /** @returns {boolean} */
   get isLogicOverlayVisible() {
     return this._logicOverlayVisible;
+  }
+
+  /**
+   * Projiziert eine 3D-Weltposition (z. B. Stadt/Lager) auf Client-Screen-Koordinaten.
+   * Nutzt ein optionales Zielobjekt `out` für Zero-GC-Updates im Render-Loop.
+   *
+   * @param {number} wx
+   * @param {number} wy
+   * @param {number} wz
+   * @param {{ x: number, y: number, inView: boolean }} [out]
+   * @returns {{ x: number, y: number, inView: boolean }}
+   */
+  projectWorldToScreen(wx, wy, wz, out = { x: 0, y: 0, inView: false }) {
+    const rect = this._canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      out.x = 0;
+      out.y = 0;
+      out.inView = false;
+      return out;
+    }
+
+    this._scratchProj.set(wx, wy, wz);
+    this._scratchProj.project(this.camera);
+
+    out.inView = this._scratchProj.z >= -1 && this._scratchProj.z <= 1;
+    out.x = rect.left + (this._scratchProj.x * 0.5 + 0.5) * rect.width;
+    out.y = rect.top + (-this._scratchProj.y * 0.5 + 0.5) * rect.height;
+    return out;
   }
 
   /**

@@ -1,0 +1,427 @@
+// @ts-check
+
+import { buildAttackTargetCommands, computeCityInfoCardData } from './conquestUiLogic.js';
+
+/**
+ * Verwaltet zwei schwebende 3D-verankerte HTML/SVG-Overlays (laufen über realDeltaTime,
+ * funktionieren auch bei Pause):
+ * 1. 2-Piktogramme-Auswahlmenü über entdeckter feindlicher/neutraler Stadt oder Lager:
+ *    - Links: Schwert-Piktogramm ("Zerstören & plündern" -> mode: 'raze')
+ *    - Rechts: Stadtkrone-/Lorbeer-Piktogramm ("Einnehmen & verschonen" -> mode: 'occupy')
+ * 2. Kompakte Stadt-Info-Karte beim Hover oder Klick auf eine eigene/besetzte römische Stadt:
+ *    - Steuereinnahmen (+taxIncomePerDay Gold/Tag)
+ *    - Pflichten (-upkeepGrainPerDay Getreide/Tag, Loyalität % mit Trend-Pfeil)
+ *    - Warnhinweise bei Getreidemangel, fehlender Garnison/Legion oder Aufstandsgefahr
+ */
+export class ConquestOverlay {
+  /**
+   * @param {object} params
+   * @param {HTMLElement} params.menuEl
+   * @param {HTMLElement} params.cityCardEl
+   * @param {import('../map/mapModule.js').MapModule} params.mapModule
+   * @param {import('../units/unitsModule.js').UnitsModule} params.unitsModule
+   * @param {import('../units/unitRenderer.js').UnitRenderer | null} [params.unitRenderer]
+   * @param {import('../core/commandDispatcher.js').CommandDispatcher} params.commandDispatcher
+   * @param {import('../state/gameState.js').GameState} params.gameState
+   * @param {import('../core/eventBus.js').EventBus} params.eventBus
+   */
+  constructor({
+    menuEl,
+    cityCardEl,
+    mapModule,
+    unitsModule,
+    unitRenderer = null,
+    commandDispatcher,
+    gameState,
+    eventBus,
+  }) {
+    this._menuEl = menuEl;
+    this._cityCardEl = cityCardEl;
+    this._mapModule = mapModule;
+    this._mapGrid = mapModule.grid;
+    this._mapRenderer3D = mapModule.renderer3D;
+    this._unitsModule = unitsModule;
+    this._unitRenderer = unitRenderer;
+    this._dispatcher = commandDispatcher;
+    this._gameState = gameState;
+    this._eventBus = eventBus;
+
+    /** Aktuelles 2-Piktogramme-Auswahlmenü */
+    /** @type {{ targetId: string, unitIds: number[] } | null} */
+    this._activeMenu = null;
+
+    /** Aktuell gehoverte / gepinnte eigene Stadt für die Info-Karte */
+    /** @type {string | null} */
+    this._hoveredCityId = null;
+    /** @type {string | null} */
+    this._pinnedCityId = null;
+    /** Signatur-Cache für Zero-GC-DOM-Updates der Info-Karte */
+    this._lastCardSignature = '';
+
+    /** Wiederverwendbares Projektionsergebnis (Zero-GC) */
+    this._projOut = { x: 0, y: 0, inView: false };
+
+    this._menuTitleEl = menuEl.querySelector('.conquest-menu-title');
+    this._razeBtn = /** @type {HTMLButtonElement | null} */ (
+      menuEl.querySelector('[data-conquest-mode="raze"]')
+    );
+    this._occupyBtn = /** @type {HTMLButtonElement | null} */ (
+      menuEl.querySelector('[data-conquest-mode="occupy"]')
+    );
+
+    this._boundOnWindowPointerDown = this._onWindowPointerDown.bind(this);
+    this._boundOnKeyDown = this._onKeyDown.bind(this);
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    if (this._razeBtn) {
+      this._razeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._dispatchMode('raze');
+      });
+      this._razeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+    if (this._occupyBtn) {
+      this._occupyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._dispatchMode('occupy');
+      });
+      this._occupyBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+
+    this._cityCardEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    window.addEventListener('pointerdown', this._boundOnWindowPointerDown, true);
+    window.addEventListener('keydown', this._boundOnKeyDown);
+
+    // EventBus-Verdrahtung von UnitInput & Kampagne
+    this._eventBus.on('ui:conquestMenuOpen', ({ targetId, unitIds }) => {
+      this.openMenu(targetId, unitIds);
+    });
+    this._eventBus.on('ui:conquestMenuClose', () => {
+      this.closeMenu();
+    });
+    this._eventBus.on('units:selectionChanged', ({ selectedUnitIds }) => {
+      if (!this._activeMenu) return;
+      const landIds = this._filterOwnLandUnits(selectedUnitIds);
+      if (landIds.length === 0) {
+        this.closeMenu();
+      } else {
+        this._activeMenu.unitIds = landIds;
+      }
+    });
+    this._eventBus.on('ui:cityHover', ({ cityId }) => {
+      this._hoveredCityId = cityId || null;
+    });
+    this._eventBus.on('ui:citySelect', ({ cityId }) => {
+      this._pinnedCityId = cityId || null;
+      if (this._pinnedCityId) {
+        this._lastCardSignature = '';
+      }
+    });
+
+    const closeIfTargetChanged = (payload) => {
+      const id = payload?.targetId ?? payload?.cityId ?? null;
+      if (this._activeMenu && id && this._activeMenu.targetId === id) {
+        this.closeMenu();
+      }
+      if (id && this._pinnedCityId === id) {
+        const city = this._mapGrid.getCity(id);
+        if (!city || city.faction !== 'rome' || city.razed) {
+          this._pinnedCityId = null;
+        }
+      }
+      this._lastCardSignature = '';
+    };
+
+    this._eventBus.on('campaign:targetRazed', closeIfTargetChanged);
+    this._eventBus.on('campaign:targetOccupied', closeIfTargetChanged);
+    this._eventBus.on('campaign:cityRevolted', closeIfTargetChanged);
+    this._eventBus.on('campaign:cityRecaptured', closeIfTargetChanged);
+  }
+
+  /** @returns {boolean} */
+  get isMenuOpen() {
+    return this._activeMenu !== null;
+  }
+
+  /** @returns {boolean} */
+  get isCityPinned() {
+    return this._pinnedCityId !== null;
+  }
+
+  /**
+   * Öffnet das 2-Piktogramme-Auswahlmenü über dem Ziel.
+   * @param {string} targetId
+   * @param {number[]} unitIds
+   */
+  openMenu(targetId, unitIds) {
+    const city = this._mapGrid.getCity(targetId);
+    const landIds = this._filterOwnLandUnits(unitIds);
+    if (!city || city.faction === 'rome' || city.razed || landIds.length === 0) {
+      this.closeMenu();
+      return;
+    }
+
+    this._activeMenu = { targetId: city.id, unitIds: landIds };
+    if (this._menuTitleEl) {
+      this._menuTitleEl.textContent = city.name;
+    }
+    this._menuEl.hidden = false;
+    this._positionElementAboveCity(this._menuEl, city, 2.3, 18);
+  }
+
+  closeMenu() {
+    if (!this._activeMenu && this._menuEl.hidden) return;
+    this._activeMenu = null;
+    this._menuEl.hidden = true;
+  }
+
+  clearPinnedCity() {
+    this._pinnedCityId = null;
+  }
+
+  /**
+   * Sendet für alle ausgewählten eigenen Landeinheiten den ATTACK_TARGET-Befehl
+   * über CommandDispatcher und schließt das Overlay sofort.
+   * @param {'raze' | 'occupy'} mode
+   */
+  _dispatchMode(mode) {
+    if (!this._activeMenu) return;
+    const { targetId, unitIds } = this._activeMenu;
+    const city = this._mapGrid.getCity(targetId);
+
+    const commands = buildAttackTargetCommands({
+      unitIds,
+      unitsModule: this._unitsModule,
+      targetId,
+      mode,
+      faction: 'rome',
+    });
+
+    this.closeMenu();
+
+    if (commands.length === 0) return;
+
+    let okCount = 0;
+    let lastReason = null;
+    for (let i = 0; i < commands.length; i++) {
+      const res = this._dispatcher.dispatch(commands[i]);
+      if (res && res.ok) {
+        okCount++;
+      } else if (res && res.reason) {
+        lastReason = res.reason;
+      }
+    }
+
+    if (okCount === 0) {
+      if (city && this._unitRenderer) {
+        this._unitRenderer.flashRejectedTile(city.col, city.row);
+      }
+      const message =
+        lastReason === 'needs_transport'
+          ? 'Keine freie Fähre verfügbar — baue Transportschiffe in der Werft'
+          : lastReason === 'unreachable'
+            ? 'Ziel nicht erreichbar (kein direkter Weg)'
+            : 'Angriffsbefehl nicht möglich';
+      this._eventBus.emit('ui:feedback', { tone: 'error', message });
+      return;
+    }
+
+    const modeLabel = mode === 'raze' ? 'Zerstören & plündern' : 'Einnehmen & verschonen';
+    const targetName = city ? city.name : targetId;
+    this._eventBus.emit('ui:feedback', {
+      tone: 'info',
+      message:
+        okCount > 1
+          ? `${okCount} Legionen marschieren auf ${targetName} (${modeLabel})`
+          : `Befehl erteilt: ${targetName} — ${modeLabel}`,
+    });
+  }
+
+  /**
+   * Wird im Render-Frame über realDeltaTime aufgerufen (läuft auch in Pause).
+   * Aktualisiert die 3D-Screen-Position beider Overlays sowie die Daten der Stadt-Info-Karte.
+   */
+  update() {
+    // 1) 2-Piktogramme-Auswahlmenü nachführen
+    if (this._activeMenu) {
+      const city = this._mapGrid.getCity(this._activeMenu.targetId);
+      if (!city || city.faction === 'rome' || city.razed) {
+        this.closeMenu();
+      } else {
+        this._positionElementAboveCity(this._menuEl, city, 2.3, 18);
+      }
+    }
+
+    // 2) Stadt-Info-Karte (Hover oder gepinnter Klick auf eigene/besetzte Stadt)
+    const activeCityId = this._pinnedCityId || this._hoveredCityId;
+    if (!activeCityId || this._activeMenu) {
+      if (!this._cityCardEl.hidden) {
+        this._cityCardEl.hidden = true;
+        this._lastCardSignature = '';
+      }
+      return;
+    }
+
+    const city = this._mapGrid.getCity(activeCityId);
+    if (!city || city.faction !== 'rome' || city.razed) {
+      if (this._pinnedCityId === activeCityId) this._pinnedCityId = null;
+      this._cityCardEl.hidden = true;
+      this._lastCardSignature = '';
+      return;
+    }
+
+    const data = computeCityInfoCardData({
+      city,
+      romeFaction: this._gameState.factions.rome,
+      units: this._unitsModule.getAllUnits(),
+    });
+    if (!data) {
+      this._cityCardEl.hidden = true;
+      return;
+    }
+
+    this._renderCityCard(data);
+    this._cityCardEl.hidden = false;
+    this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
+  }
+
+  /**
+   * @param {ReturnType<typeof computeCityInfoCardData>} data
+   */
+  _renderCityCard(data) {
+    if (!data) return;
+    const isPinned = this._pinnedCityId === data.cityId;
+    const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.garrisonHp}|${data.warnings.join(';')}`;
+    if (sig === this._lastCardSignature) return;
+    this._lastCardSignature = sig;
+
+    const badgeText = data.occupied
+      ? 'Besetzt'
+      : data.type === 'capital'
+        ? 'Hauptstadt'
+        : 'Römisch';
+    const badgeClass = data.occupied ? 'is-occupied' : 'is-core';
+    const deltaSign = data.loyaltyDeltaPerDay > 0 ? `+${data.loyaltyDeltaPerDay}` : `${data.loyaltyDeltaPerDay}`;
+    const trendClass =
+      data.loyaltyTrend === 'up'
+        ? 'is-up'
+        : data.loyaltyTrend === 'down'
+          ? 'is-down'
+          : 'is-flat';
+
+    const upkeepGoldHtml =
+      data.upkeepGoldPerDay > 0
+        ? `<div class="city-card-row"><span>Garnisons-Sold</span><strong class="city-val-neg">-${data.upkeepGoldPerDay} Gold/Tag</strong></div>`
+        : '';
+
+    const warningsHtml =
+      data.warnings.length > 0
+        ? `<div class="city-card-warnings">${data.warnings
+            .map((w) => `<div class="city-card-warning">⚠ ${w}</div>`)
+            .join('')}</div>`
+        : '';
+
+    this._cityCardEl.innerHTML = `
+      <div class="city-card-head">
+        <span class="city-card-name">${data.name}</span>
+        <span class="city-card-badge ${badgeClass}">${badgeText}</span>
+      </div>
+      <div class="city-card-grid">
+        <div class="city-card-row">
+          <span>Steuereinnahmen</span>
+          <strong class="city-val-pos">+${data.taxIncomePerDay} Gold/Tag</strong>
+        </div>
+        <div class="city-card-row">
+          <span>Pflichten (Getreide)</span>
+          <strong class="${data.upkeepGrainPerDay > 0 ? 'city-val-neg' : 'city-val-muted'}">${data.upkeepGrainPerDay > 0 ? `-${data.upkeepGrainPerDay}` : '0'} Getreide/Tag</strong>
+        </div>
+        ${upkeepGoldHtml}
+        <div class="city-card-row">
+          <span>Loyalität</span>
+          <strong class="city-loyalty ${trendClass}">${data.loyalty}% <span class="city-trend-arrow">${data.trendSymbol}</span> <small>(${deltaSign}/Tag)</small></strong>
+        </div>
+      </div>
+      ${warningsHtml}
+    `;
+  }
+
+  /**
+   * Projiziert eine Stadt (gridToWorld + getTerrainHeight) in Screen-Koordinaten
+   * und klemmt das Overlay sauber innerhalb des Viewports.
+   *
+   * @param {HTMLElement} el
+   * @param {{ col: number, row: number, x?: number, z?: number }} city
+   * @param {number} heightOffset
+   * @param {number} marginPx
+   */
+  _positionElementAboveCity(el, city, heightOffset, marginPx) {
+    const world = this._mapGrid.gridToWorld(city.col, city.row);
+    const wy = this._mapGrid.getTerrainHeight(world.x, world.z) + heightOffset;
+    const proj = this._mapRenderer3D.projectWorldToScreen(world.x, wy, world.z, this._projOut);
+
+    if (!proj.inView) {
+      el.style.opacity = '0';
+      el.style.pointerEvents = 'none';
+      return;
+    }
+
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const x = Math.max(marginPx + 80, Math.min(vw - marginPx - 80, proj.x));
+    const y = Math.max(marginPx + 64, Math.min(vh - marginPx - 24, proj.y));
+
+    el.style.opacity = '1';
+    el.style.pointerEvents = '';
+    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
+  }
+
+  /** @param {number[]} unitIds */
+  _filterOwnLandUnits(unitIds) {
+    /** @type {number[]} */
+    const out = [];
+    if (!Array.isArray(unitIds)) return out;
+    for (let i = 0; i < unitIds.length; i++) {
+      const u = this._unitsModule.getUnitById(unitIds[i]);
+      if (u && u.alive && u.faction === 'rome' && u.domain === 'land') {
+        out.push(u.id);
+      }
+    }
+    return out;
+  }
+
+  /** @param {PointerEvent} e */
+  _onWindowPointerDown(e) {
+    const target = /** @type {Node | null} */ (e.target);
+    if (this._activeMenu && target && !this._menuEl.contains(target)) {
+      this.closeMenu();
+    }
+    if (this._pinnedCityId && target && !this._cityCardEl.contains(target)) {
+      // Nur bei Linksklick außerhalb schließen (Rechtsklick-Drag dreht Kamera)
+      if (e.button === 0) {
+        this._pinnedCityId = null;
+      }
+    }
+  }
+
+  /** @param {KeyboardEvent} e */
+  _onKeyDown(e) {
+    if (e.code === 'Escape') {
+      if (this._activeMenu) {
+        e.preventDefault();
+        this.closeMenu();
+      } else if (this._pinnedCityId) {
+        e.preventDefault();
+        this._pinnedCityId = null;
+      }
+    }
+  }
+
+  dispose() {
+    window.removeEventListener('pointerdown', this._boundOnWindowPointerDown, true);
+    window.removeEventListener('keydown', this._boundOnKeyDown);
+  }
+}
