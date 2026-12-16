@@ -202,6 +202,8 @@ export class RightDrawer {
     this._eventBus.on('recruitment:queued', forceRefresh);
     this._eventBus.on('recruitment:completed', forceRefresh);
     this._eventBus.on('recruitment:cancelled', forceRefresh);
+    this._eventBus.on('shipyard:queued', forceRefresh);
+    this._eventBus.on('shipyard:completed', forceRefresh);
     this._eventBus.on('units:spawned', forceRefresh);
     this._eventBus.on('units:removed', forceRefresh);
     this._eventBus.on('units:selectionChanged', forceRefresh);
@@ -331,8 +333,45 @@ export class RightDrawer {
       ? this._unitsModule.getTransportPool('rome')
       : { total: 0, inUse: 0, available: 0 };
     const queue = this._recruitmentModule ? this._recruitmentModule.getQueue('rome') : [];
-    const tabQueue = queue.filter((o) => (isSeaTab ? o.kind !== 'legion' : o.kind === 'legion'));
-    const currentTick = this._recruitmentModule ? this._recruitmentModule.getCurrentBaseTick() : 0;
+    const shipyardQueue = Array.isArray(rome?.shipyardQueue) ? rome.shipyardQueue : [];
+    const currentTick = this._recruitmentModule
+      ? this._recruitmentModule.getCurrentBaseTick()
+      : this._gameState.units.baseTicksProcessed || 0;
+
+    const tabQueue = isSeaTab
+      ? [
+          ...queue
+            .filter((o) => o.kind !== 'legion')
+            .map((o) => ({
+              id: o.id,
+              isShipyard: false,
+              label: o.label,
+              locationName: o.kind === 'transport' ? 'Fähren-Pool' : o.locationName,
+              costGold: o.costGold,
+              startedAtBaseTick: o.startedAtBaseTick,
+              readyAtBaseTick: o.readyAtBaseTick,
+            })),
+          ...shipyardQueue.map((o) => ({
+            id: o.id,
+            isShipyard: true,
+            label: o.label || SHIP_CLASSES[o.shipClass]?.label || o.shipClass,
+            locationName: o.portName || o.portId || 'Ostia',
+            costGold: o.buildCost,
+            startedAtBaseTick: o.startedAtBaseTick,
+            readyAtBaseTick: o.readyAtBaseTick,
+          })),
+        ].sort((a, b) => a.readyAtBaseTick - b.readyAtBaseTick)
+      : queue
+          .filter((o) => o.kind === 'legion')
+          .map((o) => ({
+            id: o.id,
+            isShipyard: false,
+            label: o.label,
+            locationName: o.locationName,
+            costGold: o.costGold,
+            startedAtBaseTick: o.startedAtBaseTick,
+            readyAtBaseTick: o.readyAtBaseTick,
+          }));
 
     if (this._goldEl) {
       this._goldEl.textContent = `${treasury} Gold`;
@@ -345,7 +384,7 @@ export class RightDrawer {
     }
     for (let i = 0; i < tabQueue.length; i++) {
       const o = tabQueue[i];
-      key += `q${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
+      key += `${o.isShipyard ? 's' : 'q'}${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
     }
 
     if (!force && key === this._lastRenderKey) return;
@@ -437,7 +476,13 @@ export class RightDrawer {
 
     const recruitCardsHtml = recruitItems
       .map((item) => {
-        const canAfford = treasury >= item.costGold;
+        const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
+        const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
+        const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
+        const buildDays = shipSpec
+          ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
+          : item.buildDays;
+        const canAfford = treasury >= costGold;
         const isTransport = item.kind === 'transport';
         const tag = isTransport
           ? 'Fähren-Pool'
@@ -445,15 +490,22 @@ export class RightDrawer {
             ? 'Werft'
             : 'Stadt';
         const btnLabel = item.kind === 'legion' ? 'Ausheben' : 'Bauen';
+        const roleLine = shipSpec
+          ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
+          : '';
+        const tooltipText = shipSpec
+          ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
+          : item.description;
 
         return `
-          <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}">
+          <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
             <div class="drawer-recruit-info">
               <div class="drawer-recruit-head">
                 <strong>${esc(item.label)}</strong>
                 <span class="drawer-recruit-tag">${tag}</span>
               </div>
-              <div class="drawer-recruit-sub">${item.costGold} Gold · ${item.buildDays} Tage</div>
+              <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
+              ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
             </div>
             <button
               type="button"
@@ -482,25 +534,28 @@ export class RightDrawer {
               const pct = Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)));
               const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
               const remDays = (remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',');
-              const locLabel = order.kind === 'transport' ? 'Fähren-Pool' : order.locationName;
 
               return `
                 <div class="drawer-queue-item">
                   <div class="drawer-queue-main">
                     <div class="drawer-queue-top">
                       <strong>${esc(order.label)}</strong>
-                      <span>${esc(locLabel)} · ${remDays} T</span>
+                      <span>${esc(order.locationName)} · ${remDays} T</span>
                     </div>
                     <div class="drawer-progress-track">
                       <div class="drawer-progress-fill" style="width:${pct}%"></div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    class="btn btn-danger-soft btn-xs"
-                    data-drawer-cancel="${order.id}"
-                    title="Auftrag abbrechen (+${order.costGold} Gold)"
-                  >✕</button>
+                  ${
+                    order.isShipyard
+                      ? ''
+                      : `<button
+                          type="button"
+                          class="btn btn-danger-soft btn-xs"
+                          data-drawer-cancel="${order.id}"
+                          title="Auftrag abbrechen (+${order.costGold} Gold)"
+                        >✕</button>`
+                  }
                 </div>
               `;
             })
@@ -629,6 +684,36 @@ export class RightDrawer {
       btn.addEventListener('click', () => {
         const itemId = btn.getAttribute('data-drawer-recruit');
         if (!itemId || !this._dispatcher) return;
+
+        const isWarship =
+          itemId === 'liburna' || itemId === 'trireme' || itemId === 'quinquereme';
+
+        if (isWarship) {
+          const res = this._dispatcher.dispatch({
+            type: 'BUILD_SHIP',
+            faction: 'rome',
+            portId: this._selectedPortId || 'ostiaPort',
+            shipClass: itemId,
+          });
+          if (!res.ok) {
+            this._eventBus.emit('ui:feedback', {
+              tone: 'error',
+              message:
+                res.reason === 'Nicht genug Gold'
+                  ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
+                  : res.reason || 'Schiffbau konnte nicht gestartet werden',
+            });
+          } else {
+            const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+            this._eventBus.emit('ui:feedback', {
+              tone: 'info',
+              message: `${res.order.label} in Auftrag gegeben (${days} Tage)`,
+            });
+          }
+          this._render(true);
+          return;
+        }
+
         const res = this._dispatcher.dispatch({
           type: 'RECRUIT_UNIT',
           faction: 'rome',

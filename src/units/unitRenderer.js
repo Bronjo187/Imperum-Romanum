@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
+import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 
 const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
@@ -121,12 +122,14 @@ export class UnitRenderer {
         flatShading: true,
         roughness: 0.58,
         metalness: 0.08,
+        side: THREE.DoubleSide,
       }),
       romanGold: new THREE.MeshStandardMaterial({
         color: '#d4af37',
         flatShading: true,
         roughness: 0.34,
         metalness: 0.58,
+        side: THREE.DoubleSide,
       }),
       steel: new THREE.MeshStandardMaterial({
         color: '#c8cdd6',
@@ -622,111 +625,29 @@ export class UnitRenderer {
    * Vorwärtsrichtung ist +Z.
    * @param {number} unitId
    */
-  _createFleetVisual(unitId) {
+  /**
+   * Erzeugt das 3D-Visual einer Flottille mit klassenspezifischer Silhouette
+   * (Liburne, Trireme oder Quinquereme) aus `shipModels.js`.
+   * @param {number} unitId
+   * @param {string | null} [shipClass='trireme']
+   * @param {string} [faction='rome']
+   */
+  _createFleetVisual(unitId, shipClass = 'trireme', faction = 'rome') {
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    // 1) Holzrumpf (Mittelteil + Bug + Heck)
-    const hullMainGeo = this._trackGeo(new THREE.BoxGeometry(0.86, 0.34, 1.75));
-    const hullMain = new THREE.Mesh(hullMainGeo, this._materials.woodDark);
-    hullMain.position.set(0, 0.17, 0);
-    hullMain.castShadow = true;
-    hullMain.receiveShadow = true;
-    body.add(hullMain);
+    const palette = createShipPalette(this._materials, faction);
+    const shipSubModel = buildShipModel(shipClass || 'trireme', palette);
+    body.add(shipSubModel);
 
-    const deckGeo = this._trackGeo(new THREE.BoxGeometry(0.74, 0.08, 1.55));
-    const deck = new THREE.Mesh(deckGeo, this._materials.woodWarm);
-    deck.position.set(0, 0.36, -0.02);
-    body.add(deck);
-
-    // Römisch-rote Bordwand-Akzentstreifen
-    const trimGeo = this._trackGeo(new THREE.BoxGeometry(0.92, 0.1, 1.65));
-    const trim = new THREE.Mesh(trimGeo, this._materials.romanRed);
-    trim.position.set(0, 0.32, 0);
-    body.add(trim);
-
-    // Spitz zulaufender Bug (+Z)
-    const bowGeo = this._trackGeo(new THREE.ConeGeometry(0.48, 0.85, 4));
-    bowGeo.rotateX(Math.PI / 2);
-    bowGeo.rotateZ(Math.PI / 4);
-    const bow = new THREE.Mesh(bowGeo, this._materials.woodDark);
-    bow.position.set(0, 0.18, 1.24);
-    bow.castShadow = true;
-    body.add(bow);
-
-    // Goldener Rammsporn (Rostrum) vorn an der Wasserlinie (+Z)
-    const ramGeo = this._trackGeo(new THREE.ConeGeometry(0.16, 0.72, 5));
-    ramGeo.rotateX(Math.PI / 2);
-    const ram = new THREE.Mesh(ramGeo, this._materials.romanGold);
-    ram.position.set(0, 0.14, 1.78);
-    ram.castShadow = true;
-    body.add(ram);
-
-    // Hochgezogenes Heck (-Z)
-    const sternGeo = this._trackGeo(new THREE.BoxGeometry(0.46, 0.52, 0.42));
-    const stern = new THREE.Mesh(sternGeo, this._materials.woodWarm);
-    stern.position.set(0, 0.44, -0.92);
-    stern.rotation.x = -0.35;
-    stern.castShadow = true;
-    body.add(stern);
-
-    // 2) Mast & Rah
-    const mastGeo = this._trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 2.25, 6));
-    const mast = new THREE.Mesh(mastGeo, this._materials.woodWarm);
-    mast.position.set(0, 1.38, 0.08);
-    mast.castShadow = true;
-    body.add(mast);
-
-    const yardGeo = this._trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 1.72, 6));
-    yardGeo.rotateZ(Math.PI / 2);
-    const yard = new THREE.Mesh(yardGeo, this._materials.woodWarm);
-    yard.position.set(0, 2.22, 0.14);
-    body.add(yard);
-
-    // 3) Geblähtes weiß-rotes Segel (leicht nach vorn gewölbt)
-    const sailGeo = this._trackGeo(new THREE.PlaneGeometry(1.56, 1.32, 4, 4));
-    const sPos = sailGeo.attributes.position;
-    for (let i = 0; i < sPos.count; i++) {
-      const sy = sPos.getY(i);
-      const sx = sPos.getX(i);
-      // Geblähte Bauch-Wölbung in +Z
-      const bulge = Math.cos((sy / 0.66) * (Math.PI * 0.48)) * Math.cos((sx / 0.78) * (Math.PI * 0.25)) * 0.34;
-      sPos.setZ(i, bulge);
-    }
-    sailGeo.computeVertexNormals();
-    const sail = new THREE.Mesh(sailGeo, this._materials.sailWhite);
-    sail.position.set(0, 1.54, 0.2);
-    sail.castShadow = true;
-    body.add(sail);
-
-    // Kräftiger römisch-roter Mittelstreifen auf dem Segel
-    const stripeGeo = this._trackGeo(new THREE.PlaneGeometry(0.42, 1.28, 1, 4));
-    const stPos = stripeGeo.attributes.position;
-    for (let i = 0; i < stPos.count; i++) {
-      const sy = stPos.getY(i);
-      const bulge = Math.cos((sy / 0.64) * (Math.PI * 0.48)) * 0.365;
-      stPos.setZ(i, bulge);
-    }
-    stripeGeo.computeVertexNormals();
-    const stripe = new THREE.Mesh(stripeGeo, this._materials.romanRed);
-    stripe.position.set(0, 1.54, 0.21);
-    body.add(stripe);
-
-    // Goldener Wimpel an der Mastspitze
-    const finialGeo = this._trackGeo(new THREE.ConeGeometry(0.12, 0.36, 4));
-    const finial = new THREE.Mesh(finialGeo, this._materials.romanGold);
-    finial.position.set(0, 2.62, 0.08);
-    body.add(finial);
-
-    // Großzügige unsichtbare Hitbox für zuverlässiges Linksklick-Raycasting
-    const hitGeo = this._trackGeo(new THREE.BoxGeometry(2.1, 2.9, 3.1));
-    const hitbox = new THREE.Mesh(hitGeo, this._materials.hitbox);
+    // Großzügige unsichtbare Hitbox (geteiltes Geometry-Objekt -> kein GPU-Leck bei Spawns)
+    const hitbox = new THREE.Mesh(this._sharedGeos.pirateHitbox, this._materials.hitbox);
     hitbox.position.set(0, 1.35, 0.1);
     hitbox.userData.unitId = unitId;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, shipSubModel };
   }
 
   /**
@@ -964,46 +885,22 @@ export class UnitRenderer {
    *    helles Segel mit markantem Purpur-Band.
    * @param {number} unitId
    */
-  _createCarthageFleetVisual(unitId) {
+  /**
+   * Punische Flotte: nutzt ebenfalls die modulare 3D-Schiffssilhouette (Standard: Quinquereme)
+   * mit Karthago-Akzentpalette (Purpur, Bronze & Sand-Segel).
+   * @param {number} unitId
+   * @param {string | null} [shipClass='quinquereme']
+   */
+  _createCarthageFleetVisual(unitId, shipClass = 'quinquereme') {
     const g = this._sharedGeos;
     const m = this._materials;
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    const hull = new THREE.Mesh(g.pirateHull, m.woodWarm);
-    hull.position.set(0, 0.15, 0);
-    hull.scale.set(1.12, 1.05, 1.08);
-    hull.castShadow = true;
-    body.add(hull);
-
-    const bow = new THREE.Mesh(g.pirateBow, m.woodWarm);
-    bow.position.set(0, 0.16, 1.36);
-    bow.castShadow = true;
-    body.add(bow);
-
-    const ram = new THREE.Mesh(g.pirateRam, m.carthageBronze);
-    ram.position.set(0, 0.13, 1.9);
-    ram.castShadow = true;
-    body.add(ram);
-
-    const mast = new THREE.Mesh(g.pirateMast, m.woodDark);
-    mast.position.set(0, 1.34, 0.05);
-    mast.castShadow = true;
-    body.add(mast);
-
-    const yard = new THREE.Mesh(g.pirateYard, m.woodDark);
-    yard.position.set(0, 2.15, 0.1);
-    body.add(yard);
-
-    const sail = new THREE.Mesh(g.pirateSail, m.carthageCloth);
-    sail.position.set(0, 1.5, 0.16);
-    sail.castShadow = true;
-    body.add(sail);
-
-    const band = new THREE.Mesh(g.pirateBand, m.carthagePurple);
-    band.position.set(0, 1.52, 0.48);
-    body.add(band);
+    const palette = createShipPalette(m, 'carthage');
+    const shipSubModel = buildShipModel(shipClass || 'quinquereme', palette);
+    body.add(shipSubModel);
 
     const hitbox = new THREE.Mesh(g.pirateHitbox, m.hitbox);
     hitbox.position.set(0, 1.35, 0.1);
@@ -1011,7 +908,7 @@ export class UnitRenderer {
     hitbox.userData.isEnemy = true;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, shipSubModel };
   }
 
   /**
@@ -1127,6 +1024,11 @@ export class UnitRenderer {
     this._rootGroup.remove(visual.group);
     visual.hpFillMat.dispose();
 
+    if (visual.shipSubModel) {
+      disposeShipModel(visual.shipSubModel);
+      visual.shipSubModel = null;
+    }
+
     if (visual.hitbox) {
       const idx = this._hitboxes.indexOf(visual.hitbox);
       if (idx !== -1) this._hitboxes.splice(idx, 1);
@@ -1146,6 +1048,31 @@ export class UnitRenderer {
     this._unitVisuals.delete(unitId);
   }
 
+  /**
+   * Tauscht das 3D-Schiffs-Submodell einer bestehenden See-Einheit im laufenden Betrieb aus
+   * (inkl. dispose() auf nicht-geteilten Geometrien), ohne Position, Rotation, Wippen
+   * oder Auswahlring zu verlieren.
+   * @param {any} visual
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   */
+  _swapShipSubModel(visual, unit) {
+    const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
+    const targetClass = unit.shipClass || fallbackClass;
+    if (visual.shipSubModel && visual.shipSubModel.userData.shipClass === targetClass) {
+      return;
+    }
+
+    if (visual.shipSubModel) {
+      visual.bodyGroup.remove(visual.shipSubModel);
+      disposeShipModel(visual.shipSubModel);
+    }
+
+    const palette = createShipPalette(this._materials, unit.faction);
+    const nextSubModel = buildShipModel(targetClass, palette);
+    visual.bodyGroup.add(nextSubModel);
+    visual.shipSubModel = nextSubModel;
+  }
+
   _syncUnitModels() {
     const units = this._unitsModule.getAllUnits();
 
@@ -1157,14 +1084,26 @@ export class UnitRenderer {
       }
     }
 
-    // 2) Neue Einheiten mit passenden Low-Poly-Modellen erzeugen
+    // 2) Neue Einheiten erzeugen & bestehende Flotten auf Live-Schiffsklassenwechsel prüfen
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
-      if (!unit.alive || this._unitVisuals.has(unit.id)) continue;
+      if (!unit.alive) continue;
+
+      const existingVisual = this._unitVisuals.get(unit.id);
+      if (existingVisual) {
+        if (existingVisual.shipSubModel) {
+          const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
+          const targetClass = unit.shipClass || fallbackClass;
+          if (existingVisual.shipSubModel.userData.shipClass !== targetClass) {
+            this._swapShipSubModel(existingVisual, unit);
+          }
+        }
+        continue;
+      }
 
       let built;
       if (unit.type === 'fleet') {
-        built = this._createFleetVisual(unit.id);
+        built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
       } else if (unit.type === 'legion') {
         built = this._createLegionVisual(unit.id);
       } else if (unit.type === 'caravan') {
@@ -1176,7 +1115,7 @@ export class UnitRenderer {
       } else if (unit.type === 'carthageArmy') {
         built = this._createCarthageArmyVisual(unit.id);
       } else if (unit.type === 'carthageFleet') {
-        built = this._createCarthageFleetVisual(unit.id);
+        built = this._createCarthageFleetVisual(unit.id, unit.shipClass || 'quinquereme');
       } else {
         continue;
       }
@@ -1209,6 +1148,7 @@ export class UnitRenderer {
         domain: unit.domain,
         group: built.root,
         bodyGroup: built.body,
+        shipSubModel: built.shipSubModel || null,
         embarkBoat: built.embarkBoat || null,
         hitbox: built.hitbox,
         hpBarGroup: attachments.hpBarGroup,

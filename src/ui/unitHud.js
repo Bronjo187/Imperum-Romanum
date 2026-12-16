@@ -65,6 +65,10 @@ export class UnitHud {
     this._etaEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-eta]'));
     this._allegianceRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-allegiance-row]'));
     this._allegianceEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-allegiance]'));
+    this._shipRoleRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-ship-role-row]'));
+    this._shipRoleEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-ship-role]'));
+    this._shipStatsRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-ship-stats-row]'));
+    this._shipStatsEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-ship-stats]'));
     this._zoneRowEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-zone-row]'));
     this._zoneEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-zone]'));
 
@@ -210,12 +214,24 @@ export class UnitHud {
       const shipWord = count === 1 ? 'Schiff' : 'Schiffe';
       this._badgeEl.textContent = `${spec.label} · ${count} ${shipWord}`;
       this._badgeEl.dataset.domain = 'sea';
+      if (this._shipRoleRowEl && this._shipRoleEl) {
+        this._shipRoleRowEl.hidden = false;
+        this._shipRoleEl.textContent = spec.role || 'Kriegsschiff';
+      }
+      if (this._shipStatsRowEl && this._shipStatsEl) {
+        this._shipStatsRowEl.hidden = false;
+        this._shipStatsEl.textContent = `Tempo ${unit.speedTilesPerDay.toFixed(1)} · Sicht ${unit.visionRadius} · Angr. ${unit.attack}`;
+      }
     } else if (unit.isEmbarked) {
       this._badgeEl.textContent = 'Legion · Auf Fähre (See)';
       this._badgeEl.dataset.domain = 'sea';
+      if (this._shipRoleRowEl) this._shipRoleRowEl.hidden = true;
+      if (this._shipStatsRowEl) this._shipStatsRowEl.hidden = true;
     } else {
       this._badgeEl.textContent = 'Legion · Land';
       this._badgeEl.dataset.domain = 'land';
+      if (this._shipRoleRowEl) this._shipRoleRowEl.hidden = true;
+      if (this._shipStatsRowEl) this._shipStatsRowEl.hidden = true;
     }
 
     if (unit.combatState === 'fighting') {
