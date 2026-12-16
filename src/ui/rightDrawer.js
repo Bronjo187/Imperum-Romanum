@@ -117,6 +117,11 @@ export class RightDrawer {
   }) {
     this._root = root;
     this._titleEl = /** @type {HTMLElement} */ (root.querySelector('[data-drawer-title]'));
+    this._goldEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-gold]'));
+    this._folderTabsEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-army-folder-tabs]'));
+    this._armySubTabButtons = /** @type {HTMLButtonElement[]} */ ([
+      ...root.querySelectorAll('[data-army-subtab]'),
+    ]);
     this._bodyEl = /** @type {HTMLElement} */ (root.querySelector('#right-drawer-body'));
     this._closeBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-drawer-close]'));
 
@@ -129,6 +134,8 @@ export class RightDrawer {
 
     /** @type {'army' | 'build' | 'senate' | 'research' | null} */
     this._activeTab = null;
+    /** @type {'land' | 'sea'} */
+    this._armySubTab = 'land';
     this._lastRenderKey = '';
 
     /** @type {string | null} */
@@ -160,6 +167,19 @@ export class RightDrawer {
       btn.addEventListener('click', () => {
         const tab = /** @type {'army' | 'build' | 'senate' | 'research'} */ (btn.dataset.drawerTab);
         this.toggle(tab);
+        btn.blur();
+      });
+    }
+
+    for (const btn of this._armySubTabButtons) {
+      btn.addEventListener('click', () => {
+        const sub = /** @type {'land' | 'sea'} */ (btn.dataset.armySubtab);
+        if (sub !== 'land' && sub !== 'sea') return;
+        if (this._armySubTab !== sub) {
+          this._armySubTab = sub;
+          this._syncArmyFolderTabs();
+          this._render(true);
+        }
         btn.blur();
       });
     }
@@ -204,9 +224,13 @@ export class RightDrawer {
   open(tab) {
     if (!TAB_HEADER_META[tab]) return;
     this._activeTab = tab;
+    if (tab === 'army') {
+      this._armySubTab = 'land';
+    }
     this._root.hidden = false;
     this._root.setAttribute('aria-hidden', 'false');
     this._syncTabButtons();
+    this._syncArmyFolderTabs();
     this._render(true);
   }
 
@@ -216,6 +240,9 @@ export class RightDrawer {
     this._lastRenderKey = '';
     this._root.hidden = true;
     this._root.setAttribute('aria-hidden', 'true');
+    this._root.classList.remove('has-folder-tabs');
+    if (this._folderTabsEl) this._folderTabsEl.hidden = true;
+    if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
   }
 
@@ -230,6 +257,22 @@ export class RightDrawer {
       const isActive = btn.dataset.drawerTab === this._activeTab;
       btn.classList.toggle('is-active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
+    }
+  }
+
+  _syncArmyFolderTabs() {
+    const isArmy = this._activeTab === 'army';
+    this._root.classList.toggle('has-folder-tabs', isArmy);
+    if (this._folderTabsEl) {
+      this._folderTabsEl.hidden = !isArmy;
+    }
+    if (this._goldEl) {
+      this._goldEl.hidden = !isArmy;
+    }
+    for (const btn of this._armySubTabButtons) {
+      const isActive = btn.dataset.armySubtab === this._armySubTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
     }
   }
 
@@ -251,6 +294,7 @@ export class RightDrawer {
     if (!this._activeTab) return;
     const meta = TAB_HEADER_META[this._activeTab];
     this._titleEl.textContent = meta.title;
+    this._syncArmyFolderTabs();
 
     if (this._activeTab === 'army') {
       this._renderArmyTab(force);
@@ -264,11 +308,15 @@ export class RightDrawer {
   }
 
   /**
-   * Tab 1: Armee & Rekrutierung (Aktive Legionen/Flotten + Werft/Aushebung & Fähren-Pool)
+   * Tab 1: Armee & Rekrutierung — aufgeteilt in zwei Registerkarten:
+   * - 'land' (Heer)  : Aktive Landeinheiten, Aushebung (Stadt + Legionen), Aushebungs-Warteschlange
+   * - 'sea'  (Flotte): Aktive Flotten, Werft & Fähren (Pool + Hafen + 4 Schiffstypen), Werft-Warteschlange
    * @param {boolean} force
    */
   _renderArmyTab(force) {
     this._ensureDefaultLocations();
+    const subTab = this._armySubTab === 'sea' ? 'sea' : 'land';
+    const isSeaTab = subTab === 'sea';
     const rome = this._gameState.factions.rome;
     const politics = ensureCuriaPolitics(rome);
     const treasury = politics ? Math.round(politics.treasury) : 0;
@@ -277,30 +325,40 @@ export class RightDrawer {
     const ownUnits = units.filter(
       (u) => u.alive && u.faction === 'rome' && (u.type === 'legion' || u.type === 'fleet')
     );
+    const tabUnits = ownUnits.filter((u) => (isSeaTab ? u.domain === 'sea' : u.domain === 'land'));
     const selectedIds = this._unitInput ? this._unitInput.selectedUnitIds : [];
     const pool = this._unitsModule
       ? this._unitsModule.getTransportPool('rome')
       : { total: 0, inUse: 0, available: 0 };
     const queue = this._recruitmentModule ? this._recruitmentModule.getQueue('rome') : [];
+    const tabQueue = queue.filter((o) => (isSeaTab ? o.kind !== 'legion' : o.kind === 'legion'));
     const currentTick = this._recruitmentModule ? this._recruitmentModule.getCurrentBaseTick() : 0;
 
-    let key = `army|${treasury}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
-    for (let i = 0; i < ownUnits.length; i++) {
-      const u = ownUnits[i];
-      key += `${u.id}:${u.hp}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
+    if (this._goldEl) {
+      this._goldEl.textContent = `${treasury} Gold`;
     }
-    for (let i = 0; i < queue.length; i++) {
-      const o = queue[i];
+
+    let key = `army:${subTab}|${treasury}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
+    for (let i = 0; i < tabUnits.length; i++) {
+      const u = tabUnits[i];
+      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
+    }
+    for (let i = 0; i < tabQueue.length; i++) {
+      const o = tabQueue[i];
       key += `q${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
     }
 
     if (!force && key === this._lastRenderKey) return;
     this._lastRenderKey = key;
 
+    const emptyUnitsText = isSeaTab
+      ? 'Keine aktiven Flotten im Dienst.'
+      : 'Keine aktiven Landeinheiten im Dienst.';
+
     const unitCardsHtml =
-      ownUnits.length === 0
-        ? `<div class="drawer-empty-inline">Keine aktiven Einheiten im Dienst.</div>`
-        : ownUnits
+      tabUnits.length === 0
+        ? `<div class="drawer-empty-inline">${emptyUnitsText}</div>`
+        : tabUnits
             .map((u) => {
               const isSelected = selectedIds.includes(u.id);
               const isSea = u.domain === 'sea';
@@ -373,10 +431,9 @@ export class RightDrawer {
       )
       .join('');
 
-    const recruitItems = [
-      ...SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id]),
-      RECRUITMENT_CATALOG.legion,
-    ];
+    const recruitItems = isSeaTab
+      ? SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id])
+      : [RECRUITMENT_CATALOG.legion];
 
     const recruitCardsHtml = recruitItems
       .map((item) => {
@@ -411,10 +468,14 @@ export class RightDrawer {
       })
       .join('');
 
+    const emptyQueueText = isSeaTab
+      ? 'Keine laufenden Bauaufträge.'
+      : 'Keine laufenden Aushebungsaufträge.';
+
     const queueHtml =
-      queue.length === 0
-        ? `<div class="drawer-empty-inline">Keine laufenden Bau- oder Aushebungsaufträge.</div>`
-        : queue
+      tabQueue.length === 0
+        ? `<div class="drawer-empty-inline">${emptyQueueText}</div>`
+        : tabQueue
             .map((order) => {
               const totalTicks = Math.max(1, order.readyAtBaseTick - order.startedAtBaseTick);
               const elapsedTicks = Math.max(0, currentTick - order.startedAtBaseTick);
@@ -445,45 +506,71 @@ export class RightDrawer {
             })
             .join('');
 
-    this._bodyEl.innerHTML = `
-      <section class="drawer-section">
-        <div class="drawer-section-head">
-          <h3>Aktive Streitkräfte (${ownUnits.length})</h3>
-          <span class="mono">${treasury} Gold</span>
-        </div>
-        <div class="drawer-units-list">${unitCardsHtml}</div>
-      </section>
+    if (isSeaTab) {
+      this._bodyEl.innerHTML = `
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Aktive Flotten (${tabUnits.length})</h3>
+          </div>
+          <div class="drawer-units-list">${unitCardsHtml}</div>
+        </section>
 
-      <section class="drawer-section">
-        <div class="drawer-section-head">
-          <h3>Rekrutierung &amp; Werft</h3>
-          <span class="mono">Fähren: ${pool.available}/${pool.total} frei</span>
-        </div>
-        <div class="drawer-ferry-strip">
-          <div><span>Frei</span><strong class="mono">${pool.available}</strong></div>
-          <div><span>Im Einsatz</span><strong class="mono">${pool.inUse}</strong></div>
-          <div><span>Gesamt</span><strong class="mono">${pool.total}</strong></div>
-        </div>
-        <div class="drawer-loc-grid">
-          <label class="drawer-loc-field">
-            <span>Werft-Hafen</span>
-            <select id="drawer-port-select" class="drawer-select">${portOptions}</select>
-          </label>
-          <label class="drawer-loc-field">
-            <span>Aushebungs-Stadt</span>
-            <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
-          </label>
-        </div>
-        <div class="drawer-recruit-list">${recruitCardsHtml}</div>
-      </section>
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Werft &amp; Fähren</h3>
+            <span class="mono">Fähren: ${pool.available}/${pool.total} frei</span>
+          </div>
+          <div class="drawer-ferry-strip">
+            <div><span>Frei</span><strong class="mono">${pool.available}</strong></div>
+            <div><span>Im Einsatz</span><strong class="mono">${pool.inUse}</strong></div>
+            <div><span>Gesamt</span><strong class="mono">${pool.total}</strong></div>
+          </div>
+          <div class="drawer-loc-grid is-single">
+            <label class="drawer-loc-field">
+              <span>Werft-Hafen</span>
+              <select id="drawer-port-select" class="drawer-select">${portOptions}</select>
+            </label>
+          </div>
+          <div class="drawer-recruit-list">${recruitCardsHtml}</div>
+        </section>
 
-      <section class="drawer-section">
-        <div class="drawer-section-head">
-          <h3>Bau-Warteschlange (${queue.length})</h3>
-        </div>
-        <div class="drawer-queue-list">${queueHtml}</div>
-      </section>
-    `;
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Werft-Warteschlange (${tabQueue.length})</h3>
+          </div>
+          <div class="drawer-queue-list">${queueHtml}</div>
+        </section>
+      `;
+    } else {
+      this._bodyEl.innerHTML = `
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
+          </div>
+          <div class="drawer-units-list">${unitCardsHtml}</div>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Aushebung</h3>
+          </div>
+          <div class="drawer-loc-grid is-single">
+            <label class="drawer-loc-field">
+              <span>Aushebungs-Stadt</span>
+              <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
+            </label>
+          </div>
+          <div class="drawer-recruit-list">${recruitCardsHtml}</div>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Aushebungs-Warteschlange (${tabQueue.length})</h3>
+          </div>
+          <div class="drawer-queue-list">${queueHtml}</div>
+        </section>
+      `;
+    }
 
     this._bindArmyInteractions();
   }

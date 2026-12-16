@@ -387,14 +387,58 @@
               <div class="right-drawer-titles">
                 <h2 class="right-drawer-title" data-drawer-title>Armee &amp; Rekrutierung</h2>
               </div>
+              <div class="right-drawer-header-actions">
+                <span class="right-drawer-gold mono" data-drawer-gold hidden>150 Gold</span>
+                <button
+                  type="button"
+                  class="right-drawer-close"
+                  data-drawer-close
+                  aria-label="Fenster schließen"
+                  title="Schließen (ESC)"
+                >✕</button>
+              </div>
+            </header>
+            <div
+              class="drawer-folder-tabs"
+              data-army-folder-tabs
+              role="tablist"
+              aria-label="Streitkräfte-Bereich"
+              hidden
+            >
               <button
                 type="button"
-                class="right-drawer-close"
-                data-drawer-close
-                aria-label="Fenster schließen"
-                title="Schließen (ESC)"
-              >✕</button>
-            </header>
+                class="drawer-folder-tab is-active"
+                id="tab-army-land"
+                role="tab"
+                data-army-subtab="land"
+                aria-selected="true"
+                aria-controls="right-drawer-body"
+              >
+                <svg class="drawer-folder-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 13a7 7 0 0 1 14 0v4l-2.5 2h-9L5 17v-4z" />
+                  <path d="M8 6c1.5-2.2 6.5-2.2 8 0" />
+                  <path d="M12 11v7" />
+                </svg>
+                <span>Heer</span>
+              </button>
+              <button
+                type="button"
+                class="drawer-folder-tab"
+                id="tab-army-sea"
+                role="tab"
+                data-army-subtab="sea"
+                aria-selected="false"
+                aria-controls="right-drawer-body"
+              >
+                <svg class="drawer-folder-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 15l2.5 3.5h13L21 15H3z" />
+                  <path d="M12 5v10" />
+                  <path d="M12 6l6 4.5H12" />
+                  <path d="M2.5 20.4c2.3.8 4.4.8 6.7 0s4.4-.8 6.6 0 3.7.8 5.7 0" />
+                </svg>
+                <span>Flotte</span>
+              </button>
+            </div>
             <div id="right-drawer-body" class="right-drawer-body"></div>
           </div>
         </aside>

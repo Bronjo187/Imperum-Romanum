@@ -738,6 +738,30 @@
   letter-spacing: 0.015em;
 }
 
+.right-drawer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.right-drawer-gold {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(24, 15, 10, 0.58);
+  border: 1px solid rgba(201, 162, 75, 0.42);
+  color: var(--accent-gold-bright);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.right-drawer-gold[hidden] {
+  display: none;
+}
+
 .right-drawer-close {
   width: 28px;
   height: 28px;
@@ -757,6 +781,95 @@
   border-color: var(--accent-gold-bright);
   color: var(--text-primary);
   background: rgba(68, 44, 29, 0.72);
+}
+
+/* Zweigeteilte Folder-Tab-Leiste (Heer / Flotte) direkt unter der Kopfzeile */
+.right-drawer.has-folder-tabs .right-drawer-header {
+  border-bottom: none;
+  padding-bottom: 10px;
+}
+
+.drawer-folder-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 4px 0 0;
+  background: linear-gradient(180deg, rgba(68, 44, 29, 0.44) 0%, rgba(54, 35, 23, 0.62) 100%);
+  position: relative;
+  z-index: 2;
+}
+
+.drawer-folder-tabs[hidden] {
+  display: none;
+}
+
+.drawer-folder-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 12px 9px;
+  border-radius: 8px 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  cursor: pointer;
+  /* Inaktiver Tab: etwas hellere, warme Walnuss-/Sandsteinbraun-Nuance mit klarer Trennlinie unten */
+  background: linear-gradient(180deg, #5d402c 0%, #4b3222 100%);
+  color: rgba(235, 220, 194, 0.74);
+  border-top: 1px solid rgba(201, 162, 75, 0.24);
+  border-left: 1px solid rgba(201, 162, 75, 0.18);
+  border-right: 1px solid rgba(201, 162, 75, 0.18);
+  border-bottom: 1px solid rgba(201, 162, 75, 0.48);
+  box-shadow: inset 0 -3px 6px rgba(18, 10, 6, 0.26);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.drawer-folder-tab:hover:not(.is-active) {
+  background: linear-gradient(180deg, #6b4a33 0%, #573a27 100%);
+  color: rgba(246, 235, 214, 0.94);
+  border-top-color: rgba(201, 162, 75, 0.38);
+}
+
+.drawer-folder-tab:focus-visible {
+  outline: 2px solid var(--accent-gold-bright);
+  outline-offset: -2px;
+}
+
+.drawer-folder-tab.is-active {
+  /* Aktiver Tab: exakt die originale dunkle Hintergrundfarbe des Inhaltsbereichs, ohne untere Trennlinie */
+  background: #2b1c13;
+  color: var(--accent-gold-bright);
+  border-top: 1px solid rgba(201, 162, 75, 0.62);
+  border-left: 1px solid rgba(201, 162, 75, 0.52);
+  border-right: 1px solid rgba(201, 162, 75, 0.52);
+  border-bottom: 1px solid #2b1c13;
+  box-shadow: none;
+  margin-bottom: -1px;
+  z-index: 3;
+}
+
+.drawer-folder-tab-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: opacity 0.14s ease;
+}
+
+.drawer-folder-tab.is-active .drawer-folder-tab-icon,
+.drawer-folder-tab:hover .drawer-folder-tab-icon {
+  opacity: 1;
+}
+
+.right-drawer.has-folder-tabs .right-drawer-body {
+  background: linear-gradient(180deg, #2b1c13 0%, #2a1a11 100%);
+  border-top: 1px solid rgba(201, 162, 75, 0.48);
+  position: relative;
+  z-index: 1;
 }
 
 .right-drawer-body {
@@ -929,6 +1042,10 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.drawer-loc-grid.is-single {
+  grid-template-columns: 1fr;
 }
 
 .drawer-loc-field {
