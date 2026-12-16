@@ -9,7 +9,7 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 - **Sprache & Stil:** Antworte, dokumentiere und kommentiere **immer auf Deutsch**. Halte Textantworten **extrem knapp und direkt** (ohne lange Einleitungen oder Wiederholungen) — Code-Qualität, Gründlichkeit bei Tests und die vollständige Umsetzung aller Anforderungen bleiben dabei unverändert hoch.
 - **Kontext- & Token-Effizienz:** Nutze die im Repo installierten Skills (`.agents/skills/token-budget/SKILL.md` und `.agents/skills/context-compressor/SKILL.md`), um Dateien gezielt per Suche/Ausschnitt zu lesen statt unnötig komplett neu einzulesen.
 - **Vollautomatische GitHub-Synchronisation (`main`):**
-  - Führe nach jeder abgeschlossenen Änderung — sobald alle Node-Tests (`npm test`) und Checks grün sind — **ohne Rückfrage selbstständig** im Terminal folgende Schritte aus:
+  - Führe nach jeder abgeschlossenen Änderung — sobald alle relevanten Tests/Checks grün sind — **ohne Rückfrage selbstständig** im Terminal folgende Schritte aus:
     ```bash
     git status
     git add -A
@@ -30,11 +30,13 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
   - Reine ES-Module (`"type": "module"`), HTML5, CSS3 und lokal eingebundene Vendor-Bibliotheken (`./vendor/three/three.module.min.js`) mit ausschließlich relativen Pfaden in `index.html`.
   - **Kein Bundler, kein Transpiler, kein Build-Schritt** (kein Vite, Webpack, TypeScript-Compiler o. Ä.), damit das Spiel ohne Konfiguration **lokal** (`node scripts/serve.mjs` oder `python3 -m http.server 8080`), auf **GitHub Pages** (Branch `main`, Root `/`) und auf dem **Raspberry Pi** läuft.
 - **Qualitätssicherung & Performance:**
-  - Bei jeder Logik-Änderung zwingend die bestehende Node-Testsuite ausführen:
-    ```bash
-    npm test
-    # entspricht: node --test tests/*.test.mjs
-    ```
+  - **Tokensparende Test-Regel:**
+    - **Reine UI-/3D-Änderungen:** Keine Node-Tests schreiben oder ausführen (nur Browser-Check).
+    - **Logik-Änderungen:** Alte Sammel-Testdateien **nicht** öffnen; bei Bedarf nur eine kleine, isolierte Mini-Testdatei für das neue Feature anlegen (z. B. `tests/<feature>.test.js` / `tests/<feature>.test.mjs`).
+    - **Test-Ausführung immer mit minimaler Ausgabe** (Gesamt-Suite `npm test` nur auf ausdrücklichen Wunsch):
+      ```bash
+      node --test --test-reporter=dot <neue-testdatei>
+      ```
   - **WebGL Draw-Calls niedrig halten** (z. B. `InstancedMesh`, zusammengeführte Geometrien, `DataTexture`-Updates nur bei Dirty-Flag).
   - **GC-Allokationen in Ticks minimieren** (Zero-GC-Schleifen in Basis-Ticks, keine unnötigen temporären Objekte/Arrays/Closures pro Tick, Dirty-Flags nutzen).
 
