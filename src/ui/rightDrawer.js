@@ -5,6 +5,8 @@ import { RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   computeCuriaSeats,
+  computeMilitaryUpkeep,
+  computeBudgetVoteChance,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
 } from '../gameplay/politicsModule.js';
@@ -144,6 +146,8 @@ export class RightDrawer {
     this._selectedPortId = null;
     this._buildSubTab = 'provinces';
     this._researchSubTab = 'military';
+    /** @type {'optimates' | 'populares' | 'militarists' | null} */
+    this._selectedSpeechTone = null;
 
     this._tabButtons = /** @type {HTMLButtonElement[]} */ ([
       ...document.querySelectorAll('[data-drawer-tab]'),
@@ -198,6 +202,11 @@ export class RightDrawer {
     };
 
     this._eventBus.on('politics:curiaUpdated', forceRefresh);
+    this._eventBus.on('politics:stanceChanged', forceRefresh);
+    this._eventBus.on('politics:speechGiven', forceRefresh);
+    this._eventBus.on('politics:budgetVoteResolved', forceRefresh);
+    this._eventBus.on('politics:senateExpanded', forceRefresh);
+    this._eventBus.on('politics:crisisResolved', forceRefresh);
     this._eventBus.on('transports:changed', forceRefresh);
     this._eventBus.on('recruitment:queued', forceRefresh);
     this._eventBus.on('recruitment:completed', forceRefresh);
@@ -231,6 +240,7 @@ export class RightDrawer {
     }
     this._root.hidden = false;
     this._root.setAttribute('aria-hidden', 'false');
+    this._root.classList.toggle('is-senate-tab', tab === 'senate');
     this._syncTabButtons();
     this._syncArmyFolderTabs();
     this._render(true);
@@ -242,7 +252,7 @@ export class RightDrawer {
     this._lastRenderKey = '';
     this._root.hidden = true;
     this._root.setAttribute('aria-hidden', 'true');
-    this._root.classList.remove('has-folder-tabs');
+    this._root.classList.remove('has-folder-tabs', 'is-senate-tab');
     if (this._folderTabsEl) this._folderTabsEl.hidden = true;
     if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
@@ -760,7 +770,8 @@ export class RightDrawer {
   }
 
   /**
-   * Tab 2: Senat — Curia Iulia (30 Senatoren im Halbkreis, Fraktionen & Aktionen)
+   * Tab 2: Senat — Curia Iulia (Zweigeteiltes Flex-Layout: fixierter Halbkreis oben,
+   * scrollbare Budget-/Stance-/Fraktions-/Entscheidungs-Sektion unten).
    * @param {boolean} force
    */
   _renderSenateTab(force) {
@@ -781,14 +792,44 @@ export class RightDrawer {
       }
     }
 
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+    const ticksPerDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
+    const stanceCdDays = Math.max(0, Math.ceil((politics.stanceCooldownUntilTick - currentTick) / ticksPerDay));
+    const speechCdDays = Math.max(0, Math.ceil((politics.speechCooldownUntilTick - currentTick) / ticksPerDay));
+    const voteCdDays = Math.max(0, Math.ceil((politics.voteCooldownUntilTick - currentTick) / ticksPerDay));
+    const adlectioCdDays = Math.max(0, Math.ceil((politics.adlectioCooldownUntilTick - currentTick) / ticksPerDay));
+
+    if (!this._selectedSpeechTone) {
+      this._selectedSpeechTone = politics.stance || 'optimates';
+    }
+
+    const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome');
+    const voteEval = computeBudgetVoteChance(this._gameState, 'rome');
+
     const key = [
-      'senate',
+      'senate-v2',
       politics.factions.optimates,
       politics.factions.populares,
       politics.factions.militarists,
       politics.treasury,
+      rome.grain,
       politics.senateMode,
       politics.seatBonus,
+      politics.adlectioSeats,
+      politics.adlectioCount,
+      politics.militaryBudgetCap,
+      militaryUpkeep,
+      politics.stance,
+      politics.speechBonus,
+      politics.speechTone,
+      this._selectedSpeechTone,
+      stanceCdDays,
+      speechCdDays,
+      voteCdDays,
+      adlectioCdDays,
+      voteEval.chance,
+      voteEval.breakdown.worldTension,
+      voteEval.breakdown.domesticPenalty,
       senateUnits,
       personalUnits,
     ].join('|');
@@ -796,12 +837,20 @@ export class RightDrawer {
     if (!force && key === this._lastRenderKey) return;
     this._lastRenderKey = key;
 
-    const curia = computeCuriaSeats(politics);
-    const upkeep = personalUnits * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
+    // Scroll-Position des unteren Bereichs beim Re-Render erhalten
+    const prevScrollEl = this._bodyEl.querySelector('.senate-scroll-body');
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
-    let statusText = 'Senatsmehrheit aktiv (≥ 16 Sitze)';
+    const curia = computeCuriaSeats(politics);
+    const isAutocracy = curia.senateMode === 'autocracy';
+    const majorityReq = curia.majoritySeats || CURIA_CONFIG.MAJORITY_SEATS;
+    const budgetCap = politics.militaryBudgetCap;
+    const excessUpkeep = isAutocracy ? 0 : Math.max(0, militaryUpkeep - budgetCap);
+    const effectiveDailyCost = isAutocracy ? militaryUpkeep : militaryUpkeep + excessUpkeep;
+
+    let statusText = `Senatsmehrheit aktiv (≥ ${majorityReq} Sitze)`;
     let statusTone = 'ok';
-    if (curia.senateMode === 'autocracy') {
+    if (isAutocracy) {
       statusText = 'Prinzipat aktiv · Senat entmachtet';
       statusTone = 'imperial';
     } else if (!curia.hasMajority) {
@@ -809,6 +858,92 @@ export class RightDrawer {
       statusTone = 'danger';
     }
 
+    // 1) Militär-Unterhaltsrahmen oder Freier Goldtopf
+    const budgetPct = budgetCap > 0 ? Math.min(100, Math.round((militaryUpkeep / budgetCap) * 100)) : 100;
+    const budgetBlockHtml = isAutocracy
+      ? `
+        <div class="senate-free-treasury-plaque">
+          <div class="senate-plaque-head">
+            <span class="senate-plaque-crown" aria-hidden="true">✦</span>
+            <strong>Freier Goldtopf · Volle Autorität</strong>
+          </div>
+          <p class="senate-plaque-sub">
+            Täglicher Truppen-Unterhalt: <strong class="mono">${militaryUpkeep} Gold/Tag</strong> (1:1 aus der Kasse, ohne Senatslimit${politics.stance === 'militarists' ? ' · −15 % Militaristen' : ''}).
+          </p>
+        </div>
+      `
+      : `
+        <div class="senate-card ${excessUpkeep > 0 ? 'is-over-budget' : ''}">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Militär-Unterhaltsrahmen</span>
+            <span class="mono senate-budget-val ${excessUpkeep > 0 ? 'is-warn' : ''}">${militaryUpkeep} / ${budgetCap} Gold/Tag</span>
+          </div>
+          <div class="senate-meter-track">
+            <div class="senate-meter-fill ${excessUpkeep > 0 ? 'is-danger' : 'is-gold'}" style="width:${budgetPct}%"></div>
+          </div>
+          ${
+            politics.stance === 'militarists'
+              ? '<div class="senate-micro-note">Militaristen-Ausrichtung aktiv: −15 % Truppen-Unterhalt eingerechnet.</div>'
+              : ''
+          }
+          ${
+            excessUpkeep > 0
+              ? `<div class="senate-budget-alert">Budget überzogen (+${excessUpkeep}): Straf-Sold aktiv (${effectiveDailyCost} Gold/Tag) · Senat unruhig (Loyalisten unbeeindruckt).</div>`
+              : ''
+          }
+        </div>
+      `;
+
+    // 2) Politische Ausrichtung (Stance — 3 Toggle-Karten)
+    const stanceOptions = [
+      { key: 'optimates', name: 'Optimaten', bonus: '+15 % Steuern' },
+      { key: 'populares', name: 'Populares', bonus: '+Volk · −Unruhe' },
+      { key: 'militarists', name: 'Militaristen', bonus: '−15 % Unterhalt' },
+    ];
+    const stanceCardsHtml = stanceOptions
+      .map((opt) => {
+        const active = politics.stance === opt.key;
+        const disabled = active || stanceCdDays > 0;
+        return `
+          <button
+            type="button"
+            class="senate-stance-card ${active ? 'is-active' : ''}"
+            data-stance-select="${opt.key}"
+            ${disabled ? 'disabled' : ''}
+          >
+            <strong>${opt.name}</strong>
+            <span>${opt.bonus}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    // 3) Wahrscheinlichkeitsbalken + Faktor-Aufschlüsselung (nur bei aktivem Senat)
+    const fmtDelta = (n) => (n > 0 ? `+${n}%` : `${n}%`);
+    const bd = voteEval.breakdown;
+    const voteChanceTone = voteEval.chance >= 65 ? 'is-good' : voteEval.chance >= 40 ? 'is-mid' : 'is-low';
+    const voteMeterHtml = isAutocracy
+      ? ''
+      : `
+        <div class="senate-card">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Budget-Abstimmung · Erfolgschance</span>
+            <strong class="mono senate-chance-val ${voteChanceTone}">${voteEval.chance}%</strong>
+          </div>
+          <div class="senate-meter-track">
+            <div class="senate-meter-fill ${voteChanceTone}" style="width:${voteEval.chance}%"></div>
+          </div>
+          <div class="senate-breakdown-grid">
+            <span>Senat-Basis <b class="mono">${fmtDelta(bd.senateBase)}</b></span>
+            <span>Weltspannung <b class="mono ${bd.worldTension > 0 ? 'is-pos' : ''}">${fmtDelta(bd.worldTension)}</b></span>
+            <span>Ausrichtung <b class="mono ${bd.stanceBonus > 0 ? 'is-pos' : ''}">${fmtDelta(bd.stanceBonus)}</b></span>
+            <span>Rede-Bonus <b class="mono ${bd.speechBonus > 0 ? 'is-pos' : ''}">${fmtDelta(bd.speechBonus)}</b></span>
+            <span>Innenpolitik <b class="mono ${bd.domesticPenalty < 0 ? 'is-neg' : ''}">${fmtDelta(bd.domesticPenalty)}</b></span>
+          </div>
+        </div>
+      `;
+
+    // 4) Bestehende Fraktionsbalken
     const factionsHtml = FACTION_META.map((meta) => {
       const blk = curia.blocks[meta.key];
       return `
@@ -831,66 +966,238 @@ export class RightDrawer {
       `;
     }).join('');
 
+    // 5) Aktions-Zustände
+    const canSpeech =
+      !isAutocracy && speechCdDays === 0 && politics.treasury >= CURIA_CONFIG.SPEECH_COST;
+    const speechMatchBonus =
+      this._selectedSpeechTone === politics.stance
+        ? CURIA_CONFIG.SPEECH_MATCHED_BONUS
+        : CURIA_CONFIG.SPEECH_BASE_BONUS;
+    const canVote = !isAutocracy && voteCdDays === 0;
+
     const canSubvert =
-      politics.senateMode !== 'autocracy' &&
+      !isAutocracy &&
       politics.seatBonus < CURIA_CONFIG.MAX_SEAT_BONUS &&
       politics.treasury >= CURIA_CONFIG.SUBVERT_SENATE_COST;
+
+    const adlectioCost =
+      CURIA_CONFIG.ADLECTIO_BASE_COST + politics.adlectioCount * CURIA_CONFIG.ADLECTIO_COST_STEP;
+    const adlectioAtCap = curia.totalSeats >= CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS;
+    const canAdlectio =
+      !isAutocracy && !adlectioAtCap && adlectioCdDays === 0 && politics.treasury >= adlectioCost;
 
     const hasPersonal = personalUnits >= 1;
     const meetsPower =
       politics.treasury >= CURIA_CONFIG.ABOLISH_MIN_TREASURY ||
       politics.factions.militarists >= CURIA_CONFIG.ABOLISH_MIN_MILITARISTS;
-    const canAbolish = politics.senateMode !== 'autocracy' && hasPersonal && meetsPower;
-    const abolishReq =
-      politics.senateMode === 'autocracy'
-        ? 'Bereits aktiv'
-        : !hasPersonal
-          ? '≥ 1 Klientel-Armee'
-          : !meetsPower
-            ? '120 Gold od. 80 % Milit.'
-            : 'Bereit!';
+    const canAbolish = !isAutocracy && hasPersonal && meetsPower;
+    const abolishReq = isAutocracy
+      ? 'Bereits aktiv'
+      : !hasPersonal
+        ? '≥ 1 Klientel-Armee'
+        : !meetsPower
+          ? '120 Gold od. 80 % Milit.'
+          : 'Bereit!';
+
+    const speechToneButtonsHtml = FACTION_META.map((m) => {
+      const selected = this._selectedSpeechTone === m.key;
+      const matchesStance = politics.stance === m.key;
+      return `
+        <button
+          type="button"
+          class="senate-tone-btn ${selected ? 'is-selected' : ''} ${matchesStance ? 'is-matched' : ''}"
+          data-speech-tone="${m.key}"
+        >
+          ${m.name}${matchesStance ? ' ★' : ''}
+        </button>
+      `;
+    }).join('');
+
+    const senateOnlyActionsHtml = isAutocracy
+      ? ''
+      : `
+        <div class="senate-speech-box">
+          <div class="drawer-action-head">
+            <strong>Rede halten (Oratio)</strong>
+            <span class="drawer-cost-pill">${speechCdDays > 0 ? `Cooldown ${speechCdDays}T` : `${CURIA_CONFIG.SPEECH_COST} Gold`}</span>
+          </div>
+          <div class="senate-tone-row" role="group" aria-label="Rede-Tonart">${speechToneButtonsHtml}</div>
+          <button type="button" class="senate-inline-cta" data-drawer-speech ${canSpeech ? '' : 'disabled'}>
+            Oratio halten (+${speechMatchBonus}% Abstimmung · +4 Fraktion)
+          </button>
+        </div>
+
+        <button type="button" class="drawer-action-card is-gold-cta" data-drawer-vote ${canVote ? '' : 'disabled'}>
+          <div class="drawer-action-head">
+            <strong>Abstimmung einberufen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)</strong>
+            <span class="drawer-cost-pill">${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `${voteEval.chance}% Chance`}</span>
+          </div>
+          <span class="drawer-action-desc">Erhöht den Militär-Unterhaltsrahmen bei Erfolg; Ablehnung kostet −4 Senatszustimmung.</span>
+        </button>
+
+        <div class="senate-power-group">
+          <div class="senate-group-label">Machtausbau im Senat · Trade-off</div>
+          <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'}>
+            <div class="drawer-action-head">
+              <strong>Senatssitz unterwandern</strong>
+              <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
+            </div>
+            <span class="drawer-action-desc">Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).</span>
+          </button>
+
+          <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'}>
+            <div class="drawer-action-head">
+              <strong>Senat erweitern (Adlectio · +3 Sitze)</strong>
+              <span class="drawer-cost-pill">${adlectioAtCap ? 'Max. 45 Sitze' : adlectioCdDays > 0 ? `Cooldown ${adlectioCdDays}T` : `${adlectioCost} Gold`}</span>
+            </div>
+            <span class="drawer-action-desc">Sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.</span>
+          </button>
+        </div>
+      `;
 
     this._bodyEl.innerHTML = `
-      <div class="drawer-senate-banner" data-tone="${statusTone}">
-        <strong>${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren</strong>
-        <span>${statusText}</span>
-      </div>
+      <div class="senate-fixed-top">
+        <div class="drawer-senate-banner" data-tone="${statusTone}">
+          <strong>${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren</strong>
+          <span>${statusText}</span>
+        </div>
 
-      <div class="drawer-senate-pills">
-        <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${upkeep > 0 ? ` (−${upkeep}/T)` : ''}</span>
-        <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
-      </div>
+        <div class="drawer-senate-pills">
+          <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
+          <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
+        </div>
 
-      <div class="drawer-curia-chamber">
-        ${this._buildSemicircleSvg(curia)}
-        <div class="drawer-curia-legend">
-          <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
-          <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
-          <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
-          <span class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS}</span>
+        <div class="drawer-curia-chamber">
+          ${this._buildSemicircleSvg(curia)}
+          <div class="drawer-curia-legend">
+            <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
+            <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
+            <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
+            <span class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS}${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</span>
+          </div>
         </div>
       </div>
 
-      <div class="drawer-factions-stack">${factionsHtml}</div>
+      <div class="senate-scroll-body">
+        ${budgetBlockHtml}
 
-      <div class="drawer-senate-actions">
-        <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'}>
-          <div class="drawer-action-head">
-            <strong>Senatssitz unterwandern</strong>
-            <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
+        <div class="senate-card">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Politische Ausrichtung</span>
+            <span class="mono senate-cd-tag">${stanceCdDays > 0 ? `Wechsel in ${stanceCdDays}T` : 'Bereit'}</span>
           </div>
-          <span class="drawer-action-desc">Dauerhaft +1 Gefolgsmann im Senat (Optimaten −8).</span>
-        </button>
+          <div class="senate-stance-grid">${stanceCardsHtml}</div>
+        </div>
 
-        <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'}>
-          <div class="drawer-action-head">
-            <strong>Senat entmachten</strong>
-            <span class="drawer-cost-pill">${abolishReq}</span>
-          </div>
-          <span class="drawer-action-desc">Ruft das Prinzipat aus — beendet Senatsblockaden dauerhaft, löst jedoch eine Krise aus.</span>
-        </button>
+        ${voteMeterHtml}
+
+        <div class="drawer-factions-stack">${factionsHtml}</div>
+
+        <div class="drawer-senate-actions">
+          ${senateOnlyActionsHtml}
+
+          <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'}>
+            <div class="drawer-action-head">
+              <strong>Senat entmachten</strong>
+              <span class="drawer-cost-pill">${abolishReq}</span>
+            </div>
+            <span class="drawer-action-desc">Ruft das Prinzipat aus — schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.</span>
+          </button>
+        </div>
       </div>
     `;
+
+    // Scroll-Position wiederherstellen
+    const nextScrollEl = this._bodyEl.querySelector('.senate-scroll-body');
+    if (nextScrollEl && prevScrollTop > 0) {
+      nextScrollEl.scrollTop = prevScrollTop;
+    }
+
+    // Event-Listener binden (alle strikt über CommandDispatcher!)
+    this._bodyEl.querySelectorAll('[data-stance-select]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!this._dispatcher) return;
+        const stance = /** @type {'optimates' | 'populares' | 'militarists'} */ (
+          btn.getAttribute('data-stance-select')
+        );
+        const res = this._dispatcher.dispatch({ type: 'SET_POLITICAL_STANCE', faction: 'rome', stance });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: this._reasonToGerman(res.reason),
+          });
+        } else {
+          this._selectedSpeechTone = stance;
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `Ausrichtung auf ${stance.charAt(0).toUpperCase() + stance.slice(1)} umgestellt.`,
+          });
+        }
+        this._render(true);
+      });
+    });
+
+    this._bodyEl.querySelectorAll('[data-speech-tone]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tone = /** @type {'optimates' | 'populares' | 'militarists'} */ (
+          btn.getAttribute('data-speech-tone')
+        );
+        if (tone && tone !== this._selectedSpeechTone) {
+          this._selectedSpeechTone = tone;
+          this._render(true);
+        }
+      });
+    });
+
+    const speechBtn = this._bodyEl.querySelector('[data-drawer-speech]');
+    if (speechBtn) {
+      speechBtn.addEventListener('click', () => {
+        if (!this._dispatcher) return;
+        const tone = this._selectedSpeechTone || politics.stance || 'optimates';
+        const res = this._dispatcher.dispatch({ type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: this._reasonToGerman(res.reason),
+          });
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `Oratio gehalten: +${res.speechBonus}% Abstimmungsbonus (${res.matchedStance ? 'Ausrichtungs-Treffer!' : 'Standard'})`,
+          });
+        }
+        this._render(true);
+      });
+    }
+
+    const voteBtn = this._bodyEl.querySelector('[data-drawer-vote]');
+    if (voteBtn) {
+      voteBtn.addEventListener('click', () => {
+        if (!this._dispatcher) return;
+        const res = this._dispatcher.dispatch({
+          type: 'CALL_BUDGET_VOTE',
+          faction: 'rome',
+          increment: CURIA_CONFIG.VOTE_DEFAULT_INCREMENT,
+        });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: this._reasonToGerman(res.reason),
+          });
+        } else if (res.passed) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `Budget-Abstimmung angenommen (${res.chance}%) · Neues Limit: ${res.newCap} Gold/Tag`,
+          });
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: `Budget-Abstimmung abgelehnt (${res.chance}%) · Senatszustimmung −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY}`,
+          });
+        }
+        this._render(true);
+      });
+    }
 
     const subvertBtn = this._bodyEl.querySelector('[data-drawer-subvert]');
     if (subvertBtn) {
@@ -901,6 +1208,26 @@ export class RightDrawer {
           this._eventBus.emit('ui:feedback', {
             tone: 'error',
             message: this._reasonToGerman(res.reason),
+          });
+        }
+        this._render(true);
+      });
+    }
+
+    const adlectioBtn = this._bodyEl.querySelector('[data-drawer-adlectio]');
+    if (adlectioBtn) {
+      adlectioBtn.addEventListener('click', () => {
+        if (!this._dispatcher) return;
+        const res = this._dispatcher.dispatch({ type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: this._reasonToGerman(res.reason),
+          });
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `Adlectio beschlossen: +${res.addedSeats} loyale Sitze (${res.totalSeats} gesamt, −${res.cost} Gold)`,
           });
         }
         this._render(true);
@@ -1014,6 +1341,10 @@ export class RightDrawer {
   _reasonToGerman(reason) {
     if (reason === 'insufficient_treasury') return 'Nicht genug Gold in der Kriegskasse';
     if (reason === 'max_seat_bonus') return 'Maximale Patronage-Sitze (15) erreicht';
+    if (reason === 'max_senate_seats') return 'Maximale Senatsgröße (45 Sitze) erreicht';
+    if (reason === 'cooldown_active') return 'Abklingzeit noch aktiv';
+    if (reason === 'same_stance') return 'Diese Ausrichtung ist bereits aktiv';
+    if (reason === 'senate_abolished') return 'Der Senat wurde bereits entmachtet';
     if (reason === 'no_personal_unit') return 'Mindestens 1 eigene Klientel-Armee erforderlich';
     if (reason === 'requirements_not_met') return 'Benötigt ≥ 120 Gold oder ≥ 80 % Militaristen';
     if (reason === 'already_autocracy') return 'Das Prinzipat ist bereits ausgerufen';
@@ -1041,6 +1372,24 @@ export class RightDrawer {
       }
     }
 
+    // Dynamische Adlectio-Sitze (1..15 -> bis 45 Gesamtsitze) auf äußerem Ehrenbogen
+    const adlectioSeats = curia.adlectioSeats || 0;
+    let adlectioArcHtml = '';
+    if (adlectioSeats > 0) {
+      const outerR = 172;
+      adlectioArcHtml = `<path d="M ${SVG_CX - outerR} ${SVG_CY} A ${outerR} ${outerR} 0 0 1 ${SVG_CX + outerR} ${SVG_CY}" fill="none" stroke="rgba(223,184,98,0.28)" stroke-dasharray="2 3" stroke-width="1" />`;
+      const startDeg = 172;
+      const endDeg = 8;
+      const stepDeg = adlectioSeats > 1 ? (startDeg - endDeg) / (adlectioSeats - 1) : 0;
+      for (let i = 0; i < adlectioSeats; i++) {
+        const deg = adlectioSeats === 1 ? 90 : startDeg - i * stepDeg;
+        const rad = (deg * Math.PI) / 180;
+        const x = (SVG_CX + Math.cos(rad) * outerR).toFixed(1);
+        const y = (SVG_CY - Math.sin(rad) * outerR).toFixed(1);
+        circles += `<circle cx="${x}" cy="${y}" r="5.6" fill="#f1cf7a" stroke="#fff2c6" stroke-width="1.4"><title>Adlectio: Loyaler Senator</title></circle>`;
+      }
+    }
+
     const div1X1 = (SVG_CX + Math.cos((118 * Math.PI) / 180) * 72).toFixed(1);
     const div1Y1 = (SVG_CY - Math.sin((118 * Math.PI) / 180) * 72).toFixed(1);
     const div1X2 = (SVG_CX + Math.cos((118 * Math.PI) / 180) * 172).toFixed(1);
@@ -1052,7 +1401,7 @@ export class RightDrawer {
     const div2Y2 = (SVG_CY - Math.sin((62 * Math.PI) / 180) * 172).toFixed(1);
 
     return `
-      <svg class="curia-svg" viewBox="0 0 460 220" role="img" aria-label="Curia Iulia Halbkreis mit 30 Senatssitzen">
+      <svg class="curia-svg" viewBox="0 0 460 220" role="img" aria-label="Curia Iulia Halbkreis mit ${curia.totalSeats} Senatssitzen">
         <defs>
           <radialGradient id="drawerCuriaGrad" cx="50%" cy="95%" r="85%">
             <stop offset="0%" stop-color="rgba(184,66,57,0.28)" />
@@ -1064,6 +1413,7 @@ export class RightDrawer {
         <path d="M 142 200 A 88 88 0 0 1 318 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
         <path d="M 108 200 A 122 122 0 0 1 352 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
         <path d="M 74 200 A 156 156 0 0 1 386 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
+        ${adlectioArcHtml}
         <line x1="${div1X1}" y1="${div1Y1}" x2="${div1X2}" y2="${div1Y2}" stroke="rgba(201,162,75,0.28)" stroke-dasharray="3 3" stroke-width="1" />
         <line x1="${div2X1}" y1="${div2Y1}" x2="${div2X2}" y2="${div2Y2}" stroke="rgba(201,162,75,0.28)" stroke-dasharray="3 3" stroke-width="1" />
         <text x="68" y="38" fill="#dfb862" font-size="10" font-weight="700" letter-spacing="1.2" text-anchor="middle">OPTIMATEN</text>

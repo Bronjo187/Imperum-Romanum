@@ -4,6 +4,7 @@ import { PauseBanner } from './pauseBanner.js';
 import { TimeControlsBar } from './timeControlsBar.js';
 import { UnitHud } from './unitHud.js';
 import { DilemmaModal } from './dilemmaModal.js';
+import { CrisisModal } from './crisisModal.js';
 import { CuriaModal } from './curiaModal.js';
 import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
@@ -142,6 +143,16 @@ export class UIManager {
     this.dilemmaModal =
       this._modalHost && commandDispatcher
         ? new DilemmaModal({
+            modalHost: this._modalHost,
+            commandDispatcher,
+            eventBus,
+          })
+        : null;
+
+    /** @type {CrisisModal | null} */
+    this.crisisModal =
+      this._modalHost && commandDispatcher
+        ? new CrisisModal({
             modalHost: this._modalHost,
             commandDispatcher,
             eventBus,
@@ -358,6 +369,12 @@ export class UIManager {
         'PRINZIPAT AUSGERUFEN! Senat entmachtet — Republikanische Gegenarmee rückt aus dem Norden an!',
         'danger'
       );
+    });
+
+    this._eventBus.on('politics:crisisResolved', ({ toastText }) => {
+      if (toastText) {
+        this._pushEventToast(toastText, 'gold');
+      }
     });
 
     this._eventBus.on('campaign:unitDefeated', ({ type, name, respawnedImmediately }) => {

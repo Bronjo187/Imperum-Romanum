@@ -120,6 +120,9 @@ export class GameState {
           budgetExceeded: false,
           lastDailyMilitaryUpkeep: 0,
           lastDailyPenaltyUpkeep: 0,
+          activeCrisis: null,
+          nextCrisisAllowedAtBaseTick: 0,
+          lastCrisisId: null,
         },
       },
       carthage: {

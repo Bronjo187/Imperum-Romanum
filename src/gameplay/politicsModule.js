@@ -1,10 +1,17 @@
 // @ts-check
 
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
+import { CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
+
+/** Anti-Spam-Cooldown zwischen zwei Krisen-/Naturkatastrophen-Events (210 Basis-Ticks = 21 Spieltage) */
+export const CRISIS_COOLDOWN_TICKS = 210;
+
+/** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (nach Ablauf des Cooldowns) */
+export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.35;
 
 export const VALID_POLITICAL_STANCES = Object.freeze(['optimates', 'populares', 'militarists']);
 
@@ -167,6 +174,9 @@ export function ensureCuriaPolitics(faction) {
   if (typeof p.budgetExceeded !== 'boolean') p.budgetExceeded = false;
   if (!Number.isFinite(p.lastDailyMilitaryUpkeep)) p.lastDailyMilitaryUpkeep = 0;
   if (!Number.isFinite(p.lastDailyPenaltyUpkeep)) p.lastDailyPenaltyUpkeep = 0;
+  if (p.activeCrisis === undefined) p.activeCrisis = null;
+  if (!Number.isFinite(p.nextCrisisAllowedAtBaseTick)) p.nextCrisisAllowedAtBaseTick = 0;
+  if (p.lastCrisisId === undefined) p.lastCrisisId = null;
   return p;
 }
 
@@ -480,18 +490,30 @@ export class PoliticsModule {
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
    * @param {import('../core/prng.js').SeededPRNG | null} [params.prng]
    * @param {readonly any[]} [params.dilemmas]
+   * @param {readonly any[]} [params.crisisEvents]
    * @param {string} [params.factionId]
    */
-  constructor({ gameState, timeSystem, eventBus, prng = null, dilemmas = DILEMMAS, factionId = 'rome' }) {
+  constructor({
+    gameState,
+    timeSystem,
+    eventBus,
+    prng = null,
+    dilemmas = DILEMMAS,
+    crisisEvents = CRISIS_EVENTS,
+    factionId = 'rome',
+  }) {
     this._gameState = gameState;
     this._timeSystem = timeSystem;
     this._eventBus = eventBus;
     this._prng = prng || new SeededPRNG(gameState.prngState, gameState);
     this._dilemmas = dilemmas;
+    this._crisisEvents = crisisEvents;
     this._factionId = factionId;
 
     /** @type {symbol | null} */
     this._activeModalToken = null;
+    /** @type {symbol | null} */
+    this._activeCrisisModalToken = null;
     this._testCycleIndex = 0;
 
     this._ensurePoliticsState(factionId);
@@ -522,12 +544,19 @@ export class PoliticsModule {
       this._timeSystem.pauseStack.popModalPause(this._activeModalToken);
       this._activeModalToken = null;
     }
+    if (this._activeCrisisModalToken !== null) {
+      this._timeSystem.pauseStack.popModalPause(this._activeCrisisModalToken);
+      this._activeCrisisModalToken = null;
+    }
     const faction = this._gameState.factions[factionId];
     const politics = this._ensurePoliticsState(factionId);
     if (!politics) return;
     politics.activeDilemma = null;
     politics.nextDilemmaAllowedAtBaseTick = 0;
     politics.resolvedDilemmaIds = [];
+    politics.activeCrisis = null;
+    politics.nextCrisisAllowedAtBaseTick = 0;
+    politics.lastCrisisId = null;
     politics.stanceCooldownUntilTick = 0;
     politics.speechBonus = 0;
     politics.speechTone = null;
@@ -537,6 +566,7 @@ export class PoliticsModule {
     politics.adlectioCooldownUntilTick = 0;
     syncSenateFromCuria(faction);
     this._eventBus.emit('politics:dilemmaCleared', { factionId });
+    this._eventBus.emit('politics:crisisCleared', { factionId });
     this._eventBus.emit('politics:curiaUpdated', { factionId });
   }
 
@@ -1072,21 +1102,227 @@ export class PoliticsModule {
       this._eventBus.emit('politics:curiaUpdated', { factionId });
     }
 
-    if (politics.activeDilemma !== null) return null;
+    if (politics.activeDilemma !== null || politics.activeCrisis !== null) return null;
 
-    if (baseTickCount < politics.nextDilemmaAllowedAtBaseTick) return null;
-
-    for (let i = 0; i < this._dilemmas.length; i++) {
-      const dilemma = this._dilemmas[i];
-      if (this._isResolved(politics.resolvedDilemmaIds, dilemma.id)) {
-        continue;
+    if (baseTickCount >= politics.nextDilemmaAllowedAtBaseTick) {
+      for (let i = 0; i < this._dilemmas.length; i++) {
+        const dilemma = this._dilemmas[i];
+        if (this._isResolved(politics.resolvedDilemmaIds, dilemma.id)) {
+          continue;
+        }
+        if (this._matchesCondition(dilemma.condition, faction, dayCount)) {
+          return this._activateDilemma(factionId, dilemma, baseTickCount);
+        }
       }
-      if (this._matchesCondition(dilemma.condition, faction, dayCount)) {
-        return this._activateDilemma(factionId, dilemma, baseTickCount);
+    }
+
+    // Naturkatastrophen & Krisen-Events (nur wenn kein anderes Event-Modal offen & Cooldown >= 210 Ticks abgelaufen)
+    const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
+    if (
+      !modalOpen &&
+      this._crisisEvents.length > 0 &&
+      dayCount >= 7 &&
+      baseTickCount >= politics.nextCrisisAllowedAtBaseTick
+    ) {
+      const roll = this._prng.nextFloat();
+      if (roll < CRISIS_TRIGGER_CHANCE_PER_WEEK) {
+        const pool =
+          this._crisisEvents.length > 1 && politics.lastCrisisId
+            ? this._crisisEvents.filter((ev) => ev.id !== politics.lastCrisisId)
+            : this._crisisEvents;
+        const idx = this._prng.nextInt(0, pool.length - 1);
+        return this._activateCrisis(factionId, pool[idx], baseTickCount);
       }
     }
 
     return null;
+  }
+
+  /**
+   * Löst ein Krisen-/Naturkatastrophen-Event deterministisch aus (z. B. für Tests oder direkte Auslösung).
+   * @param {string | null} [crisisId=null]
+   * @param {string} [factionId]
+   */
+  triggerCrisisEvent(crisisId = null, factionId = this._factionId) {
+    const faction = this._gameState.factions[factionId];
+    if (!faction) return null;
+    const politics = this._ensurePoliticsState(factionId);
+    if (!politics) return null;
+
+    if (politics.activeCrisis !== null) {
+      return this.getCrisisDefinition(politics.activeCrisis.id);
+    }
+    if (politics.activeDilemma !== null) {
+      return null;
+    }
+
+    let chosen = crisisId ? this.getCrisisDefinition(crisisId) : null;
+    if (!chosen && this._crisisEvents.length > 0) {
+      const idx = this._prng.nextInt(0, this._crisisEvents.length - 1);
+      chosen = this._crisisEvents[idx];
+    }
+    if (!chosen) return null;
+
+    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
+    return this._activateCrisis(factionId, chosen, baseTickCount);
+  }
+
+  /**
+   * @param {string} factionId
+   * @param {any} crisis
+   * @param {number} baseTickCount
+   */
+  _activateCrisis(factionId, crisis, baseTickCount) {
+    const politics = this._ensurePoliticsState(factionId);
+    if (!politics) return null;
+
+    const shouldAutoPause = Boolean(
+      !this._gameState.config || this._gameState.config.autoPauseOnModal !== false
+    );
+
+    if (shouldAutoPause) {
+      this._activeCrisisModalToken = this._timeSystem.pauseStack.pushModalPause(
+        `Krise: ${crisis.title}`
+      );
+    } else {
+      this._activeCrisisModalToken = null;
+    }
+
+    politics.activeCrisis = {
+      id: crisis.id,
+      triggeredAtBaseTick: baseTickCount,
+      pausedByAutoModal: shouldAutoPause,
+    };
+
+    this._gameState.pushLog('political', 'Krise in der Republik', crisis.title);
+    this._eventBus.emit('politics:crisisTriggered', {
+      factionId,
+      crisis,
+      activeCrisis: politics.activeCrisis,
+    });
+
+    return crisis;
+  }
+
+  /**
+   * Befehl: RESOLVE_CRISIS_STATEMENT — Löst das aktive Krisen-Event über eines der 3 öffentlichen Statements auf.
+   * @param {string} factionId
+   * @param {string} eventId
+   * @param {number} choiceIndex
+   */
+  resolveCrisisStatement(factionId, eventId, choiceIndex) {
+    const faction = this._gameState.factions[factionId];
+    if (!faction) {
+      return { ok: false, reason: 'invalid_faction' };
+    }
+    const politics = this._ensurePoliticsState(factionId);
+    if (!politics || !politics.activeCrisis) {
+      return { ok: false, reason: 'no_active_crisis' };
+    }
+    if (politics.activeCrisis.id !== eventId) {
+      return { ok: false, reason: 'crisis_mismatch' };
+    }
+
+    const crisis = this.getCrisisDefinition(eventId);
+    if (!crisis) {
+      return { ok: false, reason: 'unknown_crisis' };
+    }
+
+    const idx = Math.floor(Number(choiceIndex));
+    if (!Number.isFinite(idx) || idx < 0 || idx >= crisis.choices.length) {
+      return { ok: false, reason: 'invalid_choice' };
+    }
+
+    const choice = crisis.choices[idx];
+    const eff = choice.effects || {};
+
+    if (Number.isFinite(eff.treasury) && eff.treasury !== 0) {
+      politics.treasury = Math.max(0, Math.round(politics.treasury + eff.treasury));
+    }
+    if (Number.isFinite(eff.grain) && eff.grain !== 0) {
+      faction.grain = clamp(faction.grain + eff.grain, RESOURCE_BOUNDS.grain.min, RESOURCE_BOUNDS.grain.max);
+    }
+    if (Number.isFinite(eff.people) && eff.people !== 0) {
+      faction.people = clamp(faction.people + eff.people, RESOURCE_BOUNDS.people.min, RESOURCE_BOUNDS.people.max);
+    }
+    if (Number.isFinite(eff.optimates) && eff.optimates !== 0) {
+      politics.factions.optimates = clamp(
+        politics.factions.optimates + eff.optimates,
+        RESOURCE_BOUNDS.faction.min,
+        RESOURCE_BOUNDS.faction.max
+      );
+    }
+    if (Number.isFinite(eff.populares) && eff.populares !== 0) {
+      politics.factions.populares = clamp(
+        politics.factions.populares + eff.populares,
+        RESOURCE_BOUNDS.faction.min,
+        RESOURCE_BOUNDS.faction.max
+      );
+    }
+    if (Number.isFinite(eff.militarists) && eff.militarists !== 0) {
+      politics.factions.militarists = clamp(
+        politics.factions.militarists + eff.militarists,
+        RESOURCE_BOUNDS.faction.min,
+        RESOURCE_BOUNDS.faction.max
+      );
+    }
+
+    const curia = syncSenateFromCuria(faction);
+
+    const wasAutoPaused = Boolean(politics.activeCrisis.pausedByAutoModal);
+    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
+
+    politics.activeCrisis = null;
+    politics.lastCrisisId = eventId;
+    politics.nextCrisisAllowedAtBaseTick = baseTickCount + CRISIS_COOLDOWN_TICKS;
+
+    if (wasAutoPaused && this._activeCrisisModalToken !== null) {
+      this._timeSystem.pauseStack.popModalPause(this._activeCrisisModalToken);
+      this._activeCrisisModalToken = null;
+    }
+
+    this._gameState.pushLog('political', crisis.title, `${choice.tag}: ${choice.label}`);
+    this._eventBus.emit('politics:crisisResolved', {
+      factionId,
+      eventId,
+      choiceIndex: idx,
+      crisis,
+      choice,
+      effects: eff,
+      toastText: choice.toastText,
+      cooldownUntilTick: politics.nextCrisisAllowedAtBaseTick,
+    });
+    this._eventBus.emit('politics:curiaUpdated', { factionId, curia });
+
+    return {
+      ok: true,
+      eventId,
+      choiceIndex: idx,
+      stance: choice.stance,
+      effects: eff,
+      toastText: choice.toastText,
+      cooldownUntilTick: politics.nextCrisisAllowedAtBaseTick,
+      curia,
+    };
+  }
+
+  /**
+   * @param {string} eventId
+   */
+  getCrisisDefinition(eventId) {
+    for (let i = 0; i < this._crisisEvents.length; i++) {
+      if (this._crisisEvents[i].id === eventId) return this._crisisEvents[i];
+    }
+    return getCrisisEventById(eventId);
+  }
+
+  /**
+   * @param {string} [factionId]
+   */
+  getActiveCrisis(factionId = this._factionId) {
+    const faction = this._gameState.factions[factionId];
+    if (!faction || !faction.politics || !faction.politics.activeCrisis) return null;
+    return this.getCrisisDefinition(faction.politics.activeCrisis.id);
   }
 
   /**

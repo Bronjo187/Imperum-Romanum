@@ -2820,3 +2820,456 @@ body.has-unit-hud .terrain-tooltip {
     animation-duration: 0.01ms !important;
   }
 }
+
+
+/* ==========================================================================
+   PHASE 2 – SCHRITT 2: ERWEITERTES SENATS-UI (FIXIERTER HALBKREIS + SCROLL)
+   & KRISEN- / NATURKATASTROPHEN-MODAL
+   ========================================================================== */
+
+.right-drawer.is-senate-tab {
+  top: 74px;
+  max-height: calc(100vh - 88px);
+}
+
+.right-drawer.is-senate-tab .right-drawer-inner {
+  max-height: calc(100vh - 98px);
+  height: calc(100vh - 98px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.right-drawer.is-senate-tab .right-drawer-header {
+  flex-shrink: 0;
+  padding: 11px 14px 10px;
+}
+
+.right-drawer.is-senate-tab .right-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.senate-fixed-top {
+  flex-shrink: 0;
+  padding: 8px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: linear-gradient(180deg, rgba(45, 29, 19, 0.98) 0%, rgba(36, 22, 14, 0.99) 100%);
+  border-bottom: 1.5px solid rgba(201, 162, 75, 0.45);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
+  position: relative;
+  z-index: 2;
+}
+
+.senate-fixed-top .drawer-curia-chamber {
+  padding: 2px 2px 4px;
+  border-bottom: none;
+}
+
+.senate-fixed-top .curia-svg {
+  max-height: 158px;
+  margin: 0 auto;
+}
+
+.senate-fixed-top .drawer-curia-legend {
+  margin-top: 4px;
+  padding-top: 5px;
+}
+
+.senate-scroll-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 162, 75, 0.5) rgba(24, 15, 10, 0.38);
+}
+
+.senate-scroll-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.senate-scroll-body::-webkit-scrollbar-track {
+  background: rgba(24, 15, 10, 0.42);
+  border-radius: 4px;
+}
+
+.senate-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(201, 162, 75, 0.48);
+  border-radius: 4px;
+}
+
+.senate-scroll-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(223, 184, 98, 0.72);
+}
+
+/* Karten im scrollbaren unteren Bereich */
+.senate-card {
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: rgba(24, 15, 10, 0.48);
+  border: 1px solid rgba(201, 162, 75, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.senate-card.is-over-budget {
+  border-color: rgba(214, 122, 62, 0.65);
+  background: linear-gradient(180deg, rgba(84, 34, 22, 0.42) 0%, rgba(32, 18, 12, 0.6) 100%);
+}
+
+.senate-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.senate-card-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--accent-gold-bright);
+}
+
+.senate-budget-val {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.senate-budget-val.is-warn {
+  color: #f3a469;
+}
+
+.senate-cd-tag {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.senate-meter-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(16, 10, 6, 0.78);
+  border: 1px solid rgba(201, 162, 75, 0.22);
+  overflow: hidden;
+}
+
+.senate-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.senate-meter-fill.is-gold {
+  background: linear-gradient(90deg, #a67c32 0%, #dfb862 100%);
+}
+
+.senate-meter-fill.is-danger {
+  background: linear-gradient(90deg, #b84239 0%, #e07b39 100%);
+}
+
+.senate-meter-fill.is-good {
+  background: linear-gradient(90deg, #4b8756 0%, #86b96d 55%, #dfb862 100%);
+}
+
+.senate-meter-fill.is-mid {
+  background: linear-gradient(90deg, #a67c32 0%, #dfb862 100%);
+}
+
+.senate-meter-fill.is-low {
+  background: linear-gradient(90deg, #9a372f 0%, #d46b4b 100%);
+}
+
+.senate-chance-val {
+  font-size: 13px;
+}
+
+.senate-chance-val.is-good {
+  color: #9ad17f;
+}
+
+.senate-chance-val.is-mid {
+  color: var(--accent-gold-bright);
+}
+
+.senate-chance-val.is-low {
+  color: #f19688;
+}
+
+.senate-micro-note {
+  font-size: 10.5px;
+  color: #c9d8a6;
+}
+
+.senate-budget-alert {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border-left: 3px solid #d97736;
+  background: rgba(128, 42, 26, 0.34);
+  font-size: 11px;
+  line-height: 1.35;
+  color: #f6c49e;
+}
+
+/* Freier Goldtopf Plakette (Prinzipat / Autocracy) */
+.senate-free-treasury-plaque {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(223, 184, 98, 0.72);
+  background: linear-gradient(135deg, rgba(98, 36, 26, 0.56) 0%, rgba(56, 36, 21, 0.82) 55%, rgba(36, 22, 14, 0.94) 100%);
+  box-shadow: inset 0 1px 0 rgba(247, 228, 178, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.senate-plaque-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  color: #f4d68c;
+  letter-spacing: 0.02em;
+}
+
+.senate-plaque-crown {
+  color: #dfb862;
+  font-size: 14px;
+}
+
+.senate-plaque-sub {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+/* Ausrichtungs-Karten (3 Spalten) */
+.senate-stance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.senate-stance-card {
+  padding: 7px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(201, 162, 75, 0.3);
+  background: rgba(45, 29, 19, 0.72);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.senate-stance-card strong {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.senate-stance-card span {
+  font-size: 9.5px;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.senate-stance-card:hover:not(:disabled) {
+  border-color: var(--accent-gold-bright);
+  background: rgba(74, 48, 31, 0.85);
+}
+
+.senate-stance-card.is-active {
+  border-color: #dfb862;
+  background: linear-gradient(180deg, rgba(110, 77, 36, 0.56) 0%, rgba(56, 37, 21, 0.92) 100%);
+  box-shadow: inset 0 0 0 1px rgba(247, 228, 178, 0.22);
+}
+
+.senate-stance-card.is-active strong {
+  color: #f7e4b2;
+}
+
+.senate-stance-card:disabled:not(.is-active) {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Breakdown-Faktoren unter dem Wahrscheinlichkeitsbalken */
+.senate-breakdown-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.senate-breakdown-grid b {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.senate-breakdown-grid b.is-pos {
+  color: #9ad17f;
+}
+
+.senate-breakdown-grid b.is-neg {
+  color: #f19688;
+}
+
+/* Oratio / Rede Box */
+.senate-speech-box {
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(58, 38, 25, 0.72) 0%, rgba(36, 23, 15, 0.9) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.senate-tone-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.senate-tone-btn {
+  padding: 5px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(201, 162, 75, 0.28);
+  background: rgba(24, 15, 10, 0.55);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.senate-tone-btn.is-selected {
+  border-color: #dfb862;
+  background: rgba(112, 79, 36, 0.5);
+  color: #f7e4b2;
+}
+
+.senate-tone-btn.is-matched:not(.is-selected) {
+  border-color: rgba(223, 184, 98, 0.5);
+  color: var(--text-primary);
+}
+
+.senate-inline-cta {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(223, 184, 98, 0.58);
+  background: linear-gradient(180deg, rgba(124, 88, 38, 0.75) 0%, rgba(76, 52, 24, 0.92) 100%);
+  color: #f7e9c7;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.14s ease, border-color 0.14s ease;
+}
+
+.senate-inline-cta:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: #f4d68c;
+}
+
+.senate-inline-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.drawer-action-card.is-gold-cta {
+  border-color: rgba(223, 184, 98, 0.62);
+  background: linear-gradient(180deg, rgba(86, 60, 29, 0.76) 0%, rgba(48, 32, 18, 0.92) 100%);
+}
+
+.senate-power-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(201, 162, 75, 0.2);
+}
+
+.senate-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.drawer-action-card.is-adlectio {
+  border-color: rgba(214, 146, 68, 0.55);
+}
+
+/* Krisen- & Naturkatastrophen-Modal */
+.crisis-crest-bar {
+  background: linear-gradient(90deg, #7e2b24 0%, #c9a24b 50%, #7e2b24 100%);
+}
+
+.crisis-statement-btn {
+  border-left-width: 3px;
+}
+
+.crisis-statement-btn.is-optimates {
+  border-left-color: #c9a24b;
+}
+
+.crisis-statement-btn.is-populares {
+  border-left-color: #6ea96b;
+}
+
+.crisis-statement-btn.is-militarists {
+  border-left-color: #c95345;
+}
+
+.crisis-stance-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 162, 75, 0.35);
+  background: rgba(24, 15, 10, 0.65);
+  color: var(--accent-gold-bright);
+  white-space: nowrap;
+}
+
+.crisis-stance-tag.is-populares {
+  color: #a6db9b;
+  border-color: rgba(110, 169, 107, 0.5);
+}
+
+.crisis-stance-tag.is-militarists {
+  color: #f3a094;
+  border-color: rgba(201, 83, 69, 0.55);
+}
+
+.crisis-choice-desc {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--text-secondary);
+  margin: 2px 0 4px;
+}

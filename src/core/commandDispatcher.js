@@ -18,6 +18,7 @@
  * - { type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone: 'optimates' | 'populares' | 'militarists' }
  * - { type: 'CALL_BUDGET_VOTE', faction: 'rome', increment?: number }
  * - { type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' }
+ * - { type: 'RESOLVE_CRISIS_STATEMENT', faction: 'rome', eventId, choiceIndex }
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
@@ -40,10 +41,11 @@ let activeDispatcher = null;
  * @typedef {{ type: 'GIVE_SENATE_SPEECH', faction: string, tone: 'optimates' | 'populares' | 'militarists' }} GiveSenateSpeechCommand
  * @typedef {{ type: 'CALL_BUDGET_VOTE', faction: string, increment?: number }} CallBudgetVoteCommand
  * @typedef {{ type: 'EXPAND_SENATE_ADLECTIO', faction: string }} ExpandSenateAdlectioCommand
+ * @typedef {{ type: 'RESOLVE_CRISIS_STATEMENT', faction: string, eventId: string, choiceIndex: number }} ResolveCrisisStatementCommand
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -145,6 +147,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'EXPAND_SENATE_ADLECTIO') {
       return this._handleExpandSenateAdlectio(cmd);
+    }
+
+    if (cmd.type === 'RESOLVE_CRISIS_STATEMENT') {
+      return this._handleResolveCrisisStatement(cmd);
     }
 
     if (cmd.type === 'RECRUIT_UNIT') {
@@ -493,6 +499,33 @@ export class CommandDispatcher {
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
     const result = this._politicsModule.expandSenateAdlectio(factionId);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {ResolveCrisisStatementCommand} cmd
+   */
+  _handleResolveCrisisStatement(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+    if (typeof cmd.eventId !== 'string' || !cmd.eventId || !Number.isFinite(cmd.choiceIndex)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._politicsModule.resolveCrisisStatement(
+      factionId,
+      cmd.eventId,
+      Math.floor(cmd.choiceIndex)
+    );
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
     }
