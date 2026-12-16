@@ -1,18 +1,53 @@
 // @ts-check
 
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
+import { SeededPRNG } from '../core/prng.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
 
+export const VALID_POLITICAL_STANCES = Object.freeze(['optimates', 'populares', 'militarists']);
+
 /**
- * Zentrale Konfiguration für die Curia Iulia (30 Senatoren, Klientel-Armeen & Prinzipat).
+ * Zentrale Konfiguration für die Curia Iulia (30 Basis-Senatoren bis max. 45 via Adlectio,
+ * Klientel-Armeen, Militär-Budget, Ausrichtung, Rede, Abstimmung & Prinzipat).
  */
 export const CURIA_CONFIG = Object.freeze({
   TOTAL_SEATS: 30,
   SEATS_PER_BLOCK: 10,
   MAJORITY_SEATS: 16,
   MAX_SEAT_BONUS: 15,
+
+  // Militär-Unterhaltsbudget & Ausrichtung (Phase 2)
+  DEFAULT_MILITARY_BUDGET_CAP: 12,
+  BUDGET_EXCEEDED_SENATE_PENALTY: 5,
+  STANCE_COOLDOWN_TICKS: 140,
+  OPTIMATES_TAX_BONUS_MULT: 1.15,
+  POPULARES_POLITICAL_TICK_PEOPLE_GAIN: 2,
+  MILITARISTS_UPKEEP_MULT: 0.85,
+  STANCE_VOTE_FOCUS_BONUS: 8,
+
+  // Rede (Oratio) & Budget-Abstimmung
+  SPEECH_COST: 15,
+  SPEECH_COOLDOWN_TICKS: 70,
+  SPEECH_DURATION_TICKS: 140,
+  SPEECH_BASE_BONUS: 12,
+  SPEECH_MATCHED_BONUS: 18,
+  SPEECH_FACTION_BOOST: 4,
+  VOTE_COOLDOWN_TICKS: 70,
+  VOTE_DEFAULT_INCREMENT: 6,
+  VOTE_FAIL_SENATE_PENALTY: 4,
+  VOTE_CHANCE_MIN: 5,
+  VOTE_CHANCE_MAX: 95,
+
+  // Senatserweiterung (Adlectio)
+  ADLECTIO_BASE_COST: 110,
+  ADLECTIO_COST_STEP: 45,
+  ADLECTIO_SEATS_PER_ACTION: 3,
+  ADLECTIO_MAX_TOTAL_SEATS: 45,
+  ADLECTIO_MAX_EXTRA_SEATS: 15,
+  ADLECTIO_OPTIMATES_DELTA: -12,
+  ADLECTIO_COOLDOWN_TICKS: 140,
 
   // Aktionskosten & Effekte
   BIND_UNIT_COST: 60,
@@ -54,7 +89,30 @@ function clamp(value, min, max) {
 }
 
 /**
- * Garantiert, dass das Politik-Objekt einer Fraktion alle Curia-Iulia-Felder besitzt.
+ * @param {any} stance
+ * @returns {stance is 'optimates' | 'populares' | 'militarists'}
+ */
+function isValidStance(stance) {
+  return stance === 'optimates' || stance === 'populares' || stance === 'militarists';
+}
+
+/**
+ * Liest den aktuellen Basis-Tick deterministisch aus dem GameState.
+ * @param {any} state
+ * @returns {number}
+ */
+function getCurrentBaseTick(state) {
+  if (state && typeof state.getTimeSnapshot === 'function') {
+    const snap = state.getTimeSnapshot();
+    if (snap && snap.ticks && Number.isFinite(snap.ticks.base)) {
+      return snap.ticks.base;
+    }
+  }
+  return Number(state?.units?.baseTicksProcessed) || 0;
+}
+
+/**
+ * Garantiert, dass das Politik-Objekt einer Fraktion alle Curia-Iulia- & Phase-2-Felder besitzt.
  * @param {any} faction
  */
 export function ensureCuriaPolitics(faction) {
@@ -68,6 +126,20 @@ export function ensureCuriaPolitics(faction) {
       treasury: 150,
       senateMode: 'republic',
       seatBonus: 0,
+      militaryBudgetCap: CURIA_CONFIG.DEFAULT_MILITARY_BUDGET_CAP,
+      stance: 'optimates',
+      stanceCooldownUntilTick: 0,
+      speechBonus: 0,
+      speechTone: null,
+      speechExpiresAtTick: 0,
+      speechCooldownUntilTick: 0,
+      voteCooldownUntilTick: 0,
+      adlectioCount: 0,
+      adlectioSeats: 0,
+      adlectioCooldownUntilTick: 0,
+      budgetExceeded: false,
+      lastDailyMilitaryUpkeep: 0,
+      lastDailyPenaltyUpkeep: 0,
     };
   }
   const p = faction.politics;
@@ -79,19 +151,92 @@ export function ensureCuriaPolitics(faction) {
     p.senateMode = 'republic';
   }
   if (!Number.isFinite(p.seatBonus)) p.seatBonus = 0;
+  if (!Number.isFinite(p.militaryBudgetCap) || p.militaryBudgetCap < 0) {
+    p.militaryBudgetCap = CURIA_CONFIG.DEFAULT_MILITARY_BUDGET_CAP;
+  }
+  if (!isValidStance(p.stance)) p.stance = 'optimates';
+  if (!Number.isFinite(p.stanceCooldownUntilTick)) p.stanceCooldownUntilTick = 0;
+  if (!Number.isFinite(p.speechBonus)) p.speechBonus = 0;
+  if (p.speechTone !== null && !isValidStance(p.speechTone)) p.speechTone = null;
+  if (!Number.isFinite(p.speechExpiresAtTick)) p.speechExpiresAtTick = 0;
+  if (!Number.isFinite(p.speechCooldownUntilTick)) p.speechCooldownUntilTick = 0;
+  if (!Number.isFinite(p.voteCooldownUntilTick)) p.voteCooldownUntilTick = 0;
+  if (!Number.isFinite(p.adlectioCount) || p.adlectioCount < 0) p.adlectioCount = 0;
+  if (!Number.isFinite(p.adlectioSeats) || p.adlectioSeats < 0) p.adlectioSeats = 0;
+  if (!Number.isFinite(p.adlectioCooldownUntilTick)) p.adlectioCooldownUntilTick = 0;
+  if (typeof p.budgetExceeded !== 'boolean') p.budgetExceeded = false;
+  if (!Number.isFinite(p.lastDailyMilitaryUpkeep)) p.lastDailyMilitaryUpkeep = 0;
+  if (!Number.isFinite(p.lastDailyPenaltyUpkeep)) p.lastDailyPenaltyUpkeep = 0;
   return p;
 }
 
 /**
- * Deterministische 30-Sitze-Berechnung der Curia Iulia (10 Sitze je Block:
- * Optimaten, Populares, Militaristen) inkl. anteiligem seatBonus (0..15).
- * Summe der Sitze ist strikt immer exakt 30.
+ * Liefert den täglichen Basis-Unterhalt einer Einheit (mit Fallback für Legion & 3 Schiffsklassen).
+ * @param {any} unit
+ * @returns {number}
+ */
+export function getUnitBaseUpkeep(unit) {
+  if (!unit || !unit.alive) return 0;
+  if (typeof unit.upkeepPerDay === 'number' && Number.isFinite(unit.upkeepPerDay) && unit.upkeepPerDay > 0) {
+    return unit.upkeepPerDay;
+  }
+  if (unit.type === 'legion') return 3;
+  if (unit.type === 'fleet') {
+    if (unit.shipClass === 'liburna') return 1;
+    if (unit.shipClass === 'quinquereme') return 4;
+    return 2;
+  }
+  return 0;
+}
+
+/**
+ * Summiert den täglichen Militär-Unterhalt aller aktiven Einheiten einer Fraktion
+ * und wendet bei aktiver Militaristen-Ausrichtung den -15%-Rabatt (kaufmännisch gerundet, mind. 1) an.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {Array<any> | null} [unitsOverride=null]
+ * @returns {number}
+ */
+export function computeMilitaryUpkeep(state, factionId = 'rome', unitsOverride = null) {
+  const units = Array.isArray(unitsOverride)
+    ? unitsOverride
+    : Array.isArray(state?.units?.entities)
+      ? state.units.entities
+      : [];
+
+  let rawUpkeep = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || !u.alive || u.faction !== factionId) continue;
+    rawUpkeep += getUnitBaseUpkeep(u);
+  }
+
+  if (rawUpkeep <= 0) return 0;
+
+  const faction = state?.factions?.[factionId];
+  const stance = faction?.politics?.stance || 'optimates';
+  if (stance === 'militarists') {
+    return Math.max(1, Math.round(rawUpkeep * CURIA_CONFIG.MILITARISTS_UPKEEP_MULT));
+  }
+
+  return rawUpkeep;
+}
+
+/**
+ * Deterministische Sitze-Berechnung der Curia Iulia (30 Basis-Sitze: 10 je Block
+ * Optimaten, Populares, Militaristen inkl. seatBonus 0..15 + optionale Adlectio-Sitze 0..15 -> max. 45).
  *
  * @param {any} politics
  */
 export function computeCuriaSeats(politics) {
   const f = (politics && politics.factions) || { optimates: 65, populares: 65, militarists: 70 };
   const seatBonus = clamp(Math.floor(Number(politics && politics.seatBonus) || 0), 0, CURIA_CONFIG.MAX_SEAT_BONUS);
+  const adlectioSeats = clamp(
+    Math.floor(Number(politics && politics.adlectioSeats) || 0),
+    0,
+    CURIA_CONFIG.ADLECTIO_MAX_EXTRA_SEATS
+  );
   const senateMode = (politics && politics.senateMode) || 'republic';
 
   const blockKeys = /** @type {const} */ (['optimates', 'populares', 'militarists']);
@@ -140,7 +285,7 @@ export function computeCuriaSeats(politics) {
   let loyalSeats = 0;
   let undecidedSeats = 0;
   let oppositionSeats = 0;
-  /** @type {Array<{ index: number, block: 'optimates' | 'populares' | 'militarists', status: 'loyal' | 'undecided' | 'opposition' }>} */
+  /** @type {Array<{ index: number, block: 'optimates' | 'populares' | 'militarists' | 'adlectio', status: 'loyal' | 'undecided' | 'opposition' }>} */
   const seats = [];
   let seatIndex = 0;
 
@@ -165,12 +310,22 @@ export function computeCuriaSeats(politics) {
     }
   }
 
-  const syncedSenatePercent = Math.round((loyalSeats / CURIA_CONFIG.TOTAL_SEATS) * 100);
-  const hasMajority = senateMode !== 'republic' || loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
-  const isBlockaded = senateMode === 'republic' && loyalSeats < CURIA_CONFIG.MAJORITY_SEATS;
+  // Adlectio-Sitze: direkt loyale neue Senatssitze (max. +15 -> insgesamt max. 45)
+  for (let k = 0; k < adlectioSeats; k++) {
+    loyalSeats += 1;
+    seats.push({ index: seatIndex++, block: 'adlectio', status: 'loyal' });
+  }
+
+  const totalSeats = CURIA_CONFIG.TOTAL_SEATS + adlectioSeats;
+  const majoritySeats = Math.floor(totalSeats / 2) + 1;
+  const syncedSenatePercent = Math.round((loyalSeats / totalSeats) * 100);
+  const hasMajority = senateMode !== 'republic' || loyalSeats >= majoritySeats;
+  const isBlockaded = senateMode === 'republic' && loyalSeats < majoritySeats;
 
   return {
-    totalSeats: CURIA_CONFIG.TOTAL_SEATS,
+    totalSeats,
+    majoritySeats,
+    adlectioSeats,
     loyalSeats,
     undecidedSeats,
     oppositionSeats,
@@ -185,7 +340,107 @@ export function computeCuriaSeats(politics) {
 }
 
 /**
- * Synchronisiert state.factions['rome'].senate automatisch aus der 30-Sitze-Berechnung.
+ * Reine, deterministische Auswertung der Erfolgschance einer Militärbudget-Abstimmung (5..95 %).
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {{
+ *   chance: number,
+ *   breakdown: {
+ *     senateBase: number,
+ *     worldTension: number,
+ *     stanceBonus: number,
+ *     speechBonus: number,
+ *     domesticPenalty: number
+ *   }
+ * }}
+ */
+export function computeBudgetVoteChance(state, factionId = 'rome') {
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) {
+    return {
+      chance: CURIA_CONFIG.VOTE_CHANCE_MIN,
+      breakdown: {
+        senateBase: 0,
+        worldTension: 0,
+        stanceBonus: 0,
+        speechBonus: 0,
+        domesticPenalty: 0,
+      },
+    };
+  }
+
+  // 1) Senats-Basis aus Anteil loyaler Senatoren (0..60 %)
+  const curia = computeCuriaSeats(politics);
+  const loyalRatio = curia.totalSeats > 0 ? curia.loyalSeats / curia.totalSeats : 0.5;
+  const senateBase = Math.round(loyalRatio * 60);
+
+  // 2) Weltspannung (Bedrohungslage durch Karthago, Piraten, Barbaren & feindliche Lager -> 0..25 %)
+  let tension = 0;
+  const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || !u.alive || u.faction === factionId) continue;
+    if (u.type === 'carthageArmy') tension += 6;
+    else if (u.type === 'carthageFleet') tension += 5;
+    else if (u.type === 'barbarian') tension += 5;
+    else if (u.type === 'pirate') tension += 4;
+    else tension += 3;
+  }
+  const cities = state?.map?.cities;
+  if (cities && typeof cities === 'object') {
+    const list = Array.isArray(cities) ? cities : Object.values(cities);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c.faction === factionId || c.razed) continue;
+      tension += 2;
+    }
+  }
+  const worldTension = clamp(tension, 0, 25);
+
+  // 3) Rede-Bonus (nur aktiv wenn nicht abgelaufen)
+  const currentTick = getCurrentBaseTick(state);
+  const speechActive = politics.speechBonus > 0 && currentTick < politics.speechExpiresAtTick;
+  const speechBonus = speechActive ? politics.speechBonus : 0;
+
+  // 4) Ausrichtungs-Bonus (Stance / Passung zur Rede)
+  let stanceBonus = 0;
+  if (speechActive) {
+    stanceBonus = politics.speechTone === politics.stance ? CURIA_CONFIG.STANCE_VOTE_FOCUS_BONUS : 0;
+  } else if (
+    politics.stance === 'militarists' ||
+    (politics.factions && (politics.factions[politics.stance] || 0) >= 65)
+  ) {
+    stanceBonus = CURIA_CONFIG.STANCE_VOTE_FOCUS_BONUS;
+  } else {
+    stanceBonus = 4;
+  }
+
+  // 5) Innenpolitischer Malus (knappes Gold < 50, wenig Getreide < 40, Budgetüberschreitung -> bis -20 %)
+  let penalty = 0;
+  if (politics.treasury < 50) penalty -= 8;
+  if (faction.grain < 40) penalty -= 7;
+  if (computeMilitaryUpkeep(state, factionId) > politics.militaryBudgetCap) penalty -= 8;
+  const domesticPenalty = clamp(penalty, -20, 0);
+
+  const rawChance = senateBase + worldTension + stanceBonus + speechBonus + domesticPenalty;
+  const chance = clamp(Math.round(rawChance), CURIA_CONFIG.VOTE_CHANCE_MIN, CURIA_CONFIG.VOTE_CHANCE_MAX);
+
+  return {
+    chance,
+    breakdown: {
+      senateBase,
+      worldTension,
+      stanceBonus,
+      speechBonus,
+      domesticPenalty,
+    },
+  };
+}
+
+/**
+ * Synchronisiert state.factions['rome'].senate automatisch aus der Curia-Sitze-Berechnung.
  * @param {any} faction
  */
 export function syncSenateFromCuria(faction) {
@@ -223,13 +478,15 @@ export class PoliticsModule {
    * @param {import('../state/gameState.js').GameState} params.gameState
    * @param {import('../time/timeSystem.js').TimeSystem} params.timeSystem
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
+   * @param {import('../core/prng.js').SeededPRNG | null} [params.prng]
    * @param {readonly any[]} [params.dilemmas]
    * @param {string} [params.factionId]
    */
-  constructor({ gameState, timeSystem, eventBus, dilemmas = DILEMMAS, factionId = 'rome' }) {
+  constructor({ gameState, timeSystem, eventBus, prng = null, dilemmas = DILEMMAS, factionId = 'rome' }) {
     this._gameState = gameState;
     this._timeSystem = timeSystem;
     this._eventBus = eventBus;
+    this._prng = prng || new SeededPRNG(gameState.prngState, gameState);
     this._dilemmas = dilemmas;
     this._factionId = factionId;
 
@@ -271,13 +528,20 @@ export class PoliticsModule {
     politics.activeDilemma = null;
     politics.nextDilemmaAllowedAtBaseTick = 0;
     politics.resolvedDilemmaIds = [];
+    politics.stanceCooldownUntilTick = 0;
+    politics.speechBonus = 0;
+    politics.speechTone = null;
+    politics.speechExpiresAtTick = 0;
+    politics.speechCooldownUntilTick = 0;
+    politics.voteCooldownUntilTick = 0;
+    politics.adlectioCooldownUntilTick = 0;
     syncSenateFromCuria(faction);
     this._eventBus.emit('politics:dilemmaCleared', { factionId });
     this._eventBus.emit('politics:curiaUpdated', { factionId });
   }
 
   /**
-   * Liefert die aktuelle 30-Sitze-Berechnung der Curia Iulia für UI & Tests.
+   * Liefert die aktuelle Sitze-Berechnung der Curia Iulia inkl. Budget-, Ausrichtungs- & Rede-Status.
    * @param {string} [factionId]
    */
   getCuriaSnapshot(factionId = this._factionId) {
@@ -289,11 +553,25 @@ export class PoliticsModule {
       ...seatsInfo,
       treasury: politics.treasury,
       factions: { ...politics.factions },
+      militaryBudgetCap: politics.militaryBudgetCap,
+      militaryUpkeep: computeMilitaryUpkeep(this._gameState, factionId),
+      stance: politics.stance,
+      stanceCooldownUntilTick: politics.stanceCooldownUntilTick,
+      speechBonus: politics.speechBonus,
+      speechTone: politics.speechTone,
+      speechExpiresAtTick: politics.speechExpiresAtTick,
+      speechCooldownUntilTick: politics.speechCooldownUntilTick,
+      voteCooldownUntilTick: politics.voteCooldownUntilTick,
+      adlectioCount: politics.adlectioCount,
+      adlectioCooldownUntilTick: politics.adlectioCooldownUntilTick,
+      budgetExceeded: politics.budgetExceeded,
+      lastDailyMilitaryUpkeep: politics.lastDailyMilitaryUpkeep,
+      lastDailyPenaltyUpkeep: politics.lastDailyPenaltyUpkeep,
     };
   }
 
   /**
-   * Synchronisiert faction.senate aus den aktuellen 30 Senatssitzen und benachrichtigt die UI.
+   * Synchronisiert faction.senate aus den aktuellen Senatssitzen und benachrichtigt die UI.
    * @param {string} [factionId]
    */
   syncCuria(factionId = this._factionId) {
@@ -437,6 +715,8 @@ export class PoliticsModule {
 
     politics.senateMode = 'autocracy';
     politics.factions.optimates = CURIA_CONFIG.ABOLISH_OPTIMATES_TARGET;
+    politics.budgetExceeded = false;
+    politics.lastDailyPenaltyUpkeep = 0;
 
     const curia = syncSenateFromCuria(faction);
     this._gameState.pushLog('political', 'Prinzipat ausgerufen!', 'Senat entmachtet — Republikanische Krise!');
@@ -447,7 +727,294 @@ export class PoliticsModule {
   }
 
   /**
-   * Prüft im politischen Tick deterministisch, ob ein neues Dilemma ausgelöst werden darf.
+   * Befehl: SET_POLITICAL_STANCE — Wechselt die politische Ausrichtung (Optimaten / Populares / Militaristen).
+   * Integer-Cooldown: 140 Basis-Ticks (14 Tage).
+   * @param {string} factionId
+   * @param {'optimates' | 'populares' | 'militarists'} stance
+   */
+  setPoliticalStance(factionId, stance) {
+    const faction = this._gameState.factions[factionId];
+    const politics = this._ensurePoliticsState(factionId);
+    if (!faction || !politics) {
+      return { ok: false, reason: 'invalid_faction' };
+    }
+    if (!isValidStance(stance)) {
+      return { ok: false, reason: 'invalid_stance' };
+    }
+    if (politics.stance === stance) {
+      return { ok: false, reason: 'same_stance' };
+    }
+
+    const currentTick = this._timeSystem.getSnapshot().ticks.base;
+    if (currentTick < politics.stanceCooldownUntilTick) {
+      return {
+        ok: false,
+        reason: 'cooldown_active',
+        cooldownUntilTick: politics.stanceCooldownUntilTick,
+      };
+    }
+
+    politics.stance = stance;
+    politics.stanceCooldownUntilTick = currentTick + CURIA_CONFIG.STANCE_COOLDOWN_TICKS;
+
+    this._gameState.pushLog('political', 'Politische Ausrichtung', `Fokus gewechselt auf: ${stance}`);
+    this._eventBus.emit('politics:stanceChanged', {
+      factionId,
+      stance,
+      cooldownUntilTick: politics.stanceCooldownUntilTick,
+    });
+    this._eventBus.emit('politics:curiaUpdated', { factionId });
+
+    return {
+      ok: true,
+      stance,
+      cooldownUntilTick: politics.stanceCooldownUntilTick,
+    };
+  }
+
+  /**
+   * Befehl: GIVE_SENATE_SPEECH — Hält eine Senatsrede (Oratio) für 15 Gold (Cooldown 70 Ticks).
+   * Gewährt +12 % Rede-Bonus (oder +18 % bei passender Ausrichtung) für 140 Ticks und stärkt die Fraktion (+4).
+   * @param {string} factionId
+   * @param {'optimates' | 'populares' | 'militarists'} tone
+   */
+  giveSenateSpeech(factionId, tone) {
+    const faction = this._gameState.factions[factionId];
+    const politics = this._ensurePoliticsState(factionId);
+    if (!faction || !politics) {
+      return { ok: false, reason: 'invalid_faction' };
+    }
+    if (politics.senateMode === 'autocracy') {
+      return { ok: false, reason: 'senate_abolished' };
+    }
+    if (!isValidStance(tone)) {
+      return { ok: false, reason: 'invalid_tone' };
+    }
+
+    const currentTick = this._timeSystem.getSnapshot().ticks.base;
+    if (currentTick < politics.speechCooldownUntilTick) {
+      return {
+        ok: false,
+        reason: 'cooldown_active',
+        cooldownUntilTick: politics.speechCooldownUntilTick,
+      };
+    }
+    if (politics.treasury < CURIA_CONFIG.SPEECH_COST) {
+      return { ok: false, reason: 'insufficient_treasury' };
+    }
+
+    politics.treasury -= CURIA_CONFIG.SPEECH_COST;
+    const matchedStance = tone === politics.stance;
+    politics.speechBonus = matchedStance ? CURIA_CONFIG.SPEECH_MATCHED_BONUS : CURIA_CONFIG.SPEECH_BASE_BONUS;
+    politics.speechTone = tone;
+    politics.speechExpiresAtTick = currentTick + CURIA_CONFIG.SPEECH_DURATION_TICKS;
+    politics.speechCooldownUntilTick = currentTick + CURIA_CONFIG.SPEECH_COOLDOWN_TICKS;
+
+    politics.factions[tone] = clamp(
+      politics.factions[tone] + CURIA_CONFIG.SPEECH_FACTION_BOOST,
+      RESOURCE_BOUNDS.faction.min,
+      RESOURCE_BOUNDS.faction.max
+    );
+
+    const curia = syncSenateFromCuria(faction);
+    this._gameState.pushLog(
+      'political',
+      'Oratio im Senat',
+      `Rede (${tone}): +${politics.speechBonus}% Abstimmungsbonus (-${CURIA_CONFIG.SPEECH_COST} Gold)`
+    );
+    this._eventBus.emit('politics:speechGiven', {
+      factionId,
+      tone,
+      speechBonus: politics.speechBonus,
+      matchedStance,
+      cooldownUntilTick: politics.speechCooldownUntilTick,
+      expiresAtTick: politics.speechExpiresAtTick,
+    });
+    this._eventBus.emit('politics:curiaUpdated', { factionId, curia });
+
+    return {
+      ok: true,
+      tone,
+      speechBonus: politics.speechBonus,
+      matchedStance,
+      treasury: politics.treasury,
+      cooldownUntilTick: politics.speechCooldownUntilTick,
+      expiresAtTick: politics.speechExpiresAtTick,
+      curia,
+    };
+  }
+
+  /**
+   * Befehl: CALL_BUDGET_VOTE — Bringt eine Militärbudget-Erhöhung im Senat zur Abstimmung.
+   * Deterministischer Check über SeededPRNG (nextFloat() * 100 < chance), Cooldown 70 Ticks.
+   * @param {string} factionId
+   * @param {number} [increment=6]
+   */
+  callBudgetVote(factionId, increment = CURIA_CONFIG.VOTE_DEFAULT_INCREMENT) {
+    const faction = this._gameState.factions[factionId];
+    const politics = this._ensurePoliticsState(factionId);
+    if (!faction || !politics) {
+      return { ok: false, reason: 'invalid_faction' };
+    }
+    if (politics.senateMode === 'autocracy') {
+      return { ok: false, reason: 'senate_abolished' };
+    }
+
+    const currentTick = this._timeSystem.getSnapshot().ticks.base;
+    if (currentTick < politics.voteCooldownUntilTick) {
+      return {
+        ok: false,
+        reason: 'cooldown_active',
+        cooldownUntilTick: politics.voteCooldownUntilTick,
+      };
+    }
+
+    const resolvedIncrement =
+      typeof increment === 'number' && Number.isFinite(increment) && increment > 0
+        ? Math.floor(increment)
+        : CURIA_CONFIG.VOTE_DEFAULT_INCREMENT;
+
+    const { chance, breakdown } = computeBudgetVoteChance(this._gameState, factionId);
+    const roll = this._prng.nextFloat() * 100;
+    const passed = roll < chance;
+
+    politics.voteCooldownUntilTick = currentTick + CURIA_CONFIG.VOTE_COOLDOWN_TICKS;
+    politics.speechBonus = 0;
+    politics.speechTone = null;
+    politics.speechExpiresAtTick = 0;
+
+    if (passed) {
+      politics.militaryBudgetCap += resolvedIncrement;
+      this._gameState.pushLog(
+        'political',
+        'Militärbudget erhöht',
+        `Senat stimmt zu (${chance}%): Limit jetzt ${politics.militaryBudgetCap} Gold/Tag`
+      );
+    } else {
+      const prevSenate = faction.senate;
+      const pen = CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY;
+      politics.factions.optimates = clamp(politics.factions.optimates - pen, 0, 100);
+      politics.factions.populares = clamp(politics.factions.populares - pen, 0, 100);
+      politics.factions.militarists = clamp(politics.factions.militarists - pen, 0, 100);
+      syncSenateFromCuria(faction);
+      faction.senate = clamp(Math.min(faction.senate, prevSenate - pen), 0, 100);
+      this._gameState.pushLog(
+        'political',
+        'Budget-Antrag abgelehnt',
+        `Senat lehnt ab (${chance}%): Senatszustimmung -${pen}`
+      );
+    }
+
+    const curia = computeCuriaSeats(politics);
+    this._eventBus.emit('politics:budgetVoteResolved', {
+      factionId,
+      passed,
+      chance,
+      roll,
+      breakdown,
+      newCap: politics.militaryBudgetCap,
+      cooldownUntilTick: politics.voteCooldownUntilTick,
+    });
+    this._eventBus.emit('politics:curiaUpdated', { factionId, curia });
+
+    return {
+      ok: true,
+      passed,
+      chance,
+      roll,
+      breakdown,
+      newCap: politics.militaryBudgetCap,
+      cooldownUntilTick: politics.voteCooldownUntilTick,
+    };
+  }
+
+  /**
+   * Befehl: EXPAND_SENATE_ADLECTIO — Erweitert den Senat um +3 sofort loyale Sitze (max. 45 Gesamtsitze).
+   * Skalierende Kosten: 110 + adlectioCount * 45 Gold, Optimaten -12, Cooldown 140 Ticks.
+   * @param {string} factionId
+   */
+  expandSenateAdlectio(factionId) {
+    const faction = this._gameState.factions[factionId];
+    const politics = this._ensurePoliticsState(factionId);
+    if (!faction || !politics) {
+      return { ok: false, reason: 'invalid_faction' };
+    }
+    if (politics.senateMode === 'autocracy') {
+      return { ok: false, reason: 'senate_abolished' };
+    }
+
+    const currentTotalSeats = CURIA_CONFIG.TOTAL_SEATS + politics.adlectioSeats;
+    if (currentTotalSeats >= CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS) {
+      return { ok: false, reason: 'max_senate_seats' };
+    }
+
+    const currentTick = this._timeSystem.getSnapshot().ticks.base;
+    if (currentTick < politics.adlectioCooldownUntilTick) {
+      return {
+        ok: false,
+        reason: 'cooldown_active',
+        cooldownUntilTick: politics.adlectioCooldownUntilTick,
+      };
+    }
+
+    const cost = CURIA_CONFIG.ADLECTIO_BASE_COST + politics.adlectioCount * CURIA_CONFIG.ADLECTIO_COST_STEP;
+    if (politics.treasury < cost) {
+      return { ok: false, reason: 'insufficient_treasury', cost };
+    }
+
+    const addedSeats = Math.min(
+      CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION,
+      CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS - currentTotalSeats
+    );
+
+    politics.treasury -= cost;
+    politics.adlectioCount += 1;
+    politics.adlectioSeats += addedSeats;
+    politics.factions.optimates = clamp(
+      politics.factions.optimates + CURIA_CONFIG.ADLECTIO_OPTIMATES_DELTA,
+      RESOURCE_BOUNDS.faction.min,
+      RESOURCE_BOUNDS.faction.max
+    );
+    politics.adlectioCooldownUntilTick = currentTick + CURIA_CONFIG.ADLECTIO_COOLDOWN_TICKS;
+
+    const curia = syncSenateFromCuria(faction);
+    const nextCost = CURIA_CONFIG.ADLECTIO_BASE_COST + politics.adlectioCount * CURIA_CONFIG.ADLECTIO_COST_STEP;
+
+    this._gameState.pushLog(
+      'political',
+      'Adlectio im Senat',
+      `+${addedSeats} loyale Sitze (${curia.totalSeats} gesamt, -${cost} Gold, Optimaten ${CURIA_CONFIG.ADLECTIO_OPTIMATES_DELTA})`
+    );
+    this._eventBus.emit('politics:senateExpanded', {
+      factionId,
+      addedSeats,
+      totalSeats: curia.totalSeats,
+      loyalSeats: curia.loyalSeats,
+      cost,
+      nextCost,
+      adlectioCount: politics.adlectioCount,
+      cooldownUntilTick: politics.adlectioCooldownUntilTick,
+      curia,
+    });
+    this._eventBus.emit('politics:curiaUpdated', { factionId, curia });
+
+    return {
+      ok: true,
+      addedSeats,
+      totalSeats: curia.totalSeats,
+      loyalSeats: curia.loyalSeats,
+      cost,
+      nextCost,
+      adlectioCount: politics.adlectioCount,
+      treasury: politics.treasury,
+      cooldownUntilTick: politics.adlectioCooldownUntilTick,
+      curia,
+    };
+  }
+
+  /**
+   * Wertet im politischen Tick (alle 7 Tage) Ausrichtungs-Boni, Budget-Überschreitung,
+   * Rede-Ablauf sowie deterministische Dilemmata aus.
    * @param {number} dayCount
    * @param {string} [factionId]
    */
@@ -457,9 +1024,56 @@ export class PoliticsModule {
     const politics = this._ensurePoliticsState(factionId);
     if (!politics) return null;
 
+    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
+    let curiaChanged = false;
+
+    // Abgelaufene Rede bereinigen
+    if (politics.speechBonus > 0 && baseTickCount >= politics.speechExpiresAtTick) {
+      politics.speechBonus = 0;
+      politics.speechTone = null;
+      politics.speechExpiresAtTick = 0;
+      curiaChanged = true;
+    }
+
+    // Populares-Ausrichtung: +2 Volkszufriedenheit pro politischem Tick
+    if (politics.stance === 'populares') {
+      const nextPeople = clamp(
+        faction.people + CURIA_CONFIG.POPULARES_POLITICAL_TICK_PEOPLE_GAIN,
+        RESOURCE_BOUNDS.people.min,
+        RESOURCE_BOUNDS.people.max
+      );
+      if (nextPeople !== faction.people) {
+        faction.people = nextPeople;
+        curiaChanged = true;
+      }
+    }
+
+    // Überschrittenes Militärbudget drückt bei aktivem Senat die Senats-Zustimmung (-5)
+    if (politics.senateMode !== 'autocracy') {
+      const currentUpkeep = computeMilitaryUpkeep(this._gameState, factionId);
+      if (currentUpkeep > politics.militaryBudgetCap) {
+        const prevSenate = faction.senate;
+        const pen = CURIA_CONFIG.BUDGET_EXCEEDED_SENATE_PENALTY;
+        politics.factions.optimates = clamp(politics.factions.optimates - pen, 0, 100);
+        politics.factions.populares = clamp(politics.factions.populares - pen, 0, 100);
+        politics.factions.militarists = clamp(politics.factions.militarists - pen, 0, 100);
+        syncSenateFromCuria(faction);
+        faction.senate = clamp(Math.min(faction.senate, prevSenate - pen), 0, 100);
+        politics.budgetExceeded = true;
+        curiaChanged = true;
+      } else {
+        politics.budgetExceeded = false;
+      }
+    } else {
+      politics.budgetExceeded = false;
+    }
+
+    if (curiaChanged) {
+      this._eventBus.emit('politics:curiaUpdated', { factionId });
+    }
+
     if (politics.activeDilemma !== null) return null;
 
-    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
     if (baseTickCount < politics.nextDilemmaAllowedAtBaseTick) return null;
 
     for (let i = 0; i < this._dilemmas.length; i++) {

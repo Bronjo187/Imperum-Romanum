@@ -14,6 +14,10 @@
  * - { type: 'BIND_UNIT_PERSONAL', faction: 'rome', unitId }
  * - { type: 'SUBVERT_SENATE', faction: 'rome' }
  * - { type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' }
+ * - { type: 'SET_POLITICAL_STANCE', faction: 'rome', stance: 'optimates' | 'populares' | 'militarists' }
+ * - { type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone: 'optimates' | 'populares' | 'militarists' }
+ * - { type: 'CALL_BUDGET_VOTE', faction: 'rome', increment?: number }
+ * - { type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' }
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
@@ -32,10 +36,14 @@ let activeDispatcher = null;
  * @typedef {{ type: 'BIND_UNIT_PERSONAL', faction: string, unitId: number }} BindUnitPersonalCommand
  * @typedef {{ type: 'SUBVERT_SENATE', faction: string }} SubvertSenateCommand
  * @typedef {{ type: 'ABOLISH_SENATE_AUTHORITY', faction: string }} AbolishSenateAuthorityCommand
+ * @typedef {{ type: 'SET_POLITICAL_STANCE', faction: string, stance: 'optimates' | 'populares' | 'militarists' }} SetPoliticalStanceCommand
+ * @typedef {{ type: 'GIVE_SENATE_SPEECH', faction: string, tone: 'optimates' | 'populares' | 'militarists' }} GiveSenateSpeechCommand
+ * @typedef {{ type: 'CALL_BUDGET_VOTE', faction: string, increment?: number }} CallBudgetVoteCommand
+ * @typedef {{ type: 'EXPAND_SENATE_ADLECTIO', faction: string }} ExpandSenateAdlectioCommand
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -121,6 +129,22 @@ export class CommandDispatcher {
 
     if (cmd.type === 'ABOLISH_SENATE_AUTHORITY') {
       return this._handleAbolishSenateAuthority(cmd);
+    }
+
+    if (cmd.type === 'SET_POLITICAL_STANCE') {
+      return this._handleSetPoliticalStance(cmd);
+    }
+
+    if (cmd.type === 'GIVE_SENATE_SPEECH') {
+      return this._handleGiveSenateSpeech(cmd);
+    }
+
+    if (cmd.type === 'CALL_BUDGET_VOTE') {
+      return this._handleCallBudgetVote(cmd);
+    }
+
+    if (cmd.type === 'EXPAND_SENATE_ADLECTIO') {
+      return this._handleExpandSenateAdlectio(cmd);
     }
 
     if (cmd.type === 'RECRUIT_UNIT') {
@@ -384,6 +408,93 @@ export class CommandDispatcher {
     const result = this._politicsModule.abolishSenateAuthority(factionId, this._unitsModule);
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected');
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {SetPoliticalStanceCommand} cmd
+   */
+  _handleSetPoliticalStance(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+    if (typeof cmd.stance !== 'string' || !cmd.stance) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._politicsModule.setPoliticalStance(factionId, cmd.stance);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {GiveSenateSpeechCommand} cmd
+   */
+  _handleGiveSenateSpeech(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+    if (typeof cmd.tone !== 'string' || !cmd.tone) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._politicsModule.giveSenateSpeech(factionId, cmd.tone);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {CallBudgetVoteCommand} cmd
+   */
+  _handleCallBudgetVote(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const increment = typeof cmd.increment === 'number' && Number.isFinite(cmd.increment) ? cmd.increment : undefined;
+    const result = this._politicsModule.callBudgetVote(factionId, increment);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {ExpandSenateAdlectioCommand} cmd
+   */
+  _handleExpandSenateAdlectio(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._politicsModule.expandSenateAdlectio(factionId);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
     }
 
     if (this._eventBus) {

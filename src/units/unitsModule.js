@@ -197,7 +197,7 @@ export class UnitsModule {
       hp: template.maxHp,
       maxHp: template.maxHp,
       attack: template.attack,
-      upkeepPerDay: 0,
+      upkeepPerDay: typeof template.upkeepPerDay === 'number' ? template.upkeepPerDay : 0,
       combatState: 'none',
       interceptTargetId: null,
       targetId: null,

@@ -240,6 +240,7 @@ export const UNIT_TYPES = Object.freeze({
     visionRadius: 6,
     maxHp: 140,
     attack: 18,
+    upkeepPerDay: 3,
     transportCost: 1,
     costGold: 90,
     buildDays: 6,

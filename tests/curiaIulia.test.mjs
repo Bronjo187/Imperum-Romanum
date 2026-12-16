@@ -16,6 +16,7 @@ import {
   PoliticsModule,
   CURIA_CONFIG,
   computeCuriaSeats,
+  computeMilitaryUpkeep,
   syncSenateFromCuria,
   isSenateSupplyBlockaded,
 } from '../src/gameplay/politicsModule.js';
@@ -149,10 +150,11 @@ test('Curia Iulia (2): Senatsblockade (<16 Sitze) sperrt Regen & -25% Angriff f�
   assert.equal(timeSystem.getSnapshot().ticks.day, 1);
   assert.equal(legion.hp, 85, 'Klientel-Legion muss trotz Senatsblockade +5 HP/Tag regenerieren');
   assert.equal(fleet.hp, 80, 'Senats-Flottille darf unter Senatsblockade nicht regenerieren');
+  const expectedDailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
   assert.equal(
     rome.politics.treasury,
-    treasuryBeforeDay - CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP,
-    'Klientel-Armee muss 3 Treasury/Tag kosten'
+    treasuryBeforeDay - expectedDailyUpkeep,
+    'Aktive römische Truppen müssen täglichen Militär-Unterhalt aus Treasury kosten'
   );
 
   // Bei leerer Kriegskasse (treasury === 0) sinkt der Angriff der Klientel-Armee

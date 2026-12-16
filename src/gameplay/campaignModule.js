@@ -4,6 +4,7 @@ import { isTileInPatrolZone } from '../units/patrolZone.js';
 import { SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
+  computeMilitaryUpkeep,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
   syncSenateFromCuria,
@@ -800,13 +801,18 @@ export class CampaignModule {
     }
 
     if (rome.grain === 0) {
+      const starvationPenalty =
+        politics && politics.stance === 'populares'
+          ? Math.max(1, Math.round(CAMPAIGN_CONFIG.STARVATION_PEOPLE_PENALTY * 0.5))
+          : CAMPAIGN_CONFIG.STARVATION_PEOPLE_PENALTY;
       rome.people = clamp(
-        rome.people - CAMPAIGN_CONFIG.STARVATION_PEOPLE_PENALTY,
+        rome.people - starvationPenalty,
         CAMPAIGN_CONFIG.POLITICAL_MIN,
         CAMPAIGN_CONFIG.POLITICAL_MAX
       );
       if (politics) {
-        politics.factions.populares = clamp(politics.factions.populares - 5, 0, 100);
+        const popLoss = politics.stance === 'populares' ? 3 : 5;
+        politics.factions.populares = clamp(politics.factions.populares - popLoss, 0, 100);
         curiaChanged = true;
       }
     } else if (rome.grain > 80 && politics) {
@@ -817,18 +823,28 @@ export class CampaignModule {
       }
     }
 
-    let personalCount = 0;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u.faction === 'rome' && u.alive && u.allegiance === 'personal') {
-        personalCount += 1;
-      }
-    }
+    if (politics) {
+      const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome', units);
+      const senateActive = politics.senateMode !== 'autocracy';
+      let excess = 0;
+      let totalUpkeepCost = militaryUpkeep;
 
-    if (politics && personalCount > 0) {
-      const upkeep = personalCount * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
-      politics.treasury = Math.max(0, politics.treasury - upkeep);
-      curiaChanged = true;
+      if (senateActive) {
+        excess = Math.max(0, militaryUpkeep - politics.militaryBudgetCap);
+        totalUpkeepCost = militaryUpkeep + excess;
+        politics.budgetExceeded = excess > 0;
+      } else {
+        // Freier Goldtopf nach Senats-Entmachtung: kein Cap, kein Straf-Sold, 1:1 aus Treasury
+        politics.budgetExceeded = false;
+      }
+
+      politics.lastDailyMilitaryUpkeep = militaryUpkeep;
+      politics.lastDailyPenaltyUpkeep = excess;
+
+      if (totalUpkeepCost > 0) {
+        politics.treasury = Math.max(0, politics.treasury - totalUpkeepCost);
+        curiaChanged = true;
+      }
     }
 
     if (curiaChanged) {
@@ -1987,9 +2003,14 @@ export class CampaignModule {
       const city = cities[i];
       if (city.faction !== 'rome' || !city.occupied || city.razed) continue;
 
-      // a) Tägliche Steuereinnahmen & Garnisons-Sold
+      // a) Tägliche Steuereinnahmen (+15% bei Optimaten-Ausrichtung) & Garnisons-Sold
       if (politics) {
-        const netGold = (city.taxIncomePerDay || 0) - (city.upkeepGoldPerDay || 0);
+        const rawTax = city.taxIncomePerDay || 0;
+        const effectiveTax =
+          politics.stance === 'optimates'
+            ? Math.round(rawTax * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT)
+            : rawTax;
+        const netGold = effectiveTax - (city.upkeepGoldPerDay || 0);
         if (netGold !== 0) {
           politics.treasury = Math.max(0, politics.treasury + netGold);
           changed = true;

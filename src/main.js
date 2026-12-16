@@ -79,6 +79,7 @@ function bootstrap() {
     gameState,
     timeSystem,
     eventBus,
+    prng,
   });
 
   // Aushebung & Werft (Fähren-Pool, 3 Kriegsschiff-Klassen & römische Legionen)

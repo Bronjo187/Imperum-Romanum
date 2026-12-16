@@ -10,6 +10,7 @@ import { GameState } from '../src/state/gameState.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule, CAMPAIGN_CONFIG } from '../src/gameplay/campaignModule.js';
+import { CURIA_CONFIG, computeMilitaryUpkeep } from '../src/gameplay/politicsModule.js';
 import { FogOfWarModule } from '../src/fog/fogOfWar.js';
 
 function createConquestHarness({
@@ -190,7 +191,8 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   assert.equal(legion.targetId, 'utica');
   assert.equal(legion.conquestMode, 'raze');
 
-  // Basis-Ticks bis Garnison fällt
+  const dailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
+  // Basis-Ticks bis Garnison fällt (60 Ticks = 6 Tage Militär-Unterhalt)
   stepBaseTicks(60);
 
   assert.ok(razedEvent, 'campaign:targetRazed Event muss ausgelöst worden sein');
@@ -198,7 +200,7 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   assert.equal(utica.razed, true);
   assert.equal(utica.occupied, false);
   assert.equal(utica.faction, 'neutral');
-  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot);
+  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot - 6 * dailyUpkeep);
   assert.equal(
     rome.politics.factions.militarists,
     Math.min(100, milBefore + utica.razeMilitaristsDelta)
@@ -206,11 +208,15 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   assert.equal(legion.targetId, null);
   assert.equal(legion.conquestMode, null);
 
-  // Zerstörte Stadt generiert im Tages-Tick weder Steuern noch Getreide-Unterhalt
+  // Zerstörte Stadt generiert im Tages-Tick weder Steuern noch Getreide-Unterhalt (nur regulärer Militär-Unterhalt)
   const treasuryAfterRaze = rome.politics.treasury;
   const grainBeforeDay = rome.grain;
   stepDays(1);
-  assert.equal(rome.politics.treasury, treasuryAfterRaze, 'Zerstörte Stadt liefert keine Steuern');
+  assert.equal(
+    rome.politics.treasury,
+    treasuryAfterRaze - dailyUpkeep,
+    'Zerstörte Stadt liefert keine Steuern (nur Militär-Unterhalt wird abgezogen)'
+  );
   assert.equal(
     rome.grain,
     grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION,
@@ -293,7 +299,8 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
   assert.ok(rome.ports.includes('uticaPort'));
   assert.ok(occupiedEvent.loot === utica.occupyLoot);
   assert.ok(occupiedEvent.loot < utica.razeLoot);
-  assert.ok(rome.politics.treasury >= treasuryStart + utica.occupyLoot);
+  const dailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
+  assert.ok(rome.politics.treasury >= treasuryStart + utica.occupyLoot - 5 * dailyUpkeep);
 
   // Exakten Tages-Tick mit gesicherter Ordnung (Legion vor Ort) und vollem Getreide prüfen
   rome.grain = 100;
@@ -304,11 +311,12 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
 
   stepDays(1);
 
-  const expectedNetGold = utica.taxIncomePerDay - utica.upkeepGoldPerDay;
+  const effectiveTax = Math.round(utica.taxIncomePerDay * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT);
+  const expectedNetGold = effectiveTax - utica.upkeepGoldPerDay - dailyUpkeep;
   assert.equal(
     rome.politics.treasury,
     treasuryBeforeDay + expectedNetGold,
-    'Tägliche Steuereinnahmen abzüglich Garnisons-Sold müssen gutgeschrieben werden'
+    'Tägliche Steuereinnahmen (+15% Optimaten-Bonus) abzüglich Garnisons-Sold & Militär-Unterhalt müssen gebucht werden'
   );
   assert.equal(
     rome.grain,
@@ -371,10 +379,11 @@ test('Eroberung (5): Pflichten bei Hunger & fehlender Ordnung — Loyalität sin
   assert.equal(utica.occupied, false);
   assert.equal(uticaPort.faction, 'carthage');
 
-  // Nach Rückfall keine Steuern mehr für Rom
+  // Nach Rückfall keine Steuern mehr für Rom (nur regulärer Militär-Unterhalt)
   const treasuryAfterRevolt = rome.politics.treasury;
+  const dailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
   stepDays(1);
-  assert.equal(rome.politics.treasury, treasuryAfterRevolt);
+  assert.equal(rome.politics.treasury, treasuryAfterRevolt - dailyUpkeep);
 });
 
 test('Eroberung (6): Schutzpflicht — Unbewachte besetzte Stadt wird von feindlichem Trupp zurückerobert', () => {
