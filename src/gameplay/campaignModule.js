@@ -4,9 +4,12 @@ import { isTileInPatrolZone } from '../units/patrolZone.js';
 import { SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
+  applyBattleVictoryPeopleImpulse,
   computeMilitaryUpkeep,
+  computePeopleDailyDrift,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
+  round2,
   syncSenateFromCuria,
 } from './politicsModule.js';
 
@@ -800,16 +803,13 @@ export class CampaignModule {
       curiaChanged = true;
     }
 
+    if (rome.grain <= CURIA_CONFIG.FAMINE_CRISIS_GRAIN_THRESHOLD) {
+      rome.lowGrainDays = (rome.lowGrainDays || 0) + 1;
+    } else {
+      rome.lowGrainDays = 0;
+    }
+
     if (rome.grain === 0) {
-      const starvationPenalty =
-        politics && politics.stance === 'populares'
-          ? Math.max(1, Math.round(CAMPAIGN_CONFIG.STARVATION_PEOPLE_PENALTY * 0.5))
-          : CAMPAIGN_CONFIG.STARVATION_PEOPLE_PENALTY;
-      rome.people = clamp(
-        rome.people - starvationPenalty,
-        CAMPAIGN_CONFIG.POLITICAL_MIN,
-        CAMPAIGN_CONFIG.POLITICAL_MAX
-      );
       if (politics) {
         const popLoss = politics.stance === 'populares' ? 3 : 5;
         politics.factions.populares = clamp(politics.factions.populares - popLoss, 0, 100);
@@ -822,6 +822,16 @@ export class CampaignModule {
         curiaChanged = true;
       }
     }
+
+    // HOI4-Stil Volkszufriedenheits-Tages-Drift (0..100, 2 Nachkommastellen) + Breakdown für HUD
+    const peopleDrift = computePeopleDailyDrift(this._gameState, 'rome');
+    rome.people = clamp(
+      round2((Number.isFinite(rome.people) ? rome.people : 0) + peopleDrift.totalDrift),
+      CAMPAIGN_CONFIG.POLITICAL_MIN,
+      CAMPAIGN_CONFIG.POLITICAL_MAX
+    );
+    rome.peopleDailyDrift = peopleDrift.totalDrift;
+    rome.peopleDriftBreakdown = peopleDrift.breakdown;
 
     if (politics) {
       const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome', units);
@@ -1407,11 +1417,13 @@ export class CampaignModule {
 
     if (unit.type === 'pirate') {
       rome.stats.piratesDefeated += 1;
-      rome.people = clamp(
-        rome.people + CAMPAIGN_CONFIG.PIRATE_DEFEAT_PEOPLE,
-        CAMPAIGN_CONFIG.POLITICAL_MIN,
-        CAMPAIGN_CONFIG.POLITICAL_MAX
-      );
+      const victor = this._findRomanVictorNear(unit);
+      const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
+        enemyMaxHp: unit.maxHp,
+        victorUnit: victor,
+        currentTick: tick,
+        factionId: 'rome',
+      });
       const politics = ensureCuriaPolitics(rome);
       if (politics) {
         politics.treasury += CURIA_CONFIG.PIRATE_DEFEAT_TREASURY;
@@ -1426,11 +1438,15 @@ export class CampaignModule {
       }
       this._activePirateId = null;
       this.respawns.pirateReadyAtTick = tick + CAMPAIGN_CONFIG.PIRATE_RESPAWN_TICKS;
-      this._gameState.pushLog('system', 'Piraten versenkt', `Volk +${CAMPAIGN_CONFIG.PIRATE_DEFEAT_PEOPLE}, Kasse +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY} Gold`);
+      this._gameState.pushLog(
+        'system',
+        'Piraten versenkt',
+        `Volk +${impulse.peopleGain.toFixed(1)}, Kasse +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY} Gold`
+      );
     } else if (unit.type === 'caravan') {
       rome.stats.caravansLost += 1;
       rome.people = clamp(
-        rome.people - CAMPAIGN_CONFIG.CARAVAN_LOST_PEOPLE_PENALTY,
+        round2(rome.people - CAMPAIGN_CONFIG.CARAVAN_LOST_PEOPLE_PENALTY),
         CAMPAIGN_CONFIG.POLITICAL_MIN,
         CAMPAIGN_CONFIG.POLITICAL_MAX
       );
@@ -1444,6 +1460,13 @@ export class CampaignModule {
       this._gameState.pushLog('system', 'Karawane versenkt', `Volk -${CAMPAIGN_CONFIG.CARAVAN_LOST_PEOPLE_PENALTY}`);
     } else if (unit.type === 'barbarian') {
       rome.stats.barbariansDefeated += 1;
+      const victor = this._findRomanVictorNear(unit);
+      const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
+        enemyMaxHp: unit.maxHp,
+        victorUnit: victor,
+        currentTick: tick,
+        factionId: 'rome',
+      });
       const politics = ensureCuriaPolitics(rome);
       if (politics) {
         politics.treasury += CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY;
@@ -1460,7 +1483,11 @@ export class CampaignModule {
         this._activeBarbarianId = null;
         this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.BARBARIAN_RESPAWN_TICKS;
       }
-      this._gameState.pushLog('system', 'Barbaren besiegt', `Militaristen +10, Kasse +${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Gold`);
+      this._gameState.pushLog(
+        'system',
+        'Barbaren besiegt',
+        `Volk +${impulse.peopleGain.toFixed(1)}, Militaristen +10, Kasse +${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Gold`
+      );
     } else if (unit.faction === 'carthage') {
       const carthageFaction = this._gameState.factions.carthage;
       if (carthageFaction && carthageFaction.stats) {
@@ -1470,6 +1497,13 @@ export class CampaignModule {
       if (rome.stats && typeof rome.stats.carthageUnitsDefeated === 'number') {
         rome.stats.carthageUnitsDefeated += 1;
       }
+      const victor = this._findRomanVictorNear(unit);
+      const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
+        enemyMaxHp: unit.maxHp,
+        victorUnit: victor,
+        currentTick: tick,
+        factionId: 'rome',
+      });
       const politics = ensureCuriaPolitics(rome);
       if (politics) {
         politics.treasury += CAMPAIGN_CONFIG.CARTHAGE_DEFEAT_TREASURY;
@@ -1479,7 +1513,7 @@ export class CampaignModule {
       this._gameState.pushLog(
         'system',
         `${unit.name} besiegt`,
-        `Militaristen +8, Kasse +${CAMPAIGN_CONFIG.CARTHAGE_DEFEAT_TREASURY} Gold`
+        `Volk +${impulse.peopleGain.toFixed(1)}, Militaristen +8, Kasse +${CAMPAIGN_CONFIG.CARTHAGE_DEFEAT_TREASURY} Gold`
       );
     }
 
@@ -1491,6 +1525,30 @@ export class CampaignModule {
       faction: unit.faction,
       tick,
     });
+  }
+
+  /**
+   * Sucht die nächste lebende römische Einheit am Gefechtsort (bevorzugt mit heroId für Phase-3-Heldenbonus).
+   * @param {import('../units/unitTypes.js').UnitEntity} defeatedUnit
+   */
+  _findRomanVictorNear(defeatedUnit) {
+    const units = this._unitsModule.getAllUnits();
+    let best = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.faction !== 'rome' || u.type === 'caravan') continue;
+      if (u.domain !== defeatedUnit.domain) continue;
+      const dx = u.currPos.x - defeatedUnit.currPos.x;
+      const dy = u.currPos.y - defeatedUnit.currPos.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > 16) continue;
+      if (best === null || (u.heroId && !best.heroId) || (Boolean(u.heroId) === Boolean(best.heroId) && dSq < bestDistSq)) {
+        best = u;
+        bestDistSq = dSq;
+      }
+    }
+    return best;
   }
 
   /**
@@ -1692,15 +1750,18 @@ export class CampaignModule {
           if (city.garrisonHp <= 0) {
             /** @type {'raze' | 'occupy'} */
             let chosenMode = city.type === 'camp' ? 'raze' : 'occupy';
+            let victorUnit = null;
             for (let k = 0; k < attackers.length; k++) {
               const a = attackers[k];
               if (a.targetId === city.id && (a.conquestMode === 'raze' || a.conquestMode === 'occupy')) {
                 chosenMode = a.conquestMode;
-                break;
+              }
+              if (a.alive && (victorUnit === null || (a.heroId && !victorUnit.heroId))) {
+                victorUnit = a;
               }
             }
 
-            this._resolveCityConquest(city, chosenMode, tick);
+            this._resolveCityConquest(city, chosenMode, tick, victorUnit);
             city.nextCombatAtTick = 0;
 
             for (let k = 0; k < attackers.length; k++) {
@@ -1807,12 +1868,21 @@ export class CampaignModule {
    * @param {any} city
    * @param {'raze' | 'occupy'} mode
    * @param {number} tick
+   * @param {any} [victorUnit=null]
    */
-  _resolveCityConquest(city, mode, tick) {
+  _resolveCityConquest(city, mode, tick, victorUnit = null) {
     const rome = this._gameState.factions.rome;
     if (!rome) return;
     const politics = ensureCuriaPolitics(rome);
     const previousFaction = city.faction;
+
+    // Schlacht- & Helden-Impuls für eroberte oder geräumte feindliche Garnison
+    applyBattleVictoryPeopleImpulse(this._gameState, {
+      enemyMaxHp: city.maxGarrisonHp || 120,
+      victorUnit,
+      currentTick: tick,
+      factionId: 'rome',
+    });
 
     if (mode === 'raze') {
       const loot = city.razeLoot || 80;

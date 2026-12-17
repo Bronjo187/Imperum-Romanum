@@ -173,6 +173,81 @@ export const CRISIS_EVENTS = Object.freeze([
 ]);
 
 /**
+ * Kausale Schwellenwert-Krisen (Phase 2C): lösen ausschließlich bei realen Spielursachen aus
+ * (popular_unrest bei people < 25; sustained_famine bei grain <= 10 über mehrere Tage).
+ * @type {Readonly<Record<'popular_unrest' | 'sustained_famine', CrisisEventDef>>}
+ */
+export const CAUSAL_CRISIS_EVENTS = Object.freeze({
+  popular_unrest: Object.freeze({
+    id: 'popular_unrest',
+    category: 'SCHWELLENWERT-KRISE · ROM',
+    title: 'Unruhe im Volk',
+    description:
+      'Die Stimmung in den Stadtvierteln Roms ist auf einen kritischen Tiefpunkt gefallen. Auf dem Forum versammeln sich aufgebrachte Bürger und fordern eine sofortige Antwort der Führung.',
+    choices: Object.freeze([
+      Object.freeze({
+        stance: 'optimates',
+        tag: 'Optimaten-Statement',
+        label: 'Senatsautorität bekräftigen & Ordnung anmahnen',
+        description: 'Strenge Markt- und Versammlungsregeln schützen die Staatskasse, heben die Stimmung aber nur zögerlich.',
+        effects: Object.freeze({ treasury: 5, people: 4, optimates: 8, populares: -6 }),
+        toastText: 'Unruhe im Volk: Senatsordnung bekräftigt (+8 Optimaten, +4 Volk).',
+      }),
+      Object.freeze({
+        stance: 'populares',
+        tag: 'Populares-Statement',
+        label: 'Brotspenden & Spiele zur Beruhigung finanzieren',
+        description: 'Sofortige Geld- und Getreidegaben beruhigen die Straßen spürbar auf Kosten der Kriegskasse.',
+        effects: Object.freeze({ treasury: -25, grain: -10, people: 12, populares: 10, optimates: -7 }),
+        toastText: 'Unruhe im Volk: Brotspenden beruhigen Rom (+12 Volk, +10 Populares).',
+      }),
+      Object.freeze({
+        stance: 'militarists',
+        tag: 'Militaristen-Statement',
+        label: 'Stadtkohorten patrouillieren lassen',
+        description: 'Militärische Präsenz erstickt Ausschreitungen im Keim, stärkt die Militaristen, belastet aber die Volksgunst leicht.',
+        effects: Object.freeze({ treasury: -10, people: 6, militarists: 9, optimates: -3 }),
+        toastText: 'Unruhe im Volk: Stadtkohorten sichern das Forum (+9 Militaristen, +6 Volk).',
+      }),
+    ]),
+  }),
+
+  sustained_famine: Object.freeze({
+    id: 'sustained_famine',
+    category: 'VERSORGUNGSKRISE · ROM',
+    title: 'Anhaltender Getreidemangel',
+    description:
+      'Seit Tagen sind die Kornspeicher Roms fast leer. Bäckereien schließen, und die Bürger fordern entschlossenes Handeln zur Sicherung der Getreideversorgung.',
+    choices: Object.freeze([
+      Object.freeze({
+        stance: 'optimates',
+        tag: 'Optimaten-Statement',
+        label: 'Strenge Rationierung & Preisobergrenzen',
+        description: 'Verhindert Panikkäufe ohne neue Schulden, sorgt aber für Verdruss bei der Plebs.',
+        effects: Object.freeze({ grain: 10, people: -3, optimates: 7, populares: -6 }),
+        toastText: 'Getreidemangel: Rationierung stabilisiert Speicher (+10 Getreide, +7 Optimaten).',
+      }),
+      Object.freeze({
+        stance: 'populares',
+        tag: 'Populares-Statement',
+        label: 'Sofortige Notimporte aus Kampanien kaufen',
+        description: 'Teure Eilkäufe füllen die Speicher rasch wieder auf und sichern das Vertrauen des Volkes.',
+        effects: Object.freeze({ treasury: -30, grain: 30, people: 8, populares: 9, optimates: -5 }),
+        toastText: 'Getreidemangel: Notimporte füllen die Speicher (+30 Getreide, +8 Volk).',
+      }),
+      Object.freeze({
+        stance: 'militarists',
+        tag: 'Militaristen-Statement',
+        label: 'Provinz-Vorräte militärisch einziehen',
+        description: 'Truppen treiben Vorräte für Rom ein — wirksam für die Speicher, doch politisch umstritten.',
+        effects: Object.freeze({ treasury: -10, grain: 20, people: 2, militarists: 8, optimates: -4 }),
+        toastText: 'Getreidemangel: Militärische Requirierung liefert +20 Getreide (+8 Militaristen).',
+      }),
+    ]),
+  }),
+});
+
+/**
  * @param {string} id
  * @returns {CrisisEventDef | null}
  */
@@ -180,5 +255,7 @@ export function getCrisisEventById(id) {
   for (let i = 0; i < CRISIS_EVENTS.length; i++) {
     if (CRISIS_EVENTS[i].id === id) return CRISIS_EVENTS[i];
   }
+  if (id === 'popular_unrest') return CAUSAL_CRISIS_EVENTS.popular_unrest;
+  if (id === 'sustained_famine') return CAUSAL_CRISIS_EVENTS.sustained_famine;
   return null;
 }

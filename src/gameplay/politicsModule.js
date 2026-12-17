@@ -1,7 +1,7 @@
 // @ts-check
 
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
-import { CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
+import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
@@ -33,6 +33,14 @@ export const CURIA_CONFIG = Object.freeze({
   POPULARES_POLITICAL_TICK_PEOPLE_GAIN: 2,
   MILITARISTS_UPKEEP_MULT: 0.85,
   STANCE_VOTE_FOCUS_BONUS: 8,
+
+  // Volkszufriedenheit im HOI4-Stil & Schlacht-Impulse (Phase 2C)
+  VICTORY_MOMENTUM_DAILY_DRIFT: 0.15,
+  VICTORY_MOMENTUM_DURATION_TICKS: 70,
+  HERO_VICTORY_IMPULSE_MULT: 1.35,
+  UNREST_CRISIS_PEOPLE_THRESHOLD: 25,
+  FAMINE_CRISIS_GRAIN_THRESHOLD: 10,
+  FAMINE_CRISIS_MIN_DAYS: 3,
 
   // Rede (Oratio) & Budget-Abstimmung
   SPEECH_COST: 15,
@@ -174,10 +182,180 @@ export function ensureCuriaPolitics(faction) {
   if (typeof p.budgetExceeded !== 'boolean') p.budgetExceeded = false;
   if (!Number.isFinite(p.lastDailyMilitaryUpkeep)) p.lastDailyMilitaryUpkeep = 0;
   if (!Number.isFinite(p.lastDailyPenaltyUpkeep)) p.lastDailyPenaltyUpkeep = 0;
+  if (!Number.isFinite(p.victoryMomentumUntilTick)) p.victoryMomentumUntilTick = 0;
   if (p.activeCrisis === undefined) p.activeCrisis = null;
   if (!Number.isFinite(p.nextCrisisAllowedAtBaseTick)) p.nextCrisisAllowedAtBaseTick = 0;
+  if (!Number.isFinite(p.nextUnrestCrisisAllowedAtBaseTick)) p.nextUnrestCrisisAllowedAtBaseTick = 0;
+  if (!Number.isFinite(p.nextGrainCrisisAllowedAtBaseTick)) p.nextGrainCrisisAllowedAtBaseTick = 0;
   if (p.lastCrisisId === undefined) p.lastCrisisId = null;
   return p;
+}
+
+/**
+ * Rundet deterministisch auf 2 Nachkommastellen (HOI4-Stil Volkszufriedenheit).
+ * @param {number} value
+ * @returns {number}
+ */
+export function round2(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Reine Berechnungsfunktion für den täglichen Drift der Volkszufriedenheit (0–100 %, HOI4-Stil).
+ * Liefert { totalDrift, breakdown } mit allen transparenten Tages-Faktoren.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {{
+ *   totalDrift: number,
+ *   breakdown: {
+ *     base: number,
+ *     grain: number,
+ *     stance: number,
+ *     taxesAndOccupation: number,
+ *     warWeariness: number,
+ *     victoryMomentum: number
+ *   }
+ * }}
+ */
+export function computePeopleDailyDrift(state, factionId = 'rome') {
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) {
+    return {
+      totalDrift: 0,
+      breakdown: {
+        base: 0,
+        grain: 0,
+        stance: 0,
+        taxesAndOccupation: 0,
+        warWeariness: 0,
+        victoryMomentum: 0,
+      },
+    };
+  }
+
+  // 1) Kleiner stabiler Verwaltungs-Grundwert
+  const base = 0.05;
+
+  // 2) Getreidevorrat (Max 200 -> >= 60% entspricht >= 120; < 25 knapp; 0 Hunger)
+  const grainVal = Number.isFinite(faction.grain) ? faction.grain : 0;
+  let grain = 0;
+  if (grainVal <= 0) {
+    grain = -0.45;
+  } else if (grainVal < 25) {
+    grain = -0.25;
+  } else if (grainVal >= RESOURCE_BOUNDS.grain.max * 0.6) {
+    grain = 0.15;
+  }
+
+  // 3) Politische Ausrichtung ('populares' stärkt Volkszufriedenheit kontinuierlich)
+  const stance = politics.stance === 'populares' ? 0.15 : 0;
+
+  // 4) Steuern & Besatzungs-Unruhe in besetzten Städten (bis -0.15)
+  let occupationPenalty = 0;
+  const cities = state?.map?.cities;
+  if (cities && typeof cities === 'object') {
+    const list = Array.isArray(cities) ? cities : Object.values(cities);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c.faction !== factionId || !c.occupied || c.razed) continue;
+      if (typeof c.loyalty === 'number') {
+        if (c.loyalty < 30) occupationPenalty -= 0.08;
+        else if (c.loyalty < 50) occupationPenalty -= 0.04;
+      }
+    }
+  }
+  const taxesAndOccupation = round2(clamp(occupationPenalty, -0.15, 0));
+
+  // 5) Kriegsmüdigkeit (laufende Gefechte & Verluste, bis -0.15)
+  let weariness = 0;
+  const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
+  let inActiveCombat = false;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u && u.alive && u.faction === factionId && u.combatState === 'fighting') {
+      inActiveCombat = true;
+      break;
+    }
+  }
+  if (inActiveCombat) {
+    weariness -= 0.05;
+  }
+  const stats = faction.stats || {};
+  const lossesPenalty = Math.min(
+    0.1,
+    (stats.romanUnitsLost || 0) * 0.03 + (stats.caravansLost || 0) * 0.02
+  );
+  weariness -= lossesPenalty;
+  const warWeariness = round2(clamp(weariness, -0.15, 0));
+
+  // 6) Temporärer Sieges-Trend (victoryMomentum +0.15/Tag bis Integer-Ablauf-Tick)
+  const currentTick = getCurrentBaseTick(state);
+  const victoryMomentum =
+    politics.victoryMomentumUntilTick > currentTick ? CURIA_CONFIG.VICTORY_MOMENTUM_DAILY_DRIFT : 0;
+
+  const totalDrift = round2(
+    base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum
+  );
+
+  return {
+    totalDrift,
+    breakdown: {
+      base,
+      grain,
+      stance,
+      taxesAndOccupation,
+      warWeariness,
+      victoryMomentum,
+    },
+  };
+}
+
+/**
+ * Wendet bei einem gewonnenen Gefecht (Einheit besiegt oder Garnison erobert/geräumt)
+ * einen kontrollierten Sofort-Bonus auf `people` (+1.0 bis +4.0, optional +35% mit unit.heroId)
+ * an und setzt/verlängert `victoryMomentumUntilTick` (+70 Basis-Ticks = 7 Tage).
+ *
+ * @param {any} state
+ * @param {object} params
+ * @param {number} params.enemyMaxHp
+ * @param {any} [params.victorUnit=null]
+ * @param {number | null} [params.currentTick=null]
+ * @param {string} [params.factionId='rome']
+ */
+export function applyBattleVictoryPeopleImpulse(
+  state,
+  { enemyMaxHp, victorUnit = null, currentTick = null, factionId = 'rome' }
+) {
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) {
+    return { peopleGain: 0, heroBonusApplied: false, victoryMomentumUntilTick: 0 };
+  }
+
+  const hpScale = Number.isFinite(enemyMaxHp) && enemyMaxHp > 0 ? enemyMaxHp : 80;
+  const baseBonus = clamp(round2(1.0 + (hpScale / 100) * 1.5), 1.0, 4.0);
+  const heroBonusApplied = Boolean(victorUnit && victorUnit.heroId);
+  const peopleGain = heroBonusApplied
+    ? round2(baseBonus * CURIA_CONFIG.HERO_VICTORY_IMPULSE_MULT)
+    : baseBonus;
+
+  faction.people = clamp(
+    round2((Number.isFinite(faction.people) ? faction.people : 0) + peopleGain),
+    RESOURCE_BOUNDS.people.min,
+    RESOURCE_BOUNDS.people.max
+  );
+
+  const tick = Number.isFinite(currentTick) ? /** @type {number} */ (currentTick) : getCurrentBaseTick(state);
+  const targetTick = tick + CURIA_CONFIG.VICTORY_MOMENTUM_DURATION_TICKS;
+  politics.victoryMomentumUntilTick = Math.max(politics.victoryMomentumUntilTick || 0, targetTick);
+
+  return {
+    peopleGain,
+    heroBonusApplied,
+    victoryMomentumUntilTick: politics.victoryMomentumUntilTick,
+  };
 }
 
 /**
@@ -556,6 +734,9 @@ export class PoliticsModule {
     politics.resolvedDilemmaIds = [];
     politics.activeCrisis = null;
     politics.nextCrisisAllowedAtBaseTick = 0;
+    politics.nextUnrestCrisisAllowedAtBaseTick = 0;
+    politics.nextGrainCrisisAllowedAtBaseTick = 0;
+    politics.victoryMomentumUntilTick = 0;
     politics.lastCrisisId = null;
     politics.stanceCooldownUntilTick = 0;
     politics.speechBonus = 0;
@@ -1065,19 +1246,6 @@ export class PoliticsModule {
       curiaChanged = true;
     }
 
-    // Populares-Ausrichtung: +2 Volkszufriedenheit pro politischem Tick
-    if (politics.stance === 'populares') {
-      const nextPeople = clamp(
-        faction.people + CURIA_CONFIG.POPULARES_POLITICAL_TICK_PEOPLE_GAIN,
-        RESOURCE_BOUNDS.people.min,
-        RESOURCE_BOUNDS.people.max
-      );
-      if (nextPeople !== faction.people) {
-        faction.people = nextPeople;
-        curiaChanged = true;
-      }
-    }
-
     // Überschrittenes Militärbudget drückt bei aktivem Senat die Senats-Zustimmung (-5)
     if (politics.senateMode !== 'autocracy') {
       const currentUpkeep = computeMilitaryUpkeep(this._gameState, factionId);
@@ -1104,22 +1272,30 @@ export class PoliticsModule {
 
     if (politics.activeDilemma !== null || politics.activeCrisis !== null) return null;
 
-    if (baseTickCount >= politics.nextDilemmaAllowedAtBaseTick) {
-      for (let i = 0; i < this._dilemmas.length; i++) {
-        const dilemma = this._dilemmas[i];
-        if (this._isResolved(politics.resolvedDilemmaIds, dilemma.id)) {
-          continue;
-        }
-        if (this._matchesCondition(dilemma.condition, faction, dayCount)) {
-          return this._activateDilemma(factionId, dilemma, baseTickCount);
-        }
-      }
+    // Alte kontextlose Random-Dilemmata sind deaktiviert — es feuern ausschließlich kausale Krisen & Naturkatastrophen,
+    // und nur wenn kein anderes Event-Modal offen ist (modalPauseCount === 0).
+    const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
+    if (modalOpen) return null;
+
+    // 1) Schwellenwert-Krise „Unruhe im Volk“: löst ausschließlich aus, wenn people < 25
+    if (
+      faction.people < CURIA_CONFIG.UNREST_CRISIS_PEOPLE_THRESHOLD &&
+      baseTickCount >= politics.nextUnrestCrisisAllowedAtBaseTick
+    ) {
+      return this._activateCrisis(factionId, CAUSAL_CRISIS_EVENTS.popular_unrest, baseTickCount);
     }
 
-    // Naturkatastrophen & Krisen-Events (nur wenn kein anderes Event-Modal offen & Cooldown >= 210 Ticks abgelaufen)
-    const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
+    // 2) Anhaltender Getreidemangel: löst ausschließlich aus, wenn grain <= 10 über mehrere Tage anhält
     if (
-      !modalOpen &&
+      faction.grain <= CURIA_CONFIG.FAMINE_CRISIS_GRAIN_THRESHOLD &&
+      (faction.lowGrainDays || 0) >= CURIA_CONFIG.FAMINE_CRISIS_MIN_DAYS &&
+      baseTickCount >= politics.nextGrainCrisisAllowedAtBaseTick
+    ) {
+      return this._activateCrisis(factionId, CAUSAL_CRISIS_EVENTS.sustained_famine, baseTickCount);
+    }
+
+    // 3) Historische Naturkatastrophen-Events (deterministisch via prng.js, Cooldown >= 210 Ticks)
+    if (
       this._crisisEvents.length > 0 &&
       dayCount >= 7 &&
       baseTickCount >= politics.nextCrisisAllowedAtBaseTick
@@ -1243,7 +1419,11 @@ export class PoliticsModule {
       faction.grain = clamp(faction.grain + eff.grain, RESOURCE_BOUNDS.grain.min, RESOURCE_BOUNDS.grain.max);
     }
     if (Number.isFinite(eff.people) && eff.people !== 0) {
-      faction.people = clamp(faction.people + eff.people, RESOURCE_BOUNDS.people.min, RESOURCE_BOUNDS.people.max);
+      faction.people = clamp(
+        round2(faction.people + eff.people),
+        RESOURCE_BOUNDS.people.min,
+        RESOURCE_BOUNDS.people.max
+      );
     }
     if (Number.isFinite(eff.optimates) && eff.optimates !== 0) {
       politics.factions.optimates = clamp(
@@ -1274,7 +1454,13 @@ export class PoliticsModule {
 
     politics.activeCrisis = null;
     politics.lastCrisisId = eventId;
-    politics.nextCrisisAllowedAtBaseTick = baseTickCount + CRISIS_COOLDOWN_TICKS;
+    const cooldownTarget = baseTickCount + CRISIS_COOLDOWN_TICKS;
+    politics.nextCrisisAllowedAtBaseTick = Math.max(politics.nextCrisisAllowedAtBaseTick || 0, cooldownTarget);
+    if (eventId === 'popular_unrest') {
+      politics.nextUnrestCrisisAllowedAtBaseTick = cooldownTarget;
+    } else if (eventId === 'sustained_famine') {
+      politics.nextGrainCrisisAllowedAtBaseTick = cooldownTarget;
+    }
 
     if (wasAutoPaused && this._activeCrisisModalToken !== null) {
       this._timeSystem.pauseStack.popModalPause(this._activeCrisisModalToken);
