@@ -9,6 +9,7 @@
  * @typedef {'land' | 'sea'} UnitDomain
  * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'carthageArmy' | 'carthageFleet'} UnitTypeKey
  * @typedef {'liburna' | 'trireme' | 'quinquereme' | 'transport'} ShipClassKey
+ * @typedef {'centuria' | 'cohors' | 'legio'} LandClassKey
  * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting'} UnitState
  * @typedef {'none' | 'fighting'} CombatState
  * @typedef {'senate' | 'personal'} UnitAllegiance
@@ -30,6 +31,21 @@
  * @property {number} costGold
  * @property {number} buildDays
  *
+ * @typedef {object} LandClassSpec
+ * @property {LandClassKey} key
+ * @property {string} label
+ * @property {string} role
+ * @property {number} cohortWeight
+ * @property {number} speedTilesPerDay
+ * @property {number} visionRadius
+ * @property {number} maxHp
+ * @property {number} attack
+ * @property {number} buildCost
+ * @property {number} buildTicks
+ * @property {number} upkeepPerDay
+ * @property {number} upkeepGrainPerDay
+ * @property {boolean} requiresMandate
+ *
  * @typedef {object} UnitTemplate
  * @property {UnitTypeKey} type
  * @property {string} label
@@ -38,10 +54,13 @@
  * @property {number} visionRadius
  * @property {number} maxHp
  * @property {number} attack
+ * @property {number} [upkeepPerDay]
+ * @property {number} [upkeepGrainPerDay]
  * @property {number} transportCost
  * @property {number} [costGold]
  * @property {number} [buildDays]
  * @property {ShipClassKey | null} [defaultShipClass]
+ * @property {LandClassKey | null} [defaultLandClass]
  *
  * @typedef {object} GridPoint
  * @property {number} col
@@ -69,12 +88,16 @@
  * @property {UnitDomain} domain
  * @property {ShipClassKey | null} shipClass
  * @property {number} shipCount
+ * @property {LandClassKey | null} landClass
+ * @property {number} cohortWeight
+ * @property {string | null} heroId
  * @property {number} speedTilesPerDay
  * @property {number} visionRadius
  * @property {number} hp
  * @property {number} maxHp
  * @property {number} attack
  * @property {number} upkeepPerDay
+ * @property {number} upkeepGrainPerDay
  * @property {number} transportCost
  * @property {boolean} isEmbarked
  * @property {number} embarkedTransports
@@ -102,6 +125,109 @@
  */
 
 /**
+ * Gestaffelte Land-Truppenklassen mit linearer Skalierung (4× Zenturie === 2× Kohorte === 1× Legion)
+ * als Grundlage für verlustfreies Verschmelzen ohne Masse-Exploit.
+ * @type {Readonly<Record<LandClassKey, Readonly<LandClassSpec>>>}
+ */
+export const LAND_CLASSES = Object.freeze({
+  centuria: Object.freeze({
+    key: 'centuria',
+    label: 'Zenturie',
+    role: 'Späh- & Wachtrupp',
+    cohortWeight: 1,
+    speedTilesPerDay: 5.5,
+    visionRadius: 8,
+    maxHp: 45,
+    attack: 6,
+    buildCost: 35,
+    buildTicks: 30,
+    upkeepPerDay: 1,
+    upkeepGrainPerDay: 1,
+    requiresMandate: false,
+  }),
+  cohors: Object.freeze({
+    key: 'cohors',
+    label: 'Kohorte',
+    role: 'Kampfverband',
+    cohortWeight: 2,
+    speedTilesPerDay: 4.6,
+    visionRadius: 6,
+    maxHp: 90,
+    attack: 12,
+    buildCost: 70,
+    buildTicks: 70,
+    upkeepPerDay: 2,
+    upkeepGrainPerDay: 2,
+    requiresMandate: false,
+  }),
+  legio: Object.freeze({
+    key: 'legio',
+    label: 'Legion',
+    role: 'Volles Großheer',
+    cohortWeight: 4,
+    speedTilesPerDay: 4.0,
+    visionRadius: 6,
+    maxHp: 180,
+    attack: 24,
+    buildCost: 140,
+    buildTicks: 140,
+    upkeepPerDay: 4,
+    upkeepGrainPerDay: 4,
+    requiresMandate: true,
+  }),
+});
+
+/**
+ * Wendet alle Land-Truppenklassen-Werte aus LAND_CLASSES konsistent auf eine Land-Einheit an.
+ * - Bei Neuerstellung (`isNew: true`): setzt `hp = maxHp`.
+ * - Sonst: clampt `hp` auf `Math.min(unit.hp, unit.maxHp)`.
+ * - Initialisiert `unit.heroId = unit.heroId ?? null`.
+ * - Setzt bei geänderter `visionRadius` `fogDirty = true` (Einheit + Fraktions-Fog).
+ *
+ * @param {UnitEntity} unit
+ * @param {LandClassKey} landClass
+ * @param {object} [options]
+ * @param {boolean} [options.isNew=false]
+ * @param {any} [options.gameState=null]
+ * @returns {Readonly<LandClassSpec>}
+ */
+export function applyLandClassStats(unit, landClass, options = {}) {
+  const spec = LAND_CLASSES[landClass];
+  if (!spec) {
+    throw new Error(`Ungültige Land-Truppenklasse: "${landClass}"`);
+  }
+
+  const prevVisionRadius = unit.visionRadius;
+  const prevHp = unit.hp;
+
+  unit.landClass = spec.key;
+  unit.cohortWeight = spec.cohortWeight;
+  unit.speedTilesPerDay = spec.speedTilesPerDay;
+  unit.visionRadius = spec.visionRadius;
+  unit.maxHp = spec.maxHp;
+  unit.attack = spec.attack;
+  unit.upkeepPerDay = spec.upkeepPerDay;
+  unit.upkeepGrainPerDay = spec.upkeepGrainPerDay;
+  unit.heroId = unit.heroId ?? null;
+
+  if (options.isNew || typeof prevHp !== 'number' || !Number.isFinite(prevHp)) {
+    unit.hp = spec.maxHp;
+  } else {
+    unit.hp = Math.min(prevHp, spec.maxHp);
+  }
+
+  if (prevVisionRadius !== spec.visionRadius) {
+    unit.fogDirty = true;
+    const fogState = options.gameState?.factions?.[unit.faction]?.fogOfWar;
+    if (fogState) {
+      fogState.fogDirty = true;
+    }
+  }
+
+  return spec;
+}
+
+/**
  * Schiffsklassen-Konfiguration (3 Kampfschiff-Klassen + 4. Typ: Transportschiff/Fähre als Pool-Einheit).
  * @type {Readonly<Record<ShipClassKey, Readonly<ShipClassSpec>>>}
  */
@@ -116,7 +242,7 @@ export const SHIP_CLASSES = Object.freeze({
     attack: 12,
     visionRadius: 10,
     buildCost: 45,
-    buildTicks: 40,
+    buildTicks: 50,
     upkeepPerDay: 1,
     isPoolOnly: false,
     costGold: 50,
@@ -132,7 +258,7 @@ export const SHIP_CLASSES = Object.freeze({
     attack: 16,
     visionRadius: 8,
     buildCost: 75,
-    buildTicks: 70,
+    buildTicks: 90,
     upkeepPerDay: 2,
     isPoolOnly: false,
     costGold: 70,
@@ -148,7 +274,7 @@ export const SHIP_CLASSES = Object.freeze({
     attack: 26,
     visionRadius: 6,
     buildCost: 130,
-    buildTicks: 110,
+    buildTicks: 140,
     upkeepPerDay: 4,
     isPoolOnly: false,
     costGold: 100,
@@ -236,15 +362,17 @@ export const UNIT_TYPES = Object.freeze({
     type: 'legion',
     label: 'Legion',
     domain: 'land',
-    speedTilesPerDay: 3.5,
-    visionRadius: 6,
-    maxHp: 140,
-    attack: 18,
-    upkeepPerDay: 3,
+    speedTilesPerDay: LAND_CLASSES.legio.speedTilesPerDay,
+    visionRadius: LAND_CLASSES.legio.visionRadius,
+    maxHp: LAND_CLASSES.legio.maxHp,
+    attack: LAND_CLASSES.legio.attack,
+    upkeepPerDay: LAND_CLASSES.legio.upkeepPerDay,
+    upkeepGrainPerDay: LAND_CLASSES.legio.upkeepGrainPerDay,
     transportCost: 1,
-    costGold: 90,
-    buildDays: 6,
+    costGold: LAND_CLASSES.legio.buildCost,
+    buildDays: Math.round(LAND_CLASSES.legio.buildTicks / 10),
     defaultShipClass: null,
+    defaultLandClass: 'legio',
   }),
   fleet: Object.freeze({
     type: 'fleet',
@@ -392,6 +520,7 @@ export const INITIAL_UNIT_SPAWNS = Object.freeze([
     name: 'Legio I Italica',
     faction: 'rome',
     type: /** @type {'legion'} */ ('legion'),
+    landClass: /** @type {'legio'} */ ('legio'),
     poiId: 'rome',
   }),
   Object.freeze({

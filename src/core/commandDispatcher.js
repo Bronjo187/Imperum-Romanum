@@ -22,6 +22,7 @@
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
+ * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -45,7 +46,8 @@ let activeDispatcher = null;
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand} GameCommand
+ * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -163,6 +165,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'BUILD_SHIP') {
       return this._handleBuildShip(cmd);
+    }
+
+    if (cmd.type === 'RECRUIT_LAND_UNIT') {
+      return this._handleRecruitLandUnit(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -607,6 +613,36 @@ export class CommandDispatcher {
       faction: factionId,
       portId,
       shipClass: cmd.shipClass,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {RecruitLandUnitCommand} cmd
+   */
+  _handleRecruitLandUnit(cmd) {
+    if (!this._campaignModule) {
+      return this._reject(cmd, 'no_campaign_module');
+    }
+    if (typeof cmd.landClass !== 'string' || !cmd.landClass) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const cityId = typeof cmd.cityId === 'string' && cmd.cityId ? cmd.cityId : 'rome';
+    const allegiance = cmd.allegiance === 'personal' ? 'personal' : 'senate';
+    const result = this._campaignModule.enqueueLandUnitBuild({
+      faction: factionId,
+      cityId,
+      landClass: cmd.landClass,
+      allegiance,
     });
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);

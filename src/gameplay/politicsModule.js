@@ -3,6 +3,7 @@
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
 import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
+import { LAND_CLASSES } from '../units/unitTypes.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
@@ -368,13 +369,68 @@ export function getUnitBaseUpkeep(unit) {
   if (typeof unit.upkeepPerDay === 'number' && Number.isFinite(unit.upkeepPerDay) && unit.upkeepPerDay > 0) {
     return unit.upkeepPerDay;
   }
-  if (unit.type === 'legion') return 3;
+  if (unit.type === 'legion') {
+    if (unit.landClass && LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unit.landClass)]) {
+      return LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unit.landClass)].upkeepPerDay;
+    }
+    return LAND_CLASSES.legio.upkeepPerDay;
+  }
   if (unit.type === 'fleet') {
     if (unit.shipClass === 'liburna') return 1;
     if (unit.shipClass === 'quinquereme') return 4;
     return 2;
   }
   return 0;
+}
+
+/**
+ * Liefert den täglichen Getreide-Unterhalt einer Einheit (aus unit.upkeepGrainPerDay oder LAND_CLASSES).
+ * @param {any} unit
+ * @returns {number}
+ */
+export function getUnitGrainUpkeep(unit) {
+  if (!unit || !unit.alive) return 0;
+  if (
+    typeof unit.upkeepGrainPerDay === 'number' &&
+    Number.isFinite(unit.upkeepGrainPerDay) &&
+    unit.upkeepGrainPerDay > 0
+  ) {
+    return unit.upkeepGrainPerDay;
+  }
+  if (
+    unit.domain === 'land' &&
+    unit.landClass &&
+    LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unit.landClass)]
+  ) {
+    return LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unit.landClass)]
+      .upkeepGrainPerDay;
+  }
+  return 0;
+}
+
+/**
+ * Summiert den täglichen Getreide-Unterhalt aller aktiven Einheiten einer Fraktion.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {Array<any> | null} [unitsOverride=null]
+ * @returns {number}
+ */
+export function computeMilitaryGrainUpkeep(state, factionId = 'rome', unitsOverride = null) {
+  const units = Array.isArray(unitsOverride)
+    ? unitsOverride
+    : Array.isArray(state?.units?.entities)
+      ? state.units.entities
+      : [];
+
+  let totalGrain = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || !u.alive || u.faction !== factionId) continue;
+    totalGrain += getUnitGrainUpkeep(u);
+  }
+
+  return totalGrain;
 }
 
 /**

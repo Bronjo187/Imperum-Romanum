@@ -169,6 +169,7 @@ test('Schritt 5A (3): Flottillen-Abfang aus Patrouillenzone & deterministischer 
 
   let sawIntercepting = false;
   let sawFighting = false;
+  gameState.factions.rome.grain = 200;
   const startSenate = gameState.factions.rome.senate;
   const startPeople = gameState.factions.rome.people;
 

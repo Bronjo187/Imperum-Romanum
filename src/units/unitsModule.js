@@ -1,7 +1,14 @@
 // @ts-check
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { INITIAL_UNIT_SPAWNS, SHIP_CLASSES, UNIT_TYPES, applyShipClassStats } from './unitTypes.js';
+import {
+  INITIAL_UNIT_SPAWNS,
+  LAND_CLASSES,
+  SHIP_CLASSES,
+  UNIT_TYPES,
+  applyLandClassStats,
+  applyShipClassStats,
+} from './unitTypes.js';
 import { findPathAStar } from './pathfinding.js';
 import {
   computePatrolTileBudget,
@@ -129,11 +136,25 @@ export class UnitsModule {
    * @param {import('./unitTypes.js').UnitTypeKey} spec.type
    * @param {import('./unitTypes.js').ShipClassKey} [spec.shipClass]
    * @param {number} [spec.shipCount]
+   * @param {import('./unitTypes.js').LandClassKey} [spec.landClass]
+   * @param {string | null} [spec.heroId]
    * @param {number} spec.col
    * @param {number} spec.row
    * @returns {import('./unitTypes.js').UnitEntity}
    */
-  spawnUnit({ id, name, faction = 'rome', allegiance = 'senate', type, shipClass, shipCount, col, row }) {
+  spawnUnit({
+    id,
+    name,
+    faction = 'rome',
+    allegiance = 'senate',
+    type,
+    shipClass,
+    shipCount,
+    landClass,
+    heroId = null,
+    col,
+    row,
+  }) {
     const template = UNIT_TYPES[type];
     if (!template) {
       throw new Error(`Unbekannter Einheitentyp: "${type}"`);
@@ -151,6 +172,8 @@ export class UnitsModule {
     /** @type {import('./unitTypes.js').ShipClassKey | null} */
     let resolvedShipClass = null;
     let resolvedShipCount = 0;
+    /** @type {import('./unitTypes.js').LandClassKey | null} */
+    let resolvedLandClass = null;
     let speedTilesPerDay = template.speedTilesPerDay;
 
     if (template.type === 'fleet') {
@@ -167,6 +190,18 @@ export class UnitsModule {
       resolvedShipClass = classSpec.key;
       resolvedShipCount = Math.max(1, Math.floor(Number.isFinite(shipCount) ? /** @type {number} */ (shipCount) : 1));
       speedTilesPerDay = classSpec.speedTilesPerDay;
+    }
+
+    if (template.domain === 'land' && (landClass || template.defaultLandClass)) {
+      const landKey = landClass || template.defaultLandClass;
+      if (landKey) {
+        const landSpec = LAND_CLASSES[landKey];
+        if (!landSpec) {
+          throw new Error(`Unbekannte Land-Truppenklasse: "${landKey}"`);
+        }
+        resolvedLandClass = landSpec.key;
+        speedTilesPerDay = landSpec.speedTilesPerDay;
+      }
     }
 
     const unitId = typeof id === 'number' ? id : this._nextUnitId;
@@ -187,6 +222,9 @@ export class UnitsModule {
       domain: template.domain,
       shipClass: resolvedShipClass,
       shipCount: resolvedShipCount,
+      landClass: resolvedLandClass,
+      cohortWeight: 0,
+      heroId: heroId ?? null,
       speedTilesPerDay,
       visionRadius: template.visionRadius,
       transportCost,
@@ -198,6 +236,7 @@ export class UnitsModule {
       maxHp: template.maxHp,
       attack: template.attack,
       upkeepPerDay: typeof template.upkeepPerDay === 'number' ? template.upkeepPerDay : 0,
+      upkeepGrainPerDay: typeof template.upkeepGrainPerDay === 'number' ? template.upkeepGrainPerDay : 0,
       combatState: 'none',
       interceptTargetId: null,
       targetId: null,
@@ -221,6 +260,11 @@ export class UnitsModule {
 
     if (template.type === 'fleet' && resolvedShipClass) {
       applyShipClassStats(unit, resolvedShipClass, {
+        isNew: true,
+        gameState: this._gameState,
+      });
+    } else if (resolvedLandClass) {
+      applyLandClassStats(unit, resolvedLandClass, {
         isNew: true,
         gameState: this._gameState,
       });
@@ -418,6 +462,7 @@ export class UnitsModule {
         type: def.type,
         shipClass: 'shipClass' in def ? def.shipClass : undefined,
         shipCount: 'shipCount' in def ? def.shipCount : undefined,
+        landClass: 'landClass' in def ? def.landClass : undefined,
         col: poi.col,
         row: poi.row,
       });

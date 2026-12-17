@@ -164,8 +164,8 @@ test('Phase 2C (3): Kontextlose Random-Dilemmata triggern nicht mehr; Schwellenw
     createPeopleDriftHarness();
   const rome = gameState.factions.rome;
 
-  // Bedingungen eines alten Random-Dilemmas erfüllen (grain < 70, caravansLost >= 1, totalVictories >= 1)
-  rome.grain = 55;
+  // Bedingungen eines alten Random-Dilemmas erfüllen (caravansLost >= 1, totalVictories >= 1) ohne Hungersnot
+  rome.grain = 120;
   rome.stats.caravansLost = 1;
   rome.stats.piratesDefeated = 1;
   rome.people = 40; // >= 25 -> KEINE Unruhe-Krise

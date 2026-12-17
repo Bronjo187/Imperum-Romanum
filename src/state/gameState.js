@@ -79,6 +79,7 @@ export class GameState {
         },
         recruitmentQueue: [],
         shipyardQueue: [],
+        barracksQueue: [],
         grain: 100,
         senate: 70,
         people: 65,

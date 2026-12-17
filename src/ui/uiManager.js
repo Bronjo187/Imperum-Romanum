@@ -240,6 +240,7 @@ export class UIManager {
       fleetCountVal: document.getElementById('fleet-test-count'),
       fleetBudgetVal: document.getElementById('fleet-test-budget'),
       shipyardQueueList: document.getElementById('val-shipyard-queue'),
+      barracksQueueList: document.getElementById('val-barracks-queue'),
 
       mapLogicStats: document.getElementById('val-map-logic-stats'),
       drawCalls: document.getElementById('val-draw-calls'),
@@ -290,6 +291,7 @@ export class UIManager {
     this._lastLogHeadId = -1;
     this._lastUnitsRenderKey = '';
     this._lastShipyardRenderKey = '';
+    this._lastBarracksRenderKey = '';
     this._lastCampaignRenderKey = '';
     this._lastFogVersion = -1;
     this._feedbackTimer = 0;
@@ -328,6 +330,25 @@ export class UIManager {
       if (unit) {
         this._pushEventToast(
           `${unit.name} in ${order?.portName || 'Ostia'} vom Stapel gelaufen!`,
+          'gold'
+        );
+      }
+    });
+
+    this._eventBus.on('barracks:queued', () => {
+      this._lastBarracksRenderKey = '';
+      this._renderUnitsInspector();
+    });
+
+    this._eventBus.on('barracks:completed', ({ order, unit }) => {
+      this._lastUnitsRenderKey = '';
+      this._lastBarracksRenderKey = '';
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+      this._renderUnitsInspector();
+      if (unit) {
+        this._pushEventToast(
+          `${unit.name} in ${order?.cityName || 'Rom'} ausgehoben!`,
           'gold'
         );
       }
@@ -1077,6 +1098,7 @@ export class UIManager {
 
   _renderUnitsInspector() {
     this._renderShipyardInspector();
+    this._renderBarracksInspector();
 
     const listEl = this._refs.unitsList;
     if (!listEl) return;
@@ -1147,6 +1169,48 @@ export class UIManager {
           <div class="unit-mini-main">
             <span class="unit-domain-tag domain-sea">Bau</span>
             <span class="unit-mini-name">${order.label || order.shipClass}</span>
+          </div>
+          <code class="unit-mini-meta">noch ${remDays} T</code>
+        </li>
+      `;
+    }
+    queueEl.innerHTML = html;
+  }
+
+  _renderBarracksInspector() {
+    const queueEl = this._refs.barracksQueueList;
+    if (!queueEl) return;
+
+    const queue = this._gameState.factions.rome?.barracksQueue;
+    if (!Array.isArray(queue) || queue.length === 0) {
+      if (this._lastBarracksRenderKey !== 'empty') {
+        this._lastBarracksRenderKey = 'empty';
+        queueEl.hidden = true;
+        queueEl.innerHTML = '';
+      }
+      return;
+    }
+
+    const currentTick = this._timeSystem.getSnapshot().ticks.base;
+    let key = `t:${currentTick}|`;
+    for (let i = 0; i < queue.length; i++) {
+      const o = queue[i];
+      key += `${o.id}:${o.landClass}:${o.readyAtBaseTick}|`;
+    }
+    if (key === this._lastBarracksRenderKey) return;
+    this._lastBarracksRenderKey = key;
+
+    queueEl.hidden = false;
+    let html = '';
+    for (let i = 0; i < queue.length; i++) {
+      const order = queue[i];
+      const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+      const remDays = (remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',');
+      html += `
+        <li class="unit-mini-row">
+          <div class="unit-mini-main">
+            <span class="unit-domain-tag domain-land">Aushebung</span>
+            <span class="unit-mini-name">${order.label || order.landClass}</span>
           </div>
           <code class="unit-mini-meta">noch ${remDays} T</code>
         </li>

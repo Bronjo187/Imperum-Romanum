@@ -93,7 +93,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       speedTilesPerDay: 7.0,
       upkeepPerDay: 1,
       buildCost: 45,
-      buildTicks: 40,
+      buildTicks: 50,
       patrolBudget: 70,
     },
     trireme: {
@@ -104,7 +104,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       speedTilesPerDay: 6.0,
       upkeepPerDay: 2,
       buildCost: 75,
-      buildTicks: 70,
+      buildTicks: 90,
       patrolBudget: 50,
     },
     quinquereme: {
@@ -115,7 +115,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       speedTilesPerDay: 4.8,
       upkeepPerDay: 4,
       buildCost: 130,
-      buildTicks: 110,
+      buildTicks: 140,
       patrolBudget: 35,
     },
   };
@@ -199,7 +199,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(badPort.ok, false);
   assert.equal(gameState.factions.rome.politics.treasury, 300);
 
-  // 2) Zwei sequenzielle Bauaufträge an ostiaPort (Liburne: 45 Gold / 40 Ticks, Quinquereme: 130 Gold / 110 Ticks)
+  // 2) Zwei sequenzielle Bauaufträge an ostiaPort (Liburne: 45 Gold / 50 Ticks, Quinquereme: 130 Gold / 140 Ticks)
   /** @type {any[]} */
   const completedEvents = [];
   eventBus.on('shipyard:completed', (payload) => completedEvents.push(payload));
@@ -212,7 +212,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   });
   assert.equal(order1.ok, true);
   assert.equal(gameState.factions.rome.politics.treasury, 300 - 45);
-  assert.equal(order1.order.readyAtBaseTick, 40);
+  assert.equal(order1.order.readyAtBaseTick, 50);
 
   const order2 = dispatcher.dispatch({
     type: 'BUILD_SHIP',
@@ -222,8 +222,8 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   });
   assert.equal(order2.ok, true);
   assert.equal(gameState.factions.rome.politics.treasury, 300 - 45 - 130);
-  // Sequenzielle Werft-Schlange: 40 + 110 === 150
-  assert.equal(order2.order.readyAtBaseTick, 150);
+  // Sequenzielle Werft-Schlange: 50 + 140 === 190
+  assert.equal(order2.order.readyAtBaseTick, 190);
   assert.equal(gameState.factions.rome.shipyardQueue.length, 2);
 
   // Während Pause darf kein Bau voranschreiten
@@ -234,12 +234,12 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(gameState.factions.rome.shipyardQueue.length, 2);
   assert.equal(completedEvents.length, 0);
 
-  // Nach 39 Ticks: Liburne noch nicht fertig
-  advanceBaseTicks(timeSystem, 39);
+  // Nach 49 Ticks: Liburne noch nicht fertig
+  advanceBaseTicks(timeSystem, 49);
   assert.equal(gameState.factions.rome.shipyardQueue.length, 2);
   assert.equal(completedEvents.length, 0);
 
-  // Exakt bei Tick 40: Liburne fertig und gespawnt
+  // Exakt bei Tick 50: Liburne fertig und gespawnt
   advanceBaseTicks(timeSystem, 1);
   assert.equal(gameState.factions.rome.shipyardQueue.length, 1);
   assert.equal(completedEvents.length, 1);
@@ -262,8 +262,8 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(liburna.currentTile.row, ostia.row);
   assert.equal(mapGrid.isPassable(liburna.currentTile.col, liburna.currentTile.row, 'sea'), true);
 
-  // Nach weiteren 110 Ticks (Tick 150): Quinquereme fertig und gespawnt
-  advanceBaseTicks(timeSystem, 110);
+  // Nach weiteren 140 Ticks (Tick 190): Quinquereme fertig und gespawnt
+  advanceBaseTicks(timeSystem, 140);
   assert.equal(gameState.factions.rome.shipyardQueue.length, 0);
   assert.equal(completedEvents.length, 2);
 

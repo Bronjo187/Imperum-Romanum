@@ -10,7 +10,7 @@ import { GameState } from '../src/state/gameState.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule, CAMPAIGN_CONFIG } from '../src/gameplay/campaignModule.js';
-import { CURIA_CONFIG, computeMilitaryUpkeep } from '../src/gameplay/politicsModule.js';
+import { CURIA_CONFIG, computeMilitaryGrainUpkeep, computeMilitaryUpkeep } from '../src/gameplay/politicsModule.js';
 import { FogOfWarModule } from '../src/fog/fogOfWar.js';
 
 function createConquestHarness({
@@ -217,10 +217,11 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
     treasuryAfterRaze - dailyUpkeep,
     'Zerstörte Stadt liefert keine Steuern (nur Militär-Unterhalt wird abgezogen)'
   );
+  const dailyGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
   assert.equal(
     rome.grain,
-    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION,
-    'Zerstörte Stadt verursacht keinen zusätzlichen Getreide-Unterhalt'
+    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep,
+    'Zerstörte Stadt verursacht keinen zusätzlichen Getreide-Unterhalt (nur Basis + Truppen)'
   );
 
   // Erneuter Angriff auf zerstörte Stadt wird abgelehnt
@@ -318,10 +319,11 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
     treasuryBeforeDay + expectedNetGold,
     'Tägliche Steuereinnahmen (+15% Optimaten-Bonus) abzüglich Garnisons-Sold & Militär-Unterhalt müssen gebucht werden'
   );
+  const dailyGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
   assert.equal(
     rome.grain,
-    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - utica.upkeepGrainPerDay,
-    'Täglicher Getreide-Unterhalt der besetzten Stadt muss abgezogen werden'
+    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep - utica.upkeepGrainPerDay,
+    'Täglicher Getreide-Unterhalt der besetzten Stadt & Truppen muss abgezogen werden'
   );
   assert.equal(
     utica.loyalty,

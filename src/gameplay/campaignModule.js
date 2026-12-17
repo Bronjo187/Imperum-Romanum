@@ -1,10 +1,12 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
-import { SHIP_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   applyBattleVictoryPeopleImpulse,
+  computeCuriaSeats,
+  computeMilitaryGrainUpkeep,
   computeMilitaryUpkeep,
   computePeopleDailyDrift,
   ensureCuriaPolitics,
@@ -223,6 +225,12 @@ export class CampaignModule {
     this._currentBaseTick = 0;
     this._nextShipyardOrderId = 1;
     this._nextShipyardFleetNum = 2;
+    this._nextBarracksOrderId = 1;
+    this._nextLandUnitNum = {
+      centuria: 1,
+      cohors: 1,
+      legio: 2,
+    };
 
     // Integer-Ziel-Ticks für Respawns (-1 = kein Respawn geplant)
     this.respawns = {
@@ -753,6 +761,237 @@ export class CampaignModule {
   }
 
   /**
+   * Löst eine Stadt-ID ('rome' oder eroberte, nicht zerstörte Stadt der Fraktion)
+   * auf ein validiertes, passierbares Land-Tile auf.
+   * @param {string} factionId
+   * @param {string} [cityId='rome']
+   * @returns {{ id: string, cityId: string, name: string, col: number, row: number } | null}
+   */
+  _resolveBarracksCity(factionId, cityId = 'rome') {
+    const requestedId = typeof cityId === 'string' && cityId ? cityId : 'rome';
+    const city = typeof this._mapGrid.getCity === 'function' ? this._mapGrid.getCity(requestedId) : null;
+
+    if (city) {
+      if (city.faction !== factionId || city.razed || city.type === 'camp') {
+        return null;
+      }
+      if (!this._mapGrid.isPassable(city.col, city.row, 'land')) {
+        return null;
+      }
+      return {
+        id: city.id,
+        cityId: requestedId,
+        name: city.name,
+        col: city.col,
+        row: city.row,
+      };
+    }
+
+    // Fallback für POI 'rome' bei minimalen Test-Setups
+    if (factionId === 'rome' && requestedId === 'rome') {
+      const poi = this._mapGrid.getPoi('rome');
+      if (poi && this._mapGrid.isPassable(poi.col, poi.row, 'land')) {
+        return {
+          id: 'rome',
+          cityId: 'rome',
+          name: poi.name || 'Rom',
+          col: poi.col,
+          row: poi.row,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Legt einen deterministischen Land-Aushebungsauftrag in `factions[faction].barracksQueue` an.
+   *
+   * @param {object} params
+   * @param {string} [params.faction='rome']
+   * @param {string} [params.cityId='rome']
+   * @param {import('../units/unitTypes.js').LandClassKey | string} params.landClass
+   * @param {'senate' | 'personal'} [params.allegiance='senate']
+   */
+  enqueueLandUnitBuild({ faction = 'rome', cityId = 'rome', landClass, allegiance = 'senate' }) {
+    const factionObj = this._gameState.factions[faction];
+    if (!factionObj) {
+      return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+
+    const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (landClass)];
+    if (!spec) {
+      return { ok: false, reason: 'Ungültige Land-Truppenklasse' };
+    }
+
+    const resolvedCity = this._resolveBarracksCity(faction, cityId);
+    if (!resolvedCity) {
+      return { ok: false, reason: 'Ungültige Stadt' };
+    }
+
+    /** @type {'senate' | 'personal'} */
+    const resolvedAllegiance = allegiance === 'personal' ? 'personal' : 'senate';
+    const politics = ensureCuriaPolitics(factionObj);
+    const curia = computeCuriaSeats(politics);
+
+    if (
+      spec.requiresMandate === true &&
+      politics &&
+      politics.senateMode === 'republic' &&
+      resolvedAllegiance !== 'personal' &&
+      curia.loyalSeats < 16
+    ) {
+      return {
+        ok: false,
+        reason: 'Senatsmehrheit für volle Legion erforderlich',
+        loyalSeats: curia.loyalSeats,
+        requiredSeats: 16,
+      };
+    }
+
+    let personalSurcharge = 0;
+    let optimatesPenalty = 0;
+    if (resolvedAllegiance === 'personal') {
+      if (spec.key === 'legio') {
+        personalSurcharge = 40;
+        optimatesPenalty = 6;
+      } else if (spec.key === 'cohors') {
+        personalSurcharge = 25;
+        optimatesPenalty = 3;
+      } else {
+        personalSurcharge = 15;
+        optimatesPenalty = 3;
+      }
+    }
+
+    const totalCost = spec.buildCost + personalSurcharge;
+    if (!politics || politics.treasury < totalCost) {
+      return {
+        ok: false,
+        reason: 'Nicht genug Gold',
+        requiredGold: totalCost,
+        treasury: politics ? politics.treasury : 0,
+      };
+    }
+
+    politics.treasury = Math.max(0, Math.round(politics.treasury - totalCost));
+    if (optimatesPenalty > 0) {
+      politics.factions.optimates = clamp(politics.factions.optimates - optimatesPenalty, 0, 100);
+      syncSenateFromCuria(factionObj);
+    }
+
+    if (!Array.isArray(factionObj.barracksQueue)) {
+      factionObj.barracksQueue = [];
+    }
+    const queue = factionObj.barracksQueue;
+
+    let lastReadyAtTick = -1;
+    for (let i = 0; i < queue.length; i++) {
+      const existing = queue[i];
+      if (existing.resolvedCityId === resolvedCity.id && existing.readyAtBaseTick > lastReadyAtTick) {
+        lastReadyAtTick = existing.readyAtBaseTick;
+      }
+    }
+
+    const baseStartTick =
+      lastReadyAtTick >= this._currentBaseTick ? lastReadyAtTick : this._currentBaseTick;
+    const readyAtBaseTick = baseStartTick + spec.buildTicks;
+
+    const order = {
+      id: this._nextBarracksOrderId++,
+      faction,
+      cityId: resolvedCity.cityId,
+      resolvedCityId: resolvedCity.id,
+      cityName: resolvedCity.name,
+      landClass: spec.key,
+      label: spec.label,
+      allegiance: resolvedAllegiance,
+      buildCost: totalCost,
+      baseBuildCost: spec.buildCost,
+      personalSurcharge,
+      buildTicks: spec.buildTicks,
+      startedAtBaseTick: this._currentBaseTick,
+      readyAtBaseTick,
+      col: resolvedCity.col,
+      row: resolvedCity.row,
+    };
+
+    queue.push(order);
+
+    this._eventBus.emit('barracks:queued', { faction, order, treasury: politics.treasury });
+    this._eventBus.emit('politics:curiaUpdated', { factionId: faction, treasury: politics.treasury });
+
+    return {
+      ok: true,
+      order,
+      treasury: politics.treasury,
+    };
+  }
+
+  /**
+   * Verarbeitet fällige Kasernen-Aufträge deterministisch im Basis-Tick (zero-GC bei leerer/wartender Queue).
+   * @param {number} tick
+   */
+  _processBarracksQueue(tick) {
+    const rome = this._gameState.factions.rome;
+    if (!rome || !Array.isArray(rome.barracksQueue) || rome.barracksQueue.length === 0) {
+      return;
+    }
+
+    const queue = rome.barracksQueue;
+    for (let i = 0; i < queue.length; ) {
+      const order = queue[i];
+      if (tick < order.readyAtBaseTick) {
+        i += 1;
+        continue;
+      }
+
+      queue.splice(i, 1);
+
+      const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (order.landClass)];
+      if (!spec) continue;
+
+      const resolvedCity = this._resolveBarracksCity(order.faction, order.cityId);
+      const spawnCol = resolvedCity ? resolvedCity.col : order.col;
+      const spawnRow = resolvedCity ? resolvedCity.row : order.row;
+      if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'land')) continue;
+
+      const classNum = this._nextLandUnitNum[spec.key] || 1;
+      this._nextLandUnitNum[spec.key] = classNum + 1;
+      const numeral = toRomanNumeral(classNum);
+      const prefix =
+        spec.key === 'centuria' ? 'Centuria' : spec.key === 'cohors' ? 'Cohors' : 'Legio';
+
+      const unit = this._unitsModule.spawnUnit({
+        name: `${prefix} ${numeral}`,
+        faction: order.faction,
+        allegiance: order.allegiance === 'personal' ? 'personal' : 'senate',
+        type: 'legion',
+        landClass: spec.key,
+        heroId: null,
+        col: spawnCol,
+        row: spawnRow,
+      });
+
+      unit.prevPos.x = unit.currPos.x;
+      unit.prevPos.y = unit.currPos.y;
+      unit.state = 'idle';
+      unit.fogDirty = true;
+      unit.heroId = unit.heroId ?? null;
+
+      if (rome.fogOfWar) {
+        rome.fogOfWar.fogDirty = true;
+      }
+
+      this._eventBus.emit('barracks:completed', {
+        faction: order.faction,
+        order,
+        unit,
+      });
+    }
+  }
+
+  /**
    * Basis-Tick des Spielkreislaufs (läuft NACH UnitsModule, VOR FogOfWarModule).
    * Strikt zero-GC in stabiler ID-Reihenfolge.
    * @param {number} tick
@@ -760,9 +999,10 @@ export class CampaignModule {
   _onBaseTick(tick) {
     this._currentBaseTick = tick;
 
-    // 1) Geplante Respawns & Werft-Bauaufträge über Integer-Ziel-Ticks ausführen
+    // 1) Geplante Respawns, Werft- & Kasernen-Aufträge über Integer-Ziel-Ticks ausführen
     this._processRespawns(tick);
     this._processShipyardQueue(tick);
+    this._processBarracksQueue(tick);
 
     // 2) Karawanen-Ankunft an Ostia prüfen
     this._checkCaravanDelivery(tick);
@@ -780,8 +1020,8 @@ export class CampaignModule {
   }
 
   /**
-   * Tages-Tick: Grundverbrauch Getreide, besetzte Städte/Stützpunkte (Steuern, Unterhalt,
-   * Loyalität & Aufstandsrisiko), Hunger-Malus bei grain === 0, Klientel-Unterhalt aus Treasury,
+   * Tages-Tick: Grundverbrauch Getreide + Truppen-Getreideunterhalt, besetzte Städte/Stützpunkte (Steuern, Unterhalt,
+   * Loyalität & Aufstandsrisiko), Hunger-Malus bei grain === 0, Militär-Sold aus Treasury,
    * Populares-Kopplung & Senatsblockade bei HP-Regeneration.
    */
   _onDayTick() {
@@ -790,8 +1030,13 @@ export class CampaignModule {
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
+    const militaryGrainUpkeep = computeMilitaryGrainUpkeep(this._gameState, 'rome', units);
+    if (politics) {
+      politics.lastDailyMilitaryGrainUpkeep = militaryGrainUpkeep;
+    }
+
     rome.grain = clamp(
-      rome.grain - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION,
+      rome.grain - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - militaryGrainUpkeep,
       CAMPAIGN_CONFIG.GRAIN_MIN,
       CAMPAIGN_CONFIG.GRAIN_MAX
     );

@@ -94,7 +94,7 @@ test('Schritt 3A (1): Start-Spawns auf POIs "rome" und "ostiaPort" mit prevPos =
   assert.equal(legion.faction, 'rome');
   assert.equal(legion.type, 'legion');
   assert.equal(legion.domain, 'land');
-  assert.equal(legion.speedTilesPerDay, 3.5);
+  assert.equal(legion.speedTilesPerDay, 4.0);
   assert.equal(legion.visionRadius, 6);
   assert.equal(legion.currentTile.col, rome.col);
   assert.equal(legion.currentTile.row, rome.row);

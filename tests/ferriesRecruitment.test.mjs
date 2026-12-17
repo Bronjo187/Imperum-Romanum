@@ -164,10 +164,10 @@ test('Schritt 7 (2): Bau & Abbruch aller 3 Kriegsschiff-Klassen und römischer L
     cityId: 'syracuse',
   });
   assert.equal(rLib.ok && rTri.ok && rQui.ok && rLeg.ok, true);
-  assert.equal(gameState.factions.rome.politics.treasury, 500 - 50 - 70 - 100 - 90);
+  assert.equal(gameState.factions.rome.politics.treasury, 500 - 50 - 70 - 100 - 140);
 
-  // Nach 70 Basis-Ticks (7 Tage) sind alle 4 fertig und auf gültigen Tiles gespawnt
-  advanceBaseTicks(timeSystem, 70);
+  // Nach 140 Basis-Ticks (14 Tage) sind alle 4 fertig und auf gültigen Tiles gespawnt
+  advanceBaseTicks(timeSystem, 140);
   assert.equal(recruitmentModule.getQueue('rome').length, 0);
 
   const units = unitsModule.getAllUnits();
