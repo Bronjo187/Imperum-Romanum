@@ -1,5 +1,12 @@
 // @ts-check
 
+import {
+  acknowledgeHeroCard,
+  assignHeroToUnit,
+  unassignHeroFromUnit,
+  unlockHero,
+} from '../gameplay/heroesModule.js';
+
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
  *
@@ -24,6 +31,10 @@
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
+ * - { type: 'ASSIGN_HERO', faction: 'rome', heroId, unitId }
+ * - { type: 'UNASSIGN_HERO', faction: 'rome', heroId, unitId }
+ * - { type: 'ACK_HERO_CARD', faction: 'rome', heroId }
+ * - { type: 'DEV_UNLOCK_HERO', faction: 'rome', heroId }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -49,7 +60,11 @@ let activeDispatcher = null;
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
  * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | MergeUnitsCommand} GameCommand
+ * @typedef {{ type: 'ASSIGN_HERO', faction: string, heroId: string, unitId: number }} AssignHeroCommand
+ * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
+ * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
+ * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | MergeUnitsCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -175,6 +190,22 @@ export class CommandDispatcher {
 
     if (cmd.type === 'MERGE_UNITS') {
       return this._handleMergeUnits(cmd);
+    }
+
+    if (cmd.type === 'ASSIGN_HERO') {
+      return this._handleAssignHero(cmd);
+    }
+
+    if (cmd.type === 'UNASSIGN_HERO') {
+      return this._handleUnassignHero(cmd);
+    }
+
+    if (cmd.type === 'ACK_HERO_CARD') {
+      return this._handleAckHeroCard(cmd);
+    }
+
+    if (cmd.type === 'DEV_UNLOCK_HERO') {
+      return this._handleDevUnlockHero(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -680,6 +711,110 @@ export class CommandDispatcher {
       sourceUnitIds: cmd.sourceUnitIds,
       allegiance,
     });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * Liefert den zentralen GameState aus den verdrahteten Modulen.
+   */
+  _getGameState() {
+    return this._unitsModule?._gameState || this._campaignModule?._gameState || null;
+  }
+
+  /**
+   * @param {AssignHeroCommand} cmd
+   */
+  _handleAssignHero(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.heroId !== 'string' || !cmd.heroId || !Number.isFinite(cmd.unitId)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = assignHeroToUnit(state, cmd.heroId, cmd.unitId, factionId, this._eventBus);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {UnassignHeroCommand} cmd
+   */
+  _handleUnassignHero(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.heroId !== 'string' || !cmd.heroId || !Number.isFinite(cmd.unitId)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = unassignHeroFromUnit(state, cmd.heroId, cmd.unitId, factionId, this._eventBus);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {AckHeroCardCommand} cmd
+   */
+  _handleAckHeroCard(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.heroId !== 'string' || !cmd.heroId) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = acknowledgeHeroCard(state, cmd.heroId, factionId, this._eventBus);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {DevUnlockHeroCommand} cmd
+   */
+  _handleDevUnlockHero(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.heroId !== 'string' || !cmd.heroId) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const currentTick = state?.units?.baseTicksProcessed || 0;
+    const result = unlockHero(state, cmd.heroId, currentTick, factionId, this._eventBus);
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
     }

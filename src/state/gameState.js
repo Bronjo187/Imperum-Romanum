@@ -62,6 +62,10 @@ export class GameState {
     /** Deterministischer Integer-Zustand für Mulberry32-PRNG */
     this.prngState = DEFAULT_PRNG_SEED;
 
+    /** Einmalige Pop-up-ID für neu freigeschaltete Kriegshelden (Schritt 2 UI) */
+    /** @type {string | null} */
+    this.pendingHeroUnlockId = null;
+
     /**
      * Fraktions-Struktur (Multiplayer- & Kampagnen-Grundlage):
      * Kriegsnebel, Städte/Häfen sowie Ressourcen- und Statistikwerte liegen strikt pro Fraktion.
@@ -80,6 +84,7 @@ export class GameState {
         recruitmentQueue: [],
         shipyardQueue: [],
         barracksQueue: [],
+        heroes: {},
         grain: 100,
         senate: 70,
         people: 65,

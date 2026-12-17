@@ -15,6 +15,7 @@ import {
   computePatrolZone,
   isTileInPatrolZone,
 } from './patrolZone.js';
+import { detachUnitFromHero, getUnitHeroBonuses } from '../gameplay/heroesModule.js';
 
 export { applyShipClassStats, computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
 
@@ -30,9 +31,10 @@ let activeUnitsModule = null;
  * der restlichen Wegpunkte und speedTilesPerDay.
  *
  * @param {import('./unitTypes.js').UnitEntity | null | undefined} unit
+ * @param {any} [gameState=null]
  * @returns {number}
  */
-export function estimateEtaDays(unit) {
+export function estimateEtaDays(unit, gameState = null) {
   if (
     !unit ||
     (unit.state !== 'moving' && unit.state !== 'patrolling' && unit.state !== 'intercepting') ||
@@ -41,7 +43,9 @@ export function estimateEtaDays(unit) {
   ) {
     return 0;
   }
-  if (unit.speedTilesPerDay <= 0) return Infinity;
+  const speedMult = gameState ? getUnitHeroBonuses(gameState, unit).speedMult : 1.0;
+  const effectiveSpeed = unit.speedTilesPerDay * speedMult;
+  if (effectiveSpeed <= 0) return Infinity;
 
   let totalDist = 0;
   let px = unit.currPos.x;
@@ -58,7 +62,7 @@ export function estimateEtaDays(unit) {
     py = wp.row;
   }
 
-  return totalDist / unit.speedTilesPerDay;
+  return totalDist / effectiveSpeed;
 }
 
 /**
@@ -422,6 +426,8 @@ export class UnitsModule {
     unit.pathIndex = 0;
     unit.state = 'idle';
     unit.formingUntilBaseTick = 0;
+
+    detachUnitFromHero(this._gameState, unit);
 
     this._unitsById.delete(unitId);
     for (let i = 0; i < this._units.length; i++) {
@@ -1020,7 +1026,7 @@ export class UnitsModule {
    */
   estimateEtaDays(unitOrId) {
     const unit = typeof unitOrId === 'number' ? this.getUnitById(unitOrId) : unitOrId;
-    return estimateEtaDays(unit);
+    return estimateEtaDays(unit, this._gameState);
   }
 
   /**
@@ -1088,7 +1094,8 @@ export class UnitsModule {
         }
       }
 
-      let speedPerDay = unit.isEmbarked ? transportSpeed : unit.speedTilesPerDay;
+      const heroSpeedMult = unit.isEmbarked ? 1 : getUnitHeroBonuses(this._gameState, unit).speedMult;
+      let speedPerDay = unit.isEmbarked ? transportSpeed : unit.speedTilesPerDay * heroSpeedMult;
       let remaining = speedPerDay / ticksPerDay;
       let abortedByShortage = false;
       let waitingForEmbark = false;

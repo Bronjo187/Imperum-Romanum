@@ -14,6 +14,12 @@ import {
   round2,
   syncSenateFromCuria,
 } from './politicsModule.js';
+import {
+  canHeroAbsorbMergeWeight,
+  checkHeroUnlockMilestones,
+  getUnitHeroBonuses,
+  syncHeroAfterMerge,
+} from './heroesModule.js';
 
 /**
  * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
@@ -298,6 +304,13 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
   }
   if (totalWeight < 2) {
     return invalid('Ungültiges Truppengewicht', { totalWeight });
+  }
+
+  if (preservedHeroId !== null) {
+    const heroCheck = canHeroAbsorbMergeWeight(state, preservedHeroId, participants, 'rome');
+    if (!heroCheck.ok) {
+      return invalid(heroCheck.reason || 'Kommando-Limit überschritten', { totalWeight });
+    }
   }
 
   const stats = getLandStatsForWeight(totalWeight);
@@ -1313,6 +1326,10 @@ export class CampaignModule {
       this._unitsModule.removeUnit(sourceUnitIds[i]);
     }
 
+    if (preservedHeroId !== null) {
+      syncHeroAfterMerge(this._gameState, preservedHeroId, targetUnit.id, sourceUnitIds, 'rome');
+    }
+
     if (this._gameState.units) {
       if (removedSet.has(this._gameState.units.selectedUnitId)) {
         this._gameState.units.selectedUnitId = targetUnit.id;
@@ -1448,6 +1465,9 @@ export class CampaignModule {
 
     // 5) Land- & Seekampf inkl. Städte-/Lager-Belagerung (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
     this._updateCombat(tick);
+
+    // 6) Absicherung Meilenstein-Freischaltung Kriegshelden (Zero-GC nach Freischaltung)
+    checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
   }
 
   /**
@@ -1458,6 +1478,7 @@ export class CampaignModule {
   _onDayTick() {
     const rome = this._gameState.factions.rome;
     if (!rome) return;
+    checkHeroUnlockMilestones(this._gameState, this._mapGrid, this._currentBaseTick, this._eventBus);
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
@@ -1910,10 +1931,14 @@ export class CampaignModule {
         if (tick >= a.nextCombatAtTick || tick >= b.nextCombatAtTick) {
           // Simultane Schadensberechnung (kein First-Strike-Bias durch Einheiten-ID!)
           const romeFaction = this._gameState.factions.rome;
-          const atkA = getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null);
-          const atkB = getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null);
-          const dmgAtoB = atkA > 0 ? Math.round(atkA * (0.85 + 0.3 * this._prng.nextFloat())) : 0;
-          const dmgBtoA = atkB > 0 ? Math.round(atkB * (0.85 + 0.3 * this._prng.nextFloat())) : 0;
+          const bonusA = getUnitHeroBonuses(this._gameState, a);
+          const bonusB = getUnitHeroBonuses(this._gameState, b);
+          const atkA = getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null) * bonusA.attackMult;
+          const atkB = getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null) * bonusB.attackMult;
+          const dmgAtoB =
+            atkA > 0 ? Math.round(atkA * (0.85 + 0.3 * this._prng.nextFloat()) * bonusB.damageTakenMult) : 0;
+          const dmgBtoA =
+            atkB > 0 ? Math.round(atkB * (0.85 + 0.3 * this._prng.nextFloat()) * bonusA.damageTakenMult) : 0;
 
           b.hp = Math.max(0, b.hp - dmgAtoB);
           a.hp = Math.max(0, a.hp - dmgBtoA);
@@ -2393,7 +2418,8 @@ export class CampaignModule {
         if (tick >= city.nextCombatAtTick) {
           let totalDmgToGarrison = 0;
           for (let k = 0; k < attackers.length; k++) {
-            const atk = getEffectiveAttack(attackers[k], romeFaction);
+            const heroBonus = getUnitHeroBonuses(this._gameState, attackers[k]);
+            const atk = getEffectiveAttack(attackers[k], romeFaction) * heroBonus.attackMult;
             if (atk > 0) {
               totalDmgToGarrison += Math.round(atk * (0.85 + 0.3 * this._prng.nextFloat()));
             }
@@ -2410,7 +2436,9 @@ export class CampaignModule {
           city.garrisonHp = Math.max(0, city.garrisonHp - totalDmgToGarrison);
           for (let k = 0; k < attackers.length; k++) {
             const a = attackers[k];
-            a.hp = Math.max(0, a.hp - perAttackerDmg);
+            const defBonus = getUnitHeroBonuses(this._gameState, a);
+            const takenDmg = perAttackerDmg > 0 ? Math.round(perAttackerDmg * defBonus.damageTakenMult) : 0;
+            a.hp = Math.max(0, a.hp - takenDmg);
             if (a.hp <= 0) {
               a.alive = false;
               defeated.push(a.id);
@@ -2596,6 +2624,7 @@ export class CampaignModule {
       }
 
       this._setCityOwnership(city, 'neutral');
+      checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
       this._gameState.pushLog(
         'system',
         `${city.name} zerstört`,
@@ -2634,6 +2663,7 @@ export class CampaignModule {
     city.nextCombatAtTick = 0;
 
     this._setCityOwnership(city, 'rome');
+    checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
 
     if (rome.stats) {
       rome.stats.citiesOccupied = (rome.stats.citiesOccupied || 0) + 1;
