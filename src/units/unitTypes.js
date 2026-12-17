@@ -10,7 +10,7 @@
  * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'carthageArmy' | 'carthageFleet'} UnitTypeKey
  * @typedef {'liburna' | 'trireme' | 'quinquereme' | 'transport'} ShipClassKey
  * @typedef {'centuria' | 'cohors' | 'legio'} LandClassKey
- * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting'} UnitState
+ * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting' | 'forming'} UnitState
  * @typedef {'none' | 'fighting'} CombatState
  * @typedef {'senate' | 'personal'} UnitAllegiance
  * @typedef {'raze' | 'occupy'} ConquestMode
@@ -120,6 +120,7 @@
  * @property {Array<GridPoint>} path
  * @property {number} pathIndex
  * @property {UnitState} state
+ * @property {number} [formingUntilBaseTick]
  * @property {PatrolZone | null} patrolZone
  * @property {PatrolRoute | null} patrolRoute
  */
@@ -178,7 +179,67 @@ export const LAND_CLASSES = Object.freeze({
 });
 
 /**
- * Wendet alle Land-Truppenklassen-Werte aus LAND_CLASSES konsistent auf eine Land-Einheit an.
+ * Exakte lineare Zielwerte für Land-Truppen nach Gesamtgewicht (cohortWeight 1..4)
+ * ohne Masse-Exploit oder Gratis-Unterhaltsrabatt.
+ * @type {Readonly<Record<number, Readonly<{ landClass: LandClassKey, cohortWeight: number, maxHp: number, attack: number, upkeepPerDay: number, upkeepGrainPerDay: number, speedTilesPerDay: number, visionRadius: number }>>>}
+ */
+export const LAND_WEIGHT_STATS = Object.freeze({
+  1: Object.freeze({
+    landClass: 'centuria',
+    cohortWeight: 1,
+    maxHp: 45,
+    attack: 6,
+    upkeepPerDay: 1,
+    upkeepGrainPerDay: 1,
+    speedTilesPerDay: 5.5,
+    visionRadius: 8,
+  }),
+  2: Object.freeze({
+    landClass: 'cohors',
+    cohortWeight: 2,
+    maxHp: 90,
+    attack: 12,
+    upkeepPerDay: 2,
+    upkeepGrainPerDay: 2,
+    speedTilesPerDay: 4.6,
+    visionRadius: 6,
+  }),
+  3: Object.freeze({
+    landClass: 'cohors',
+    cohortWeight: 3,
+    maxHp: 135,
+    attack: 18,
+    upkeepPerDay: 3,
+    upkeepGrainPerDay: 3,
+    speedTilesPerDay: 4.3,
+    visionRadius: 6,
+  }),
+  4: Object.freeze({
+    landClass: 'legio',
+    cohortWeight: 4,
+    maxHp: 180,
+    attack: 24,
+    upkeepPerDay: 4,
+    upkeepGrainPerDay: 4,
+    speedTilesPerDay: 4.0,
+    visionRadius: 6,
+  }),
+});
+
+/**
+ * Liefert die linearen Zielwerte für ein ganzzahliges cohortWeight (1..4).
+ * @param {number} totalWeight
+ */
+export function getLandStatsForWeight(totalWeight) {
+  if (!Number.isInteger(totalWeight) || totalWeight < 1 || totalWeight > 4) {
+    return null;
+  }
+  return LAND_WEIGHT_STATS[totalWeight] || null;
+}
+
+/**
+ * Wendet alle Land-Truppenklassen-Werte konsistent auf eine Land-Einheit an.
+ * Unterstützt optionales `cohortWeightOverride` (1..4) für lineare Zwischenstufen (z. B. verstärkte Kohorte 3/4).
  * - Bei Neuerstellung (`isNew: true`): setzt `hp = maxHp`.
  * - Sonst: clampt `hp` auf `Math.min(unit.hp, unit.maxHp)`.
  * - Initialisiert `unit.heroId = unit.heroId ?? null`.
@@ -186,37 +247,53 @@ export const LAND_CLASSES = Object.freeze({
  *
  * @param {UnitEntity} unit
  * @param {LandClassKey} landClass
- * @param {object} [options]
- * @param {boolean} [options.isNew=false]
- * @param {any} [options.gameState=null]
+ * @param {object | number} [optionsOrWeight]
+ * @param {boolean} [optionsOrWeight.isNew=false]
+ * @param {any} [optionsOrWeight.gameState=null]
+ * @param {number} [optionsOrWeight.cohortWeightOverride]
  * @returns {Readonly<LandClassSpec>}
  */
-export function applyLandClassStats(unit, landClass, options = {}) {
+export function applyLandClassStats(unit, landClass, optionsOrWeight = {}) {
   const spec = LAND_CLASSES[landClass];
   if (!spec) {
     throw new Error(`Ungültige Land-Truppenklasse: "${landClass}"`);
   }
 
+  const options =
+    typeof optionsOrWeight === 'number'
+      ? { cohortWeightOverride: optionsOrWeight }
+      : optionsOrWeight || {};
+
+  const targetWeight =
+    typeof options.cohortWeightOverride === 'number'
+      ? options.cohortWeightOverride
+      : spec.cohortWeight;
+
+  const weightStats = getLandStatsForWeight(targetWeight);
+  if (!weightStats) {
+    throw new Error(`Ungültiges Land-Truppengewicht: "${targetWeight}"`);
+  }
+
   const prevVisionRadius = unit.visionRadius;
   const prevHp = unit.hp;
 
-  unit.landClass = spec.key;
-  unit.cohortWeight = spec.cohortWeight;
-  unit.speedTilesPerDay = spec.speedTilesPerDay;
-  unit.visionRadius = spec.visionRadius;
-  unit.maxHp = spec.maxHp;
-  unit.attack = spec.attack;
-  unit.upkeepPerDay = spec.upkeepPerDay;
-  unit.upkeepGrainPerDay = spec.upkeepGrainPerDay;
+  unit.landClass = weightStats.landClass;
+  unit.cohortWeight = weightStats.cohortWeight;
+  unit.speedTilesPerDay = weightStats.speedTilesPerDay;
+  unit.visionRadius = weightStats.visionRadius;
+  unit.maxHp = weightStats.maxHp;
+  unit.attack = weightStats.attack;
+  unit.upkeepPerDay = weightStats.upkeepPerDay;
+  unit.upkeepGrainPerDay = weightStats.upkeepGrainPerDay;
   unit.heroId = unit.heroId ?? null;
 
   if (options.isNew || typeof prevHp !== 'number' || !Number.isFinite(prevHp)) {
-    unit.hp = spec.maxHp;
+    unit.hp = weightStats.maxHp;
   } else {
-    unit.hp = Math.min(prevHp, spec.maxHp);
+    unit.hp = Math.min(prevHp, weightStats.maxHp);
   }
 
-  if (prevVisionRadius !== spec.visionRadius) {
+  if (prevVisionRadius !== weightStats.visionRadius) {
     unit.fogDirty = true;
     const fogState = options.gameState?.factions?.[unit.faction]?.fogOfWar;
     if (fogState) {
@@ -224,7 +301,27 @@ export function applyLandClassStats(unit, landClass, options = {}) {
     }
   }
 
-  return spec;
+  return LAND_CLASSES[weightStats.landClass];
+}
+
+/**
+ * Wendet lineare Land-Truppenwerte anhand des kombinierten Gesamtgewichts (1..4) an.
+ *
+ * @param {UnitEntity} unit
+ * @param {number} totalWeight
+ * @param {object} [options]
+ * @param {boolean} [options.isNew=false]
+ * @param {any} [options.gameState=null]
+ */
+export function applyMergedLandStats(unit, totalWeight, options = {}) {
+  const weightStats = getLandStatsForWeight(totalWeight);
+  if (!weightStats) {
+    throw new Error(`Ungültiges Gesamtgewicht beim Verschmelzen: "${totalWeight}"`);
+  }
+  return applyLandClassStats(unit, weightStats.landClass, {
+    ...options,
+    cohortWeightOverride: totalWeight,
+  });
 }
 
 /**

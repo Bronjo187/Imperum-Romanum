@@ -1,7 +1,7 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
-import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES, applyMergedLandStats, getLandStatsForWeight } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   applyBattleVictoryPeopleImpulse,
@@ -154,7 +154,188 @@ export function getEffectiveAttack(unit, faction = null) {
     }
   }
 
+  // Defensive Gefechtsfähigkeit während laufender Formierung: -15 % Angriffsmalus
+  if (unit.state === 'forming') {
+    atk *= 0.85;
+  }
+
   return atk;
+}
+
+const MERGE_MAX_DIST = 2.5;
+const MERGE_MAX_DIST_SQ = MERGE_MAX_DIST * MERGE_MAX_DIST;
+const MERGE_LEGIO_CLIENT_COST = 40;
+const MERGE_LEGIO_OPTIMATES_PENALTY = 6;
+const MERGE_FORMATION_TICKS_COHORS = 20;
+const MERGE_FORMATION_TICKS_LEGIO = 30;
+
+/**
+ * Reine Hilfsfunktion für UI & Befehlsvalidierung: prüft einen geplanten Land-Truppen-Merge
+ * und berechnet alle Zielwerte ohne Seiteneffekte.
+ *
+ * @param {any} state
+ * @param {number} targetUnitId
+ * @param {number[]} sourceUnitIds
+ */
+export function getMergePreview(state, targetUnitId, sourceUnitIds) {
+  const invalid = (reason, extra = {}) => ({
+    valid: false,
+    reason,
+    totalWeight: 0,
+    resultingClass: null,
+    combinedHp: 0,
+    newMaxHp: 0,
+    newAttack: 0,
+    newUpkeepGold: 0,
+    newUpkeepGrain: 0,
+    formationDays: 0,
+    requiresPersonalClient: false,
+    clientCost: 0,
+    ...extra,
+  });
+
+  if (!state || typeof targetUnitId !== 'number' || !Number.isFinite(targetUnitId)) {
+    return invalid('Ungültige Ziel-Einheit');
+  }
+  if (!Array.isArray(sourceUnitIds) || sourceUnitIds.length === 0) {
+    return invalid('Mindestens eine Quell-Einheit erforderlich');
+  }
+
+  const allUnits = Array.isArray(state?.units?.entities)
+    ? state.units.entities
+    : Array.isArray(state?.units)
+      ? state.units
+      : [];
+
+  /** @type {Map<number, any>} */
+  const byId = new Map();
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (u && typeof u.id === 'number') {
+      byId.set(u.id, u);
+    }
+  }
+
+  const seenIds = new Set([targetUnitId]);
+  const targetUnit = byId.get(targetUnitId);
+  if (!targetUnit || !targetUnit.alive || targetUnit.faction !== 'rome' || targetUnit.domain !== 'land') {
+    return invalid('Ungültige römische Land-Einheit');
+  }
+
+  const participants = [targetUnit];
+  for (let i = 0; i < sourceUnitIds.length; i++) {
+    const srcId = sourceUnitIds[i];
+    if (typeof srcId !== 'number' || !Number.isFinite(srcId)) {
+      return invalid('Ungültige Quell-Einheit');
+    }
+    if (seenIds.has(srcId)) {
+      return invalid('Doppelte Einheiten-ID beim Verschmelzen');
+    }
+    seenIds.add(srcId);
+
+    const srcUnit = byId.get(srcId);
+    if (!srcUnit || !srcUnit.alive || srcUnit.faction !== 'rome' || srcUnit.domain !== 'land') {
+      return invalid('Ungültige römische Land-Einheit');
+    }
+    participants.push(srcUnit);
+  }
+
+  const currentBaseTick =
+    typeof state?.units?.baseTicksProcessed === 'number'
+      ? state.units.baseTicksProcessed
+      : typeof state?.time?.base === 'number'
+        ? state.time.base
+        : 0;
+
+  for (let i = 0; i < participants.length; i++) {
+    const u = participants[i];
+    if (u.combatState === 'fighting') {
+      return invalid('Einheit befindet sich im Gefecht');
+    }
+    if (u.state === 'forming' || (typeof u.formingUntilBaseTick === 'number' && u.formingUntilBaseTick > currentBaseTick)) {
+      return invalid('Einheit formiert sich noch');
+    }
+  }
+
+  const tx = typeof targetUnit.currPos?.x === 'number' ? targetUnit.currPos.x : targetUnit.currentTile?.col ?? 0;
+  const ty = typeof targetUnit.currPos?.y === 'number' ? targetUnit.currPos.y : targetUnit.currentTile?.row ?? 0;
+  for (let i = 1; i < participants.length; i++) {
+    const src = participants[i];
+    const sx = typeof src.currPos?.x === 'number' ? src.currPos.x : src.currentTile?.col ?? 0;
+    const sy = typeof src.currPos?.y === 'number' ? src.currPos.y : src.currentTile?.row ?? 0;
+    const dx = sx - tx;
+    const dy = sy - ty;
+    if (dx * dx + dy * dy > MERGE_MAX_DIST_SQ) {
+      return invalid('Truppen zu weit voneinander entfernt');
+    }
+  }
+
+  let totalWeight = 0;
+  let sumHp = 0;
+  let hasPersonal = false;
+  /** @type {string | null} */
+  let preservedHeroId = null;
+
+  for (let i = 0; i < participants.length; i++) {
+    const u = participants[i];
+    const w = typeof u.cohortWeight === 'number' && u.cohortWeight > 0 ? u.cohortWeight : 1;
+    totalWeight += w;
+    sumHp += typeof u.hp === 'number' && Number.isFinite(u.hp) ? Math.max(0, u.hp) : 0;
+    if (u.allegiance === 'personal') {
+      hasPersonal = true;
+    }
+    const hId = u.heroId ?? null;
+    if (hId !== null && hId !== '') {
+      if (preservedHeroId !== null && preservedHeroId !== hId) {
+        return invalid('Zwei verschiedene Kriegshelden können nicht verschmolzen werden', { totalWeight });
+      }
+      preservedHeroId = hId;
+    }
+  }
+
+  if (totalWeight > 4) {
+    return invalid('Maximale Legionsgröße (4/4) überschritten', { totalWeight });
+  }
+  if (totalWeight < 2) {
+    return invalid('Ungültiges Truppengewicht', { totalWeight });
+  }
+
+  const stats = getLandStatsForWeight(totalWeight);
+  if (!stats) {
+    return invalid('Ungültiges Truppengewicht', { totalWeight });
+  }
+
+  const combinedHp = Math.min(stats.maxHp, sumHp);
+  const formationTicks = totalWeight === 4 ? MERGE_FORMATION_TICKS_LEGIO : MERGE_FORMATION_TICKS_COHORS;
+  const formationDays = formationTicks / 10;
+
+  const rome = state?.factions?.rome || null;
+  const politics = rome ? ensureCuriaPolitics(rome) : null;
+  const curia = politics ? computeCuriaSeats(politics) : null;
+  const requiresPersonalClient = Boolean(
+    !hasPersonal &&
+      totalWeight === 4 &&
+      politics &&
+      politics.senateMode === 'republic' &&
+      curia &&
+      curia.loyalSeats < 16
+  );
+  const clientCost = requiresPersonalClient ? MERGE_LEGIO_CLIENT_COST : 0;
+
+  return {
+    valid: true,
+    reason: null,
+    totalWeight,
+    resultingClass: stats.landClass,
+    combinedHp,
+    newMaxHp: stats.maxHp,
+    newAttack: stats.attack,
+    newUpkeepGold: stats.upkeepPerDay,
+    newUpkeepGrain: stats.upkeepGrainPerDay,
+    formationDays,
+    requiresPersonalClient,
+    clientCost,
+  };
 }
 
 /**
@@ -956,14 +1137,8 @@ export class CampaignModule {
       const spawnRow = resolvedCity ? resolvedCity.row : order.row;
       if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'land')) continue;
 
-      const classNum = this._nextLandUnitNum[spec.key] || 1;
-      this._nextLandUnitNum[spec.key] = classNum + 1;
-      const numeral = toRomanNumeral(classNum);
-      const prefix =
-        spec.key === 'centuria' ? 'Centuria' : spec.key === 'cohors' ? 'Cohors' : 'Legio';
-
       const unit = this._unitsModule.spawnUnit({
-        name: `${prefix} ${numeral}`,
+        name: this._allocateNextLandUnitName(spec.key),
         faction: order.faction,
         allegiance: order.allegiance === 'personal' ? 'personal' : 'senate',
         type: 'legion',
@@ -992,6 +1167,261 @@ export class CampaignModule {
   }
 
   /**
+   * Vergibt deterministisch den nächsten freien römischen Verbandsnamen
+   * (z. B. "Centuria I", "Cohors II", "Legio II") ohne Kollision mit bestehenden Einheiten.
+   * @param {import('../units/unitTypes.js').LandClassKey} landClass
+   * @returns {string}
+   */
+  _allocateNextLandUnitName(landClass) {
+    const prefix =
+      landClass === 'centuria' ? 'Centuria' : landClass === 'cohors' ? 'Cohors' : 'Legio';
+    const units = this._unitsModule.getAllUnits();
+    let num = this._nextLandUnitNum[landClass] || 1;
+
+    // Sicherstellen, dass kein bereits vergebener Name (inkl. z. B. "Legio I Italica") doppelt entsteht
+    for (let guard = 0; guard < 1000; guard++) {
+      const candidate = `${prefix} ${toRomanNumeral(num)}`;
+      let taken = false;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!u || !u.alive) continue;
+        if (u.name === candidate || u.name.startsWith(`${candidate} `)) {
+          taken = true;
+          break;
+        }
+      }
+      num += 1;
+      if (!taken) {
+        this._nextLandUnitNum[landClass] = num;
+        return candidate;
+      }
+    }
+
+    this._nextLandUnitNum[landClass] = num;
+    return `${prefix} ${toRomanNumeral(num - 1)}`;
+  }
+
+  /**
+   * Verschmilzt kleine römische Land-Trupps zu einer Kohorte (2/4 oder 3/4) oder Legion (4/4)
+   * ohne Masse-/Heilungs-/Unterhalts-Exploit.
+   *
+   * @param {object} params
+   * @param {string} [params.faction='rome']
+   * @param {number} params.targetUnitId
+   * @param {number[]} params.sourceUnitIds
+   * @param {'senate' | 'personal'} [params.allegiance]
+   */
+  mergeUnits({ faction = 'rome', targetUnitId, sourceUnitIds, allegiance }) {
+    if (faction !== 'rome') {
+      return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+
+    const rome = this._gameState.factions.rome;
+    if (!rome) {
+      return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+
+    const preview = getMergePreview(this._gameState, targetUnitId, sourceUnitIds);
+    if (!preview.valid) {
+      return { ok: false, reason: preview.reason || 'Verschmelzen nicht möglich' };
+    }
+
+    const targetUnit = this._unitsModule.getUnitById(targetUnitId);
+    if (!targetUnit) {
+      return { ok: false, reason: 'Ungültige römische Land-Einheit' };
+    }
+
+    /** @type {Array<import('../units/unitTypes.js').UnitEntity>} */
+    const participants = [targetUnit];
+    for (let i = 0; i < sourceUnitIds.length; i++) {
+      const src = this._unitsModule.getUnitById(sourceUnitIds[i]);
+      if (!src) {
+        return { ok: false, reason: 'Ungültige römische Land-Einheit' };
+      }
+      participants.push(src);
+    }
+
+    let hasPersonal = false;
+    /** @type {string | null} */
+    let preservedHeroId = null;
+    for (let i = 0; i < participants.length; i++) {
+      const u = participants[i];
+      if (u.allegiance === 'personal') {
+        hasPersonal = true;
+      }
+      const hId = u.heroId ?? null;
+      if (hId !== null && hId !== '') {
+        preservedHeroId = hId;
+      }
+    }
+
+    const politics = ensureCuriaPolitics(rome);
+    const curia = politics ? computeCuriaSeats(politics) : null;
+    /** @type {'senate' | 'personal'} */
+    let resolvedAllegiance = hasPersonal ? 'personal' : 'senate';
+    let clientCostPaid = 0;
+
+    if (!hasPersonal && preview.requiresPersonalClient) {
+      if (allegiance !== 'personal') {
+        return {
+          ok: false,
+          reason: 'Senatsmehrheit für volle Legion erforderlich',
+          loyalSeats: curia ? curia.loyalSeats : 0,
+          requiredSeats: 16,
+        };
+      }
+      if (!politics || politics.treasury < MERGE_LEGIO_CLIENT_COST) {
+        return {
+          ok: false,
+          reason: 'Nicht genug Gold',
+          requiredGold: MERGE_LEGIO_CLIENT_COST,
+          treasury: politics ? politics.treasury : 0,
+        };
+      }
+      politics.treasury = Math.max(0, Math.round(politics.treasury - MERGE_LEGIO_CLIENT_COST));
+      politics.factions.optimates = clamp(
+        politics.factions.optimates - MERGE_LEGIO_OPTIMATES_PENALTY,
+        0,
+        100
+      );
+      syncSenateFromCuria(rome);
+      resolvedAllegiance = 'personal';
+      clientCostPaid = MERGE_LEGIO_CLIENT_COST;
+    }
+
+    const prevLandClass = targetUnit.landClass;
+
+    // 1) Lineare Zielwerte anwenden & HP ohne Gratis-Heilung summieren
+    applyMergedLandStats(targetUnit, preview.totalWeight, {
+      isNew: false,
+      gameState: this._gameState,
+    });
+    targetUnit.hp = preview.combinedHp;
+    targetUnit.allegiance = resolvedAllegiance;
+    targetUnit.heroId = preservedHeroId;
+
+    // 2) Namens-Upgrade bei Klassenaufstieg
+    if (targetUnit.landClass === 'legio' && prevLandClass !== 'legio') {
+      targetUnit.name = this._allocateNextLandUnitName('legio');
+    } else if (targetUnit.landClass === 'cohors' && prevLandClass === 'centuria') {
+      targetUnit.name = this._allocateNextLandUnitName('cohors');
+    }
+
+    // 3) Quell-Einheiten sauber entfernen & Auswahl-/Zielreferenzen bereinigen
+    const removedSet = new Set(sourceUnitIds);
+    for (let i = 0; i < sourceUnitIds.length; i++) {
+      this._unitsModule.removeUnit(sourceUnitIds[i]);
+    }
+
+    if (this._gameState.units) {
+      if (removedSet.has(this._gameState.units.selectedUnitId)) {
+        this._gameState.units.selectedUnitId = targetUnit.id;
+      }
+      if (Array.isArray(this._gameState.units.selectedUnitIds)) {
+        this._gameState.units.selectedUnitIds = this._gameState.units.selectedUnitIds.filter(
+          (id) => !removedSet.has(id)
+        );
+      }
+    }
+
+    const remainingUnits = this._unitsModule.getAllUnits();
+    for (let i = 0; i < remainingUnits.length; i++) {
+      const other = remainingUnits[i];
+      if (other.interceptTargetId !== null && removedSet.has(other.interceptTargetId)) {
+        other.interceptTargetId = null;
+      }
+    }
+
+    // 4) Formierungszeit (Integer-Ziel-Tick) & Marsch-/Angriffsrouten löschen
+    const currentBaseTick = Math.max(
+      this._currentBaseTick,
+      this._gameState?.units?.baseTicksProcessed || 0
+    );
+    const formationTicks =
+      preview.totalWeight === 4 ? MERGE_FORMATION_TICKS_LEGIO : MERGE_FORMATION_TICKS_COHORS;
+
+    this._unitsModule.cancelOrder(targetUnit.id);
+    targetUnit.path.length = 0;
+    targetUnit.pathIndex = 0;
+    targetUnit.interceptTargetId = null;
+    targetUnit.targetId = null;
+    targetUnit.conquestMode = null;
+    targetUnit.patrolZone = null;
+    targetUnit.prevPos.x = targetUnit.currPos.x;
+    targetUnit.prevPos.y = targetUnit.currPos.y;
+    targetUnit.formingUntilBaseTick = currentBaseTick + formationTicks;
+    targetUnit.state = 'forming';
+    targetUnit.fogDirty = true;
+
+    if (rome.fogOfWar) {
+      rome.fogOfWar.fogDirty = true;
+    }
+
+    this._eventBus.emit('units:merged', {
+      faction: 'rome',
+      targetUnitId: targetUnit.id,
+      removedUnitIds: [...sourceUnitIds],
+      totalWeight: preview.totalWeight,
+      landClass: targetUnit.landClass,
+      allegiance: resolvedAllegiance,
+      formingUntilBaseTick: targetUnit.formingUntilBaseTick,
+      formationTicks,
+      clientCostPaid,
+    });
+
+    if (clientCostPaid > 0 && politics) {
+      this._eventBus.emit('politics:curiaUpdated', {
+        factionId: 'rome',
+        treasury: politics.treasury,
+      });
+    }
+
+    return {
+      ok: true,
+      unit: targetUnit,
+      unitId: targetUnit.id,
+      removedUnitIds: [...sourceUnitIds],
+      totalWeight: preview.totalWeight,
+      landClass: targetUnit.landClass,
+      allegiance: resolvedAllegiance,
+      formingUntilBaseTick: targetUnit.formingUntilBaseTick,
+      formationTicks,
+      formationDays: formationTicks / 10,
+      clientCostPaid,
+    };
+  }
+
+  /**
+   * Prüft im Basis-Tick deterministisch (zero-GC), ob laufende Truppen-Formierungen
+   * ihren Integer-Ziel-Tick erreicht haben.
+   * @param {number} tick
+   */
+  _processFormations(tick) {
+    const units = this._unitsModule.getAllUnits();
+    const count = units.length;
+    for (let i = 0; i < count; i++) {
+      const unit = units[i];
+      if (
+        unit.alive &&
+        unit.state === 'forming' &&
+        typeof unit.formingUntilBaseTick === 'number' &&
+        unit.formingUntilBaseTick > 0 &&
+        tick >= unit.formingUntilBaseTick
+      ) {
+        unit.formingUntilBaseTick = 0;
+        unit.state = 'idle';
+        const toastText = `${unit.name} formiert und einsatzbereit`;
+        this._eventBus.emit('units:formationCompleted', {
+          unitId: unit.id,
+          faction: unit.faction,
+          name: unit.name,
+          toastText,
+        });
+      }
+    }
+  }
+
+  /**
    * Basis-Tick des Spielkreislaufs (läuft NACH UnitsModule, VOR FogOfWarModule).
    * Strikt zero-GC in stabiler ID-Reihenfolge.
    * @param {number} tick
@@ -999,10 +1429,11 @@ export class CampaignModule {
   _onBaseTick(tick) {
     this._currentBaseTick = tick;
 
-    // 1) Geplante Respawns, Werft- & Kasernen-Aufträge über Integer-Ziel-Ticks ausführen
+    // 1) Geplante Respawns, Werft-, Kasernen-Aufträge & Truppen-Formierungen über Integer-Ziel-Ticks ausführen
     this._processRespawns(tick);
     this._processShipyardQueue(tick);
     this._processBarracksQueue(tick);
+    this._processFormations(tick);
 
     // 2) Karawanen-Ankunft an Ostia prüfen
     this._checkCaravanDelivery(tick);

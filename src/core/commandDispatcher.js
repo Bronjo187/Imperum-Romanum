@@ -23,6 +23,7 @@
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -47,7 +48,8 @@ let activeDispatcher = null;
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand} GameCommand
+ * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | MergeUnitsCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -169,6 +171,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'RECRUIT_LAND_UNIT') {
       return this._handleRecruitLandUnit(cmd);
+    }
+
+    if (cmd.type === 'MERGE_UNITS') {
+      return this._handleMergeUnits(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -642,6 +648,36 @@ export class CommandDispatcher {
       faction: factionId,
       cityId,
       landClass: cmd.landClass,
+      allegiance,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {MergeUnitsCommand} cmd
+   */
+  _handleMergeUnits(cmd) {
+    if (!this._campaignModule) {
+      return this._reject(cmd, 'no_campaign_module');
+    }
+    if (!Number.isFinite(cmd.targetUnitId) || !Array.isArray(cmd.sourceUnitIds)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const allegiance =
+      cmd.allegiance === 'personal' ? 'personal' : cmd.allegiance === 'senate' ? 'senate' : undefined;
+    const result = this._campaignModule.mergeUnits({
+      faction: factionId,
+      targetUnitId: cmd.targetUnitId,
+      sourceUnitIds: cmd.sourceUnitIds,
       allegiance,
     });
     if (!result.ok) {

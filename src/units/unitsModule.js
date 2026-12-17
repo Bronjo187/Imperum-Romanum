@@ -254,6 +254,7 @@ export class UnitsModule {
       path: [],
       pathIndex: 0,
       state: 'idle',
+      formingUntilBaseTick: 0,
       patrolZone: null,
       patrolRoute: null,
     };
@@ -420,6 +421,7 @@ export class UnitsModule {
     unit.path.length = 0;
     unit.pathIndex = 0;
     unit.state = 'idle';
+    unit.formingUntilBaseTick = 0;
 
     this._unitsById.delete(unitId);
     for (let i = 0; i < this._units.length; i++) {
@@ -542,6 +544,19 @@ export class UnitsModule {
   }
 
   /**
+   * Prüft, ob sich eine Einheit noch in aktiver Formierung (Integer-Ziel-Tick) befindet.
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   * @returns {boolean}
+   */
+  _isUnitForming(unit) {
+    const currentTick = this._gameState?.units?.baseTicksProcessed || 0;
+    return (
+      unit.state === 'forming' ||
+      (typeof unit.formingUntilBaseTick === 'number' && unit.formingUntilBaseTick > currentTick)
+    );
+  }
+
+  /**
    * Berechnet EINMALIG einen A*-Pfad, cacht ihn in unit.path und startet die Bewegung.
    * Bei Ablehnung ('impassable' | 'unreachable') bleibt die aktuelle Bewegung unverändert.
    *
@@ -553,6 +568,9 @@ export class UnitsModule {
     const unit = this._unitsById.get(unitId);
     if (!unit) {
       return { ok: false, reason: 'not_found' };
+    }
+    if (this._isUnitForming(unit)) {
+      return { ok: false, reason: 'Einheit formiert sich noch' };
     }
     if (!this._mapGrid) {
       return { ok: false, reason: 'no_map' };
@@ -608,6 +626,9 @@ export class UnitsModule {
     if (!unit || !unit.alive || !this._mapGrid) {
       return { ok: false, reason: 'not_found' };
     }
+    if (this._isUnitForming(unit)) {
+      return { ok: false, reason: 'Einheit formiert sich noch' };
+    }
     if (!target || !target.alive) {
       return { ok: false, reason: 'target_not_found' };
     }
@@ -658,6 +679,9 @@ export class UnitsModule {
     const unit = this._unitsById.get(unitId);
     if (!unit || !unit.alive) {
       return { ok: false, reason: 'not_found' };
+    }
+    if (this._isUnitForming(unit)) {
+      return { ok: false, reason: 'Einheit formiert sich noch' };
     }
     if (!this._mapGrid) {
       return { ok: false, reason: 'no_map' };
@@ -1021,8 +1045,9 @@ export class UnitsModule {
       unit.prevPos.y = unit.currPos.y;
       unit.movedTile = false;
 
-      // Im aktiven Gefecht oder bei besiegten Einheiten pausiert die Bewegung sauber
+      // Im aktiven Gefecht, bei Formierung oder bei besiegten Einheiten pausiert die Bewegung sauber
       if (!unit.alive || unit.combatState === 'fighting') continue;
+      if (unit.state === 'forming' || (unit.formingUntilBaseTick || 0) > currentTick) continue;
 
       // 2) Bewegung nur im Zustand 'moving', 'patrolling' oder 'intercepting'
       const isMoving = unit.state === 'moving';
