@@ -989,10 +989,28 @@ export class UnitRenderer {
   }
 
   /**
-   * Entfernt das 3D-Visual einer besiegten/despawnten Einheit sauber aus Szene & GPU.
+   * Entfernt eine Geometrie aus dem Tracking-Array und gibt sie per dispose() frei.
+   * @param {THREE.BufferGeometry | null | undefined} geo
+   */
+  _disposeTrackedGeo(geo) {
+    if (!geo) return;
+    const idx = this._ownedGeometries.indexOf(geo);
+    if (idx !== -1) {
+      this._ownedGeometries.splice(idx, 1);
+    }
+    geo.dispose();
+  }
+
+  /**
+   * Entfernt das 3D-Visual einer besiegten/aufgelösten/despawnten Einheit sauber aus Szene & GPU.
    * @param {number} unitId
    */
   _removeUnitVisual(unitId) {
+    this._selectedUnitIds.delete(unitId);
+    if (this._previewSelectedUnitIds) {
+      this._previewSelectedUnitIds.delete(unitId);
+    }
+
     const visual = this._unitVisuals.get(unitId);
     if (!visual) return;
 
@@ -1009,6 +1027,15 @@ export class UnitRenderer {
       visual.landSubModel = null;
     }
 
+    if (visual.embarkBoat) {
+      visual.embarkBoat.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.geometry) {
+          this._disposeTrackedGeo(child.geometry);
+        }
+      });
+      visual.embarkBoat = null;
+    }
+
     if (visual.hitbox) {
       const idx = this._hitboxes.indexOf(visual.hitbox);
       if (idx !== -1) this._hitboxes.splice(idx, 1);
@@ -1022,7 +1049,9 @@ export class UnitRenderer {
 
     if (visual.arrow) {
       this._rootGroup.remove(visual.arrow.group);
-      visual.arrow.ribbonGeo.dispose();
+      this._disposeTrackedGeo(visual.arrow.ribbonGeo);
+      this._disposeTrackedGeo(visual.arrow.headMesh?.geometry);
+      this._disposeTrackedGeo(visual.arrow.targetRingMesh?.geometry);
     }
 
     this._unitVisuals.delete(unitId);

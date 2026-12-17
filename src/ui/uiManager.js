@@ -409,6 +409,17 @@ export class UIManager {
       );
     });
 
+    this._eventBus.on('units:disbanded', ({ name }) => {
+      this._lastUnitsRenderKey = '';
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+      this._renderUnitsInspector();
+      this._pushEventToast(
+        `${name || 'Einheit'} aufgelöst – laufender Unterhalt entlastet.`,
+        'gold'
+      );
+    });
+
     this._eventBus.on('politics:dilemmaResolved', ({ resultText }) => {
       if (resultText) {
         this._pushEventToast(resultText, 'gold');
@@ -891,7 +902,7 @@ export class UIManager {
     this._renderFogStats();
     this._renderCampaignInspector();
     if (this.unitHud) {
-      this.unitHud.update();
+      this.unitHud.update(realDeltaTime);
     }
     if (this.heroUi) {
       this.heroUi.update();
@@ -916,7 +927,7 @@ export class UIManager {
       this.topbarTooltips.update();
     }
     if (this.rightDrawer) {
-      this.rightDrawer.update();
+      this.rightDrawer.update(realDeltaTime);
     }
 
     // Ereignis-Protokoll nur bei Änderung neu rendern

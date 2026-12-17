@@ -1003,7 +1003,9 @@
 .drawer-unit-actions {
   padding: 0 6px 8px 8px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 6px;
 }
 
 .drawer-ferry-strip {
@@ -1573,6 +1575,35 @@
   background: rgba(145, 48, 40, 0.25);
   border-color: rgba(217, 107, 92, 0.48);
   color: #f4b2a7;
+}
+
+.btn-disband {
+  background: linear-gradient(180deg, rgba(112, 50, 42, 0.42) 0%, rgba(74, 31, 26, 0.56) 100%);
+  border-color: rgba(196, 118, 96, 0.46);
+  color: #e6bfb2;
+}
+
+.btn-disband:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(138, 56, 46, 0.62) 0%, rgba(92, 36, 30, 0.72) 100%);
+  border-color: rgba(224, 138, 114, 0.72);
+  color: #fae0d7;
+}
+
+.btn-disband.is-confirm {
+  background: linear-gradient(180deg, rgba(178, 52, 42, 0.94) 0%, rgba(124, 30, 24, 0.98) 100%);
+  border-color: #f0b36a;
+  color: #fff3e4;
+  box-shadow: 0 0 0 1px rgba(240, 179, 106, 0.32), 0 2px 8px rgba(130, 26, 20, 0.45);
+}
+
+.btn-disband.is-confirm:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(198, 60, 48, 0.98) 0%, rgba(138, 34, 28, 1) 100%);
+  border-color: #f8d28c;
+}
+
+.btn-disband:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .btn-xs {

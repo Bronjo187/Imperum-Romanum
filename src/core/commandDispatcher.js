@@ -33,6 +33,7 @@ import { enqueueBuildingConstruction } from '../gameplay/buildingsModule.js';
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
  * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
+ * - { type: 'DISBAND_UNIT', faction: 'rome', unitId }
  * - { type: 'ASSIGN_HERO', faction: 'rome', heroId, unitId }
  * - { type: 'UNASSIGN_HERO', faction: 'rome', heroId, unitId }
  * - { type: 'ACK_HERO_CARD', faction: 'rome', heroId }
@@ -63,11 +64,12 @@ let activeDispatcher = null;
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
  * @typedef {{ type: 'CONSTRUCT_BUILDING', faction: string, cityId?: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }} ConstructBuildingCommand
  * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
+ * @typedef {{ type: 'DISBAND_UNIT', faction: string, unitId: number }} DisbandUnitCommand
  * @typedef {{ type: 'ASSIGN_HERO', faction: string, heroId: string, unitId: number }} AssignHeroCommand
  * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
  * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
  * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | MergeUnitsCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -197,6 +199,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'MERGE_UNITS') {
       return this._handleMergeUnits(cmd);
+    }
+
+    if (cmd.type === 'DISBAND_UNIT') {
+      return this._handleDisbandUnit(cmd);
     }
 
     if (cmd.type === 'ASSIGN_HERO') {
@@ -761,6 +767,30 @@ export class CommandDispatcher {
       sourceUnitIds: cmd.sourceUnitIds,
       allegiance,
     });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {DisbandUnitCommand} cmd
+   */
+  _handleDisbandUnit(cmd) {
+    if (!Number.isFinite(cmd.unitId)) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    if (factionId !== 'rome') {
+      return this._reject(cmd, 'unauthorized_faction');
+    }
+
+    const result = this._unitsModule.disbandUnit(Math.round(cmd.unitId), factionId);
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
     }

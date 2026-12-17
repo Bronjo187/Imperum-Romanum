@@ -145,6 +145,13 @@ export class RightDrawer {
     /** @type {'land' | 'sea'} */
     this._armySubTab = 'land';
     this._lastRenderKey = '';
+    this._dirty = false;
+    this._liveUpdateAccum = 0;
+    this._liveUpdateInterval = 0.1; // max. ~10 In-Place-Updates/Sekunde über realDeltaTime
+
+    /** @type {number | null} */
+    this._pendingDisbandUnitId = null;
+    this._pendingDisbandTimer = 0;
 
     /** @type {string | null} */
     this._selectedCityId = null;
@@ -172,6 +179,18 @@ export class RightDrawer {
     return this._activeTab !== null;
   }
 
+  /**
+   * @param {boolean} [rerender=false]
+   */
+  _clearPendingDisband(rerender = false) {
+    if (this._pendingDisbandUnitId === null) return;
+    this._pendingDisbandUnitId = null;
+    this._pendingDisbandTimer = 0;
+    if (rerender && this._activeTab === 'army') {
+      this._render(false);
+    }
+  }
+
   _bindEvents() {
     this._closeBtn.addEventListener('click', () => this.close());
 
@@ -188,6 +207,7 @@ export class RightDrawer {
         const sub = /** @type {'land' | 'sea'} */ (btn.dataset.armySubtab);
         if (sub !== 'land' && sub !== 'sea') return;
         if (this._armySubTab !== sub) {
+          this._clearPendingDisband(false);
           this._armySubTab = sub;
           this._syncArmyFolderTabs();
           this._render(true);
@@ -196,41 +216,449 @@ export class RightDrawer {
       });
     }
 
+    // Stabile einmalige Event-Delegation am Container (keine verlorenen Klicks bei 4x-Speed)
+    this._bodyEl.addEventListener('click', (e) => this._onBodyClick(e));
+    this._bodyEl.addEventListener('change', (e) => this._onBodyChange(e));
+
+    // Klick außerhalb eines Auflösen-Buttons bricht offene 2-Klick-Bestätigung ab
+    document.addEventListener('pointerdown', (e) => {
+      if (this._pendingDisbandUnitId === null) return;
+      const target = e.target instanceof Element ? e.target.closest('[data-disband-unit]') : null;
+      if (!target) {
+        this._clearPendingDisband(true);
+      }
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (this._activeTab !== null && e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      if (this._pendingDisbandUnitId !== null) {
+        e.stopPropagation();
+        this._clearPendingDisband(true);
+        return;
+      }
+      if (this._activeTab !== null) {
         e.stopPropagation();
         this.close();
       }
     });
 
-    const forceRefresh = () => {
+    const markDirty = () => {
+      this._dirty = true;
       if (this._activeTab !== null) {
-        this._render(true);
+        this._render(false);
       }
     };
 
-    this._eventBus.on('politics:curiaUpdated', forceRefresh);
-    this._eventBus.on('politics:stanceChanged', forceRefresh);
-    this._eventBus.on('politics:speechGiven', forceRefresh);
-    this._eventBus.on('politics:budgetVoteResolved', forceRefresh);
-    this._eventBus.on('politics:senateExpanded', forceRefresh);
-    this._eventBus.on('politics:crisisResolved', forceRefresh);
-    this._eventBus.on('transports:changed', forceRefresh);
-    this._eventBus.on('recruitment:queued', forceRefresh);
-    this._eventBus.on('recruitment:completed', forceRefresh);
-    this._eventBus.on('recruitment:cancelled', forceRefresh);
-    this._eventBus.on('shipyard:queued', forceRefresh);
-    this._eventBus.on('shipyard:completed', forceRefresh);
-    this._eventBus.on('barracks:queued', forceRefresh);
-    this._eventBus.on('barracks:completed', forceRefresh);
-    this._eventBus.on('buildings:queued', forceRefresh);
-    this._eventBus.on('buildings:completed', forceRefresh);
-    this._eventBus.on('heroes:unlocked', forceRefresh);
-    this._eventBus.on('heroes:assigned', forceRefresh);
-    this._eventBus.on('heroes:unassigned', forceRefresh);
-    this._eventBus.on('units:spawned', forceRefresh);
-    this._eventBus.on('units:removed', forceRefresh);
-    this._eventBus.on('units:selectionChanged', forceRefresh);
+    this._eventBus.on('politics:curiaUpdated', markDirty);
+    this._eventBus.on('politics:stanceChanged', markDirty);
+    this._eventBus.on('politics:speechGiven', markDirty);
+    this._eventBus.on('politics:budgetVoteResolved', markDirty);
+    this._eventBus.on('politics:senateExpanded', markDirty);
+    this._eventBus.on('politics:crisisResolved', markDirty);
+    this._eventBus.on('transports:changed', markDirty);
+    this._eventBus.on('recruitment:queued', markDirty);
+    this._eventBus.on('recruitment:completed', markDirty);
+    this._eventBus.on('recruitment:cancelled', markDirty);
+    this._eventBus.on('shipyard:queued', markDirty);
+    this._eventBus.on('shipyard:completed', markDirty);
+    this._eventBus.on('barracks:queued', markDirty);
+    this._eventBus.on('barracks:completed', markDirty);
+    this._eventBus.on('buildings:queued', markDirty);
+    this._eventBus.on('buildings:completed', markDirty);
+    this._eventBus.on('heroes:unlocked', markDirty);
+    this._eventBus.on('heroes:assigned', markDirty);
+    this._eventBus.on('heroes:unassigned', markDirty);
+    this._eventBus.on('units:spawned', markDirty);
+    this._eventBus.on('units:removed', markDirty);
+    this._eventBus.on('units:disbanded', markDirty);
+    this._eventBus.on('units:selectionChanged', markDirty);
+  }
+
+  /**
+   * Zentrale Event-Delegation für alle Klick-Aktionen im rechten Panel.
+   * @param {MouseEvent} e
+   */
+  _onBodyClick(e) {
+    const rawTarget = e.target instanceof Element ? e.target : null;
+    if (!rawTarget) return;
+
+    // 1) Armee: Auflösen (Inline 2-Klick-Bestätigung)
+    const disbandBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-disband-unit]'));
+    if (disbandBtn) {
+      if (disbandBtn.disabled || !this._dispatcher) return;
+      const id = Number(disbandBtn.getAttribute('data-disband-unit'));
+      if (!Number.isFinite(id)) return;
+      const unit = this._unitsModule ? this._unitsModule.getUnitById(id) : null;
+      if (!unit || !unit.alive || (unit.combatState && unit.combatState !== 'none')) return;
+
+      if (this._pendingDisbandUnitId !== id) {
+        this._pendingDisbandUnitId = id;
+        this._pendingDisbandTimer = 4.0;
+        this._render(false);
+        return;
+      }
+
+      this._pendingDisbandUnitId = null;
+      this._pendingDisbandTimer = 0;
+      const res = this._dispatcher.dispatch({
+        type: 'DISBAND_UNIT',
+        faction: 'rome',
+        unitId: id,
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: res.reason || 'Einheit konnte nicht aufgelöst werden',
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 2) Armee: Einheit fokussieren
+    const focusBtn = rawTarget.closest('[data-focus-unit]');
+    if (focusBtn) {
+      const id = Number(focusBtn.getAttribute('data-focus-unit'));
+      if (!Number.isFinite(id) || !this._unitInput) return;
+      this._unitInput.selectUnit(id);
+      this._unitInput.centerOnSelectedUnit();
+      return;
+    }
+
+    // 3) Armee: Persönliche Klientel-Bindung
+    const bindBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-bind-unit]'));
+    if (bindBtn) {
+      if (bindBtn.disabled || !this._dispatcher) return;
+      const id = Number(bindBtn.getAttribute('data-bind-unit'));
+      if (!Number.isFinite(id)) return;
+      const res = this._dispatcher.dispatch({
+        type: 'BIND_UNIT_PERSONAL',
+        faction: 'rome',
+        unitId: id,
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message:
+            res.reason === 'insufficient_treasury'
+              ? `Nicht genug Gold (${CURIA_CONFIG.BIND_UNIT_COST} Gold benötigt)`
+              : 'Einheit konnte nicht gebunden werden',
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 4) Armee: Land-Einheit ausheben
+    const recruitLandBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-drawer-recruit-land]')
+    );
+    if (recruitLandBtn) {
+      if (recruitLandBtn.disabled || !this._dispatcher) return;
+      const landClass = recruitLandBtn.getAttribute('data-drawer-recruit-land');
+      const allegiance = recruitLandBtn.getAttribute('data-allegiance') === 'personal' ? 'personal' : 'senate';
+      if (!landClass) return;
+
+      const res = this._dispatcher.dispatch({
+        type: 'RECRUIT_LAND_UNIT',
+        faction: 'rome',
+        cityId: this._selectedCityId || 'rome',
+        landClass: /** @type {'centuria' | 'cohors' | 'legio'} */ (landClass),
+        allegiance,
+      });
+
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message:
+            res.reason === 'Nicht genug Gold'
+              ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
+              : res.reason || 'Aushebung konnte nicht gestartet werden',
+        });
+      } else {
+        const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+        const suffix = allegiance === 'personal' ? ' (Klientel)' : '';
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${res.order.label}${suffix} in ${res.order.cityName} in Aushebung (${days} Tage)`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 5) Armee: Werft / Fähren rekrutieren
+    const recruitBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-recruit]'));
+    if (recruitBtn) {
+      if (recruitBtn.disabled || !this._dispatcher) return;
+      const itemId = recruitBtn.getAttribute('data-drawer-recruit');
+      if (!itemId) return;
+
+      const isWarship =
+        itemId === 'liburna' || itemId === 'trireme' || itemId === 'quinquereme';
+
+      if (isWarship) {
+        const res = this._dispatcher.dispatch({
+          type: 'BUILD_SHIP',
+          faction: 'rome',
+          portId: this._selectedPortId || 'ostiaPort',
+          shipClass: itemId,
+        });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message:
+              res.reason === 'Nicht genug Gold'
+                ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
+                : res.reason || 'Schiffbau konnte nicht gestartet werden',
+          });
+        } else {
+          const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `${res.order.label} in Auftrag gegeben (${days} Tage)`,
+          });
+        }
+        this._render(false);
+        return;
+      }
+
+      const res = this._dispatcher.dispatch({
+        type: 'RECRUIT_UNIT',
+        faction: 'rome',
+        itemId,
+        cityId: this._selectedCityId,
+        portId: this._selectedPortId,
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message:
+            res.reason === 'insufficient_gold'
+              ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
+              : 'Auftrag konnte nicht gestartet werden',
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${res.order.label} in Auftrag gegeben (${res.order.durationDays} Tage)`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 6) Armee: Rekrutierungsauftrag abbrechen
+    const cancelBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-cancel]'));
+    if (cancelBtn) {
+      if (cancelBtn.disabled || !this._dispatcher) return;
+      const orderId = Number(cancelBtn.getAttribute('data-drawer-cancel'));
+      if (!Number.isFinite(orderId)) return;
+      const res = this._dispatcher.dispatch({
+        type: 'CANCEL_RECRUITMENT',
+        faction: 'rome',
+        orderId,
+      });
+      if (res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${res.order.label} abgebrochen (+${res.order.costGold} Gold erstattet)`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 7) Bauen: Gebäude ausbauen
+    const buildBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-build-construct]'));
+    if (buildBtn) {
+      if (buildBtn.disabled || !this._dispatcher) return;
+      const buildingId = buildBtn.getAttribute('data-build-construct');
+      if (!buildingId) return;
+      const res = this._dispatcher.dispatch({
+        type: 'CONSTRUCT_BUILDING',
+        faction: 'rome',
+        cityId: this._selectedBuildCityId,
+        buildingId: /** @type {'villa_rustica' | 'horreum' | 'macellum' | 'castra'} */ (buildingId),
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: res.reason || 'Bauauftrag fehlgeschlagen',
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 8) Senat: Politische Ausrichtung
+    const stanceBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-stance-select]'));
+    if (stanceBtn) {
+      if (stanceBtn.disabled || !this._dispatcher) return;
+      const stance = /** @type {'optimates' | 'populares' | 'militarists'} */ (
+        stanceBtn.getAttribute('data-stance-select')
+      );
+      const res = this._dispatcher.dispatch({ type: 'SET_POLITICAL_STANCE', faction: 'rome', stance });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      } else {
+        this._selectedSpeechTone = stance;
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `Ausrichtung auf ${stance.charAt(0).toUpperCase() + stance.slice(1)} umgestellt.`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 9) Senat: Rede-Tonart
+    const toneBtn = rawTarget.closest('[data-speech-tone]');
+    if (toneBtn) {
+      const tone = /** @type {'optimates' | 'populares' | 'militarists'} */ (
+        toneBtn.getAttribute('data-speech-tone')
+      );
+      if (tone && tone !== this._selectedSpeechTone) {
+        this._selectedSpeechTone = tone;
+        this._render(false);
+      }
+      return;
+    }
+
+    // 10) Senat: Rede halten
+    const speechBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-speech]'));
+    if (speechBtn) {
+      if (speechBtn.disabled || !this._dispatcher) return;
+      const politics = ensureCuriaPolitics(this._gameState.factions.rome);
+      const tone = this._selectedSpeechTone || politics?.stance || 'optimates';
+      const res = this._dispatcher.dispatch({ type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `Oratio gehalten: +${res.speechBonus}% Abstimmungsbonus (${res.matchedStance ? 'Ausrichtungs-Treffer!' : 'Standard'})`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 11) Senat: Budget-Abstimmung
+    const voteBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-vote]'));
+    if (voteBtn) {
+      if (voteBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({
+        type: 'CALL_BUDGET_VOTE',
+        faction: 'rome',
+        increment: CURIA_CONFIG.VOTE_DEFAULT_INCREMENT,
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      } else if (res.passed) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `Budget-Abstimmung angenommen (${res.chance}%) · Neues Limit: ${res.newCap} Gold/Tag`,
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: `Budget-Abstimmung abgelehnt (${res.chance}%) · Senatszustimmung −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY}`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 12) Senat: Unterwandern
+    const subvertBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-subvert]'));
+    if (subvertBtn) {
+      if (subvertBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'SUBVERT_SENATE', faction: 'rome' });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 13) Senat: Adlectio
+    const adlectioBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-adlectio]'));
+    if (adlectioBtn) {
+      if (adlectioBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `Adlectio beschlossen: +${res.addedSeats} loyale Sitze (${res.totalSeats} gesamt, −${res.cost} Gold)`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 14) Senat: Entmachten
+    const abolishBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-abolish]'));
+    if (abolishBtn) {
+      if (abolishBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 15) Forschung: Sub-Tab
+    const researchSubBtn = rawTarget.closest('[data-research-subtab]');
+    if (researchSubBtn) {
+      this._researchSubTab = researchSubBtn.getAttribute('data-research-subtab') || 'military';
+      this._render(false);
+    }
+  }
+
+  /**
+   * Zentrale Event-Delegation für alle <select>-Änderungen im rechten Panel.
+   * @param {Event} e
+   */
+  _onBodyChange(e) {
+    const target = e.target;
+    if (!(target instanceof HTMLSelectElement)) return;
+
+    if (target.id === 'drawer-port-select') {
+      this._selectedPortId = target.value || null;
+      this._render(false);
+      return;
+    }
+    if (target.id === 'drawer-city-select') {
+      this._selectedCityId = target.value || null;
+      this._render(false);
+      return;
+    }
+    if (target.hasAttribute('data-build-city-select')) {
+      this._selectedBuildCityId = target.value || 'rome';
+      this._render(false);
+    }
   }
 
   /**
@@ -249,6 +677,7 @@ export class RightDrawer {
    */
   open(tab) {
     if (!TAB_HEADER_META[tab]) return;
+    this._clearPendingDisband(false);
     this._activeTab = tab;
     if (tab === 'army') {
       this._armySubTab = 'land';
@@ -264,8 +693,11 @@ export class RightDrawer {
 
   close() {
     if (this._activeTab === null) return;
+    this._clearPendingDisband(false);
     this._activeTab = null;
     this._lastRenderKey = '';
+    this._dirty = false;
+    this._liveUpdateAccum = 0;
     this._root.hidden = true;
     this._root.setAttribute('aria-hidden', 'true');
     this._root.classList.remove('has-folder-tabs', 'is-senate-tab', 'is-build-tab');
@@ -274,8 +706,24 @@ export class RightDrawer {
     this._syncTabButtons();
   }
 
-  update() {
-    if (this._activeTab !== null) {
+  /**
+   * Gedrosseltes Live-Update über realDeltaTime (~10 Hz) statt pro Basis-Tick.
+   * @param {number} [realDeltaTime=0]
+   */
+  update(realDeltaTime = 0) {
+    if (this._pendingDisbandUnitId !== null && realDeltaTime > 0) {
+      this._pendingDisbandTimer -= realDeltaTime;
+      if (this._pendingDisbandTimer <= 0) {
+        this._clearPendingDisband(true);
+      }
+    }
+
+    if (this._activeTab === null) return;
+
+    this._liveUpdateAccum += Math.max(0, realDeltaTime);
+    if (this._dirty || this._liveUpdateAccum >= this._liveUpdateInterval) {
+      this._dirty = false;
+      this._liveUpdateAccum = 0;
       this._render(false);
     }
   }
@@ -356,6 +804,14 @@ export class RightDrawer {
       (u) => u.alive && u.faction === 'rome' && (u.type === 'legion' || u.type === 'fleet')
     );
     const tabUnits = ownUnits.filter((u) => (isSeaTab ? u.domain === 'sea' : u.domain === 'land'));
+    if (
+      this._pendingDisbandUnitId !== null &&
+      !tabUnits.some((u) => u.id === this._pendingDisbandUnitId)
+    ) {
+      this._pendingDisbandUnitId = null;
+      this._pendingDisbandTimer = 0;
+    }
+
     const selectedIds = this._unitInput ? this._unitInput.selectedUnitIds : [];
     const pool = this._unitsModule
       ? this._unitsModule.getTransportPool('rome')
@@ -373,8 +829,7 @@ export class RightDrawer {
     for (let i = 0; i < barracksQueue.length; i++) {
       const o = barracksQueue[i];
       const cid = o.resolvedCityId || o.cityId || 'rome';
-      const prevId = activeBarracksByCity.get(cid);
-      if (prevId === undefined) {
+      if (!activeBarracksByCity.has(cid)) {
         activeBarracksByCity.set(cid, o.id);
       }
     }
@@ -385,6 +840,7 @@ export class RightDrawer {
             .filter((o) => o.kind !== 'legion')
             .map((o) => ({
               id: o.id,
+              queueKey: `q-${o.id}`,
               isShipyard: false,
               isBarracks: false,
               isActive: true,
@@ -398,6 +854,7 @@ export class RightDrawer {
             })),
           ...shipyardQueue.map((o) => ({
             id: o.id,
+            queueKey: `s-${o.id}`,
             isShipyard: true,
             isBarracks: false,
             isActive: true,
@@ -416,6 +873,7 @@ export class RightDrawer {
             const buildTicks = o.buildTicks || LAND_CLASSES[o.landClass]?.buildTicks || 30;
             return {
               id: o.id,
+              queueKey: `b-${o.id}`,
               isShipyard: false,
               isBarracks: true,
               isActive: activeBarracksByCity.get(cid) === o.id,
@@ -432,6 +890,7 @@ export class RightDrawer {
             .filter((o) => o.kind === 'legion')
             .map((o) => ({
               id: o.id,
+              queueKey: `q-${o.id}`,
               isShipyard: false,
               isBarracks: false,
               isActive: true,
@@ -445,101 +904,6 @@ export class RightDrawer {
             })),
         ].sort((a, b) => a.readyAtBaseTick - b.readyAtBaseTick);
 
-    if (this._goldEl) {
-      this._goldEl.textContent = `${treasury} Gold`;
-    }
-
-    const selectedCityObj =
-      this._selectedCityId && this._gameState?.map?.cities
-        ? this._gameState.map.cities[this._selectedCityId] || null
-        : null;
-    const selectedCityCastraLevel = selectedCityObj?.buildings?.castra || 0;
-
-    let key = `army:${subTab}|${treasury}|${curia.loyalSeats}|${politics?.senateMode || 'republic'}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}:c${selectedCityCastraLevel}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
-    for (let i = 0; i < tabUnits.length; i++) {
-      const u = tabUnits[i];
-      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}:${u.heroId || ''}|`;
-    }
-    for (let i = 0; i < tabQueue.length; i++) {
-      const o = tabQueue[i];
-      key += `${o.isBarracks ? 'b' : o.isShipyard ? 's' : 'q'}${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
-    }
-
-    if (!force && key === this._lastRenderKey) return;
-    this._lastRenderKey = key;
-
-    const emptyUnitsText = isSeaTab
-      ? 'Keine aktiven Flotten im Dienst.'
-      : 'Keine aktiven Landeinheiten im Dienst.';
-
-    const unitCardsHtml =
-      tabUnits.length === 0
-        ? `<div class="drawer-empty-inline">${emptyUnitsText}</div>`
-        : tabUnits
-            .map((u) => {
-              const isSelected = selectedIds.includes(u.id);
-              const isSea = u.domain === 'sea';
-              const shipSpec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
-              const landSpec = !isSea ? LAND_CLASSES[u.landClass || 'legio'] : null;
-              const typeBadge = isSea
-                ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
-                : u.isEmbarked
-                  ? `${landSpec?.label || 'Legion'} · Fähre`
-                  : landSpec?.label || 'Legion';
-              const isPersonal = u.allegiance === 'personal';
-              const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
-              const mandateLabel = isPersonal
-                ? `Klientel (${upkeepGold}G/T)`
-                : blockaded
-                  ? 'Senat (Blockiert!)'
-                  : 'Mandat: Senat';
-              const canBind = !isPersonal && treasury >= CURIA_CONFIG.BIND_UNIT_COST;
-              const heroTagHtml =
-                !isSea && u.heroId
-                  ? `<span class="drawer-hero-tag" title="Unterstellt: Scipio Africanus (+20 % Angr., −15 % Schad., +10 % Tempo)"><svg class="hero-laurel-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20c-4-3-5-9-2-14"/><path d="M16 20c4-3 5-9 2-14"/><path d="M6 15l-3-1M5 10l-3-1M18 15l3-1M19 10l3-1"/><circle cx="12" cy="11" r="2.2"/></svg><span>Scipio</span></span>`
-                  : '';
-
-              return `
-                <article class="drawer-unit-card ${isSelected ? 'is-selected' : ''} ${!isSea && u.heroId ? 'has-hero' : ''}" data-drawer-unit="${u.id}">
-                  <button
-                    type="button"
-                    class="drawer-unit-select"
-                    data-focus-unit="${u.id}"
-                    title="${esc(u.name)} auswählen und Kamera zentrieren"
-                  >
-                    <div class="drawer-unit-top">
-                      <strong>${esc(u.name)}</strong>
-                      <span class="drawer-unit-badges">
-                        ${heroTagHtml}
-                        <span class="drawer-domain-pill ${isSea || u.isEmbarked ? 'is-sea' : 'is-land'}">${esc(typeBadge)}</span>
-                      </span>
-                    </div>
-                    <div class="drawer-unit-meta">
-                      <span>${esc(formatUnitState(u))}</span>
-                      <span class="mono">${u.hp}/${u.maxHp} HP</span>
-                      <span class="drawer-mandate ${isPersonal ? 'is-personal' : blockaded ? 'is-danger' : ''}">${mandateLabel}</span>
-                    </div>
-                  </button>
-                  ${
-                    !isPersonal
-                      ? `<div class="drawer-unit-actions">
-                          <button
-                            type="button"
-                            class="btn btn-imperial btn-xs"
-                            data-bind-unit="${u.id}"
-                            ${canBind ? '' : 'disabled'}
-                            title="Einheit für ${CURIA_CONFIG.BIND_UNIT_COST} Gold persönlich an dich binden"
-                          >
-                            An mich binden (${CURIA_CONFIG.BIND_UNIT_COST} Gold)
-                          </button>
-                        </div>`
-                      : ''
-                  }
-                </article>
-              `;
-            })
-            .join('');
-
     const { cities: rawCities, ports } = this._recruitmentModule
       ? this._recruitmentModule.getAvailableLocations('rome')
       : { cities: [], ports: [] };
@@ -549,416 +913,521 @@ export class RightDrawer {
       this._selectedCityId = romeCity ? romeCity.id : cities[0]?.id || 'rome';
     }
 
-    const portOptions = ports
-      .map(
-        (p) =>
-          `<option value="${esc(p.id)}" ${p.id === this._selectedPortId ? 'selected' : ''}>${esc(p.name)}</option>`
-      )
-      .join('');
-    const cityOptions = cities
-      .map(
-        (c) =>
-          `<option value="${esc(c.id)}" ${c.id === this._selectedCityId ? 'selected' : ''}>${esc(c.name)}</option>`
-      )
-      .join('');
+    const selectedCityObj =
+      this._selectedCityId && this._gameState?.map?.cities
+        ? this._gameState.map.cities[this._selectedCityId] || null
+        : null;
+    const selectedCityCastraLevel = selectedCityObj?.buildings?.castra || 0;
+    const needsLegionMandate =
+      politics?.senateMode === 'republic' && curia.loyalSeats < 16;
 
-    const recruitCardsHtml = isSeaTab
-      ? SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id])
-          .map((item) => {
-            const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
-            const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
-            const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
-            const buildDays = shipSpec
-              ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
-              : item.buildDays;
-            const canAfford = treasury >= costGold;
-            const isTransport = item.kind === 'transport';
-            const tag = isTransport ? 'Fähren-Pool' : 'Werft';
-            const roleLine = shipSpec
-              ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
-              : '';
-            const tooltipText = shipSpec
-              ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
-              : item.description;
+    // 1) Kompakter Struktur-Schlüssel: innerHTML wird AUSSCHLIESSLICH bei echter Strukturänderung ersetzt!
+    let structureKey = `army-v3:${subTab}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
+    for (let i = 0; i < tabUnits.length; i++) {
+      const u = tabUnits[i];
+      structureKey += `${u.id}:${u.name}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.allegiance}:${u.heroId || ''},`;
+    }
+    structureKey += `|q:${tabQueue.length}:`;
+    for (let i = 0; i < tabQueue.length; i++) {
+      const o = tabQueue[i];
+      structureKey += `${o.queueKey}:${o.isActive ? 1 : 0},`;
+    }
 
-            return `
-              <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
-                <div class="drawer-recruit-info">
-                  <div class="drawer-recruit-head">
-                    <strong>${esc(item.label)}</strong>
-                    <span class="drawer-recruit-tag">${tag}</span>
-                  </div>
-                  <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
-                  ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
-                </div>
-                <button
-                  type="button"
-                  class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
-                  data-drawer-recruit="${esc(item.id)}"
-                  ${canAfford ? '' : 'disabled'}
-                >
-                  Bauen
-                </button>
-              </div>
-            `;
-          })
-          .join('')
-      : LAND_RECRUIT_ORDER.map((classKey) => {
-          const spec = LAND_CLASSES[classKey];
-          const effectiveTicks = getCityRecruitTicks(
-            this._gameState,
-            this._selectedCityId || 'rome',
-            spec.buildTicks
-          );
-          const effectiveDaysRaw = effectiveTicks / TIME_CONFIG.BASE_TICKS_PER_DAY;
-          const buildDaysText = Number.isInteger(effectiveDaysRaw)
-            ? String(effectiveDaysRaw)
-            : effectiveDaysRaw.toFixed(1).replace('.', ',');
-          const hasCastraBonus = selectedCityCastraLevel > 0 && effectiveTicks < spec.buildTicks;
-          const buildDaysHtml = hasCastraBonus
-            ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${Math.round(selectedCityCastraLevel * 15)} % Aushebungszeit">${buildDaysText} Tage</span>`
-            : `${buildDaysText} Tage`;
-          const needsMandate =
-            spec.requiresMandate &&
-            politics?.senateMode === 'republic' &&
-            curia.loyalSeats < 16;
-          const canAffordSenate = !needsMandate && treasury >= spec.buildCost;
-          const personalCost = spec.buildCost + 40;
-          const canAffordPersonal = treasury >= personalCost;
-          const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
-          const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
-          const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
+    if (force || structureKey !== this._lastRenderKey) {
+      this._lastRenderKey = structureKey;
+      const prevScrollTop = this._bodyEl.scrollTop;
 
-          return `
-            <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''}" title="${esc(tooltipText)}">
-              <div class="drawer-recruit-main">
-                <div class="drawer-recruit-info">
-                  <div class="drawer-recruit-head">
-                    <strong>${esc(spec.label)}</strong>
-                    <span class="drawer-recruit-tag">${esc(spec.role)}</span>
-                  </div>
-                  <div class="drawer-recruit-sub">${econLine}</div>
-                  <div class="drawer-recruit-sub drawer-recruit-stats">${statsLine}</div>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs"
-                  data-drawer-recruit-land="${esc(spec.key)}"
-                  data-allegiance="senate"
-                  ${canAffordSenate ? '' : 'disabled'}
-                  title="${
-                    needsMandate
-                      ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
-                      : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
-                  }"
-                >
-                  ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
-                </button>
-              </div>
-              ${
-                needsMandate
-                  ? `<div class="drawer-recruit-clientele">
+      const emptyUnitsText = isSeaTab
+        ? 'Keine aktiven Flotten im Dienst.'
+        : 'Keine aktiven Landeinheiten im Dienst.';
+
+      const unitCardsHtml =
+        tabUnits.length === 0
+          ? `<div class="drawer-empty-inline">${emptyUnitsText}</div>`
+          : tabUnits
+              .map((u) => {
+                const isSelected = selectedIds.includes(u.id);
+                const isSea = u.domain === 'sea';
+                const shipSpec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
+                const landSpec = !isSea ? LAND_CLASSES[u.landClass || 'legio'] : null;
+                const typeBadge = isSea
+                  ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
+                  : u.isEmbarked
+                    ? `${landSpec?.label || 'Legion'} · Fähre`
+                    : landSpec?.label || 'Legion';
+                const isPersonal = u.allegiance === 'personal';
+                const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
+                const mandateLabel = isPersonal
+                  ? `Klientel (${upkeepGold}G/T)`
+                  : blockaded
+                    ? 'Senat (Blockiert!)'
+                    : 'Mandat: Senat';
+                const canBind = !isPersonal && treasury >= CURIA_CONFIG.BIND_UNIT_COST;
+                const inCombat = Boolean(u.combatState && u.combatState !== 'none');
+                const isConfirmDisband = !inCombat && this._pendingDisbandUnitId === u.id;
+                const disbandTitle = inCombat
+                  ? 'Im Gefecht nicht auflösbar'
+                  : isConfirmDisband
+                    ? `Erneut klicken, um ${u.name} endgültig aufzulösen`
+                    : `${u.name} auflösen (spart laufenden Unterhalt)`;
+                const heroTagHtml =
+                  !isSea && u.heroId
+                    ? `<span class="drawer-hero-tag" title="Unterstellt: Scipio Africanus (+20 % Angr., −15 % Schad., +10 % Tempo)"><svg class="hero-laurel-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20c-4-3-5-9-2-14"/><path d="M16 20c4-3 5-9 2-14"/><path d="M6 15l-3-1M5 10l-3-1M18 15l3-1M19 10l3-1"/><circle cx="12" cy="11" r="2.2"/></svg><span>Scipio</span></span>`
+                    : '';
+
+                return `
+                  <article class="drawer-unit-card ${isSelected ? 'is-selected' : ''} ${!isSea && u.heroId ? 'has-hero' : ''}" data-drawer-unit="${u.id}">
+                    <button
+                      type="button"
+                      class="drawer-unit-select"
+                      data-focus-unit="${u.id}"
+                      title="${esc(u.name)} auswählen und Kamera zentrieren"
+                    >
+                      <div class="drawer-unit-top">
+                        <strong>${esc(u.name)}</strong>
+                        <span class="drawer-unit-badges">
+                          ${heroTagHtml}
+                          <span class="drawer-domain-pill ${isSea || u.isEmbarked ? 'is-sea' : 'is-land'}" data-unit-type-badge>${esc(typeBadge)}</span>
+                        </span>
+                      </div>
+                      <div class="drawer-unit-meta">
+                        <span data-unit-state>${esc(formatUnitState(u))}</span>
+                        <span class="mono" data-unit-hp>${u.hp}/${u.maxHp} HP</span>
+                        <span class="drawer-mandate ${isPersonal ? 'is-personal' : blockaded ? 'is-danger' : ''}" data-unit-mandate>${mandateLabel}</span>
+                      </div>
+                    </button>
+                    <div class="drawer-unit-actions">
+                      ${
+                        !isPersonal
+                          ? `<button
+                              type="button"
+                              class="btn btn-imperial btn-xs"
+                              data-bind-unit="${u.id}"
+                              ${canBind ? '' : 'disabled'}
+                              title="Einheit für ${CURIA_CONFIG.BIND_UNIT_COST} Gold persönlich an dich binden"
+                            >
+                              An mich binden (${CURIA_CONFIG.BIND_UNIT_COST} Gold)
+                            </button>`
+                          : ''
+                      }
                       <button
                         type="button"
-                        class="btn btn-imperial btn-xs drawer-clientele-btn"
-                        data-drawer-recruit-land="${esc(spec.key)}"
-                        data-allegiance="personal"
-                        ${canAffordPersonal ? '' : 'disabled'}
-                        title="Ohne Senatsmehrheit als persönliche Klientel-Legion ausheben (${personalCost} Gold, −6 Optimaten)"
+                        class="btn btn-disband btn-xs ${isConfirmDisband ? 'is-confirm' : ''}"
+                        data-disband-unit="${u.id}"
+                        ${inCombat ? 'disabled' : ''}
+                        title="${esc(disbandTitle)}"
                       >
-                        Als Klientel ausheben (+40 Gold · −6 Optimaten)
+                        ${isConfirmDisband ? 'Bestätigen?' : 'Auflösen'}
                       </button>
-                    </div>`
-                  : ''
-              }
-            </div>
-          `;
-        }).join('');
+                    </div>
+                  </article>
+                `;
+              })
+              .join('');
 
-    const emptyQueueText = isSeaTab
-      ? 'Keine laufenden Bauaufträge.'
-      : 'Keine laufenden Aushebungsaufträge.';
+      const portOptions = ports
+        .map(
+          (p) =>
+            `<option value="${esc(p.id)}" ${p.id === this._selectedPortId ? 'selected' : ''}>${esc(p.name)}</option>`
+        )
+        .join('');
+      const cityOptions = cities
+        .map(
+          (c) =>
+            `<option value="${esc(c.id)}" ${c.id === this._selectedCityId ? 'selected' : ''}>${esc(c.name)}</option>`
+        )
+        .join('');
 
-    const queueHtml =
-      tabQueue.length === 0
-        ? `<div class="drawer-empty-inline">${emptyQueueText}</div>`
-        : tabQueue
-            .map((order) => {
-              const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
-              const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
-              const pct = order.isActive
-                ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
-                : 0;
-              const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
-              const remDaysLabel = order.isBarracks
-                ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
-                : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
-              const allegianceBadge =
-                order.allegiance === 'personal'
-                  ? ' <span class="drawer-queue-personal">Klientel</span>'
-                  : '';
+      const recruitCardsHtml = isSeaTab
+        ? SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id])
+            .map((item) => {
+              const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
+              const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
+              const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
+              const buildDays = shipSpec
+                ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
+                : item.buildDays;
+              const canAfford = treasury >= costGold;
+              const isTransport = item.kind === 'transport';
+              const tag = isTransport ? 'Fähren-Pool' : 'Werft';
+              const roleLine = shipSpec
+                ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
+                : '';
+              const tooltipText = shipSpec
+                ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
+                : item.description;
 
               return `
-                <div class="drawer-queue-item ${order.isActive ? 'is-active' : 'is-queued'}">
-                  <div class="drawer-queue-main">
-                    <div class="drawer-queue-top">
-                      <strong>${esc(order.label)}${allegianceBadge}</strong>
-                      <span>${esc(order.locationName)} · ${remDaysLabel}</span>
+                <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
+                  <div class="drawer-recruit-info">
+                    <div class="drawer-recruit-head">
+                      <strong>${esc(item.label)}</strong>
+                      <span class="drawer-recruit-tag">${tag}</span>
                     </div>
-                    <div class="drawer-progress-track">
-                      <div class="drawer-progress-fill" style="width:${pct}%"></div>
-                    </div>
+                    <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
+                    ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
                   </div>
-                  ${
-                    order.isShipyard || order.isBarracks
-                      ? ''
-                      : `<button
-                          type="button"
-                          class="btn btn-danger-soft btn-xs"
-                          data-drawer-cancel="${order.id}"
-                          title="Auftrag abbrechen (+${order.costGold} Gold)"
-                        >✕</button>`
-                  }
+                  <button
+                    type="button"
+                    class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
+                    data-drawer-recruit="${esc(item.id)}"
+                    data-cost-gold="${costGold}"
+                    ${canAfford ? '' : 'disabled'}
+                  >
+                    Bauen
+                  </button>
                 </div>
               `;
             })
-            .join('');
+            .join('')
+        : LAND_RECRUIT_ORDER.map((classKey) => {
+            const spec = LAND_CLASSES[classKey];
+            const effectiveTicks = getCityRecruitTicks(
+              this._gameState,
+              this._selectedCityId || 'rome',
+              spec.buildTicks
+            );
+            const effectiveDaysRaw = effectiveTicks / TIME_CONFIG.BASE_TICKS_PER_DAY;
+            const buildDaysText = Number.isInteger(effectiveDaysRaw)
+              ? String(effectiveDaysRaw)
+              : effectiveDaysRaw.toFixed(1).replace('.', ',');
+            const hasCastraBonus = selectedCityCastraLevel > 0 && effectiveTicks < spec.buildTicks;
+            const buildDaysHtml = hasCastraBonus
+              ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${Math.round(selectedCityCastraLevel * 15)} % Aushebungszeit">${buildDaysText} Tage</span>`
+              : `${buildDaysText} Tage`;
+            const needsMandate = Boolean(spec.requiresMandate && needsLegionMandate);
+            const canAffordSenate = !needsMandate && treasury >= spec.buildCost;
+            const personalCost = spec.buildCost + 40;
+            const canAffordPersonal = treasury >= personalCost;
+            const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
+            const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
+            const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
 
-    if (isSeaTab) {
-      this._bodyEl.innerHTML = `
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Aktive Flotten (${tabUnits.length})</h3>
-          </div>
-          <div class="drawer-units-list">${unitCardsHtml}</div>
-        </section>
+            return `
+              <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''}" title="${esc(tooltipText)}">
+                <div class="drawer-recruit-main">
+                  <div class="drawer-recruit-info">
+                    <div class="drawer-recruit-head">
+                      <strong>${esc(spec.label)}</strong>
+                      <span class="drawer-recruit-tag">${esc(spec.role)}</span>
+                    </div>
+                    <div class="drawer-recruit-sub">${econLine}</div>
+                    <div class="drawer-recruit-sub drawer-recruit-stats">${statsLine}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    data-drawer-recruit-land="${esc(spec.key)}"
+                    data-allegiance="senate"
+                    data-cost-gold="${spec.buildCost}"
+                    data-needs-mandate="${needsMandate ? '1' : '0'}"
+                    ${canAffordSenate ? '' : 'disabled'}
+                    title="${
+                      needsMandate
+                        ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
+                        : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
+                    }"
+                  >
+                    ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
+                  </button>
+                </div>
+                ${
+                  needsMandate
+                    ? `<div class="drawer-recruit-clientele">
+                        <button
+                          type="button"
+                          class="btn btn-imperial btn-xs drawer-clientele-btn"
+                          data-drawer-recruit-land="${esc(spec.key)}"
+                          data-allegiance="personal"
+                          data-cost-gold="${personalCost}"
+                          ${canAffordPersonal ? '' : 'disabled'}
+                          title="Ohne Senatsmehrheit als persönliche Klientel-Legion ausheben (${personalCost} Gold, −6 Optimaten)"
+                        >
+                          Als Klientel ausheben (+40 Gold · −6 Optimaten)
+                        </button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `;
+          }).join('');
 
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Werft &amp; Fähren</h3>
-            <span class="mono">Fähren: ${pool.available}/${pool.total} frei</span>
-          </div>
-          <div class="drawer-ferry-strip">
-            <div><span>Frei</span><strong class="mono">${pool.available}</strong></div>
-            <div><span>Im Einsatz</span><strong class="mono">${pool.inUse}</strong></div>
-            <div><span>Gesamt</span><strong class="mono">${pool.total}</strong></div>
-          </div>
-          <div class="drawer-loc-grid is-single">
-            <label class="drawer-loc-field">
-              <span>Werft-Hafen</span>
-              <select id="drawer-port-select" class="drawer-select">${portOptions}</select>
-            </label>
-          </div>
-          <div class="drawer-recruit-list">${recruitCardsHtml}</div>
-        </section>
+      const emptyQueueText = isSeaTab
+        ? 'Keine laufenden Bauaufträge.'
+        : 'Keine laufenden Aushebungsaufträge.';
 
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Werft-Warteschlange (${tabQueue.length})</h3>
-          </div>
-          <div class="drawer-queue-list">${queueHtml}</div>
-        </section>
-      `;
-    } else {
-      const citySelectorHtml =
-        cities.length > 1
-          ? `<div class="drawer-loc-grid is-single">
+      const queueHtml =
+        tabQueue.length === 0
+          ? `<div class="drawer-empty-inline">${emptyQueueText}</div>`
+          : tabQueue
+              .map((order) => {
+                const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
+                const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
+                const pct = order.isActive
+                  ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+                  : 0;
+                const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+                const remDaysLabel = order.isBarracks
+                  ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
+                  : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
+                const allegianceBadge =
+                  order.allegiance === 'personal'
+                    ? ' <span class="drawer-queue-personal">Klientel</span>'
+                    : '';
+
+                return `
+                  <div class="drawer-queue-item ${order.isActive ? 'is-active' : 'is-queued'}" data-queue-id="${esc(order.queueKey)}">
+                    <div class="drawer-queue-main">
+                      <div class="drawer-queue-top">
+                        <strong>${esc(order.label)}${allegianceBadge}</strong>
+                        <span data-queue-rem>${esc(order.locationName)} · ${remDaysLabel}</span>
+                      </div>
+                      <div class="drawer-progress-track">
+                        <div class="drawer-progress-fill" data-queue-progress style="width:${pct}%"></div>
+                      </div>
+                    </div>
+                    ${
+                      order.isShipyard || order.isBarracks
+                        ? ''
+                        : `<button
+                            type="button"
+                            class="btn btn-danger-soft btn-xs"
+                            data-drawer-cancel="${order.id}"
+                            title="Auftrag abbrechen (+${order.costGold} Gold)"
+                          >✕</button>`
+                    }
+                  </div>
+                `;
+              })
+              .join('');
+
+      if (isSeaTab) {
+        this._bodyEl.innerHTML = `
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aktive Flotten (${tabUnits.length})</h3>
+            </div>
+            <div class="drawer-units-list">${unitCardsHtml}</div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Werft &amp; Fähren</h3>
+              <span class="mono" data-ferry-summary>Fähren: ${pool.available}/${pool.total} frei</span>
+            </div>
+            <div class="drawer-ferry-strip">
+              <div><span>Frei</span><strong class="mono" data-ferry-available>${pool.available}</strong></div>
+              <div><span>Im Einsatz</span><strong class="mono" data-ferry-inuse>${pool.inUse}</strong></div>
+              <div><span>Gesamt</span><strong class="mono" data-ferry-total>${pool.total}</strong></div>
+            </div>
+            <div class="drawer-loc-grid is-single">
               <label class="drawer-loc-field">
-                <span>Aushebungs-Stadt</span>
-                <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
+                <span>Werft-Hafen</span>
+                <select id="drawer-port-select" class="drawer-select">${portOptions}</select>
               </label>
-            </div>`
-          : '';
+            </div>
+            <div class="drawer-recruit-list">${recruitCardsHtml}</div>
+          </section>
 
-      this._bodyEl.innerHTML = `
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
-          </div>
-          <div class="drawer-units-list">${unitCardsHtml}</div>
-        </section>
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Werft-Warteschlange (${tabQueue.length})</h3>
+            </div>
+            <div class="drawer-queue-list">${queueHtml}</div>
+          </section>
+        `;
+      } else {
+        const citySelectorHtml =
+          cities.length > 1
+            ? `<div class="drawer-loc-grid is-single">
+                <label class="drawer-loc-field">
+                  <span>Aushebungs-Stadt</span>
+                  <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
+                </label>
+              </div>`
+            : '';
 
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Aushebung</h3>
-          </div>
-          ${citySelectorHtml}
-          <div class="drawer-recruit-list">${recruitCardsHtml}</div>
-        </section>
+        this._bodyEl.innerHTML = `
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
+            </div>
+            <div class="drawer-units-list">${unitCardsHtml}</div>
+          </section>
 
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Aushebungs-Warteschlange (${tabQueue.length})</h3>
-          </div>
-          <div class="drawer-queue-list">${queueHtml}</div>
-        </section>
-      `;
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aushebung</h3>
+            </div>
+            ${citySelectorHtml}
+            <div class="drawer-recruit-list">${recruitCardsHtml}</div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aushebungs-Warteschlange (${tabQueue.length})</h3>
+            </div>
+            <div class="drawer-queue-list">${queueHtml}</div>
+          </section>
+        `;
+      }
+
+      if (prevScrollTop > 0) {
+        this._bodyEl.scrollTop = prevScrollTop;
+      }
     }
 
-    this._bindArmyInteractions();
+    // 2) In-Place-Live-Updates direkt am bestehenden DOM (kein innerHTML-Neuaufbau, kein Flackern!)
+    this._updateArmyLiveValues({
+      isSeaTab,
+      treasury,
+      blockaded,
+      pool,
+      tabUnits,
+      selectedIds,
+      tabQueue,
+      currentTick,
+    });
   }
 
-  _bindArmyInteractions() {
-    this._bodyEl.querySelectorAll('[data-focus-unit]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.getAttribute('data-focus-unit'));
-        if (!Number.isFinite(id) || !this._unitInput) return;
-        this._unitInput.selectUnit(id);
-        this._unitInput.centerOnSelectedUnit();
-      });
-    });
-
-    this._bodyEl.querySelectorAll('[data-bind-unit]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.getAttribute('data-bind-unit'));
-        if (!Number.isFinite(id) || !this._dispatcher) return;
-        const res = this._dispatcher.dispatch({
-          type: 'BIND_UNIT_PERSONAL',
-          faction: 'rome',
-          unitId: id,
-        });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message:
-              res.reason === 'insufficient_treasury'
-                ? `Nicht genug Gold (${CURIA_CONFIG.BIND_UNIT_COST} Gold benötigt)`
-                : 'Einheit konnte nicht gebunden werden',
-          });
-        }
-        this._render(true);
-      });
-    });
-
-    const portSel = /** @type {HTMLSelectElement | null} */ (
-      this._bodyEl.querySelector('#drawer-port-select')
-    );
-    if (portSel) {
-      portSel.addEventListener('change', () => {
-        this._selectedPortId = portSel.value || null;
-      });
+  /**
+   * Aktualisiert sich ändernde Live-Werte im Armee-Tab direkt in-place auf den bestehenden DOM-Knoten.
+   * @param {object} ctx
+   */
+  _updateArmyLiveValues({ isSeaTab, treasury, blockaded, pool, tabUnits, selectedIds, tabQueue, currentTick }) {
+    if (this._goldEl) {
+      const goldText = `${treasury} Gold`;
+      if (this._goldEl.textContent !== goldText) {
+        this._goldEl.textContent = goldText;
+      }
     }
 
-    const citySel = /** @type {HTMLSelectElement | null} */ (
-      this._bodyEl.querySelector('#drawer-city-select')
-    );
-    if (citySel) {
-      citySel.addEventListener('change', () => {
-        this._selectedCityId = citySel.value || null;
-      });
+    if (isSeaTab) {
+      const ferrySummary = this._bodyEl.querySelector('[data-ferry-summary]');
+      if (ferrySummary) ferrySummary.textContent = `Fähren: ${pool.available}/${pool.total} frei`;
+      const ferryAvail = this._bodyEl.querySelector('[data-ferry-available]');
+      if (ferryAvail) ferryAvail.textContent = String(pool.available);
+      const ferryInUse = this._bodyEl.querySelector('[data-ferry-inuse]');
+      if (ferryInUse) ferryInUse.textContent = String(pool.inUse);
+      const ferryTotal = this._bodyEl.querySelector('[data-ferry-total]');
+      if (ferryTotal) ferryTotal.textContent = String(pool.total);
     }
 
-    this._bodyEl.querySelectorAll('[data-drawer-recruit-land]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const landClass = btn.getAttribute('data-drawer-recruit-land');
-        const allegiance = btn.getAttribute('data-allegiance') === 'personal' ? 'personal' : 'senate';
-        if (!landClass || !this._dispatcher) return;
+    // Aktive Einheiten in-place aktualisieren
+    for (let i = 0; i < tabUnits.length; i++) {
+      const u = tabUnits[i];
+      const card = this._bodyEl.querySelector(`[data-drawer-unit="${u.id}"]`);
+      if (!card) continue;
 
-        const res = this._dispatcher.dispatch({
-          type: 'RECRUIT_LAND_UNIT',
-          faction: 'rome',
-          cityId: this._selectedCityId || 'rome',
-          landClass: /** @type {'centuria' | 'cohors' | 'legio'} */ (landClass),
-          allegiance,
-        });
+      const isSelected = selectedIds.includes(u.id);
+      card.classList.toggle('is-selected', isSelected);
 
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message:
-              res.reason === 'Nicht genug Gold'
-                ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
-                : res.reason || 'Aushebung konnte nicht gestartet werden',
-          });
-        } else {
-          const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
-          const suffix = allegiance === 'personal' ? ' (Klientel)' : '';
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `${res.order.label}${suffix} in ${res.order.cityName} in Aushebung (${days} Tage)`,
-          });
+      const isSea = u.domain === 'sea';
+      const shipSpec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
+      const landSpec = !isSea ? LAND_CLASSES[u.landClass || 'legio'] : null;
+
+      const typeBadgeEl = card.querySelector('[data-unit-type-badge]');
+      if (typeBadgeEl) {
+        const typeBadge = isSea
+          ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
+          : u.isEmbarked
+            ? `${landSpec?.label || 'Legion'} · Fähre`
+            : landSpec?.label || 'Legion';
+        if (typeBadgeEl.textContent !== typeBadge) typeBadgeEl.textContent = typeBadge;
+        typeBadgeEl.classList.toggle('is-sea', isSea || Boolean(u.isEmbarked));
+        typeBadgeEl.classList.toggle('is-land', !(isSea || Boolean(u.isEmbarked)));
+      }
+
+      const stateEl = card.querySelector('[data-unit-state]');
+      if (stateEl) {
+        const stateText = formatUnitState(u);
+        if (stateEl.textContent !== stateText) stateEl.textContent = stateText;
+      }
+
+      const hpEl = card.querySelector('[data-unit-hp]');
+      if (hpEl) {
+        const hpText = `${u.hp}/${u.maxHp} HP`;
+        if (hpEl.textContent !== hpText) hpEl.textContent = hpText;
+      }
+
+      const isPersonal = u.allegiance === 'personal';
+      const mandateEl = card.querySelector('[data-unit-mandate]');
+      if (mandateEl) {
+        const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
+        const mandateText = isPersonal
+          ? `Klientel (${upkeepGold}G/T)`
+          : blockaded
+            ? 'Senat (Blockiert!)'
+            : 'Mandat: Senat';
+        if (mandateEl.textContent !== mandateText) mandateEl.textContent = mandateText;
+        mandateEl.classList.toggle('is-danger', !isPersonal && blockaded);
+      }
+
+      const bindBtn = /** @type {HTMLButtonElement | null} */ (card.querySelector('[data-bind-unit]'));
+      if (bindBtn) {
+        bindBtn.disabled = isPersonal || treasury < CURIA_CONFIG.BIND_UNIT_COST;
+      }
+
+      const disbandBtn = /** @type {HTMLButtonElement | null} */ (card.querySelector('[data-disband-unit]'));
+      if (disbandBtn) {
+        const inCombat = Boolean(u.combatState && u.combatState !== 'none');
+        if (inCombat && this._pendingDisbandUnitId === u.id) {
+          this._pendingDisbandUnitId = null;
+          this._pendingDisbandTimer = 0;
         }
-        this._render(true);
-      });
-    });
+        const isConfirm = !inCombat && this._pendingDisbandUnitId === u.id;
+        disbandBtn.disabled = inCombat;
+        disbandBtn.classList.toggle('is-confirm', isConfirm);
+        const btnText = isConfirm ? 'Bestätigen?' : 'Auflösen';
+        if (disbandBtn.textContent !== btnText) disbandBtn.textContent = btnText;
+        const btnTitle = inCombat
+          ? 'Im Gefecht nicht auflösbar'
+          : isConfirm
+            ? `Erneut klicken, um ${u.name} endgültig aufzulösen`
+            : `${u.name} auflösen (spart laufenden Unterhalt)`;
+        if (disbandBtn.title !== btnTitle) disbandBtn.title = btnTitle;
+      }
+    }
 
-    this._bodyEl.querySelectorAll('[data-drawer-recruit]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const itemId = btn.getAttribute('data-drawer-recruit');
-        if (!itemId || !this._dispatcher) return;
+    // Rekrutierungs-Buttons disabled-Zustand in-place aktualisieren
+    const costButtons = this._bodyEl.querySelectorAll('[data-cost-gold]');
+    for (let i = 0; i < costButtons.length; i++) {
+      const btn = /** @type {HTMLButtonElement} */ (costButtons[i]);
+      const cost = Number(btn.getAttribute('data-cost-gold'));
+      const needsMandate = btn.getAttribute('data-needs-mandate') === '1';
+      btn.disabled = needsMandate || (Number.isFinite(cost) && treasury < cost);
+    }
 
-        const isWarship =
-          itemId === 'liburna' || itemId === 'trireme' || itemId === 'quinquereme';
+    // Warteschlange: Fortschrittsbalken & Resttage in-place aktualisieren
+    for (let i = 0; i < tabQueue.length; i++) {
+      const order = tabQueue[i];
+      const itemEl = this._bodyEl.querySelector(`[data-queue-id="${order.queueKey}"]`);
+      if (!itemEl) continue;
 
-        if (isWarship) {
-          const res = this._dispatcher.dispatch({
-            type: 'BUILD_SHIP',
-            faction: 'rome',
-            portId: this._selectedPortId || 'ostiaPort',
-            shipClass: itemId,
-          });
-          if (!res.ok) {
-            this._eventBus.emit('ui:feedback', {
-              tone: 'error',
-              message:
-                res.reason === 'Nicht genug Gold'
-                  ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
-                  : res.reason || 'Schiffbau konnte nicht gestartet werden',
-            });
-          } else {
-            const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
-            this._eventBus.emit('ui:feedback', {
-              tone: 'info',
-              message: `${res.order.label} in Auftrag gegeben (${days} Tage)`,
-            });
-          }
-          this._render(true);
-          return;
+      const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
+      const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
+      const pct = order.isActive
+        ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+        : 0;
+      const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+      const remDaysLabel = order.isBarracks
+        ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
+        : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
+
+      const remEl = itemEl.querySelector('[data-queue-rem]');
+      const remText = `${order.locationName} · ${remDaysLabel}`;
+      if (remEl && remEl.textContent !== remText) {
+        remEl.textContent = remText;
+      }
+
+      const barEl = /** @type {HTMLElement | null} */ (itemEl.querySelector('[data-queue-progress]'));
+      if (barEl) {
+        const widthStr = `${pct}%`;
+        if (barEl.style.width !== widthStr) {
+          barEl.style.width = widthStr;
         }
-
-        const res = this._dispatcher.dispatch({
-          type: 'RECRUIT_UNIT',
-          faction: 'rome',
-          itemId,
-          cityId: this._selectedCityId,
-          portId: this._selectedPortId,
-        });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message:
-              res.reason === 'insufficient_gold'
-                ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
-                : 'Auftrag konnte nicht gestartet werden',
-          });
-        } else {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `${res.order.label} in Auftrag gegeben (${res.order.durationDays} Tage)`,
-          });
-        }
-        this._render(true);
-      });
-    });
-
-    this._bodyEl.querySelectorAll('[data-drawer-cancel]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const orderId = Number(btn.getAttribute('data-drawer-cancel'));
-        if (!Number.isFinite(orderId) || !this._dispatcher) return;
-        const res = this._dispatcher.dispatch({
-          type: 'CANCEL_RECRUITMENT',
-          faction: 'rome',
-          orderId,
-        });
-        if (res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `${res.order.label} abgebrochen (+${res.order.costGold} Gold erstattet)`,
-          });
-        }
-        this._render(true);
-      });
-    });
+      }
+    }
   }
 
   /**
@@ -1304,142 +1773,6 @@ export class RightDrawer {
     if (nextScrollEl && prevScrollTop > 0) {
       nextScrollEl.scrollTop = prevScrollTop;
     }
-
-    // Event-Listener binden (alle strikt über CommandDispatcher!)
-    this._bodyEl.querySelectorAll('[data-stance-select]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const stance = /** @type {'optimates' | 'populares' | 'militarists'} */ (
-          btn.getAttribute('data-stance-select')
-        );
-        const res = this._dispatcher.dispatch({ type: 'SET_POLITICAL_STANCE', faction: 'rome', stance });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        } else {
-          this._selectedSpeechTone = stance;
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `Ausrichtung auf ${stance.charAt(0).toUpperCase() + stance.slice(1)} umgestellt.`,
-          });
-        }
-        this._render(true);
-      });
-    });
-
-    this._bodyEl.querySelectorAll('[data-speech-tone]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const tone = /** @type {'optimates' | 'populares' | 'militarists'} */ (
-          btn.getAttribute('data-speech-tone')
-        );
-        if (tone && tone !== this._selectedSpeechTone) {
-          this._selectedSpeechTone = tone;
-          this._render(true);
-        }
-      });
-    });
-
-    const speechBtn = this._bodyEl.querySelector('[data-drawer-speech]');
-    if (speechBtn) {
-      speechBtn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const tone = this._selectedSpeechTone || politics.stance || 'optimates';
-        const res = this._dispatcher.dispatch({ type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        } else {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `Oratio gehalten: +${res.speechBonus}% Abstimmungsbonus (${res.matchedStance ? 'Ausrichtungs-Treffer!' : 'Standard'})`,
-          });
-        }
-        this._render(true);
-      });
-    }
-
-    const voteBtn = this._bodyEl.querySelector('[data-drawer-vote]');
-    if (voteBtn) {
-      voteBtn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const res = this._dispatcher.dispatch({
-          type: 'CALL_BUDGET_VOTE',
-          faction: 'rome',
-          increment: CURIA_CONFIG.VOTE_DEFAULT_INCREMENT,
-        });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        } else if (res.passed) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `Budget-Abstimmung angenommen (${res.chance}%) · Neues Limit: ${res.newCap} Gold/Tag`,
-          });
-        } else {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: `Budget-Abstimmung abgelehnt (${res.chance}%) · Senatszustimmung −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY}`,
-          });
-        }
-        this._render(true);
-      });
-    }
-
-    const subvertBtn = this._bodyEl.querySelector('[data-drawer-subvert]');
-    if (subvertBtn) {
-      subvertBtn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const res = this._dispatcher.dispatch({ type: 'SUBVERT_SENATE', faction: 'rome' });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        }
-        this._render(true);
-      });
-    }
-
-    const adlectioBtn = this._bodyEl.querySelector('[data-drawer-adlectio]');
-    if (adlectioBtn) {
-      adlectioBtn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const res = this._dispatcher.dispatch({ type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        } else {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'info',
-            message: `Adlectio beschlossen: +${res.addedSeats} loyale Sitze (${res.totalSeats} gesamt, −${res.cost} Gold)`,
-          });
-        }
-        this._render(true);
-      });
-    }
-
-    const abolishBtn = this._bodyEl.querySelector('[data-drawer-abolish]');
-    if (abolishBtn) {
-      abolishBtn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const res = this._dispatcher.dispatch({ type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: this._reasonToGerman(res.reason),
-          });
-        }
-        this._render(true);
-      });
-    }
   }
 
   /**
@@ -1454,10 +1787,6 @@ export class RightDrawer {
     const politics = ensureCuriaPolitics(rome);
     const treasury = politics ? Math.round(politics.treasury) : 0;
     const currentTick = this._gameState.getTimeSnapshot().ticks.base;
-
-    if (this._goldEl) {
-      this._goldEl.textContent = `${treasury} Gold`;
-    }
 
     // Alle eigenen, unzerstörten römischen Städte sammeln ('rome' immer zuerst)
     const citiesObj = this._gameState?.map?.cities;
@@ -1475,7 +1804,12 @@ export class RightDrawer {
       });
 
     if (ownedCities.length === 0) {
-      this._bodyEl.innerHTML = `<div class="drawer-empty-inline">Keine unzerstörten römischen Städte verfügbar.</div>`;
+      const emptyKey = 'build-empty';
+      if (force || this._lastRenderKey !== emptyKey) {
+        this._lastRenderKey = emptyKey;
+        this._bodyEl.innerHTML = `<div class="drawer-empty-inline">Keine unzerstörten römischen Städte verfügbar.</div>`;
+      }
+      if (this._goldEl) this._goldEl.textContent = `${treasury} Gold`;
       return;
     }
 
@@ -1495,208 +1829,247 @@ export class RightDrawer {
       }
     }
 
-    // Render-Key für Zero-Flicker bei realDeltaTime-Updates
-    let key = `build-v2|${treasury}|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
+    // 1) Kompakter Struktur-Schlüssel: kein treasury, keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
+    let structureKey = `build-v3|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
     for (let i = 0; i < queue.length; i++) {
       const o = queue[i];
-      const rem = Math.max(0, o.readyAtBaseTick - currentTick);
       const isAct = activeOrderIdByCity.get(o.cityId) === o.id;
-      key += `|${o.id}:${o.cityId}:${o.buildingId}:${o.targetLevel}:${isAct ? rem : 'w'}`;
+      structureKey += `|${o.id}:${o.cityId}:${o.buildingId}:${o.targetLevel}:${isAct ? 1 : 0}`;
     }
 
-    if (!force && key === this._lastRenderKey) return;
-    this._lastRenderKey = key;
+    if (force || structureKey !== this._lastRenderKey) {
+      this._lastRenderKey = structureKey;
 
-    const prevScrollEl = this._bodyEl.querySelector('.build-scroll-body');
-    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+      const prevScrollEl = this._bodyEl.querySelector('.build-scroll-body');
+      const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
-    // 1-Zeilen-Zusammenfassung für die gewählte Stadt
-    const cityGrain = buildings.villa_rustica * BUILDINGS_CATALOG.villa_rustica.effectPerLevel.grainPerDay;
-    const cityGold = buildings.macellum * BUILDINGS_CATALOG.macellum.effectPerLevel.goldPerDay;
-    const cityCastraPct = Math.round(
-      Math.min(0.45, buildings.castra * BUILDINGS_CATALOG.castra.effectPerLevel.recruitTimeReduction) * 100
-    );
-    const cityMaxGrainBonus = buildings.horreum * BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
+      // 1-Zeilen-Zusammenfassung für die gewählte Stadt
+      const cityGrain = buildings.villa_rustica * BUILDINGS_CATALOG.villa_rustica.effectPerLevel.grainPerDay;
+      const cityGold = buildings.macellum * BUILDINGS_CATALOG.macellum.effectPerLevel.goldPerDay;
+      const cityCastraPct = Math.round(
+        Math.min(0.45, buildings.castra * BUILDINGS_CATALOG.castra.effectPerLevel.recruitTimeReduction) * 100
+      );
+      const cityMaxGrainBonus = buildings.horreum * BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
 
-    const summaryParts = [
-      `Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`,
-      `Markt: <strong>+${cityGold} Gold/Tag</strong>`,
-      `Kaserne: <strong>−${cityCastraPct} % Zeit</strong>`,
-    ];
-    if (cityMaxGrainBonus > 0) {
-      summaryParts.push(`Speicher: <strong>+${cityMaxGrainBonus}</strong>`);
-    }
+      const summaryParts = [
+        `Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`,
+        `Markt: <strong>+${cityGold} Gold/Tag</strong>`,
+        `Kaserne: <strong>−${cityCastraPct} % Zeit</strong>`,
+      ];
+      if (cityMaxGrainBonus > 0) {
+        summaryParts.push(`Speicher: <strong>+${cityMaxGrainBonus}</strong>`);
+      }
 
-    const cityOptionsHtml = ownedCities
-      .map((city) => {
-        const displayName = city.id === 'rome' ? 'Rom (Hauptstadt)' : city.name;
-        return `<option value="${esc(city.id)}" ${city.id === selectedCity.id ? 'selected' : ''}>${esc(displayName)}</option>`;
-      })
-      .join('');
+      const cityOptionsHtml = ownedCities
+        .map((city) => {
+          const displayName = city.id === 'rome' ? 'Rom (Hauptstadt)' : city.name;
+          return `<option value="${esc(city.id)}" ${city.id === selectedCity.id ? 'selected' : ''}>${esc(displayName)}</option>`;
+        })
+        .join('');
 
-    // Effekt-Beschreibung der nächsten Stufe je Gebäude
-    /** @param {string} id */
-    const getNextEffectLabel = (id) => {
-      if (id === 'villa_rustica') return '+3 Getreide/Tag';
-      if (id === 'horreum') return '+80 max. Getreide';
-      if (id === 'macellum') return '+3 Gold/Tag';
-      if (id === 'castra') return '−15 % Aushebungszeit';
-      return '';
-    };
+      // Effekt-Beschreibung der nächsten Stufe je Gebäude
+      /** @param {string} id */
+      const getNextEffectLabel = (id) => {
+        if (id === 'villa_rustica') return '+3 Getreide/Tag';
+        if (id === 'horreum') return '+80 max. Getreide';
+        if (id === 'macellum') return '+3 Gold/Tag';
+        if (id === 'castra') return '−15 % Aushebungszeit';
+        return '';
+      };
 
-    const buildingCardsHtml = Object.values(BUILDINGS_CATALOG)
-      .map((spec) => {
-        const currentLevel = buildings[spec.id] || 0;
-        let queuedCount = 0;
-        for (let i = 0; i < queue.length; i++) {
-          if (queue[i].cityId === selectedCity.id && queue[i].buildingId === spec.id) {
-            queuedCount += 1;
+      const buildingCardsHtml = Object.values(BUILDINGS_CATALOG)
+        .map((spec) => {
+          const currentLevel = buildings[spec.id] || 0;
+          let queuedCount = 0;
+          for (let i = 0; i < queue.length; i++) {
+            if (queue[i].cityId === selectedCity.id && queue[i].buildingId === spec.id) {
+              queuedCount += 1;
+            }
           }
-        }
-        const nextLevel = currentLevel + queuedCount + 1;
-        const isMaxed = nextLevel > spec.maxLevel;
-        const cost = isMaxed ? 0 : spec.costs[nextLevel - 1];
-        const buildTicks = isMaxed ? 0 : spec.buildTicks[nextLevel - 1];
-        const buildDays = Math.round(buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
-        const canAfford = !isMaxed && treasury >= cost;
+          const nextLevel = currentLevel + queuedCount + 1;
+          const isMaxed = nextLevel > spec.maxLevel;
+          const cost = isMaxed ? 0 : spec.costs[nextLevel - 1];
+          const buildTicks = isMaxed ? 0 : spec.buildTicks[nextLevel - 1];
+          const buildDays = Math.round(buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+          const canAfford = !isMaxed && treasury >= cost;
 
-        const btnLabel = isMaxed ? 'Max. Stufe' : canAfford ? 'Ausbauen' : 'Zu wenig Gold';
-        const btnTitle = isMaxed
-          ? `${spec.label} hat bereits die maximale Ausbaustufe (${spec.maxLevel}) erreicht`
-          : canAfford
-            ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
-            : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
+          const btnLabel = isMaxed ? 'Max. Stufe' : canAfford ? 'Ausbauen' : 'Zu wenig Gold';
+          const btnTitle = isMaxed
+            ? `${spec.label} hat bereits die maximale Ausbaustufe (${spec.maxLevel}) erreicht`
+            : canAfford
+              ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
+              : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
 
-        return `
-          <article class="build-card ${isMaxed ? 'is-maxed' : ''}">
-            <div class="build-card-head">
-              <div class="build-card-titles">
-                <strong>${esc(spec.label)}</strong>
-                <span class="build-card-latin">${esc(spec.latin)}</span>
+          return `
+            <article class="build-card ${isMaxed ? 'is-maxed' : ''}">
+              <div class="build-card-head">
+                <div class="build-card-titles">
+                  <strong>${esc(spec.label)}</strong>
+                  <span class="build-card-latin">${esc(spec.latin)}</span>
+                </div>
+                <div class="build-card-badges">
+                  <span class="build-level-pill mono">Stufe ${currentLevel} / ${spec.maxLevel}</span>
+                  ${queuedCount > 0 ? `<span class="build-queued-pill mono">(+${queuedCount} im Bau)</span>` : ''}
+                </div>
               </div>
-              <div class="build-card-badges">
-                <span class="build-level-pill mono">Stufe ${currentLevel} / ${spec.maxLevel}</span>
-                ${queuedCount > 0 ? `<span class="build-queued-pill mono">(+${queuedCount} im Bau)</span>` : ''}
+              <div class="build-card-foot">
+                <div class="build-card-info">
+                  <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Nächste Stufe: ${getNextEffectLabel(spec.id)}`}</span>
+                  ${
+                    isMaxed
+                      ? ''
+                      : `<span class="build-card-cost mono ${canAfford ? '' : 'is-short'}" data-build-cost="${esc(spec.id)}">${cost} Gold · ${buildDays} Tage</span>`
+                  }
+                </div>
+                <button
+                  type="button"
+                  class="btn ${canAfford ? 'btn-primary' : 'btn-secondary'} btn-xs build-action-btn"
+                  data-build-construct="${esc(spec.id)}"
+                  data-build-cost-gold="${cost}"
+                  data-build-maxed="${isMaxed ? '1' : '0'}"
+                  ${canAfford ? '' : 'disabled'}
+                  title="${esc(btnTitle)}"
+                >
+                  ${btnLabel}
+                </button>
               </div>
-            </div>
-            <div class="build-card-foot">
-              <div class="build-card-info">
-                <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Nächste Stufe: ${getNextEffectLabel(spec.id)}`}</span>
-                ${
-                  isMaxed
-                    ? ''
-                    : `<span class="build-card-cost mono ${canAfford ? '' : 'is-short'}">${cost} Gold · ${buildDays} Tage</span>`
-                }
-              </div>
-              <button
-                type="button"
-                class="btn ${canAfford ? 'btn-primary' : 'btn-secondary'} btn-xs build-action-btn"
-                data-build-construct="${esc(spec.id)}"
-                ${canAfford ? '' : 'disabled'}
-                title="${esc(btnTitle)}"
-              >
-                ${btnLabel}
-              </button>
-            </div>
-          </article>
-        `;
-      })
-      .join('');
+            </article>
+          `;
+        })
+        .join('');
 
-    const queueHtml =
-      queue.length === 0
-        ? `<div class="drawer-empty-inline">Keine laufenden Bauaufträge.</div>`
-        : queue
-            .map((order) => {
-              const isActive = activeOrderIdByCity.get(order.cityId) === order.id;
-              const totalTicks = Math.max(1, order.buildTicks || 10);
-              const activeStartTick = order.readyAtBaseTick - totalTicks;
-              const elapsedTicks = isActive ? Math.max(0, currentTick - activeStartTick) : 0;
-              const pct = isActive
-                ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
-                : 0;
-              const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
-              const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
-              const cityDisplay = order.cityId === 'rome' ? 'Rom' : order.cityName || order.cityId;
+      const queueHtml =
+        queue.length === 0
+          ? `<div class="drawer-empty-inline">Keine laufenden Bauaufträge.</div>`
+          : queue
+              .map((order) => {
+                const isActive = activeOrderIdByCity.get(order.cityId) === order.id;
+                const totalTicks = Math.max(1, order.buildTicks || 10);
+                const activeStartTick = order.readyAtBaseTick - totalTicks;
+                const elapsedTicks = isActive ? Math.max(0, currentTick - activeStartTick) : 0;
+                const pct = isActive
+                  ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+                  : 0;
+                const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+                const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
+                const cityDisplay = order.cityId === 'rome' ? 'Rom' : order.cityName || order.cityId;
 
-              return `
-                <div class="drawer-queue-item ${isActive ? 'is-active' : 'is-queued'}">
-                  <div class="drawer-queue-main">
-                    <div class="drawer-queue-top">
-                      <strong>${esc(order.label)} (Stufe ${order.targetLevel})<span class="build-queue-city-badge">${esc(cityDisplay)}</span></strong>
-                      <span class="mono">${isActive ? `${remDays} T` : `Wartet · ${remDays} T`}</span>
-                    </div>
-                    <div class="drawer-progress-track">
-                      <div class="drawer-progress-fill" style="width:${pct}%"></div>
+                return `
+                  <div class="drawer-queue-item ${isActive ? 'is-active' : 'is-queued'}" data-build-queue-id="${order.id}">
+                    <div class="drawer-queue-main">
+                      <div class="drawer-queue-top">
+                        <strong>${esc(order.label)} (Stufe ${order.targetLevel})<span class="build-queue-city-badge">${esc(cityDisplay)}</span></strong>
+                        <span class="mono" data-queue-rem>${isActive ? `${remDays} T` : `Wartet · ${remDays} T`}</span>
+                      </div>
+                      <div class="drawer-progress-track">
+                        <div class="drawer-progress-fill" data-queue-progress style="width:${pct}%"></div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              `;
-            })
-            .join('');
+                `;
+              })
+              .join('');
 
-    this._bodyEl.innerHTML = `
-      <div class="build-fixed-top">
-        <div class="build-city-row">
-          <label class="build-city-label" for="build-city-select">Stadt</label>
-          <select id="build-city-select" class="build-city-select" data-build-city-select>
-            ${cityOptionsHtml}
-          </select>
+      this._bodyEl.innerHTML = `
+        <div class="build-fixed-top">
+          <div class="build-city-row">
+            <label class="build-city-label" for="build-city-select">Stadt</label>
+            <select id="build-city-select" class="build-city-select" data-build-city-select>
+              ${cityOptionsHtml}
+            </select>
+          </div>
+          <div class="build-city-summary">${summaryParts.join(' · ')}</div>
         </div>
-        <div class="build-city-summary">${summaryParts.join(' · ')}</div>
-      </div>
 
-      <div class="build-scroll-body">
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Stadt-Ausbau</h3>
-            <span class="mono">${esc(selectedCity.id === 'rome' ? 'Rom' : selectedCity.name)}</span>
-          </div>
-          <div class="build-cards-list">${buildingCardsHtml}</div>
-        </section>
+        <div class="build-scroll-body">
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Stadt-Ausbau</h3>
+              <span class="mono">${esc(selectedCity.id === 'rome' ? 'Rom' : selectedCity.name)}</span>
+            </div>
+            <div class="build-cards-list">${buildingCardsHtml}</div>
+          </section>
 
-        <section class="drawer-section">
-          <div class="drawer-section-head">
-            <h3>Bau-Warteschlange (${queue.length})</h3>
-          </div>
-          <div class="drawer-queue-list">${queueHtml}</div>
-        </section>
-      </div>
-    `;
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Bau-Warteschlange (${queue.length})</h3>
+            </div>
+            <div class="drawer-queue-list">${queueHtml}</div>
+          </section>
+        </div>
+      `;
 
-    const nextScrollEl = this._bodyEl.querySelector('.build-scroll-body');
-    if (nextScrollEl && prevScrollTop > 0) {
-      nextScrollEl.scrollTop = prevScrollTop;
+      const nextScrollEl = this._bodyEl.querySelector('.build-scroll-body');
+      if (nextScrollEl && prevScrollTop > 0) {
+        nextScrollEl.scrollTop = prevScrollTop;
+      }
     }
 
-    const citySelect = this._bodyEl.querySelector('[data-build-city-select]');
-    if (citySelect) {
-      citySelect.addEventListener('change', () => {
-        this._selectedBuildCityId = /** @type {HTMLSelectElement} */ (citySelect).value || 'rome';
-        this._render(true);
-      });
+    // 2) In-Place-Live-Updates (Gold, Button-Disabled, Fortschrittsbalken, Resttage)
+    this._updateBuildLiveValues({ treasury, queue, activeOrderIdByCity, currentTick });
+  }
+
+  /**
+   * Aktualisiert sich ändernde Live-Werte im Bauwesen-Tab direkt in-place ohne innerHTML-Rebuild.
+   * @param {object} ctx
+   */
+  _updateBuildLiveValues({ treasury, queue, activeOrderIdByCity, currentTick }) {
+    if (this._goldEl) {
+      const goldText = `${treasury} Gold`;
+      if (this._goldEl.textContent !== goldText) {
+        this._goldEl.textContent = goldText;
+      }
     }
 
-    this._bodyEl.querySelectorAll('[data-build-construct]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!this._dispatcher) return;
-        const buildingId = btn.getAttribute('data-build-construct');
-        if (!buildingId) return;
-        const res = this._dispatcher.dispatch({
-          type: 'CONSTRUCT_BUILDING',
-          faction: 'rome',
-          cityId: this._selectedBuildCityId,
-          buildingId: /** @type {'villa_rustica' | 'horreum' | 'macellum' | 'castra'} */ (buildingId),
-        });
-        if (!res.ok) {
-          this._eventBus.emit('ui:feedback', {
-            tone: 'error',
-            message: res.reason || 'Bauauftrag fehlgeschlagen',
-          });
+    const buildBtns = this._bodyEl.querySelectorAll('[data-build-construct]');
+    for (let i = 0; i < buildBtns.length; i++) {
+      const btn = /** @type {HTMLButtonElement} */ (buildBtns[i]);
+      const buildingId = btn.getAttribute('data-build-construct') || '';
+      const isMaxed = btn.getAttribute('data-build-maxed') === '1';
+      const cost = Number(btn.getAttribute('data-build-cost-gold')) || 0;
+      const canAfford = !isMaxed && treasury >= cost;
+      btn.disabled = !canAfford;
+      btn.classList.toggle('btn-primary', canAfford);
+      btn.classList.toggle('btn-secondary', !canAfford);
+      const label = isMaxed ? 'Max. Stufe' : canAfford ? 'Ausbauen' : 'Zu wenig Gold';
+      if (btn.textContent?.trim() !== label) {
+        btn.textContent = label;
+      }
+      const costEl = this._bodyEl.querySelector(`[data-build-cost="${buildingId}"]`);
+      if (costEl) {
+        costEl.classList.toggle('is-short', !canAfford);
+      }
+    }
+
+    for (let i = 0; i < queue.length; i++) {
+      const order = queue[i];
+      const itemEl = this._bodyEl.querySelector(`[data-build-queue-id="${order.id}"]`);
+      if (!itemEl) continue;
+
+      const isActive = activeOrderIdByCity.get(order.cityId) === order.id;
+      const totalTicks = Math.max(1, order.buildTicks || 10);
+      const activeStartTick = order.readyAtBaseTick - totalTicks;
+      const elapsedTicks = isActive ? Math.max(0, currentTick - activeStartTick) : 0;
+      const pct = isActive
+        ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+        : 0;
+      const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+      const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
+
+      const remEl = itemEl.querySelector('[data-queue-rem]');
+      const remText = isActive ? `${remDays} T` : `Wartet · ${remDays} T`;
+      if (remEl && remEl.textContent !== remText) {
+        remEl.textContent = remText;
+      }
+
+      const barEl = /** @type {HTMLElement | null} */ (itemEl.querySelector('[data-queue-progress]'));
+      if (barEl) {
+        const widthStr = `${pct}%`;
+        if (barEl.style.width !== widthStr) {
+          barEl.style.width = widthStr;
         }
-        this._render(true);
-      });
-    });
+      }
+    }
   }
 
   /**
@@ -1733,13 +2106,6 @@ export class RightDrawer {
         <p>Römische Militärdoktrinen, Schiffbaukunst und Staatsreformen werden in einem späteren Schritt hier verwaltet.</p>
       </div>
     `;
-
-    this._bodyEl.querySelectorAll('[data-research-subtab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this._researchSubTab = btn.getAttribute('data-research-subtab') || 'military';
-        this._render(true);
-      });
-    });
   }
 
   /** @param {string | undefined} reason */

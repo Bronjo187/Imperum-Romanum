@@ -76,6 +76,7 @@ export class UnitHud {
     this._centerBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-uh-center]'));
     this._patrolBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-uh-patrol]'));
     this._cancelBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-uh-cancel]'));
+    this._disbandBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-disband]'));
     this._bindWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-bind-wrap]'));
     this._bindBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-bind]'));
     this._heroWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hero-wrap]'));
@@ -87,6 +88,9 @@ export class UnitHud {
       document.querySelector('[data-hint-patrol]')
     );
     this._lastGroupRenderKey = '';
+    /** @type {number | null} */
+    this._pendingDisbandUnitId = null;
+    this._pendingDisbandTimer = 0;
 
     if (this._heroAssignBtn) {
       this._heroAssignBtn.addEventListener('click', () => {
@@ -186,11 +190,96 @@ export class UnitHud {
       this._cancelBtn.blur();
     });
 
+    if (this._disbandBtn) {
+      this._disbandBtn.addEventListener('click', () => {
+        const selectedId = this._unitInput.selectedUnitId;
+        if (selectedId === null || !this._commandDispatcher) return;
+        const unit = this._unitsModule.getUnitById(selectedId);
+        if (!unit || !unit.alive || unit.faction !== 'rome') return;
+        if (unit.combatState && unit.combatState !== 'none') return;
+
+        if (this._pendingDisbandUnitId !== unit.id) {
+          this._pendingDisbandUnitId = unit.id;
+          this._pendingDisbandTimer = 4.0;
+          this._syncDisbandButton(unit);
+          return;
+        }
+
+        this._clearPendingDisband();
+        const res = this._commandDispatcher.dispatch({
+          type: 'DISBAND_UNIT',
+          faction: 'rome',
+          unitId: unit.id,
+        });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            message: res.reason || 'Einheit konnte nicht aufgelöst werden',
+            tone: 'error',
+          });
+        }
+        this._disbandBtn?.blur();
+      });
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this._pendingDisbandUnitId === null) return;
+      const target = /** @type {Node | null} */ (e.target);
+      if (this._disbandBtn && target && this._disbandBtn.contains(target)) return;
+      this._clearPendingDisband();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (this._pendingDisbandUnitId !== null && e.key === 'Escape') {
+        this._clearPendingDisband();
+      }
+    });
+
     this._eventBus.on('units:patrolModeChanged', ({ active }) => {
       this._syncPatrolModeBanner(active);
     });
 
     this._syncPatrolModeBanner(false);
+  }
+
+  _clearPendingDisband() {
+    this._pendingDisbandUnitId = null;
+    this._pendingDisbandTimer = 0;
+  }
+
+  /**
+   * Synchronisiert den Auflösen-Button (Ruhezustand, 2-Klick-Bestätigung oder Gefecht-Sperre).
+   * @param {import('../units/unitTypes.js').UnitEntity | null} unit
+   */
+  _syncDisbandButton(unit) {
+    if (!this._disbandBtn) return;
+    const isOwnCombatUnit = Boolean(
+      unit && unit.alive && unit.faction === 'rome' && (unit.type === 'legion' || unit.type === 'fleet')
+    );
+    this._disbandBtn.hidden = !isOwnCombatUnit;
+    if (!isOwnCombatUnit || !unit) {
+      this._disbandBtn.classList.remove('is-confirm');
+      return;
+    }
+
+    const inCombat = Boolean(unit.combatState && unit.combatState !== 'none');
+    if (inCombat) {
+      if (this._pendingDisbandUnitId === unit.id) {
+        this._clearPendingDisband();
+      }
+      this._disbandBtn.disabled = true;
+      this._disbandBtn.classList.remove('is-confirm');
+      this._disbandBtn.textContent = 'Auflösen';
+      this._disbandBtn.title = 'Im Gefecht nicht auflösbar';
+      return;
+    }
+
+    const isConfirm = this._pendingDisbandUnitId === unit.id;
+    this._disbandBtn.disabled = false;
+    this._disbandBtn.classList.toggle('is-confirm', isConfirm);
+    this._disbandBtn.textContent = isConfirm ? 'Bestätigen?' : 'Auflösen';
+    this._disbandBtn.title = isConfirm
+      ? `Erneut klicken, um ${unit.name} endgültig aufzulösen`
+      : `${unit.name} auflösen (spart laufenden Unterhalt)`;
   }
 
   /** @param {boolean} active */
@@ -205,8 +294,16 @@ export class UnitHud {
 
   /**
    * Aktualisiert das Einheiten-HUD auf Basis von realDeltaTime (auch bei Pause!).
+   * @param {number} [realDeltaTime=0]
    */
-  update() {
+  update(realDeltaTime = 0) {
+    if (this._pendingDisbandUnitId !== null && realDeltaTime > 0) {
+      this._pendingDisbandTimer -= realDeltaTime;
+      if (this._pendingDisbandTimer <= 0) {
+        this._clearPendingDisband();
+      }
+    }
+
     const selectedIds = this._unitInput.selectedUnitIds || [];
     /** @type {import('../units/unitTypes.js').UnitEntity[]} */
     const selectedUnits = [];
@@ -223,9 +320,11 @@ export class UnitHud {
     document.body.classList.toggle('has-unit-hud', visible);
 
     if (!visible) {
+      this._clearPendingDisband();
       this._lastGroupRenderKey = '';
       this._zoneRowEl.hidden = true;
       this._patrolBtn.hidden = true;
+      if (this._disbandBtn) this._disbandBtn.hidden = true;
       if (this._singleStatsEl) this._singleStatsEl.hidden = false;
       if (this._groupWrapEl) this._groupWrapEl.hidden = true;
       if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
@@ -239,6 +338,8 @@ export class UnitHud {
 
     // Gruppen-Ansicht (2+ Einheiten ausgewählt)
     if (selectedUnits.length > 1) {
+      this._clearPendingDisband();
+      if (this._disbandBtn) this._disbandBtn.hidden = true;
       if (this._heroWrapEl) this._heroWrapEl.hidden = true;
       this._renderGroupView(selectedUnits);
       return;
@@ -249,6 +350,10 @@ export class UnitHud {
     if (this._singleStatsEl) this._singleStatsEl.hidden = false;
     if (this._groupWrapEl) this._groupWrapEl.hidden = true;
     const unit = selectedUnits[0];
+    if (this._pendingDisbandUnitId !== null && this._pendingDisbandUnitId !== unit.id) {
+      this._clearPendingDisband();
+    }
+    this._syncDisbandButton(unit);
 
     this._nameEl.textContent = unit.name;
 

@@ -422,6 +422,8 @@ export class UnitsModule {
     unit.interceptTargetId = null;
     unit.targetId = null;
     unit.conquestMode = null;
+    unit.patrolZone = null;
+    unit.patrolRoute = null;
     unit.path.length = 0;
     unit.pathIndex = 0;
     unit.state = 'idle';
@@ -441,6 +443,78 @@ export class UnitsModule {
       this._eventBus.emit('units:removed', { unitId: unit.id, faction: unit.faction, type: unit.type });
     }
     return true;
+  }
+
+  /**
+   * Löst eine eigene Einheit sauber auf (DISBAND_UNIT):
+   * - Keine Verluste (`romanUnitsLost`), kein Senats-/Volks-Malus, kein Respawn.
+   * - Löst ggf. Heldenzuweisung auf, gibt gebundene Fähren frei, setzt fogDirty = true
+   *   und entfernt die Einheit aus aktiver Liste & Auswahl.
+   *
+   * @param {number} unitId
+   * @param {string} [factionId='rome']
+   * @returns {{ ok: true, unitId: number, name: string, type: string, domain: string } | { ok: false, reason: string }}
+   */
+  disbandUnit(unitId, factionId = 'rome') {
+    const unit = this._unitsById.get(unitId);
+    if (!unit || unit.alive === false) {
+      return { ok: false, reason: 'Einheit nicht gefunden' };
+    }
+    if (unit.faction !== factionId || unit.faction !== 'rome') {
+      return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+    if (unit.combatState && unit.combatState !== 'none') {
+      return { ok: false, reason: 'Im Gefecht nicht auflösbar' };
+    }
+
+    // Eingeschiffte Land-Einheit gibt ihre Fähren beim Auflösen wieder frei (kein Verlust)
+    if (unit.isEmbarked && unit.embarkedTransports > 0) {
+      this._disembarkUnit(unit);
+    }
+
+    const unitName = unit.name;
+    const unitType = unit.type;
+    const unitDomain = unit.domain;
+    const unitFaction = unit.faction;
+
+    this.removeUnit(unit.id);
+
+    // Auswahl im GameState bereinigen (falls ohne UnitInput / im Headless-Test genutzt)
+    if (this._gameState?.units) {
+      if (this._gameState.units.selectedUnitId === unitId) {
+        this._gameState.units.selectedUnitId = null;
+      }
+      if (Array.isArray(this._gameState.units.selectedUnitIds)) {
+        const selIdx = this._gameState.units.selectedUnitIds.indexOf(unitId);
+        if (selIdx !== -1) {
+          this._gameState.units.selectedUnitIds.splice(selIdx, 1);
+        }
+      }
+    }
+
+    // Sichtquelle entfällt -> Kriegsnebel explizit als dirty markieren
+    const fogState = this._gameState?.factions?.[unitFaction]?.fogOfWar;
+    if (fogState) {
+      fogState.fogDirty = true;
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('units:disbanded', {
+        unitId,
+        faction: unitFaction,
+        name: unitName,
+        type: unitType,
+        domain: unitDomain,
+      });
+    }
+
+    return {
+      ok: true,
+      unitId,
+      name: unitName,
+      type: unitType,
+      domain: unitDomain,
+    };
   }
 
   /**
