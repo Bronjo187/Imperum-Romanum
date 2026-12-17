@@ -319,6 +319,12 @@ export class TopbarTooltips {
   _buildGrainHtml(rome, caravan) {
     const grain = Math.round(rome.grain ?? 0);
     const people = Math.round(rome.people ?? 0);
+    const troopUpkeep = Math.round(rome.politics?.lastDailyMilitaryGrainUpkeep ?? 0);
+    const production = 4;
+    const baseConsumption = 2;
+    const netDaily = production - baseConsumption - troopUpkeep;
+    const netText = netDaily > 0 ? `+${netDaily} / Tag` : `${netDaily} / Tag`;
+    const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
     const caravanStatus = caravan && caravan.alive
       ? `Unterwegs nach Ostia (+35 bei Ankunft)`
       : `Wartet auf Abfahrt in Syrakus (+35)`;
@@ -334,7 +340,10 @@ export class TopbarTooltips {
         <strong>Kornspeicher · ${grain} / 200</strong>
       </div>
       <div class="tip-kv-list">
-        <div class="tip-kv"><span>Täglicher Grundverbrauch</span><strong class="mono is-danger">-2 / Tag</strong></div>
+        <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${production} / Tag</strong></div>
+        <div class="tip-kv"><span>Täglicher Grundverbrauch</span><strong class="mono is-danger">-${baseConsumption} / Tag</strong></div>
+        ${troopUpkeep > 0 ? `<div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono is-danger">-${troopUpkeep} / Tag</strong></div>` : ''}
+        <div class="tip-kv"><span>Tagesbilanz (ohne Karawane)</span><strong class="mono ${netCls}">${netText}</strong></div>
         <div class="tip-kv"><span>See-Karawane (Syrakus–Ostia)</span><strong class="is-good">+35</strong></div>
         <div class="tip-kv"><span>Volkszufriedenheit</span><strong class="mono">${people} / 100</strong></div>
       </div>

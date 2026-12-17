@@ -51,7 +51,8 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   POLITICAL_MIN: 0,
   POLITICAL_MAX: 100,
 
-  // Tages-Tick-Verbrauch & Heilung
+  // Tages-Tick-Verbrauch, Eigenproduktion & Heilung
+  DAILY_GRAIN_PRODUCTION: 4,
   DAILY_GRAIN_CONSUMPTION: 2,
   STARVATION_PEOPLE_PENALTY: 2,
   DAILY_ROME_HEAL_HP: 5,
@@ -1488,7 +1489,10 @@ export class CampaignModule {
     }
 
     rome.grain = clamp(
-      rome.grain - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - militaryGrainUpkeep,
+      rome.grain +
+        CAMPAIGN_CONFIG.DAILY_GRAIN_PRODUCTION -
+        CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION -
+        militaryGrainUpkeep,
       CAMPAIGN_CONFIG.GRAIN_MIN,
       CAMPAIGN_CONFIG.GRAIN_MAX
     );
