@@ -20,6 +20,7 @@ import {
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
 } from '../gameplay/politicsModule.js';
+import { getRomeGrainEconomy } from '../gameplay/buildingsModule.js';
 
 /**
  * UI-Manager (arbeitet strikt über realDeltaTime — bleibt auch bei Pause flüssig).
@@ -286,6 +287,7 @@ export class UIManager {
       hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
       hudBadgeGrain: document.getElementById('hud-badge-grain'),
       hudResGrain: document.getElementById('hud-res-grain'),
+      hudResGrainMax: document.getElementById('hud-res-grain-max'),
       hudBadgePeople: document.getElementById('hud-badge-people'),
       hudResPeople: document.getElementById('hud-res-people'),
       hudResPeopleTrend: document.getElementById('hud-res-people-trend'),
@@ -368,6 +370,19 @@ export class UIManager {
           `${unit.name} in ${order?.cityName || 'Rom'} ausgehoben!`,
           'gold'
         );
+      }
+    });
+
+    this._eventBus.on('buildings:queued', () => {
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+    });
+
+    this._eventBus.on('buildings:completed', ({ toastText }) => {
+      this._lastCampaignRenderKey = '';
+      this._renderCampaignInspector();
+      if (toastText) {
+        this._pushEventToast(toastText, 'gold');
       }
     });
 
@@ -1004,9 +1019,12 @@ export class UIManager {
     const peopleDriftInfo = computePeopleDailyDrift(this._gameState, 'rome');
     const peopleDrift = peopleDriftInfo.totalDrift;
     const peopleRounded = Math.round(rome.people ?? 0);
+    const grainEco = getRomeGrainEconomy(this._gameState);
 
     const key = [
       rome.grain,
+      grainEco.maxGrain,
+      grainEco.netPerDay,
       rome.senate,
       peopleRounded,
       peopleDrift,
@@ -1087,9 +1105,16 @@ export class UIManager {
     if (this._refs.hudResGrain) {
       this._refs.hudResGrain.textContent = String(rome.grain);
     }
+    if (this._refs.hudResGrainMax) {
+      this._refs.hudResGrainMax.textContent = `/${grainEco.maxGrain}`;
+    }
     if (this._refs.hudBadgeGrain) {
       this._refs.hudBadgeGrain.dataset.level =
-        rome.grain === 0 ? 'danger' : rome.grain < 35 ? 'warn' : 'ok';
+        rome.grain === 0
+          ? 'danger'
+          : rome.grain < 35 || grainEco.netPerDay <= -4
+            ? 'warn'
+            : 'ok';
     }
     if (this._refs.hudResPeople) {
       this._refs.hudResPeople.textContent = `${peopleRounded} %`;

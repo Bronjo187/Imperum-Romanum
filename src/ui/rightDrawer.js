@@ -10,6 +10,11 @@ import {
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
 } from '../gameplay/politicsModule.js';
+import {
+  BUILDINGS_CATALOG,
+  ensureCityBuildings,
+  getCityRecruitTicks,
+} from '../gameplay/buildingsModule.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
 const LAND_RECRUIT_ORDER = /** @type {const} */ (['centuria', 'cohors', 'legio']);
@@ -145,6 +150,8 @@ export class RightDrawer {
     this._selectedCityId = null;
     /** @type {string | null} */
     this._selectedPortId = null;
+    /** @type {string} */
+    this._selectedBuildCityId = 'rome';
     this._buildSubTab = 'provinces';
     this._researchSubTab = 'military';
     /** @type {'optimates' | 'populares' | 'militarists' | null} */
@@ -216,6 +223,8 @@ export class RightDrawer {
     this._eventBus.on('shipyard:completed', forceRefresh);
     this._eventBus.on('barracks:queued', forceRefresh);
     this._eventBus.on('barracks:completed', forceRefresh);
+    this._eventBus.on('buildings:queued', forceRefresh);
+    this._eventBus.on('buildings:completed', forceRefresh);
     this._eventBus.on('heroes:unlocked', forceRefresh);
     this._eventBus.on('heroes:assigned', forceRefresh);
     this._eventBus.on('heroes:unassigned', forceRefresh);
@@ -247,6 +256,7 @@ export class RightDrawer {
     this._root.hidden = false;
     this._root.setAttribute('aria-hidden', 'false');
     this._root.classList.toggle('is-senate-tab', tab === 'senate');
+    this._root.classList.toggle('is-build-tab', tab === 'build');
     this._syncTabButtons();
     this._syncArmyFolderTabs();
     this._render(true);
@@ -258,7 +268,7 @@ export class RightDrawer {
     this._lastRenderKey = '';
     this._root.hidden = true;
     this._root.setAttribute('aria-hidden', 'true');
-    this._root.classList.remove('has-folder-tabs', 'is-senate-tab');
+    this._root.classList.remove('has-folder-tabs', 'is-senate-tab', 'is-build-tab');
     if (this._folderTabsEl) this._folderTabsEl.hidden = true;
     if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
@@ -280,12 +290,13 @@ export class RightDrawer {
 
   _syncArmyFolderTabs() {
     const isArmy = this._activeTab === 'army';
+    const isBuild = this._activeTab === 'build';
     this._root.classList.toggle('has-folder-tabs', isArmy);
     if (this._folderTabsEl) {
       this._folderTabsEl.hidden = !isArmy;
     }
     if (this._goldEl) {
-      this._goldEl.hidden = !isArmy;
+      this._goldEl.hidden = !(isArmy || isBuild);
     }
     for (const btn of this._armySubTabButtons) {
       const isActive = btn.dataset.armySubtab === this._armySubTab;
@@ -438,7 +449,13 @@ export class RightDrawer {
       this._goldEl.textContent = `${treasury} Gold`;
     }
 
-    let key = `army:${subTab}|${treasury}|${curia.loyalSeats}|${politics?.senateMode || 'republic'}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
+    const selectedCityObj =
+      this._selectedCityId && this._gameState?.map?.cities
+        ? this._gameState.map.cities[this._selectedCityId] || null
+        : null;
+    const selectedCityCastraLevel = selectedCityObj?.buildings?.castra || 0;
+
+    let key = `army:${subTab}|${treasury}|${curia.loyalSeats}|${politics?.senateMode || 'republic'}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}:c${selectedCityCastraLevel}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
       key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}:${u.heroId || ''}|`;
@@ -588,7 +605,19 @@ export class RightDrawer {
           .join('')
       : LAND_RECRUIT_ORDER.map((classKey) => {
           const spec = LAND_CLASSES[classKey];
-          const buildDays = Math.round(spec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+          const effectiveTicks = getCityRecruitTicks(
+            this._gameState,
+            this._selectedCityId || 'rome',
+            spec.buildTicks
+          );
+          const effectiveDaysRaw = effectiveTicks / TIME_CONFIG.BASE_TICKS_PER_DAY;
+          const buildDaysText = Number.isInteger(effectiveDaysRaw)
+            ? String(effectiveDaysRaw)
+            : effectiveDaysRaw.toFixed(1).replace('.', ',');
+          const hasCastraBonus = selectedCityCastraLevel > 0 && effectiveTicks < spec.buildTicks;
+          const buildDaysHtml = hasCastraBonus
+            ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${Math.round(selectedCityCastraLevel * 15)} % Aushebungszeit">${buildDaysText} Tage</span>`
+            : `${buildDaysText} Tage`;
           const needsMandate =
             spec.requiresMandate &&
             politics?.senateMode === 'republic' &&
@@ -597,8 +626,8 @@ export class RightDrawer {
           const personalCost = spec.buildCost + 40;
           const canAffordPersonal = treasury >= personalCost;
           const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
-          const econLine = `${spec.buildCost} Gold · ${buildDays} Tage · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
-          const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDays} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
+          const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
+          const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
 
           return `
             <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''}" title="${esc(tooltipText)}">
@@ -1414,44 +1443,257 @@ export class RightDrawer {
   }
 
   /**
-   * Tab 3: Bauen — bewusst leer mit vorbereiteter Tab-Struktur im Walnuss-Umbra-Gold-Stil
+   * Tab 3: Bauwesen & Provinzen — zweigeteiltes Panel (fixierte Stadtauswahl + scrollbare Ausbaukarten & Warteschlange).
+   * Alle Bauaufträge laufen strikt über dispatchCommand({ type: 'CONSTRUCT_BUILDING', ... }).
    * @param {boolean} force
    */
   _renderBuildTab(force) {
-    const key = `build|${this._buildSubTab}`;
+    const rome = this._gameState.factions.rome;
+    if (!rome) return;
+
+    const politics = ensureCuriaPolitics(rome);
+    const treasury = politics ? Math.round(politics.treasury) : 0;
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+
+    if (this._goldEl) {
+      this._goldEl.textContent = `${treasury} Gold`;
+    }
+
+    // Alle eigenen, unzerstörten römischen Städte sammeln ('rome' immer zuerst)
+    const citiesObj = this._gameState?.map?.cities;
+    const allCities = Array.isArray(citiesObj)
+      ? citiesObj
+      : citiesObj && typeof citiesObj === 'object'
+        ? Object.values(citiesObj)
+        : [];
+    const ownedCities = allCities
+      .filter((c) => c && c.faction === 'rome' && c.razed !== true)
+      .sort((a, b) => {
+        if (a.id === 'rome') return -1;
+        if (b.id === 'rome') return 1;
+        return String(a.name || a.id).localeCompare(String(b.name || b.id), 'de');
+      });
+
+    if (ownedCities.length === 0) {
+      this._bodyEl.innerHTML = `<div class="drawer-empty-inline">Keine unzerstörten römischen Städte verfügbar.</div>`;
+      return;
+    }
+
+    let selectedCity = ownedCities.find((c) => c.id === this._selectedBuildCityId) || ownedCities[0];
+    this._selectedBuildCityId = selectedCity.id;
+    const buildings = ensureCityBuildings(selectedCity);
+
+    const queue = Array.isArray(rome.constructionQueue) ? rome.constructionQueue : [];
+
+    // Aktiven (ersten fälligen) Auftrag je Stadt bestimmen
+    /** @type {Map<string, number>} */
+    const activeOrderIdByCity = new Map();
+    for (let i = 0; i < queue.length; i++) {
+      const o = queue[i];
+      if (!activeOrderIdByCity.has(o.cityId)) {
+        activeOrderIdByCity.set(o.cityId, o.id);
+      }
+    }
+
+    // Render-Key für Zero-Flicker bei realDeltaTime-Updates
+    let key = `build-v2|${treasury}|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
+    for (let i = 0; i < queue.length; i++) {
+      const o = queue[i];
+      const rem = Math.max(0, o.readyAtBaseTick - currentTick);
+      const isAct = activeOrderIdByCity.get(o.cityId) === o.id;
+      key += `|${o.id}:${o.cityId}:${o.buildingId}:${o.targetLevel}:${isAct ? rem : 'w'}`;
+    }
+
     if (!force && key === this._lastRenderKey) return;
     this._lastRenderKey = key;
 
-    const tabs = [
-      { id: 'provinces', label: 'Provinzen' },
-      { id: 'harbors', label: 'Häfen' },
-      { id: 'fortifications', label: 'Befestigung' },
+    const prevScrollEl = this._bodyEl.querySelector('.build-scroll-body');
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
+    // 1-Zeilen-Zusammenfassung für die gewählte Stadt
+    const cityGrain = buildings.villa_rustica * BUILDINGS_CATALOG.villa_rustica.effectPerLevel.grainPerDay;
+    const cityGold = buildings.macellum * BUILDINGS_CATALOG.macellum.effectPerLevel.goldPerDay;
+    const cityCastraPct = Math.round(
+      Math.min(0.45, buildings.castra * BUILDINGS_CATALOG.castra.effectPerLevel.recruitTimeReduction) * 100
+    );
+    const cityMaxGrainBonus = buildings.horreum * BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
+
+    const summaryParts = [
+      `Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`,
+      `Markt: <strong>+${cityGold} Gold/Tag</strong>`,
+      `Kaserne: <strong>−${cityCastraPct} % Zeit</strong>`,
     ];
+    if (cityMaxGrainBonus > 0) {
+      summaryParts.push(`Speicher: <strong>+${cityMaxGrainBonus}</strong>`);
+    }
+
+    const cityOptionsHtml = ownedCities
+      .map((city) => {
+        const displayName = city.id === 'rome' ? 'Rom (Hauptstadt)' : city.name;
+        return `<option value="${esc(city.id)}" ${city.id === selectedCity.id ? 'selected' : ''}>${esc(displayName)}</option>`;
+      })
+      .join('');
+
+    // Effekt-Beschreibung der nächsten Stufe je Gebäude
+    /** @param {string} id */
+    const getNextEffectLabel = (id) => {
+      if (id === 'villa_rustica') return '+3 Getreide/Tag';
+      if (id === 'horreum') return '+80 max. Getreide';
+      if (id === 'macellum') return '+3 Gold/Tag';
+      if (id === 'castra') return '−15 % Aushebungszeit';
+      return '';
+    };
+
+    const buildingCardsHtml = Object.values(BUILDINGS_CATALOG)
+      .map((spec) => {
+        const currentLevel = buildings[spec.id] || 0;
+        let queuedCount = 0;
+        for (let i = 0; i < queue.length; i++) {
+          if (queue[i].cityId === selectedCity.id && queue[i].buildingId === spec.id) {
+            queuedCount += 1;
+          }
+        }
+        const nextLevel = currentLevel + queuedCount + 1;
+        const isMaxed = nextLevel > spec.maxLevel;
+        const cost = isMaxed ? 0 : spec.costs[nextLevel - 1];
+        const buildTicks = isMaxed ? 0 : spec.buildTicks[nextLevel - 1];
+        const buildDays = Math.round(buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+        const canAfford = !isMaxed && treasury >= cost;
+
+        const btnLabel = isMaxed ? 'Max. Stufe' : canAfford ? 'Ausbauen' : 'Zu wenig Gold';
+        const btnTitle = isMaxed
+          ? `${spec.label} hat bereits die maximale Ausbaustufe (${spec.maxLevel}) erreicht`
+          : canAfford
+            ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
+            : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
+
+        return `
+          <article class="build-card ${isMaxed ? 'is-maxed' : ''}">
+            <div class="build-card-head">
+              <div class="build-card-titles">
+                <strong>${esc(spec.label)}</strong>
+                <span class="build-card-latin">${esc(spec.latin)}</span>
+              </div>
+              <div class="build-card-badges">
+                <span class="build-level-pill mono">Stufe ${currentLevel} / ${spec.maxLevel}</span>
+                ${queuedCount > 0 ? `<span class="build-queued-pill mono">(+${queuedCount} im Bau)</span>` : ''}
+              </div>
+            </div>
+            <div class="build-card-foot">
+              <div class="build-card-info">
+                <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Nächste Stufe: ${getNextEffectLabel(spec.id)}`}</span>
+                ${
+                  isMaxed
+                    ? ''
+                    : `<span class="build-card-cost mono ${canAfford ? '' : 'is-short'}">${cost} Gold · ${buildDays} Tage</span>`
+                }
+              </div>
+              <button
+                type="button"
+                class="btn ${canAfford ? 'btn-primary' : 'btn-secondary'} btn-xs build-action-btn"
+                data-build-construct="${esc(spec.id)}"
+                ${canAfford ? '' : 'disabled'}
+                title="${esc(btnTitle)}"
+              >
+                ${btnLabel}
+              </button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    const queueHtml =
+      queue.length === 0
+        ? `<div class="drawer-empty-inline">Keine laufenden Bauaufträge.</div>`
+        : queue
+            .map((order) => {
+              const isActive = activeOrderIdByCity.get(order.cityId) === order.id;
+              const totalTicks = Math.max(1, order.buildTicks || 10);
+              const activeStartTick = order.readyAtBaseTick - totalTicks;
+              const elapsedTicks = isActive ? Math.max(0, currentTick - activeStartTick) : 0;
+              const pct = isActive
+                ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+                : 0;
+              const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+              const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
+              const cityDisplay = order.cityId === 'rome' ? 'Rom' : order.cityName || order.cityId;
+
+              return `
+                <div class="drawer-queue-item ${isActive ? 'is-active' : 'is-queued'}">
+                  <div class="drawer-queue-main">
+                    <div class="drawer-queue-top">
+                      <strong>${esc(order.label)} (Stufe ${order.targetLevel})<span class="build-queue-city-badge">${esc(cityDisplay)}</span></strong>
+                      <span class="mono">${isActive ? `${remDays} T` : `Wartet · ${remDays} T`}</span>
+                    </div>
+                    <div class="drawer-progress-track">
+                      <div class="drawer-progress-fill" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
 
     this._bodyEl.innerHTML = `
-      <div class="drawer-subtabs" role="tablist" aria-label="Bauwesen-Kategorien">
-        ${tabs
-          .map(
-            (t) =>
-              `<button type="button" role="tab" class="drawer-subtab ${t.id === this._buildSubTab ? 'is-active' : ''}" data-build-subtab="${t.id}" aria-selected="${t.id === this._buildSubTab}">${t.label}</button>`
-          )
-          .join('')}
+      <div class="build-fixed-top">
+        <div class="build-city-row">
+          <label class="build-city-label" for="build-city-select">Stadt</label>
+          <select id="build-city-select" class="build-city-select" data-build-city-select>
+            ${cityOptionsHtml}
+          </select>
+        </div>
+        <div class="build-city-summary">${summaryParts.join(' · ')}</div>
       </div>
-      <div class="drawer-empty-state">
-        <svg class="drawer-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-          <path d="M14.5 5.5l4 4-8.5 8.5-4-4 8.5-8.5z" />
-          <path d="M13 4l2.5-1.5 5 5L19 10" />
-          <path d="M6 18l-2 2" />
-        </svg>
-        <span class="drawer-empty-rule" aria-hidden="true"></span>
-        <strong>Noch keine Bauprojekte verfügbar</strong>
-        <p>Provinz-Ausbauten, Aquädukte, Straßen und Hafenbefestigungen werden in einem künftigen Ausbauschritt freigeschaltet.</p>
+
+      <div class="build-scroll-body">
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Stadt-Ausbau</h3>
+            <span class="mono">${esc(selectedCity.id === 'rome' ? 'Rom' : selectedCity.name)}</span>
+          </div>
+          <div class="build-cards-list">${buildingCardsHtml}</div>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head">
+            <h3>Bau-Warteschlange (${queue.length})</h3>
+          </div>
+          <div class="drawer-queue-list">${queueHtml}</div>
+        </section>
       </div>
     `;
 
-    this._bodyEl.querySelectorAll('[data-build-subtab]').forEach((btn) => {
+    const nextScrollEl = this._bodyEl.querySelector('.build-scroll-body');
+    if (nextScrollEl && prevScrollTop > 0) {
+      nextScrollEl.scrollTop = prevScrollTop;
+    }
+
+    const citySelect = this._bodyEl.querySelector('[data-build-city-select]');
+    if (citySelect) {
+      citySelect.addEventListener('change', () => {
+        this._selectedBuildCityId = /** @type {HTMLSelectElement} */ (citySelect).value || 'rome';
+        this._render(true);
+      });
+    }
+
+    this._bodyEl.querySelectorAll('[data-build-construct]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this._buildSubTab = btn.getAttribute('data-build-subtab') || 'provinces';
+        if (!this._dispatcher) return;
+        const buildingId = btn.getAttribute('data-build-construct');
+        if (!buildingId) return;
+        const res = this._dispatcher.dispatch({
+          type: 'CONSTRUCT_BUILDING',
+          faction: 'rome',
+          cityId: this._selectedBuildCityId,
+          buildingId: /** @type {'villa_rustica' | 'horreum' | 'macellum' | 'castra'} */ (buildingId),
+        });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: res.reason || 'Bauauftrag fehlgeschlagen',
+          });
+        }
         this._render(true);
       });
     });

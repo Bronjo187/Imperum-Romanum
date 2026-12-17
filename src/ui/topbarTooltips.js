@@ -2,7 +2,16 @@
 
 import { SHIP_CLASSES } from '../units/unitTypes.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { CURIA_CONFIG, computePeopleDailyDrift, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+import {
+  CURIA_CONFIG,
+  computeMilitaryUpkeep,
+  computePeopleDailyDrift,
+  ensureCuriaPolitics,
+} from '../gameplay/politicsModule.js';
+import {
+  getRomeBuildingGoldIncome,
+  getRomeGrainEconomy,
+} from '../gameplay/buildingsModule.js';
 
 /**
  * Escapet Text sicher für HTML-Ausgabe.
@@ -133,8 +142,10 @@ export class TopbarTooltips {
       : { total: 0, inUse: 0, available: 0 };
     const caravan = this._campaignModule ? this._campaignModule.getActiveCaravan() : null;
 
+    const grainEco = getRomeGrainEconomy(this._gameState);
+    const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState);
     const currentTick = this._gameState.getTimeSnapshot().ticks.base;
-    let renderKey = `${this._activeKey}|${rome.grain}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome') continue;
@@ -152,9 +163,9 @@ export class TopbarTooltips {
     } else if (this._activeKey === 'ferries') {
       html = this._buildFerriesHtml(pool, rome);
     } else if (this._activeKey === 'gold') {
-      html = this._buildGoldHtml(units, politics, rome);
+      html = this._buildGoldHtml(units, politics, rome, buildingGoldIncome);
     } else if (this._activeKey === 'grain') {
-      html = this._buildGrainHtml(rome, caravan);
+      html = this._buildGrainHtml(rome, caravan, grainEco);
     } else if (this._activeKey === 'people') {
       html = this._buildPeopleHtml(rome, politics);
     }
@@ -271,21 +282,38 @@ export class TopbarTooltips {
    * @param {import('../units/unitTypes.js').UnitEntity[]} units
    * @param {any} politics
    * @param {any} rome
+   * @param {number} buildingGoldIncome
    */
-  _buildGoldHtml(units, politics, rome) {
+  _buildGoldHtml(units, politics, rome, buildingGoldIncome) {
     const treasury = politics ? Math.round(politics.treasury) : 0;
-    let personalCount = 0;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u.alive || u.faction !== 'rome') continue;
-      if (u.type !== 'legion' && u.type !== 'fleet') continue;
-      if (u.allegiance === 'personal') personalCount += 1;
+    const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome', units);
+    const senateActive = !politics || politics.senateMode !== 'autocracy';
+    const budgetCap = politics ? politics.militaryBudgetCap : CURIA_CONFIG.DEFAULT_MILITARY_BUDGET_CAP;
+    const excessPenalty = senateActive ? Math.max(0, militaryUpkeep - budgetCap) : 0;
+    const totalMilitaryCost = militaryUpkeep + excessPenalty;
+
+    let occupiedNetGold = 0;
+    let occupiedCount = 0;
+    const citiesObj = this._gameState?.map?.cities;
+    if (citiesObj && typeof citiesObj === 'object') {
+      const cities = Array.isArray(citiesObj) ? citiesObj : Object.values(citiesObj);
+      for (let i = 0; i < cities.length; i++) {
+        const city = cities[i];
+        if (!city || city.faction !== 'rome' || !city.occupied || city.razed) continue;
+        occupiedCount += 1;
+        const rawTax = city.taxIncomePerDay || 0;
+        const effectiveTax =
+          politics?.stance === 'optimates'
+            ? Math.round(rawTax * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT)
+            : rawTax;
+        occupiedNetGold += effectiveTax - (city.upkeepGoldPerDay || 0);
+      }
     }
 
-    const dailyUpkeep = personalCount * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
-    const netDaily = -dailyUpkeep;
-    const netLabel = netDaily === 0 ? '±0 Gold/Tag' : `${netDaily} Gold/Tag`;
-    const netCls = netDaily < 0 ? 'is-danger' : 'is-good';
+    const netDaily = buildingGoldIncome + occupiedNetGold - totalMilitaryCost;
+    const netLabel =
+      netDaily > 0 ? `+${netDaily} Gold/Tag` : netDaily < 0 ? `${netDaily} Gold/Tag` : '±0 Gold/Tag';
+    const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
 
     return `
       <div class="tip-header">
@@ -293,8 +321,20 @@ export class TopbarTooltips {
       </div>
       <div class="tip-kv-list">
         <div class="tip-kv">
-          <span>Klientel-Unterhalt (${personalCount} ${personalCount === 1 ? 'Einheit' : 'Einheiten'})</span>
-          <strong class="mono ${dailyUpkeep > 0 ? 'is-danger' : ''}">${dailyUpkeep > 0 ? `-${dailyUpkeep}/Tag` : '0/Tag'}</strong>
+          <span>Marktplätze (Macellum)</span>
+          <strong class="mono ${buildingGoldIncome > 0 ? 'is-good' : 'is-neutral'}">+${buildingGoldIncome} / Tag</strong>
+        </div>
+        ${
+          occupiedCount > 0
+            ? `<div class="tip-kv">
+                <span>Besetzte Provinzen (${occupiedCount})</span>
+                <strong class="mono ${occupiedNetGold >= 0 ? 'is-good' : 'is-danger'}">${occupiedNetGold >= 0 ? `+${occupiedNetGold}` : occupiedNetGold} / Tag</strong>
+              </div>`
+            : ''
+        }
+        <div class="tip-kv">
+          <span>Truppen- &amp; Klientel-Sold${excessPenalty > 0 ? ' (inkl. Straf-Sold)' : ''}</span>
+          <strong class="mono ${totalMilitaryCost > 0 ? 'is-danger' : 'is-neutral'}">${totalMilitaryCost > 0 ? `-${totalMilitaryCost} / Tag` : '0 / Tag'}</strong>
         </div>
         <div class="tip-kv">
           <span>Gelegentliche Einnahmen</span>
@@ -306,7 +346,7 @@ export class TopbarTooltips {
         </div>
       </div>
       <p class="tip-note">
-        Bisherige Lieferungen: ${rome.stats?.caravansDelivered ?? 0} · Siege: ${(rome.stats?.piratesDefeated ?? 0) + (rome.stats?.barbariansDefeated ?? 0)}.
+        Bisherige Lieferungen: ${rome.stats?.caravansDelivered ?? 0} · Siege: ${(rome.stats?.piratesDefeated ?? 0) + (rome.stats?.barbariansDefeated ?? 0)}.${buildingGoldIncome === 0 ? ' Marktplätze im Tab Bauen sichern laufende Goldeinnahmen.' : ''}
       </p>
       <div class="tip-footer">Klick öffnet Senat (Curia Iulia)</div>
     `;
@@ -315,35 +355,37 @@ export class TopbarTooltips {
   /**
    * @param {any} rome
    * @param {import('../units/unitTypes.js').UnitEntity | null} caravan
+   * @param {ReturnType<typeof getRomeGrainEconomy>} eco
    */
-  _buildGrainHtml(rome, caravan) {
+  _buildGrainHtml(rome, caravan, eco) {
     const grain = Math.round(rome.grain ?? 0);
     const people = Math.round(rome.people ?? 0);
-    const troopUpkeep = Math.round(rome.politics?.lastDailyMilitaryGrainUpkeep ?? 0);
-    const production = 4;
-    const baseConsumption = 2;
-    const netDaily = production - baseConsumption - troopUpkeep;
+    const netDaily = eco.netPerDay;
     const netText = netDaily > 0 ? `+${netDaily} / Tag` : `${netDaily} / Tag`;
-    const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
+    const netCls = netDaily >= 0 ? 'is-good' : 'is-danger';
     const caravanStatus = caravan && caravan.alive
       ? `Unterwegs nach Ostia (+35 bei Ankunft)`
       : `Wartet auf Abfahrt in Syrakus (+35)`;
     const moodEffect =
       grain === 0
         ? 'Hungersnot in Rom! Starke Unruhe beim Volk.'
-        : grain < 35
-          ? 'Knappe Vorräte — Unzufriedenheit droht.'
-          : 'Stabile Versorgung — das Volk bleibt ruhig.';
+        : netDaily < 0
+          ? 'Truppen verbrauchen mehr als Rom produziert — Landgüter im Tab Bauen erhöhen den Ertrag.'
+          : grain < 35
+            ? 'Knappe Vorräte — Unzufriedenheit droht.'
+            : 'Stabile Versorgung — das Volk bleibt ruhig.';
 
     return `
       <div class="tip-header">
-        <strong>Kornspeicher · ${grain} / 200</strong>
+        <strong>Kornspeicher · ${grain} / ${eco.maxGrain}</strong>
       </div>
       <div class="tip-kv-list">
-        <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${production} / Tag</strong></div>
-        <div class="tip-kv"><span>Täglicher Grundverbrauch</span><strong class="mono is-danger">-${baseConsumption} / Tag</strong></div>
-        ${troopUpkeep > 0 ? `<div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono is-danger">-${troopUpkeep} / Tag</strong></div>` : ''}
-        <div class="tip-kv"><span>Tagesbilanz (ohne Karawane)</span><strong class="mono ${netCls}">${netText}</strong></div>
+        <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${eco.baseProduction} / Tag</strong></div>
+        <div class="tip-kv"><span>Landgüter (Villa Rustica)</span><strong class="mono ${eco.buildingProduction > 0 ? 'is-good' : 'is-neutral'}">+${eco.buildingProduction} / Tag</strong></div>
+        <div class="tip-kv"><span>Grundverbrauch (Rom)</span><strong class="mono is-danger">-${eco.baseConsumption} / Tag</strong></div>
+        <div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono ${eco.armyConsumption > 0 ? 'is-danger' : 'is-neutral'}">${eco.armyConsumption > 0 ? `-${eco.armyConsumption} / Tag` : '0 / Tag'}</strong></div>
+        ${eco.cityConsumption > 0 ? `<div class="tip-kv"><span>Besetzte Provinzen</span><strong class="mono is-danger">-${eco.cityConsumption} / Tag</strong></div>` : ''}
+        <div class="tip-kv tip-kv-total"><span>Tagesbilanz (ohne Karawane)</span><strong class="mono ${netCls}">${netText}</strong></div>
         <div class="tip-kv"><span>See-Karawane (Syrakus–Ostia)</span><strong class="is-good">+35</strong></div>
         <div class="tip-kv"><span>Volkszufriedenheit</span><strong class="mono">${people} / 100</strong></div>
       </div>
