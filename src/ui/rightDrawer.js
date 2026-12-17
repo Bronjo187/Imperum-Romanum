@@ -1,7 +1,7 @@
 // @ts-check
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   computeCuriaSeats,
@@ -12,6 +12,7 @@ import {
 } from '../gameplay/politicsModule.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
+const LAND_RECRUIT_ORDER = /** @type {const} */ (['centuria', 'cohors', 'legio']);
 
 const SEMICIRCLE_ROWS = Object.freeze([
   { radius: 88, count: 8, split: [3, 2, 3], dotR: 7.2 },
@@ -213,6 +214,8 @@ export class RightDrawer {
     this._eventBus.on('recruitment:cancelled', forceRefresh);
     this._eventBus.on('shipyard:queued', forceRefresh);
     this._eventBus.on('shipyard:completed', forceRefresh);
+    this._eventBus.on('barracks:queued', forceRefresh);
+    this._eventBus.on('barracks:completed', forceRefresh);
     this._eventBus.on('units:spawned', forceRefresh);
     this._eventBus.on('units:removed', forceRefresh);
     this._eventBus.on('units:selectionChanged', forceRefresh);
@@ -331,6 +334,7 @@ export class RightDrawer {
     const isSeaTab = subTab === 'sea';
     const rome = this._gameState.factions.rome;
     const politics = ensureCuriaPolitics(rome);
+    const curia = computeCuriaSeats(politics);
     const treasury = politics ? Math.round(politics.treasury) : 0;
     const blockaded = isSenateSupplyBlockaded(rome);
     const units = this._unitsModule ? this._unitsModule.getAllUnits() : [];
@@ -344,9 +348,22 @@ export class RightDrawer {
       : { total: 0, inUse: 0, available: 0 };
     const queue = this._recruitmentModule ? this._recruitmentModule.getQueue('rome') : [];
     const shipyardQueue = Array.isArray(rome?.shipyardQueue) ? rome.shipyardQueue : [];
+    const barracksQueue = Array.isArray(rome?.barracksQueue) ? rome.barracksQueue : [];
     const currentTick = this._recruitmentModule
       ? this._recruitmentModule.getCurrentBaseTick()
       : this._gameState.units.baseTicksProcessed || 0;
+
+    // Aktiv-Auftrag je Stadt bestimmen (erster fälliger Auftrag in barracksQueue pro Stadt)
+    /** @type {Map<string, number>} */
+    const activeBarracksByCity = new Map();
+    for (let i = 0; i < barracksQueue.length; i++) {
+      const o = barracksQueue[i];
+      const cid = o.resolvedCityId || o.cityId || 'rome';
+      const prevId = activeBarracksByCity.get(cid);
+      if (prevId === undefined) {
+        activeBarracksByCity.set(cid, o.id);
+      }
+    }
 
     const tabQueue = isSeaTab
       ? [
@@ -355,46 +372,77 @@ export class RightDrawer {
             .map((o) => ({
               id: o.id,
               isShipyard: false,
+              isBarracks: false,
+              isActive: true,
+              allegiance: 'senate',
               label: o.label,
               locationName: o.kind === 'transport' ? 'Fähren-Pool' : o.locationName,
               costGold: o.costGold,
+              buildTicks: Math.max(1, o.readyAtBaseTick - o.startedAtBaseTick),
               startedAtBaseTick: o.startedAtBaseTick,
               readyAtBaseTick: o.readyAtBaseTick,
             })),
           ...shipyardQueue.map((o) => ({
             id: o.id,
             isShipyard: true,
+            isBarracks: false,
+            isActive: true,
+            allegiance: 'senate',
             label: o.label || SHIP_CLASSES[o.shipClass]?.label || o.shipClass,
             locationName: o.portName || o.portId || 'Ostia',
             costGold: o.buildCost,
+            buildTicks: o.buildTicks || Math.max(1, o.readyAtBaseTick - o.startedAtBaseTick),
             startedAtBaseTick: o.startedAtBaseTick,
             readyAtBaseTick: o.readyAtBaseTick,
           })),
         ].sort((a, b) => a.readyAtBaseTick - b.readyAtBaseTick)
-      : queue
-          .filter((o) => o.kind === 'legion')
-          .map((o) => ({
-            id: o.id,
-            isShipyard: false,
-            label: o.label,
-            locationName: o.locationName,
-            costGold: o.costGold,
-            startedAtBaseTick: o.startedAtBaseTick,
-            readyAtBaseTick: o.readyAtBaseTick,
-          }));
+      : [
+          ...barracksQueue.map((o) => {
+            const cid = o.resolvedCityId || o.cityId || 'rome';
+            const buildTicks = o.buildTicks || LAND_CLASSES[o.landClass]?.buildTicks || 30;
+            return {
+              id: o.id,
+              isShipyard: false,
+              isBarracks: true,
+              isActive: activeBarracksByCity.get(cid) === o.id,
+              allegiance: o.allegiance || 'senate',
+              label: o.label || LAND_CLASSES[o.landClass]?.label || o.landClass,
+              locationName: o.cityName || o.cityId || 'Rom',
+              costGold: o.buildCost,
+              buildTicks,
+              startedAtBaseTick: o.readyAtBaseTick - buildTicks,
+              readyAtBaseTick: o.readyAtBaseTick,
+            };
+          }),
+          ...queue
+            .filter((o) => o.kind === 'legion')
+            .map((o) => ({
+              id: o.id,
+              isShipyard: false,
+              isBarracks: false,
+              isActive: true,
+              allegiance: 'senate',
+              label: o.label,
+              locationName: o.locationName,
+              costGold: o.costGold,
+              buildTicks: Math.max(1, o.readyAtBaseTick - o.startedAtBaseTick),
+              startedAtBaseTick: o.startedAtBaseTick,
+              readyAtBaseTick: o.readyAtBaseTick,
+            })),
+        ].sort((a, b) => a.readyAtBaseTick - b.readyAtBaseTick);
 
     if (this._goldEl) {
       this._goldEl.textContent = `${treasury} Gold`;
     }
 
-    let key = `army:${subTab}|${treasury}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
+    let key = `army:${subTab}|${treasury}|${curia.loyalSeats}|${politics?.senateMode || 'republic'}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
-      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
+      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
     }
     for (let i = 0; i < tabQueue.length; i++) {
       const o = tabQueue[i];
-      key += `${o.isShipyard ? 's' : 'q'}${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
+      key += `${o.isBarracks ? 'b' : o.isShipyard ? 's' : 'q'}${o.id}:${Math.max(0, o.readyAtBaseTick - currentTick)}|`;
     }
 
     if (!force && key === this._lastRenderKey) return;
@@ -411,15 +459,17 @@ export class RightDrawer {
             .map((u) => {
               const isSelected = selectedIds.includes(u.id);
               const isSea = u.domain === 'sea';
-              const spec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
+              const shipSpec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
+              const landSpec = !isSea ? LAND_CLASSES[u.landClass || 'legio'] : null;
               const typeBadge = isSea
-                ? `${spec?.label || 'Flotte'} · ${u.shipCount || 1}`
+                ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
                 : u.isEmbarked
-                  ? 'Legion · Fähre'
-                  : 'Legion';
+                  ? `${landSpec?.label || 'Legion'} · Fähre`
+                  : landSpec?.label || 'Legion';
               const isPersonal = u.allegiance === 'personal';
+              const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
               const mandateLabel = isPersonal
-                ? 'Klientel-Armee (−3 Gold/Tag)'
+                ? `Klientel (${upkeepGold}G/T)`
                 : blockaded
                   ? 'Senat (Blockiert!)'
                   : 'Mandat: Senat';
@@ -463,9 +513,14 @@ export class RightDrawer {
             })
             .join('');
 
-    const { cities, ports } = this._recruitmentModule
+    const { cities: rawCities, ports } = this._recruitmentModule
       ? this._recruitmentModule.getAvailableLocations('rome')
       : { cities: [], ports: [] };
+    const cities = rawCities.filter((c) => !c.razed);
+    if (!this._selectedCityId || !cities.some((c) => c.id === this._selectedCityId)) {
+      const romeCity = cities.find((c) => c.id === 'rome');
+      this._selectedCityId = romeCity ? romeCity.id : cities[0]?.id || 'rome';
+    }
 
     const portOptions = ports
       .map(
@@ -480,55 +535,106 @@ export class RightDrawer {
       )
       .join('');
 
-    const recruitItems = isSeaTab
+    const recruitCardsHtml = isSeaTab
       ? SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id])
-      : [RECRUITMENT_CATALOG.legion];
+          .map((item) => {
+            const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
+            const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
+            const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
+            const buildDays = shipSpec
+              ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
+              : item.buildDays;
+            const canAfford = treasury >= costGold;
+            const isTransport = item.kind === 'transport';
+            const tag = isTransport ? 'Fähren-Pool' : 'Werft';
+            const roleLine = shipSpec
+              ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
+              : '';
+            const tooltipText = shipSpec
+              ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
+              : item.description;
 
-    const recruitCardsHtml = recruitItems
-      .map((item) => {
-        const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
-        const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
-        const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
-        const buildDays = shipSpec
-          ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
-          : item.buildDays;
-        const canAfford = treasury >= costGold;
-        const isTransport = item.kind === 'transport';
-        const tag = isTransport
-          ? 'Fähren-Pool'
-          : item.kind === 'fleet'
-            ? 'Werft'
-            : 'Stadt';
-        const btnLabel = item.kind === 'legion' ? 'Ausheben' : 'Bauen';
-        const roleLine = shipSpec
-          ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
-          : '';
-        const tooltipText = shipSpec
-          ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
-          : item.description;
-
-        return `
-          <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
-            <div class="drawer-recruit-info">
-              <div class="drawer-recruit-head">
-                <strong>${esc(item.label)}</strong>
-                <span class="drawer-recruit-tag">${tag}</span>
+            return `
+              <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
+                <div class="drawer-recruit-info">
+                  <div class="drawer-recruit-head">
+                    <strong>${esc(item.label)}</strong>
+                    <span class="drawer-recruit-tag">${tag}</span>
+                  </div>
+                  <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
+                  ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
+                </div>
+                <button
+                  type="button"
+                  class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
+                  data-drawer-recruit="${esc(item.id)}"
+                  ${canAfford ? '' : 'disabled'}
+                >
+                  Bauen
+                </button>
               </div>
-              <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
-              ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
+            `;
+          })
+          .join('')
+      : LAND_RECRUIT_ORDER.map((classKey) => {
+          const spec = LAND_CLASSES[classKey];
+          const buildDays = Math.round(spec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+          const needsMandate =
+            spec.requiresMandate &&
+            politics?.senateMode === 'republic' &&
+            curia.loyalSeats < 16;
+          const canAffordSenate = !needsMandate && treasury >= spec.buildCost;
+          const personalCost = spec.buildCost + 40;
+          const canAffordPersonal = treasury >= personalCost;
+          const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
+          const econLine = `${spec.buildCost} Gold · ${buildDays} Tage · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
+          const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDays} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
+
+          return `
+            <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''}" title="${esc(tooltipText)}">
+              <div class="drawer-recruit-main">
+                <div class="drawer-recruit-info">
+                  <div class="drawer-recruit-head">
+                    <strong>${esc(spec.label)}</strong>
+                    <span class="drawer-recruit-tag">${esc(spec.role)}</span>
+                  </div>
+                  <div class="drawer-recruit-sub">${econLine}</div>
+                  <div class="drawer-recruit-sub drawer-recruit-stats">${statsLine}</div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-drawer-recruit-land="${esc(spec.key)}"
+                  data-allegiance="senate"
+                  ${canAffordSenate ? '' : 'disabled'}
+                  title="${
+                    needsMandate
+                      ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
+                      : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
+                  }"
+                >
+                  ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
+                </button>
+              </div>
+              ${
+                needsMandate
+                  ? `<div class="drawer-recruit-clientele">
+                      <button
+                        type="button"
+                        class="btn btn-imperial btn-xs drawer-clientele-btn"
+                        data-drawer-recruit-land="${esc(spec.key)}"
+                        data-allegiance="personal"
+                        ${canAffordPersonal ? '' : 'disabled'}
+                        title="Ohne Senatsmehrheit als persönliche Klientel-Legion ausheben (${personalCost} Gold, −6 Optimaten)"
+                      >
+                        Als Klientel ausheben (+40 Gold · −6 Optimaten)
+                      </button>
+                    </div>`
+                  : ''
+              }
             </div>
-            <button
-              type="button"
-              class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
-              data-drawer-recruit="${esc(item.id)}"
-              ${canAfford ? '' : 'disabled'}
-            >
-              ${btnLabel}
-            </button>
-          </div>
-        `;
-      })
-      .join('');
+          `;
+        }).join('');
 
     const emptyQueueText = isSeaTab
       ? 'Keine laufenden Bauaufträge.'
@@ -539,25 +645,33 @@ export class RightDrawer {
         ? `<div class="drawer-empty-inline">${emptyQueueText}</div>`
         : tabQueue
             .map((order) => {
-              const totalTicks = Math.max(1, order.readyAtBaseTick - order.startedAtBaseTick);
-              const elapsedTicks = Math.max(0, currentTick - order.startedAtBaseTick);
-              const pct = Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)));
+              const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
+              const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
+              const pct = order.isActive
+                ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+                : 0;
               const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
-              const remDays = (remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',');
+              const remDaysLabel = order.isBarracks
+                ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
+                : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
+              const allegianceBadge =
+                order.allegiance === 'personal'
+                  ? ' <span class="drawer-queue-personal">Klientel</span>'
+                  : '';
 
               return `
-                <div class="drawer-queue-item">
+                <div class="drawer-queue-item ${order.isActive ? 'is-active' : 'is-queued'}">
                   <div class="drawer-queue-main">
                     <div class="drawer-queue-top">
-                      <strong>${esc(order.label)}</strong>
-                      <span>${esc(order.locationName)} · ${remDays} T</span>
+                      <strong>${esc(order.label)}${allegianceBadge}</strong>
+                      <span>${esc(order.locationName)} · ${remDaysLabel}</span>
                     </div>
                     <div class="drawer-progress-track">
                       <div class="drawer-progress-fill" style="width:${pct}%"></div>
                     </div>
                   </div>
                   ${
-                    order.isShipyard
+                    order.isShipyard || order.isBarracks
                       ? ''
                       : `<button
                           type="button"
@@ -607,6 +721,16 @@ export class RightDrawer {
         </section>
       `;
     } else {
+      const citySelectorHtml =
+        cities.length > 1
+          ? `<div class="drawer-loc-grid is-single">
+              <label class="drawer-loc-field">
+                <span>Aushebungs-Stadt</span>
+                <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
+              </label>
+            </div>`
+          : '';
+
       this._bodyEl.innerHTML = `
         <section class="drawer-section">
           <div class="drawer-section-head">
@@ -619,12 +743,7 @@ export class RightDrawer {
           <div class="drawer-section-head">
             <h3>Aushebung</h3>
           </div>
-          <div class="drawer-loc-grid is-single">
-            <label class="drawer-loc-field">
-              <span>Aushebungs-Stadt</span>
-              <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
-            </label>
-          </div>
+          ${citySelectorHtml}
           <div class="drawer-recruit-list">${recruitCardsHtml}</div>
         </section>
 
@@ -689,6 +808,40 @@ export class RightDrawer {
         this._selectedCityId = citySel.value || null;
       });
     }
+
+    this._bodyEl.querySelectorAll('[data-drawer-recruit-land]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const landClass = btn.getAttribute('data-drawer-recruit-land');
+        const allegiance = btn.getAttribute('data-allegiance') === 'personal' ? 'personal' : 'senate';
+        if (!landClass || !this._dispatcher) return;
+
+        const res = this._dispatcher.dispatch({
+          type: 'RECRUIT_LAND_UNIT',
+          faction: 'rome',
+          cityId: this._selectedCityId || 'rome',
+          landClass: /** @type {'centuria' | 'cohors' | 'legio'} */ (landClass),
+          allegiance,
+        });
+
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message:
+              res.reason === 'Nicht genug Gold'
+                ? `Nicht genug Gold (${res.requiredGold ?? '?'} Gold benötigt)`
+                : res.reason || 'Aushebung konnte nicht gestartet werden',
+          });
+        } else {
+          const days = Math.round(res.order.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
+          const suffix = allegiance === 'personal' ? ' (Klientel)' : '';
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `${res.order.label}${suffix} in ${res.order.cityName} in Aushebung (${days} Tage)`,
+          });
+        }
+        this._render(true);
+      });
+    });
 
     this._bodyEl.querySelectorAll('[data-drawer-recruit]').forEach((btn) => {
       btn.addEventListener('click', () => {

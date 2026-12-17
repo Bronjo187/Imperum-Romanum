@@ -1099,6 +1099,50 @@
   gap: 2px;
 }
 
+.drawer-recruit-row.drawer-recruit-land {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.drawer-recruit-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drawer-recruit-stats {
+  color: rgba(234, 220, 195, 0.78);
+  font-size: 11px;
+}
+
+.drawer-recruit-clientele {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drawer-clientele-btn {
+  width: 100%;
+  text-align: center;
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+.drawer-queue-personal {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #f3d9f5;
+  background: rgba(126, 42, 126, 0.45);
+  border: 1px solid rgba(201, 162, 75, 0.42);
+  vertical-align: middle;
+}
+
 .drawer-recruit-head {
   display: flex;
   align-items: center;

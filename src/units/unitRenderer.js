@@ -3,6 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
+import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 
 const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
@@ -129,6 +130,13 @@ export class UnitRenderer {
         flatShading: true,
         roughness: 0.34,
         metalness: 0.58,
+        side: THREE.DoubleSide,
+      }),
+      imperialPurple: new THREE.MeshStandardMaterial({
+        color: '#7e2a7e',
+        flatShading: true,
+        roughness: 0.48,
+        metalness: 0.16,
         side: THREE.DoubleSide,
       }),
       steel: new THREE.MeshStandardMaterial({
@@ -493,89 +501,23 @@ export class UnitRenderer {
    * Vorwärtsrichtung ist +Z.
    * @param {number} unitId
    */
-  _createLegionVisual(unitId) {
+  /**
+   * Erzeugt das 3D-Visual einer römischen Land-Einheit mit klassenspezifischer Silhouette
+   * (Zenturie, Kohorte oder Legion) aus `landModels.js` + ausklappbarer Transportfähre.
+   * @param {number} unitId
+   * @param {string | null} [landClass='legio']
+   * @param {'senate' | 'personal' | string} [allegiance='senate']
+   */
+  _createLegionVisual(unitId, landClass = 'legio', allegiance = 'senate') {
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    // 1) Römischer Formations-Sockel (Rot mit Goldrand)
-    const baseGeo = this._trackGeo(new THREE.CylinderGeometry(0.92, 1.05, 0.24, 8));
-    const base = new THREE.Mesh(baseGeo, this._materials.romanRed);
-    base.position.y = 0.12;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    body.add(base);
+    const palette = createLandPalette(this._materials, allegiance);
+    const landSubModel = buildLandModel(landClass || 'legio', palette);
+    body.add(landSubModel);
 
-    const rimGeo = this._trackGeo(new THREE.CylinderGeometry(1.0, 1.08, 0.08, 8));
-    const rim = new THREE.Mesh(rimGeo, this._materials.romanGold);
-    rim.position.y = 0.04;
-    body.add(rim);
-
-    // 2) Stilisierte Kohorte (gepanzerter Körper + Helm + roter Helmbusch)
-    const torsoGeo = this._trackGeo(new THREE.BoxGeometry(0.68, 0.78, 0.44));
-    const torso = new THREE.Mesh(torsoGeo, this._materials.steel);
-    torso.position.set(0, 0.62, -0.05);
-    torso.castShadow = true;
-    body.add(torso);
-
-    const tunicGeo = this._trackGeo(new THREE.BoxGeometry(0.72, 0.28, 0.48));
-    const tunic = new THREE.Mesh(tunicGeo, this._materials.romanRed);
-    tunic.position.set(0, 0.38, -0.05);
-    body.add(tunic);
-
-    const helmGeo = this._trackGeo(new THREE.SphereGeometry(0.24, 7, 5));
-    const helm = new THREE.Mesh(helmGeo, this._materials.romanGold);
-    helm.position.set(0, 1.18, -0.04);
-    helm.castShadow = true;
-    body.add(helm);
-
-    const crestGeo = this._trackGeo(new THREE.BoxGeometry(0.12, 0.22, 0.48));
-    const crest = new THREE.Mesh(crestGeo, this._materials.romanRed);
-    crest.position.set(0, 1.42, -0.04);
-    crest.castShadow = true;
-    body.add(crest);
-
-    // 3) Erkennbarer römischer Scutum-Schild vorn (+Z) mit goldenem Buckel
-    const shieldGeo = this._trackGeo(new THREE.BoxGeometry(0.76, 0.92, 0.1));
-    const shield = new THREE.Mesh(shieldGeo, this._materials.romanRed);
-    shield.position.set(0, 0.72, 0.36);
-    shield.castShadow = true;
-    body.add(shield);
-
-    const shieldRimGeo = this._trackGeo(new THREE.BoxGeometry(0.82, 0.98, 0.05));
-    const shieldRim = new THREE.Mesh(shieldRimGeo, this._materials.romanGold);
-    shieldRim.position.set(0, 0.72, 0.34);
-    body.add(shieldRim);
-
-    const bossGeo = this._trackGeo(new THREE.OctahedronGeometry(0.14, 0));
-    const boss = new THREE.Mesh(bossGeo, this._materials.romanGold);
-    boss.position.set(0, 0.72, 0.44);
-    body.add(boss);
-
-    // 4) Erhobene goldene Adler-Standarte (Aquila) — markante Silhouette auch beim Herauszoomen
-    const poleGeo = this._trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 2.35, 6));
-    const pole = new THREE.Mesh(poleGeo, this._materials.romanGold);
-    pole.position.set(0.46, 1.38, -0.18);
-    pole.castShadow = true;
-    body.add(pole);
-
-    const crossGeo = this._trackGeo(new THREE.BoxGeometry(0.55, 0.08, 0.08));
-    const cross = new THREE.Mesh(crossGeo, this._materials.romanGold);
-    cross.position.set(0.46, 2.28, -0.18);
-    body.add(cross);
-
-    const eagleBodyGeo = this._trackGeo(new THREE.OctahedronGeometry(0.16, 0));
-    const eagleBody = new THREE.Mesh(eagleBodyGeo, this._materials.romanGold);
-    eagleBody.position.set(0.46, 2.6, -0.18);
-    body.add(eagleBody);
-
-    const wingGeo = this._trackGeo(new THREE.BoxGeometry(0.76, 0.14, 0.08));
-    const wings = new THREE.Mesh(wingGeo, this._materials.romanGold);
-    wings.position.set(0.46, 2.66, -0.18);
-    wings.castShadow = true;
-    body.add(wings);
-
-    // 5) Ausklappbare Transportfähre (nur sichtbar, wenn Legion auf See eingeschifft ist)
+    // Ausklappbare Transportfähre (nur sichtbar, wenn Land-Einheit auf See eingeschifft ist)
     const embarkBoat = new THREE.Group();
     const boatHullGeo = this._trackGeo(new THREE.BoxGeometry(1.55, 0.36, 2.75));
     const boatHull = new THREE.Mesh(boatHullGeo, this._materials.woodDark);
@@ -610,14 +552,13 @@ export class UnitRenderer {
     embarkBoat.visible = false;
     body.add(embarkBoat);
 
-    // Großzügige unsichtbare Hitbox für zuverlässiges Linksklick-Raycasting
-    const hitGeo = this._trackGeo(new THREE.CylinderGeometry(1.35, 1.35, 2.9, 8));
-    const hitbox = new THREE.Mesh(hitGeo, this._materials.hitbox);
+    // Großzügige unsichtbare Hitbox (geteiltes Geometry-Objekt -> kein GPU-Leck bei Spawns)
+    const hitbox = new THREE.Mesh(this._sharedGeos.barbHitbox, this._materials.hitbox);
     hitbox.position.y = 1.45;
     hitbox.userData.unitId = unitId;
     root.add(hitbox);
 
-    return { root, body, hitbox, embarkBoat };
+    return { root, body, hitbox, embarkBoat, landSubModel };
   }
 
   /**
@@ -1029,6 +970,11 @@ export class UnitRenderer {
       visual.shipSubModel = null;
     }
 
+    if (visual.landSubModel) {
+      disposeLandModel(visual.landSubModel);
+      visual.landSubModel = null;
+    }
+
     if (visual.hitbox) {
       const idx = this._hitboxes.indexOf(visual.hitbox);
       if (idx !== -1) this._hitboxes.splice(idx, 1);
@@ -1073,6 +1019,35 @@ export class UnitRenderer {
     visual.shipSubModel = nextSubModel;
   }
 
+  /**
+   * Tauscht das 3D-Landformations-Submodell einer bestehenden römischen Land-Einheit im laufenden
+   * Betrieb aus (bei Typwechsel `landClass` oder Wechsel auf Klientel-Treue), inkl. sauberem
+   * `dispose()`, ohne Position, Rotation, Auswahlring oder Lebensbalken zu verlieren.
+   * @param {any} visual
+   * @param {import('./unitTypes.js').UnitEntity} unit
+   */
+  _swapLandSubModel(visual, unit) {
+    const targetClass = unit.landClass || 'legio';
+    const targetAllegiance = unit.allegiance === 'personal' ? 'personal' : 'senate';
+    if (
+      visual.landSubModel &&
+      visual.landSubModel.userData.landClass === targetClass &&
+      visual.landSubModel.userData.allegiance === targetAllegiance
+    ) {
+      return;
+    }
+
+    if (visual.landSubModel) {
+      visual.bodyGroup.remove(visual.landSubModel);
+      disposeLandModel(visual.landSubModel);
+    }
+
+    const palette = createLandPalette(this._materials, targetAllegiance);
+    const nextSubModel = buildLandModel(targetClass, palette);
+    visual.bodyGroup.add(nextSubModel);
+    visual.landSubModel = nextSubModel;
+  }
+
   _syncUnitModels() {
     const units = this._unitsModule.getAllUnits();
 
@@ -1084,7 +1059,7 @@ export class UnitRenderer {
       }
     }
 
-    // 2) Neue Einheiten erzeugen & bestehende Flotten auf Live-Schiffsklassenwechsel prüfen
+    // 2) Neue Einheiten erzeugen & bestehende Einheiten auf Live-Klassen-/Treuewechsel prüfen
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
       if (!unit.alive) continue;
@@ -1098,6 +1073,16 @@ export class UnitRenderer {
             this._swapShipSubModel(existingVisual, unit);
           }
         }
+        if (existingVisual.landSubModel) {
+          const targetLandClass = unit.landClass || 'legio';
+          const targetAllegiance = unit.allegiance === 'personal' ? 'personal' : 'senate';
+          if (
+            existingVisual.landSubModel.userData.landClass !== targetLandClass ||
+            existingVisual.landSubModel.userData.allegiance !== targetAllegiance
+          ) {
+            this._swapLandSubModel(existingVisual, unit);
+          }
+        }
         continue;
       }
 
@@ -1105,7 +1090,7 @@ export class UnitRenderer {
       if (unit.type === 'fleet') {
         built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
       } else if (unit.type === 'legion') {
-        built = this._createLegionVisual(unit.id);
+        built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance);
       } else if (unit.type === 'caravan') {
         built = this._createCaravanVisual();
       } else if (unit.type === 'pirate') {
@@ -1149,6 +1134,7 @@ export class UnitRenderer {
         group: built.root,
         bodyGroup: built.body,
         shipSubModel: built.shipSubModel || null,
+        landSubModel: built.landSubModel || null,
         embarkBoat: built.embarkBoat || null,
         hitbox: built.hitbox,
         hpBarGroup: attachments.hpBarGroup,

@@ -1,6 +1,6 @@
 // @ts-check
 
-import { SHIP_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { estimateEtaDays } from '../units/unitsModule.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
@@ -222,16 +222,28 @@ export class UnitHud {
         this._shipStatsRowEl.hidden = false;
         this._shipStatsEl.textContent = `Tempo ${unit.speedTilesPerDay.toFixed(1)} · Sicht ${unit.visionRadius} · Angr. ${unit.attack}`;
       }
-    } else if (unit.isEmbarked) {
-      this._badgeEl.textContent = 'Legion · Auf Fähre (See)';
-      this._badgeEl.dataset.domain = 'sea';
-      if (this._shipRoleRowEl) this._shipRoleRowEl.hidden = true;
-      if (this._shipStatsRowEl) this._shipStatsRowEl.hidden = true;
     } else {
-      this._badgeEl.textContent = 'Legion · Land';
-      this._badgeEl.dataset.domain = 'land';
-      if (this._shipRoleRowEl) this._shipRoleRowEl.hidden = true;
-      if (this._shipStatsRowEl) this._shipStatsRowEl.hidden = true;
+      const landSpec = LAND_CLASSES[unit.landClass || 'legio'];
+      const classLabel = landSpec ? landSpec.label : 'Legion';
+      if (unit.isEmbarked) {
+        this._badgeEl.textContent = `${classLabel} · Auf Fähre (See)`;
+        this._badgeEl.dataset.domain = 'sea';
+      } else {
+        this._badgeEl.textContent = `${classLabel} · Land`;
+        this._badgeEl.dataset.domain = 'land';
+      }
+      if (this._shipRoleRowEl && this._shipRoleEl) {
+        this._shipRoleRowEl.hidden = !landSpec;
+        if (landSpec) {
+          this._shipRoleEl.textContent = landSpec.role;
+        }
+      }
+      if (this._shipStatsRowEl && this._shipStatsEl) {
+        this._shipStatsRowEl.hidden = false;
+        const upkeepG = unit.upkeepPerDay || landSpec?.upkeepPerDay || 0;
+        const upkeepGr = unit.upkeepGrainPerDay || landSpec?.upkeepGrainPerDay || 0;
+        this._shipStatsEl.textContent = `T ${unit.speedTilesPerDay.toFixed(1)} · S ${unit.visionRadius} · Angr. ${unit.attack} · ${upkeepG}G/${upkeepGr}Getr.`;
+      }
     }
 
     if (unit.combatState === 'fighting') {
@@ -372,7 +384,12 @@ export class UnitHud {
     let html = '';
     for (let i = 0; i < selectedUnits.length; i++) {
       const u = selectedUnits[i];
-      const domainTag = u.domain === 'sea' ? 'See' : u.isEmbarked ? 'Fähre' : 'Land';
+      const domainTag =
+        u.domain === 'sea'
+          ? SHIP_CLASSES[u.shipClass || 'trireme']?.label || 'See'
+          : u.isEmbarked
+            ? 'Fähre'
+            : LAND_CLASSES[u.landClass || 'legio']?.label || 'Land';
       const domainAttr = u.domain === 'sea' || u.isEmbarked ? 'sea' : 'land';
       const stateText =
         u.combatState === 'fighting'

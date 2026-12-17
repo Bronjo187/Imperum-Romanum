@@ -1,0 +1,408 @@
+// @ts-check
+
+import * as THREE from '../../vendor/three/three.module.min.js';
+
+/**
+ * Modulare 3D-Landformationen im stilisierten Low-Poly-Look (Zero-Build).
+ *
+ * Architektur analog zu `shipModels.js` für gezielte spätere Verfeinerung:
+ * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
+ *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (lockerer Keil, 4 Späher, rotes Vexillum-Fähnchen)
+ *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (rechteckiger Sockel, Doppelreihe Scuta + Speere, Signum-Standarte)
+ *   3) buildLegioModel(palette)    — Volles Großheer (breites Doppel-Karree / Schildwall, goldener Aquila + Begleit-Standarte)
+ * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
+ * - Materialien werden über `palette` geteilt (keine neuen Material-Instanzen pro Einheit -> niedrige Draw-Calls).
+ * - Alle erzeugten Geometrien sind mit `userData.disposeGeo = true` markiert und werden per `disposeLandModel()`
+ *   beim Klassen-/Treuewechsel oder Despawn sauber freigegeben.
+ */
+
+/**
+ * @typedef {object} LandPalette
+ * @property {THREE.Material} base
+ * @property {THREE.Material} trim
+ * @property {THREE.Material} shield
+ * @property {THREE.Material} metal
+ * @property {THREE.Material} steel
+ * @property {THREE.Material} wood
+ * @property {THREE.Material} banner
+ * @property {THREE.Material} personalAccent
+ * @property {boolean} isPersonal
+ */
+
+/**
+ * Erzeugt eine geteilte Material-Palette aus den Shared-Materials des UnitRenderer.
+ * @param {Record<string, THREE.Material>} materials
+ * @param {'senate' | 'personal' | string} [allegiance='senate']
+ * @returns {LandPalette}
+ */
+export function createLandPalette(materials, allegiance = 'senate') {
+  const isPersonal = allegiance === 'personal';
+  return {
+    base: materials.woodDark,
+    trim: materials.romanGold,
+    shield: materials.romanRed,
+    metal: materials.romanGold,
+    steel: materials.steel,
+    wood: materials.woodWarm || materials.woodDark,
+    banner: materials.romanRed,
+    personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
+    isPersonal,
+  };
+}
+
+/**
+ * Hilfsfunktion: erstellt ein Mesh und markiert dessen Geometrie zur späteren Freigabe.
+ * @param {THREE.BufferGeometry} geo
+ * @param {THREE.Material} mat
+ * @param {boolean} [castShadow=true]
+ * @returns {THREE.Mesh}
+ */
+function makePart(geo, mat, castShadow = true) {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  mesh.userData.disposeGeo = true;
+  return mesh;
+}
+
+/**
+ * 1) Zenturie — Späh- & Wachtrupp:
+ *    Schlanker Keilsockel, lockere Spähformation (4 Krieger mit kleinen Rundschilden & Wurfspeeren),
+ *    markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler).
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildCenturiaModel(palette) {
+  const group = new THREE.Group();
+  group.userData.landClass = 'centuria';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+
+  // 1) Kleiner, schlanker Keil-/Dreiecksockel
+  const baseGeo = new THREE.CylinderGeometry(0.68, 0.78, 0.16, 6);
+  const base = makePart(baseGeo, palette.base, true);
+  base.scale.set(0.86, 1, 1.15);
+  base.position.y = 0.08;
+  group.add(base);
+
+  const rimGeo = new THREE.CylinderGeometry(0.71, 0.74, 0.045, 6);
+  const rim = makePart(rimGeo, palette.isPersonal ? palette.personalAccent : palette.trim, false);
+  rim.scale.set(0.86, 1, 1.15);
+  rim.position.y = 0.165;
+  group.add(rim);
+
+  // 2) Lockere Spähformation: 4 stilisierte Krieger im Keil (Spitze vorn +Z, Flanken, Nachhut)
+  const scoutPositions = [
+    { x: 0.0, z: 0.44 },
+    { x: -0.34, z: 0.02 },
+    { x: 0.34, z: 0.02 },
+    { x: -0.06, z: -0.36 },
+  ];
+
+  for (let i = 0; i < scoutPositions.length; i++) {
+    const p = scoutPositions[i];
+
+    // Schlanker Körper + Tunika
+    const body = makePart(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), palette.steel, true);
+    body.position.set(p.x, 0.4, p.z);
+    group.add(body);
+
+    const helm = makePart(new THREE.SphereGeometry(0.1, 6, 4), palette.metal, true);
+    helm.position.set(p.x, 0.7, p.z);
+    group.add(helm);
+
+    // Kleiner Späh-Rundschild (Parma)
+    const shieldGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.04, 6);
+    shieldGeo.rotateX(Math.PI / 2);
+    const shield = makePart(shieldGeo, palette.shield, true);
+    shield.position.set(p.x - 0.06, 0.44, p.z + 0.14);
+    group.add(shield);
+
+    // Kurzer schräger Späh-Speer
+    const spear = makePart(new THREE.CylinderGeometry(0.018, 0.02, 0.95, 4), palette.wood, false);
+    spear.position.set(p.x + 0.1, 0.62, p.z + 0.08);
+    spear.rotation.x = 0.32;
+    group.add(spear);
+  }
+
+  // 3) Markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler)
+  const pole = makePart(new THREE.CylinderGeometry(0.028, 0.034, 1.85, 5), palette.wood, true);
+  pole.position.set(0.22, 1.06, -0.26);
+  group.add(pole);
+
+  const crossBar = makePart(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 5), palette.metal, false);
+  crossBar.rotation.z = Math.PI / 2;
+  crossBar.position.set(0.22, 1.86, -0.26);
+  group.add(crossBar);
+
+  const flag = makePart(new THREE.BoxGeometry(0.46, 0.42, 0.03), palette.banner, true);
+  flag.position.set(0.22, 1.63, -0.24);
+  group.add(flag);
+
+  // Dezenter Klientel-Streifen am Vexillum bei allegiance === 'personal'
+  if (palette.isPersonal) {
+    const stripe = makePart(new THREE.BoxGeometry(0.48, 0.1, 0.04), palette.personalAccent, false);
+    stripe.position.set(0.22, 1.79, -0.24);
+    group.add(stripe);
+  }
+
+  return group;
+}
+
+/**
+ * 2) Kohorte — Mittlerer Kampfverband:
+ *    Solider rechteckiger Formations-Sockel, dichte Doppelreihe aus römischen Scuta (#a82020)
+ *    mit Bronze-Schildbuckel und schrägen Speeren, markante Signum-Standarte (gestapelte Phalerae).
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildCohorsModel(palette) {
+  const group = new THREE.Group();
+  group.userData.landClass = 'cohors';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+
+  // 1) Solider mittelgroßer rechteckiger Sockel
+  const base = makePart(new THREE.BoxGeometry(1.42, 0.2, 1.12), palette.base, true);
+  base.position.y = 0.1;
+  group.add(base);
+
+  const rim = makePart(new THREE.BoxGeometry(1.48, 0.05, 1.18), palette.trim, false);
+  rim.position.y = 0.21;
+  group.add(rim);
+
+  if (palette.isPersonal) {
+    const personalBand = makePart(new THREE.BoxGeometry(1.5, 0.045, 1.2), palette.personalAccent, false);
+    personalBand.position.y = 0.06;
+    group.add(personalBand);
+  }
+
+  // 2) Kompakte Doppelreihe gepanzerter Legionäre + dichte Front-Scuta mit Bronze-Buckel
+  const cols = [-0.46, -0.15, 0.15, 0.46];
+  const rows = [0.24, -0.22];
+
+  // Zusammengefasster Rüstungsblock pro Reihe (hält Draw-Calls extrem niedrig)
+  for (let r = 0; r < rows.length; r++) {
+    const rz = rows[r];
+    const rankTorso = makePart(new THREE.BoxGeometry(1.18, 0.46, 0.26), palette.steel, true);
+    rankTorso.position.set(0, 0.46, rz);
+    group.add(rankTorso);
+
+    for (let c = 0; c < cols.length; c++) {
+      const cx = cols[c];
+      const helm = makePart(new THREE.SphereGeometry(0.11, 6, 4), palette.metal, true);
+      helm.position.set(cx, 0.78, rz);
+      group.add(helm);
+
+      // Schräge Speere (Pila) nach vorn (+Z)
+      const spear = makePart(new THREE.CylinderGeometry(0.018, 0.022, 1.15, 4), palette.wood, false);
+      spear.position.set(cx + 0.06, 0.84, rz + 0.16);
+      spear.rotation.x = r === 0 ? 0.46 : 0.26;
+      group.add(spear);
+    }
+  }
+
+  // Dichte vordere Scuta-Reihe (4 große Schilde) + schmalere zweite Schildreihe seitlich/dahinter
+  for (let c = 0; c < cols.length; c++) {
+    const cx = cols[c];
+    const scutum = makePart(new THREE.BoxGeometry(0.27, 0.56, 0.06), palette.shield, true);
+    scutum.position.set(cx, 0.52, 0.5);
+    group.add(scutum);
+
+    const boss = makePart(new THREE.OctahedronGeometry(0.055, 0), palette.metal, false);
+    boss.position.set(cx, 0.52, 0.545);
+    group.add(boss);
+
+    // Zweite Scuta-Reihe in der hinteren Linie leicht versetzt sichtbar
+    const rearScutum = makePart(new THREE.BoxGeometry(0.26, 0.52, 0.055), palette.shield, false);
+    rearScutum.position.set(cx, 0.5, 0.04);
+    group.add(rearScutum);
+  }
+
+  // 3) Markante Signum-Standarte (hohe Bronzestange + 3 gestapelte Phalerae-Scheiben + Spitze)
+  const sigX = 0.42;
+  const sigZ = -0.34;
+  const pole = makePart(new THREE.CylinderGeometry(0.036, 0.044, 2.25, 6), palette.metal, true);
+  pole.position.set(sigX, 1.28, sigZ);
+  group.add(pole);
+
+  const discYs = [1.58, 1.84, 2.1];
+  for (let i = 0; i < discYs.length; i++) {
+    const discGeo = new THREE.CylinderGeometry(0.14 - i * 0.015, 0.14 - i * 0.015, 0.05, 8);
+    discGeo.rotateX(Math.PI / 2);
+    const disc = makePart(discGeo, palette.metal, true);
+    disc.position.set(sigX, discYs[i], sigZ);
+    group.add(disc);
+  }
+
+  // Kleiner roter Querbalken / Wimpel unter den Scheiben
+  const tassel = makePart(new THREE.BoxGeometry(0.32, 0.12, 0.04), palette.banner, false);
+  tassel.position.set(sigX, 1.38, sigZ);
+  group.add(tassel);
+
+  const finial = makePart(new THREE.OctahedronGeometry(0.11, 0), palette.metal, true);
+  finial.position.set(sigX, 2.42, sigZ);
+  group.add(finial);
+
+  return group;
+}
+
+/**
+ * 3) Legion — Volles Großheer:
+ *    Breiter, wuchtiger Doppel-Karree-Sockel mit rundum sichtbarem Schildwall (Scuta & Pila),
+ *    hoch erhobenem goldenen Legionsadler (Aquila) im Zentrum + zweiter Begleit-Standarte.
+ *    Dezent purpur-goldener Randstreifen bei Klientel-Truppen (`allegiance === 'personal'`).
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildLegioModel(palette) {
+  const group = new THREE.Group();
+  group.userData.landClass = 'legio';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+
+  // 1) Breiter, wuchtiger Formations-Sockel (geschlossenes Doppel-Karree)
+  const base = makePart(new THREE.BoxGeometry(1.94, 0.24, 1.72), palette.base, true);
+  base.position.y = 0.12;
+  group.add(base);
+
+  const rim = makePart(new THREE.BoxGeometry(2.02, 0.055, 1.8), palette.trim, false);
+  rim.position.y = 0.25;
+  group.add(rim);
+
+  if (palette.isPersonal) {
+    const personalTrim = makePart(new THREE.BoxGeometry(2.05, 0.06, 1.83), palette.personalAccent, false);
+    personalTrim.position.y = 0.08;
+    group.add(personalTrim);
+  }
+
+  // 2) Geschlossener Kern aus zwei wuchtigen Kohorten-Blöcken + Helmen & Helmbüschen
+  const blockPositions = [-0.42, 0.42];
+  for (let b = 0; b < blockPositions.length; b++) {
+    const bz = blockPositions[b];
+    const block = makePart(new THREE.BoxGeometry(1.56, 0.56, 0.54), palette.steel, true);
+    block.position.set(0, 0.54, bz);
+    group.add(block);
+
+    // Rote Tunika-Kante & Helmbusch-Leiste für klare Lesbarkeit aus der Vogelperspektive
+    const crestRow = makePart(new THREE.BoxGeometry(1.42, 0.14, 0.14), palette.shield, false);
+    crestRow.position.set(0, 0.94, bz);
+    group.add(crestRow);
+
+    const helmRow = makePart(new THREE.BoxGeometry(1.48, 0.14, 0.28), palette.metal, false);
+    helmRow.position.set(0, 0.84, bz);
+    group.add(helmRow);
+  }
+
+  // 3) Rundum sichtbarer Scuta-Schildwall (Front, Rückseite & beide Flanken)
+  const frontWall = makePart(new THREE.BoxGeometry(1.74, 0.62, 0.09), palette.shield, true);
+  frontWall.position.set(0, 0.56, 0.82);
+  group.add(frontWall);
+
+  const rearWall = makePart(new THREE.BoxGeometry(1.74, 0.58, 0.08), palette.shield, true);
+  rearWall.position.set(0, 0.54, -0.82);
+  group.add(rearWall);
+
+  const leftWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54), palette.shield, true);
+  leftWall.position.set(-0.9, 0.54, 0);
+  group.add(leftWall);
+
+  const rightWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54), palette.shield, true);
+  rightWall.position.set(0.9, 0.54, 0);
+  group.add(rightWall);
+
+  // Goldene Schildbuckel-Akzente entlang der Front (5 Buckel)
+  const bossXs = [-0.66, -0.33, 0, 0.33, 0.66];
+  for (let i = 0; i < bossXs.length; i++) {
+    const boss = makePart(new THREE.OctahedronGeometry(0.065, 0), palette.metal, false);
+    boss.position.set(bossXs[i], 0.56, 0.89);
+    group.add(boss);
+
+    // Pila-Spitzen über dem Front-Schildwall
+    const pilum = makePart(new THREE.CylinderGeometry(0.02, 0.024, 1.35, 4), palette.wood, false);
+    pilum.position.set(bossXs[i], 1.05, 0.52);
+    pilum.rotation.x = 0.42;
+    group.add(pilum);
+  }
+
+  // 4) Markantestes Merkmal: Hoch über dem Zentrum erhobener goldener Legionsadler (Aquila)
+  const aquilaPole = makePart(new THREE.CylinderGeometry(0.048, 0.06, 2.75, 6), palette.metal, true);
+  aquilaPole.position.set(0.18, 1.62, 0.0);
+  group.add(aquilaPole);
+
+  const aquilaPerch = makePart(new THREE.BoxGeometry(0.62, 0.09, 0.09), palette.metal, false);
+  aquilaPerch.position.set(0.18, 2.62, 0.0);
+  group.add(aquilaPerch);
+
+  const eagleBody = makePart(new THREE.OctahedronGeometry(0.19, 0), palette.metal, true);
+  eagleBody.position.set(0.18, 2.94, 0.0);
+  group.add(eagleBody);
+
+  // Ausgebreitete Adlerschwingen (leicht V-förmig angewinkelt für ikonische Silhouette)
+  const wingLeft = makePart(new THREE.BoxGeometry(0.56, 0.16, 0.09), palette.metal, true);
+  wingLeft.position.set(-0.1, 3.04, 0.0);
+  wingLeft.rotation.z = -0.28;
+  group.add(wingLeft);
+
+  const wingRight = makePart(new THREE.BoxGeometry(0.56, 0.16, 0.09), palette.metal, true);
+  wingRight.position.set(0.46, 3.04, 0.0);
+  wingRight.rotation.z = 0.28;
+  group.add(wingRight);
+
+  // 5) Zweite Begleit-Standarte (Vexillum) auf der linken Flanke
+  const sidePole = makePart(new THREE.CylinderGeometry(0.032, 0.04, 2.15, 5), palette.wood, true);
+  sidePole.position.set(-0.56, 1.32, -0.15);
+  group.add(sidePole);
+
+  const sideBar = makePart(new THREE.CylinderGeometry(0.022, 0.022, 0.52, 5), palette.metal, false);
+  sideBar.rotation.z = Math.PI / 2;
+  sideBar.position.set(-0.56, 2.28, -0.15);
+  group.add(sideBar);
+
+  const sideBanner = makePart(new THREE.BoxGeometry(0.46, 0.5, 0.04), palette.banner, true);
+  sideBanner.position.set(-0.56, 2.0, -0.13);
+  group.add(sideBanner);
+
+  if (palette.isPersonal) {
+    const personalBannerStripe = makePart(
+      new THREE.BoxGeometry(0.48, 0.14, 0.05),
+      palette.personalAccent,
+      false
+    );
+    personalBannerStripe.position.set(-0.56, 2.18, -0.13);
+    group.add(personalBannerStripe);
+  }
+
+  return group;
+}
+
+/**
+ * Factory: wählt die passende modulare 3D-Landformation anhand `landClass`.
+ * @param {string | null | undefined} landClass
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildLandModel(landClass, palette) {
+  if (landClass === 'centuria') {
+    return buildCenturiaModel(palette);
+  }
+  if (landClass === 'cohors') {
+    return buildCohorsModel(palette);
+  }
+  return buildLegioModel(palette);
+}
+
+/**
+ * Gibt alle nicht-geteilten Geometrien eines modularen Land-Submodells sauber für die GPU frei.
+ * Geteilte Materialien aus der Palette werden NICHT verworfen.
+ * @param {THREE.Object3D | null | undefined} modelGroup
+ */
+export function disposeLandModel(modelGroup) {
+  if (!modelGroup) return;
+  modelGroup.traverse((child) => {
+    const mesh = /** @type {THREE.Mesh} */ (child);
+    if (mesh.isMesh && mesh.userData && mesh.userData.disposeGeo && mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+  });
+}
