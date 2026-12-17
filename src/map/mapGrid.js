@@ -753,6 +753,12 @@ export class MapGrid {
         respawnReadyAtTick: -1,
         nextCombatAtTick: 0,
         revoltRiskDays: 0,
+        buildings: {
+          villa_rustica: 0,
+          horreum: 0,
+          macellum: 0,
+          castra: 0,
+        },
       };
     }
 

@@ -6,6 +6,7 @@ import {
   unassignHeroFromUnit,
   unlockHero,
 } from '../gameplay/heroesModule.js';
+import { enqueueBuildingConstruction } from '../gameplay/buildingsModule.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -30,6 +31,7 @@ import {
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
  * - { type: 'ASSIGN_HERO', faction: 'rome', heroId, unitId }
  * - { type: 'UNASSIGN_HERO', faction: 'rome', heroId, unitId }
@@ -59,12 +61,13 @@ let activeDispatcher = null;
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
+ * @typedef {{ type: 'CONSTRUCT_BUILDING', faction: string, cityId?: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }} ConstructBuildingCommand
  * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
  * @typedef {{ type: 'ASSIGN_HERO', faction: string, heroId: string, unitId: number }} AssignHeroCommand
  * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
  * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
  * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | MergeUnitsCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | MergeUnitsCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -186,6 +189,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'RECRUIT_LAND_UNIT') {
       return this._handleRecruitLandUnit(cmd);
+    }
+
+    if (cmd.type === 'CONSTRUCT_BUILDING') {
+      return this._handleConstructBuilding(cmd);
     }
 
     if (cmd.type === 'MERGE_UNITS') {
@@ -681,6 +688,49 @@ export class CommandDispatcher {
       landClass: cmd.landClass,
       allegiance,
     });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {ConstructBuildingCommand} cmd
+   */
+  _handleConstructBuilding(cmd) {
+    if (typeof cmd.buildingId !== 'string' || !cmd.buildingId) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const cityId = typeof cmd.cityId === 'string' && cmd.cityId ? cmd.cityId : 'rome';
+
+    let result;
+    if (this._campaignModule && typeof this._campaignModule.enqueueBuildingConstruction === 'function') {
+      result = this._campaignModule.enqueueBuildingConstruction({
+        faction: factionId,
+        cityId,
+        buildingId: cmd.buildingId,
+      });
+    } else {
+      const state = this._getGameState();
+      if (!state) {
+        return this._reject(cmd, 'no_state');
+      }
+      result = enqueueBuildingConstruction(state, {
+        faction: factionId,
+        cityId,
+        buildingId: cmd.buildingId,
+        currentBaseTick: state?.units?.baseTicksProcessed || 0,
+        mapGrid: this._unitsModule?._mapGrid || null,
+        eventBus: this._eventBus,
+      });
+    }
+
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
     }

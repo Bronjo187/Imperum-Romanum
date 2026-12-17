@@ -162,6 +162,7 @@ export function ensureCuriaPolitics(faction) {
       budgetExceeded: false,
       lastDailyMilitaryUpkeep: 0,
       lastDailyPenaltyUpkeep: 0,
+      lastDailyBuildingGoldIncome: 0,
     };
   }
   const p = faction.politics;
@@ -189,6 +190,7 @@ export function ensureCuriaPolitics(faction) {
   if (typeof p.budgetExceeded !== 'boolean') p.budgetExceeded = false;
   if (!Number.isFinite(p.lastDailyMilitaryUpkeep)) p.lastDailyMilitaryUpkeep = 0;
   if (!Number.isFinite(p.lastDailyPenaltyUpkeep)) p.lastDailyPenaltyUpkeep = 0;
+  if (!Number.isFinite(p.lastDailyBuildingGoldIncome)) p.lastDailyBuildingGoldIncome = 0;
   if (!Number.isFinite(p.victoryMomentumUntilTick)) p.victoryMomentumUntilTick = 0;
   if (p.activeCrisis === undefined) p.activeCrisis = null;
   if (!Number.isFinite(p.nextCrisisAllowedAtBaseTick)) p.nextCrisisAllowedAtBaseTick = 0;
@@ -1478,7 +1480,8 @@ export class PoliticsModule {
       politics.treasury = Math.max(0, Math.round(politics.treasury + eff.treasury));
     }
     if (Number.isFinite(eff.grain) && eff.grain !== 0) {
-      faction.grain = clamp(faction.grain + eff.grain, RESOURCE_BOUNDS.grain.min, RESOURCE_BOUNDS.grain.max);
+      const grainMax = Math.max(RESOURCE_BOUNDS.grain.max, faction.maxGrain || 0);
+      faction.grain = clamp(faction.grain + eff.grain, RESOURCE_BOUNDS.grain.min, grainMax);
     }
     if (Number.isFinite(eff.people) && eff.people !== 0) {
       faction.people = clamp(
@@ -1696,7 +1699,8 @@ export class PoliticsModule {
     const deltaSenate = Number.isFinite(effects.senate) ? effects.senate : 0;
     const deltaPeople = Number.isFinite(effects.people) ? effects.people : 0;
 
-    faction.grain = clamp(faction.grain + deltaGrain, RESOURCE_BOUNDS.grain.min, RESOURCE_BOUNDS.grain.max);
+    const grainMax = Math.max(RESOURCE_BOUNDS.grain.max, faction.maxGrain || 0);
+    faction.grain = clamp(faction.grain + deltaGrain, RESOURCE_BOUNDS.grain.min, grainMax);
     faction.people = clamp(faction.people + deltaPeople, RESOURCE_BOUNDS.people.min, RESOURCE_BOUNDS.people.max);
 
     // Curia-Blöcke mitführen & Senat synchronisieren

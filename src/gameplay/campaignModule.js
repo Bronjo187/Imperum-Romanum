@@ -20,6 +20,14 @@ import {
   getUnitHeroBonuses,
   syncHeroAfterMerge,
 } from './heroesModule.js';
+import {
+  enqueueBuildingConstruction,
+  getCityRecruitTicks,
+  getRomeBuildingGoldIncome,
+  getRomeGrainEconomy,
+  getRomeMaxGrain,
+  processConstructionQueue,
+} from './buildingsModule.js';
 
 /**
  * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
@@ -411,6 +419,9 @@ export class CampaignModule {
   }) {
     this._gameState = gameState;
     this._mapGrid = mapGrid;
+    if (this._gameState?.map && !this._gameState.map.cities && this._mapGrid?.cities) {
+      this._gameState.map.cities = this._mapGrid.cities;
+    }
     this._unitsModule = unitsModule;
     this._eventBus = eventBus;
     this._prng = prng;
@@ -1088,9 +1099,15 @@ export class CampaignModule {
       }
     }
 
+    const effectiveBuildTicks = getCityRecruitTicks(
+      this._gameState,
+      resolvedCity.id,
+      spec.buildTicks,
+      this._mapGrid
+    );
     const baseStartTick =
       lastReadyAtTick >= this._currentBaseTick ? lastReadyAtTick : this._currentBaseTick;
-    const readyAtBaseTick = baseStartTick + spec.buildTicks;
+    const readyAtBaseTick = baseStartTick + effectiveBuildTicks;
 
     const order = {
       id: this._nextBarracksOrderId++,
@@ -1104,7 +1121,7 @@ export class CampaignModule {
       buildCost: totalCost,
       baseBuildCost: spec.buildCost,
       personalSurcharge,
-      buildTicks: spec.buildTicks,
+      buildTicks: effectiveBuildTicks,
       startedAtBaseTick: this._currentBaseTick,
       readyAtBaseTick,
       col: resolvedCity.col,
@@ -1121,6 +1138,25 @@ export class CampaignModule {
       order,
       treasury: politics.treasury,
     };
+  }
+
+  /**
+   * Reiht einen Gebäude-Ausbauauftrag in `factions[faction].constructionQueue` ein.
+   *
+   * @param {object} params
+   * @param {string} [params.faction='rome']
+   * @param {string} [params.cityId='rome']
+   * @param {string} params.buildingId
+   */
+  enqueueBuildingConstruction({ faction = 'rome', cityId = 'rome', buildingId }) {
+    return enqueueBuildingConstruction(this._gameState, {
+      faction,
+      cityId,
+      buildingId,
+      currentBaseTick: this._currentBaseTick,
+      mapGrid: this._mapGrid,
+      eventBus: this._eventBus,
+    });
   }
 
   /**
@@ -1447,10 +1483,11 @@ export class CampaignModule {
   _onBaseTick(tick) {
     this._currentBaseTick = tick;
 
-    // 1) Geplante Respawns, Werft-, Kasernen-Aufträge & Truppen-Formierungen über Integer-Ziel-Ticks ausführen
+    // 1) Geplante Respawns, Werft-, Kasernen-, Bau-Aufträge & Truppen-Formierungen über Integer-Ziel-Ticks ausführen
     this._processRespawns(tick);
     this._processShipyardQueue(tick);
     this._processBarracksQueue(tick);
+    processConstructionQueue(this._gameState, tick, this._mapGrid, this._eventBus);
     this._processFormations(tick);
 
     // 2) Karawanen-Ankunft an Ostia prüfen
@@ -1472,9 +1509,9 @@ export class CampaignModule {
   }
 
   /**
-   * Tages-Tick: Grundverbrauch Getreide + Truppen-Getreideunterhalt, besetzte Städte/Stützpunkte (Steuern, Unterhalt,
-   * Loyalität & Aufstandsrisiko), Hunger-Malus bei grain === 0, Militär-Sold aus Treasury,
-   * Populares-Kopplung & Senatsblockade bei HP-Regeneration.
+   * Tages-Tick: Zentrale Getreide-Bilanz (Eigenproduktion, Gebäude, Grundverbrauch, Truppen- & Provinz-Unterhalt),
+   * Gebäude-Goldeinnahmen (Macellum), besetzte Städte/Stützpunkte (Steuern, Garnisons-Sold, Loyalität & Aufstandsrisiko),
+   * Hunger-Malus bei grain === 0, Militär-Sold aus Treasury, Populares-Kopplung & Senatsblockade bei HP-Regeneration.
    */
   _onDayTick() {
     const rome = this._gameState.factions.rome;
@@ -1483,23 +1520,31 @@ export class CampaignModule {
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
-    const militaryGrainUpkeep = computeMilitaryGrainUpkeep(this._gameState, 'rome', units);
+    const grainEconomy = getRomeGrainEconomy(this._gameState, this._mapGrid);
+    rome.maxGrain = grainEconomy.maxGrain;
     if (politics) {
-      politics.lastDailyMilitaryGrainUpkeep = militaryGrainUpkeep;
+      politics.lastDailyMilitaryGrainUpkeep = grainEconomy.armyConsumption;
     }
 
     rome.grain = clamp(
-      rome.grain +
-        CAMPAIGN_CONFIG.DAILY_GRAIN_PRODUCTION -
-        CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION -
-        militaryGrainUpkeep,
+      rome.grain + grainEconomy.netPerDay,
       CAMPAIGN_CONFIG.GRAIN_MIN,
-      CAMPAIGN_CONFIG.GRAIN_MAX
+      grainEconomy.maxGrain
     );
 
     let curiaChanged = false;
 
-    // Besetzte Städte & Stützpunkte: Steuereinnahmen, Getreide-/Sold-Unterhalt, Loyalität & Aufstände
+    // Gebäude-Goldeinnahmen (Macellum) sauber auf Treasury gutschreiben
+    const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
+    if (politics) {
+      politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
+      if (buildingGoldIncome > 0) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury + buildingGoldIncome));
+        curiaChanged = true;
+      }
+    }
+
+    // Besetzte Städte & Stützpunkte: Steuereinnahmen, Garnisons-Sold, Loyalität & Aufstände
     if (this._updateOccupiedCitiesDaily(rome, politics, units)) {
       curiaChanged = true;
     }
@@ -1681,10 +1726,12 @@ export class CampaignModule {
     if (!arrived) return;
 
     const rome = this._gameState.factions.rome;
+    const maxGrain = getRomeMaxGrain(this._gameState, this._mapGrid);
+    rome.maxGrain = maxGrain;
     rome.grain = clamp(
       rome.grain + CAMPAIGN_CONFIG.CARAVAN_DELIVER_GRAIN,
       CAMPAIGN_CONFIG.GRAIN_MIN,
-      CAMPAIGN_CONFIG.GRAIN_MAX
+      maxGrain
     );
     rome.people = clamp(
       rome.people + CAMPAIGN_CONFIG.CARAVAN_DELIVER_PEOPLE,
@@ -2797,14 +2844,7 @@ export class CampaignModule {
         }
       }
 
-      // b) Tägliche Versorgung (Getreide-Unterhalt)
-      if (city.upkeepGrainPerDay > 0) {
-        rome.grain = clamp(
-          rome.grain - city.upkeepGrainPerDay,
-          CAMPAIGN_CONFIG.GRAIN_MIN,
-          CAMPAIGN_CONFIG.GRAIN_MAX
-        );
-      }
+      // b) Tägliche Versorgung (Getreide-Unterhalt wird zentral über getRomeGrainEconomy im Tages-Tick abgezogen)
 
       // c) Ordnung & Loyalität
       const hasGrain = rome.grain > 0;
