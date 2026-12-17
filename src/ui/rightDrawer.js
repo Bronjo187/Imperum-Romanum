@@ -216,6 +216,9 @@ export class RightDrawer {
     this._eventBus.on('shipyard:completed', forceRefresh);
     this._eventBus.on('barracks:queued', forceRefresh);
     this._eventBus.on('barracks:completed', forceRefresh);
+    this._eventBus.on('heroes:unlocked', forceRefresh);
+    this._eventBus.on('heroes:assigned', forceRefresh);
+    this._eventBus.on('heroes:unassigned', forceRefresh);
     this._eventBus.on('units:spawned', forceRefresh);
     this._eventBus.on('units:removed', forceRefresh);
     this._eventBus.on('units:selectionChanged', forceRefresh);
@@ -438,7 +441,7 @@ export class RightDrawer {
     let key = `army:${subTab}|${treasury}|${curia.loyalSeats}|${politics?.senateMode || 'republic'}|${blockaded ? 1 : 0}|${pool.available}/${pool.inUse}/${pool.total}|${this._selectedCityId}|${this._selectedPortId}|sel:${selectedIds.join(',')}|`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
-      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}|`;
+      key += `${u.id}:${u.hp}:${u.maxHp}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.state}:${u.combatState}:${u.allegiance}:${u.isEmbarked ? 1 : 0}:${u.embarkReadyAtTick}:${u.heroId || ''}|`;
     }
     for (let i = 0; i < tabQueue.length; i++) {
       const o = tabQueue[i];
@@ -474,9 +477,13 @@ export class RightDrawer {
                   ? 'Senat (Blockiert!)'
                   : 'Mandat: Senat';
               const canBind = !isPersonal && treasury >= CURIA_CONFIG.BIND_UNIT_COST;
+              const heroTagHtml =
+                !isSea && u.heroId
+                  ? `<span class="drawer-hero-tag" title="Unterstellt: Scipio Africanus (+20 % Angr., −15 % Schad., +10 % Tempo)"><svg class="hero-laurel-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20c-4-3-5-9-2-14"/><path d="M16 20c4-3 5-9 2-14"/><path d="M6 15l-3-1M5 10l-3-1M18 15l3-1M19 10l3-1"/><circle cx="12" cy="11" r="2.2"/></svg><span>Scipio</span></span>`
+                  : '';
 
               return `
-                <article class="drawer-unit-card ${isSelected ? 'is-selected' : ''}" data-drawer-unit="${u.id}">
+                <article class="drawer-unit-card ${isSelected ? 'is-selected' : ''} ${!isSea && u.heroId ? 'has-hero' : ''}" data-drawer-unit="${u.id}">
                   <button
                     type="button"
                     class="drawer-unit-select"
@@ -485,7 +492,10 @@ export class RightDrawer {
                   >
                     <div class="drawer-unit-top">
                       <strong>${esc(u.name)}</strong>
-                      <span class="drawer-domain-pill ${isSea || u.isEmbarked ? 'is-sea' : 'is-land'}">${esc(typeBadge)}</span>
+                      <span class="drawer-unit-badges">
+                        ${heroTagHtml}
+                        <span class="drawer-domain-pill ${isSea || u.isEmbarked ? 'is-sea' : 'is-land'}">${esc(typeBadge)}</span>
+                      </span>
                     </div>
                     <div class="drawer-unit-meta">
                       <span>${esc(formatUnitState(u))}</span>

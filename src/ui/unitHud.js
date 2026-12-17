@@ -4,6 +4,7 @@ import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { estimateEtaDays } from '../units/unitsModule.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
+import { HERO_CATALOG, getHeroUsedCommandWeight } from '../gameplay/heroesModule.js';
 
 /**
  * Berechnet die verbleibende geometrische Weglänge in Tiles für das Einheiten-HUD.
@@ -77,10 +78,51 @@ export class UnitHud {
     this._cancelBtn = /** @type {HTMLButtonElement} */ (root.querySelector('[data-uh-cancel]'));
     this._bindWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-bind-wrap]'));
     this._bindBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-bind]'));
+    this._heroWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hero-wrap]'));
+    this._heroAssignedEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hero-assigned]'));
+    this._heroBadgeEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hero-badge]'));
+    this._heroUnassignBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-hero-unassign]'));
+    this._heroAssignBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-hero-assign]'));
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
     this._lastGroupRenderKey = '';
+
+    if (this._heroAssignBtn) {
+      this._heroAssignBtn.addEventListener('click', () => {
+        const selectedId = this._unitInput.selectedUnitId;
+        if (selectedId === null || !this._commandDispatcher) return;
+        const res = this._commandDispatcher.dispatch({
+          type: 'ASSIGN_HERO',
+          faction: 'rome',
+          heroId: 'scipio_africanus',
+          unitId: selectedId,
+        });
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            message: res.reason || 'Kriegsheld konnte nicht zugewiesen werden',
+            tone: 'error',
+          });
+        }
+        this._heroAssignBtn?.blur();
+      });
+    }
+
+    if (this._heroUnassignBtn) {
+      this._heroUnassignBtn.addEventListener('click', () => {
+        const selectedId = this._unitInput.selectedUnitId;
+        if (selectedId === null || !this._commandDispatcher) return;
+        const unit = this._unitsModule.getUnitById(selectedId);
+        if (!unit || !unit.heroId) return;
+        this._commandDispatcher.dispatch({
+          type: 'UNASSIGN_HERO',
+          faction: 'rome',
+          heroId: unit.heroId,
+          unitId: selectedId,
+        });
+        this._heroUnassignBtn?.blur();
+      });
+    }
 
     if (this._groupListEl) {
       this._groupListEl.addEventListener('click', (e) => {
@@ -188,6 +230,7 @@ export class UnitHud {
       if (this._groupWrapEl) this._groupWrapEl.hidden = true;
       if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
       if (this._bindWrapEl) this._bindWrapEl.hidden = true;
+      if (this._heroWrapEl) this._heroWrapEl.hidden = true;
       if (this._patrolHintEl) {
         this._patrolHintEl.hidden = true;
       }
@@ -196,6 +239,7 @@ export class UnitHud {
 
     // Gruppen-Ansicht (2+ Einheiten ausgewählt)
     if (selectedUnits.length > 1) {
+      if (this._heroWrapEl) this._heroWrapEl.hidden = true;
       this._renderGroupView(selectedUnits);
       return;
     }
@@ -338,6 +382,47 @@ export class UnitHud {
     const hasOrder =
       unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting';
     this._cancelBtn.disabled = !hasOrder;
+
+    // Feldherrn-Zuweisung (nur für römische Land-Einheiten)
+    if (this._heroWrapEl) {
+      const isRomanLand = unit.faction === 'rome' && unit.domain === 'land';
+      const romeHeroes = this._gameState?.factions?.rome?.heroes || {};
+      const scipioUnlocked = Boolean(romeHeroes.scipio_africanus);
+
+      if (!isRomanLand || (!unit.heroId && !scipioUnlocked)) {
+        this._heroWrapEl.hidden = true;
+      } else {
+        this._heroWrapEl.hidden = false;
+        if (unit.heroId && HERO_CATALOG[unit.heroId]) {
+          const heroDef = HERO_CATALOG[unit.heroId];
+          const atkPct = Math.round((heroDef.bonuses.attackMult - 1) * 100);
+          const dmgPct = Math.round((1 - heroDef.bonuses.damageTakenMult) * 100);
+          const spdPct = Math.round((heroDef.bonuses.speedMult - 1) * 100);
+          if (this._heroAssignedEl) this._heroAssignedEl.hidden = false;
+          if (this._heroAssignBtn) this._heroAssignBtn.hidden = true;
+          if (this._heroBadgeEl) {
+            this._heroBadgeEl.textContent = `Feldherr: ${heroDef.name}`;
+            this._heroBadgeEl.title = `Aktive Boni: +${atkPct} % Angriff · −${dmgPct} % erlittener Schaden · +${spdPct} % Marschtempo · +35 % Volks-Siegesmoral`;
+          }
+        } else {
+          const heroDef = HERO_CATALOG.scipio_africanus;
+          const used = getHeroUsedCommandWeight(this._gameState, heroDef.id, 'rome');
+          const unitWeight = unit.cohortWeight || 1;
+          const canFit = used + unitWeight <= heroDef.maxCommandWeight;
+          if (this._heroAssignedEl) this._heroAssignedEl.hidden = true;
+          if (this._heroAssignBtn) {
+            this._heroAssignBtn.hidden = false;
+            this._heroAssignBtn.disabled = !canFit;
+            this._heroAssignBtn.textContent = canFit
+              ? `Scipio zuweisen (${used}/${heroDef.maxCommandWeight})`
+              : `Kommando-Limit (${used}/${heroDef.maxCommandWeight})`;
+            this._heroAssignBtn.title = canFit
+              ? `Unterstellt ${unit.name} (${unitWeight}/4) Scipio Africanus (+20 % Angr., −15 % Schad., +10 % Tempo)`
+              : `Kommando-Limit (${heroDef.maxCommandWeight}/${heroDef.maxCommandWeight}) reicht für ${unitWeight}/4 nicht aus`;
+          }
+        }
+      }
+    }
   }
 
   /**

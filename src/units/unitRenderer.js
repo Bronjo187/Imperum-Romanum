@@ -94,9 +94,15 @@ export class UnitRenderer {
     this._sharedGeos = this._createSharedGeometries();
 
     // Wiederverwendbarer Pool goldener Auswahlringe für Einzel- & Mehrfachauswahl (0 GC pro Frame)
-    /** @type {THREE.Mesh[]} */
+    /** @type {THREE.Group[]} */
     this._selectionRings = [];
     this._selectionRing = this._getOrCreateSelectionRing(0);
+
+    // Wiederverwendbarer Pool ruhender goldener Feldherrn-Innenringe (für Einheiten mit unit.heroId)
+    /** @type {THREE.Mesh[]} */
+    this._heroRings = [];
+    /** @type {THREE.BufferGeometry | null} */
+    this._heroRingGeo = null;
 
     this._enemyHoverRing = this._createEnemyHoverRing();
     this._rootGroup.add(this._enemyHoverRing);
@@ -289,6 +295,13 @@ export class UnitRenderer {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
+      heroCommanderRing: new THREE.MeshBasicMaterial({
+        color: '#e6bd5a',
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
       hpBg: new THREE.MeshBasicMaterial({
         color: '#0b1220',
         transparent: true,
@@ -463,6 +476,27 @@ export class UnitRenderer {
       this._selectionRings.push(ring);
     }
     return this._selectionRings[index];
+  }
+
+  /**
+   * Liefert einen ruhenden, schlanken goldenen Feldherrn-Innenring aus dem Pool
+   * (geteilte Geometrie & Material -> minimaler Draw-Call-Overhead).
+   * @param {number} index
+   * @returns {THREE.Mesh}
+   */
+  _getOrCreateHeroRing(index) {
+    if (!this._heroRingGeo) {
+      this._heroRingGeo = this._trackGeo(new THREE.RingGeometry(0.92, 1.09, 28));
+      this._heroRingGeo.rotateX(-Math.PI / 2);
+    }
+    while (this._heroRings.length <= index) {
+      const ring = new THREE.Mesh(this._heroRingGeo, this._materials.heroCommanderRing);
+      ring.visible = false;
+      ring.renderOrder = 7;
+      this._rootGroup.add(ring);
+      this._heroRings.push(ring);
+    }
+    return this._heroRings[index];
   }
 
   _createEnemyHoverRing() {
@@ -1336,6 +1370,7 @@ export class UnitRenderer {
     const pulse = 1 + Math.sin(this._animTime * 4.2) * 0.06;
     const ringYaw = this._animTime * 0.5;
     let selectionRingIdx = 0;
+    let heroRingIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
 
     for (let i = 0; i < units.length; i++) {
@@ -1453,11 +1488,21 @@ export class UnitRenderer {
         ring.scale.set(pulse, 1, pulse);
         ring.rotation.y = ringYaw;
       }
+
+      // 4b) Dezenter ruhender goldener Feldherrn-Innenring für Land-Einheiten mit unit.heroId
+      if (unit.domain === 'land' && unit.heroId) {
+        const heroRing = this._getOrCreateHeroRing(heroRingIdx++);
+        heroRing.visible = true;
+        heroRing.position.set(visual.worldX, visual.worldY + 0.14, visual.worldZ);
+      }
     }
 
-    // 5) Alle nicht benötigten Auswahlringe im Pool ausblenden
+    // 5) Alle nicht benötigten Auswahl- & Feldherrn-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
       this._selectionRings[r].visible = false;
+    }
+    for (let h = heroRingIdx; h < this._heroRings.length; h++) {
+      this._heroRings[h].visible = false;
     }
 
     // 5b) Rotes Ziel-Highlight unter einem angepeilten sichtbaren Gegner (Hover-Feedback)

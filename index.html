@@ -576,7 +576,24 @@
               An mich binden (60 Gold)
             </button>
           </div>
+          <div class="unit-hud-hero-wrap" data-uh-hero-wrap hidden>
+            <div class="unit-hud-hero-assigned" data-uh-hero-assigned hidden>
+              <span class="unit-hud-hero-badge" data-uh-hero-badge title=""></span>
+              <button type="button" class="btn btn-secondary btn-xs" data-uh-hero-unassign>Abziehen</button>
+            </div>
+            <button type="button" class="btn btn-imperial btn-xs unit-hud-hero-assign-btn" data-uh-hero-assign hidden>
+              Scipio zuweisen (0/16)
+            </button>
+          </div>
         </section>
+
+        <!-- Unten Mitte (knapp oberhalb der Hotkey-Leiste): HOI4-Kriegshelden-Kommando-Leiste -->
+        <section
+          id="hero-command-dock"
+          class="hero-command-dock"
+          aria-label="Kriegshelden-Oberbefehl"
+          hidden
+        ></section>
 
         <!-- Unten links: 2D-Logik-Terrain-Tooltip (Hover auf 3D-Diorama) -->
         <div id="terrain-tooltip" class="terrain-tooltip" role="status" aria-live="off">
@@ -708,6 +725,14 @@
                   title="Nächstes politisches Dilemma sofort auslösen (Dev-Test)"
                 >
                   Dilemma testen
+                </button>
+                <button
+                  id="btn-dev-unlock-scipio"
+                  type="button"
+                  class="btn btn-imperial btn-xs"
+                  title="Schaltet Kriegsheld Scipio Africanus sofort zum UI-Testen frei"
+                >
+                  DEV · Scipio freischalten
                 </button>
               </div>
             </section>

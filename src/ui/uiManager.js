@@ -11,6 +11,7 @@ import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
 import { TopFrameSvg } from './topFrameSvg.js';
 import { ConquestOverlay } from './conquestOverlay.js';
+import { HeroUI } from './heroUi.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import {
@@ -215,6 +216,22 @@ export class UIManager {
           eventBus,
         })
       : null;
+
+    const heroDockEl = document.getElementById('hero-command-dock');
+    /** @type {HeroUI | null} */
+    this.heroUi =
+      heroDockEl && this._modalHost && unitsModule && commandDispatcher
+        ? new HeroUI({
+            dockRoot: heroDockEl,
+            modalHost: this._modalHost,
+            gameState,
+            timeSystem,
+            unitsModule,
+            unitInput,
+            commandDispatcher,
+            eventBus,
+          })
+        : null;
 
     this._refs = {
       realDt: /** @type {HTMLElement} */ (document.getElementById('val-real-dt')),
@@ -617,6 +634,21 @@ export class UIManager {
       });
     }
 
+    const devUnlockScipioBtn = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById('btn-dev-unlock-scipio')
+    );
+    this._devUnlockScipioBtn = devUnlockScipioBtn;
+    if (devUnlockScipioBtn && this._commandDispatcher) {
+      devUnlockScipioBtn.addEventListener('click', () => {
+        this._commandDispatcher?.dispatch({
+          type: 'DEV_UNLOCK_HERO',
+          faction: 'rome',
+          heroId: 'scipio_africanus',
+        });
+        devUnlockScipioBtn.blur();
+      });
+    }
+
     const resetClockBtn = document.getElementById('btn-reset-clock');
     if (resetClockBtn) {
       resetClockBtn.addEventListener('click', () => {
@@ -845,6 +877,16 @@ export class UIManager {
     this._renderCampaignInspector();
     if (this.unitHud) {
       this.unitHud.update();
+    }
+    if (this.heroUi) {
+      this.heroUi.update();
+    }
+    if (this._devUnlockScipioBtn) {
+      const unlocked = Boolean(this._gameState.factions?.rome?.heroes?.scipio_africanus);
+      this._devUnlockScipioBtn.disabled = unlocked;
+      this._devUnlockScipioBtn.textContent = unlocked
+        ? 'DEV · Scipio freigeschaltet'
+        : 'DEV · Scipio freischalten';
     }
     if (this.conquestOverlay) {
       this.conquestOverlay.update();
