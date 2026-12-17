@@ -8,11 +8,17 @@ import { LAND_CLASSES } from '../units/unitTypes.js';
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
 
-/** Anti-Spam-Cooldown zwischen zwei Krisen-/Naturkatastrophen-Events (210 Basis-Ticks = 21 Spieltage) */
-export const CRISIS_COOLDOWN_TICKS = 210;
+/** Anti-Spam-Cooldown zwischen zwei zufälligen Naturkatastrophen-Events (2100 Basis-Ticks = 210 Spieltage, 10× seltener) */
+export const CRISIS_COOLDOWN_TICKS = 2100;
 
-/** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (nach Ablauf des Cooldowns) */
-export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.35;
+/** Cooldown für kausale Unruhe-Krise (210 Basis-Ticks = 21 Spieltage) */
+export const UNREST_CRISIS_COOLDOWN_TICKS = 210;
+
+/** Langer Ruhe-Cooldown nach einem Getreidemangel-Event (1800 Basis-Ticks = 180 Spieltage) */
+export const FAMINE_CRISIS_COOLDOWN_TICKS = 1800;
+
+/** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (10× seltener: 3.5 % statt 35 %) */
+export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.035;
 
 export const VALID_POLITICAL_STANCES = Object.freeze(['optimates', 'populares', 'militarists']);
 
@@ -1510,12 +1516,22 @@ export class PoliticsModule {
 
     politics.activeCrisis = null;
     politics.lastCrisisId = eventId;
-    const cooldownTarget = baseTickCount + CRISIS_COOLDOWN_TICKS;
-    politics.nextCrisisAllowedAtBaseTick = Math.max(politics.nextCrisisAllowedAtBaseTick || 0, cooldownTarget);
     if (eventId === 'popular_unrest') {
-      politics.nextUnrestCrisisAllowedAtBaseTick = cooldownTarget;
+      politics.nextUnrestCrisisAllowedAtBaseTick = baseTickCount + UNREST_CRISIS_COOLDOWN_TICKS;
+      politics.nextCrisisAllowedAtBaseTick = Math.max(
+        politics.nextCrisisAllowedAtBaseTick || 0,
+        baseTickCount + UNREST_CRISIS_COOLDOWN_TICKS
+      );
     } else if (eventId === 'sustained_famine') {
-      politics.nextGrainCrisisAllowedAtBaseTick = cooldownTarget;
+      politics.nextGrainCrisisAllowedAtBaseTick = baseTickCount + FAMINE_CRISIS_COOLDOWN_TICKS;
+      politics.nextCrisisAllowedAtBaseTick = Math.max(
+        politics.nextCrisisAllowedAtBaseTick || 0,
+        baseTickCount + UNREST_CRISIS_COOLDOWN_TICKS
+      );
+      faction.lowGrainDays = 0;
+    } else {
+      const cooldownTarget = baseTickCount + CRISIS_COOLDOWN_TICKS;
+      politics.nextCrisisAllowedAtBaseTick = Math.max(politics.nextCrisisAllowedAtBaseTick || 0, cooldownTarget);
     }
 
     if (wasAutoPaused && this._activeCrisisModalToken !== null) {
