@@ -1,7 +1,8 @@
 // @ts-check
 
 import { SHIP_CLASSES } from '../units/unitTypes.js';
-import { CURIA_CONFIG, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+import { TIME_CONFIG } from '../time/timeConfig.js';
+import { CURIA_CONFIG, computePeopleDailyDrift, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
 
 /**
  * Escapet Text sicher für HTML-Ausgabe.
@@ -132,7 +133,8 @@ export class TopbarTooltips {
       : { total: 0, inUse: 0, available: 0 };
     const caravan = this._campaignModule ? this._campaignModule.getActiveCaravan() : null;
 
-    let renderKey = `${this._activeKey}|${rome.grain}|${rome.people}|${politics?.treasury ?? 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+    let renderKey = `${this._activeKey}|${rome.grain}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome') continue;
@@ -153,6 +155,8 @@ export class TopbarTooltips {
       html = this._buildGoldHtml(units, politics, rome);
     } else if (this._activeKey === 'grain') {
       html = this._buildGrainHtml(rome, caravan);
+    } else if (this._activeKey === 'people') {
+      html = this._buildPeopleHtml(rome, politics);
     }
 
     this._el.innerHTML = html;
@@ -335,6 +339,89 @@ export class TopbarTooltips {
         <div class="tip-kv"><span>Volkszufriedenheit</span><strong class="mono">${people} / 100</strong></div>
       </div>
       <p class="tip-note">${esc(caravanStatus)}. ${esc(moodEffect)}</p>
+    `;
+  }
+
+  /**
+   * HOI4-Stil Hover-Tooltip für Volkszufriedenheit inkl. Live-Tagesrate und Faktoren-Aufschlüsselung.
+   * @param {any} rome
+   * @param {any} politics
+   */
+  _buildPeopleHtml(rome, politics) {
+    const peopleVal = Number.isFinite(rome.people) ? rome.people : 0;
+    const driftInfo = computePeopleDailyDrift(this._gameState, 'rome');
+    const total = driftInfo.totalDrift;
+    const bd = driftInfo.breakdown;
+
+    const fmtComma = (num, digits) => num.toFixed(digits).replace('.', ',');
+    const fmtSignedPct = (num) => {
+      if (num > 0) return `+${fmtComma(num, 2)} %`;
+      if (num < 0) return `−${fmtComma(Math.abs(num), 2)} %`;
+      return '0,00 %';
+    };
+    const toneClass = (num) => (num > 0.005 ? 'is-good' : num < -0.005 ? 'is-danger' : 'is-neutral');
+
+    const totalRateText = `${fmtSignedPct(total)} / Tag`;
+    const totalCls = total > 0.02 ? 'is-good' : total < -0.02 ? 'is-danger' : 'is-neutral';
+
+    const stanceLabel =
+      politics?.stance === 'populares'
+        ? 'Politische Ausrichtung (Populares)'
+        : 'Politische Ausrichtung';
+
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+    const momentumTicksLeft = Math.max(0, (politics?.victoryMomentumUntilTick || 0) - currentTick);
+    const momentumDaysLeft =
+      momentumTicksLeft > 0 ? Math.ceil(momentumTicksLeft / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0;
+    const momentumLabel =
+      momentumDaysLeft > 0
+        ? `Sieges-Momentum (${momentumDaysLeft} ${momentumDaysLeft === 1 ? 'Tag' : 'Tage'})`
+        : 'Sieges-Momentum';
+
+    let statusNote =
+      'Stabile Stimmung in Rom. Volle Kornspeicher, Siege und die Populares-Ausrichtung stärken den Tages-Trend.';
+    let noteCls = '';
+    if (peopleVal < 25) {
+      statusNote =
+        'Warnung: Unter 25 % droht die Schwellenwert-Krise „Unruhe im Volk“!';
+      noteCls = 'is-danger';
+    } else if (peopleVal >= 75) {
+      statusNote = 'Hohe Zufriedenheit — das Volk steht geschlossen hinter der Republik.';
+    }
+
+    return `
+      <div class="tip-header">
+        <strong>Volkszufriedenheit: ${fmtComma(peopleVal, 1)} %</strong>
+        <span class="mono tip-drift-rate ${totalCls}">${totalRateText}</span>
+      </div>
+      <div class="tip-kv-list">
+        <div class="tip-kv">
+          <span>Verwaltung (Basis)</span>
+          <strong class="mono ${toneClass(bd.base)}">${fmtSignedPct(bd.base)}</strong>
+        </div>
+        <div class="tip-kv">
+          <span>Getreideversorgung</span>
+          <strong class="mono ${toneClass(bd.grain)}">${fmtSignedPct(bd.grain)}</strong>
+        </div>
+        <div class="tip-kv ${bd.stance > 0 ? 'is-highlight' : ''}">
+          <span>${esc(stanceLabel)}</span>
+          <strong class="mono ${toneClass(bd.stance)}">${fmtSignedPct(bd.stance)}</strong>
+        </div>
+        <div class="tip-kv">
+          <span>Steuern &amp; Besatzung</span>
+          <strong class="mono ${toneClass(bd.taxesAndOccupation)}">${fmtSignedPct(bd.taxesAndOccupation)}</strong>
+        </div>
+        <div class="tip-kv">
+          <span>Kriegsmüdigkeit</span>
+          <strong class="mono ${toneClass(bd.warWeariness)}">${fmtSignedPct(bd.warWeariness)}</strong>
+        </div>
+        <div class="tip-kv ${bd.victoryMomentum > 0 ? 'is-highlight' : ''}">
+          <span>${esc(momentumLabel)}</span>
+          <strong class="mono ${toneClass(bd.victoryMomentum)}">${fmtSignedPct(bd.victoryMomentum)}</strong>
+        </div>
+      </div>
+      <p class="tip-note ${noteCls}">${esc(statusNote)}</p>
+      <div class="tip-footer">Klick öffnet Senat (Curia Iulia)</div>
     `;
   }
 }

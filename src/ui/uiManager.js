@@ -13,7 +13,12 @@ import { TopFrameSvg } from './topFrameSvg.js';
 import { ConquestOverlay } from './conquestOverlay.js';
 import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
+import {
+  CURIA_CONFIG,
+  computePeopleDailyDrift,
+  ensureCuriaPolitics,
+  isSenateSupplyBlockaded,
+} from '../gameplay/politicsModule.js';
 
 /**
  * UI-Manager (arbeitet strikt über realDeltaTime — bleibt auch bei Pause flüssig).
@@ -263,6 +268,9 @@ export class UIManager {
       hudResGoldDelta: document.getElementById('hud-res-gold-delta'),
       hudBadgeGrain: document.getElementById('hud-badge-grain'),
       hudResGrain: document.getElementById('hud-res-grain'),
+      hudBadgePeople: document.getElementById('hud-badge-people'),
+      hudResPeople: document.getElementById('hud-res-people'),
+      hudResPeopleTrend: document.getElementById('hud-res-people-trend'),
 
       inspectorPanel: document.getElementById('inspector-panel'),
       devUiToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-dev-ui')),
@@ -578,6 +586,7 @@ export class UIManager {
     bindBadgeDrawer(this._refs.hudBadgeShips, 'army');
     bindBadgeDrawer(this._refs.hudBadgeFerries, 'army');
     bindBadgeDrawer(this._refs.hudBadgeGold, 'senate');
+    bindBadgeDrawer(this._refs.hudBadgePeople, 'senate');
 
     const testDilemmaBtn = document.getElementById('btn-test-dilemma');
     if (testDilemmaBtn && this._politicsModule) {
@@ -929,11 +938,15 @@ export class UIManager {
       if (u.allegiance === 'personal') personalUnits += 1;
     }
     const dailyGoldCost = personalUnits * CURIA_CONFIG.PERSONAL_UNIT_DAILY_UPKEEP;
+    const peopleDriftInfo = computePeopleDailyDrift(this._gameState, 'rome');
+    const peopleDrift = peopleDriftInfo.totalDrift;
+    const peopleRounded = Math.round(rome.people ?? 0);
 
     const key = [
       rome.grain,
       rome.senate,
-      rome.people,
+      peopleRounded,
+      peopleDrift,
       treasury,
       armyCount,
       shipCount,
@@ -943,6 +956,7 @@ export class UIManager {
       pool.total,
       queueCount,
       politics ? politics.senateMode : 'republic',
+      politics ? politics.stance : 'optimates',
       politics ? politics.seatBonus : 0,
       s.caravansDelivered,
       s.caravansLost,
@@ -965,8 +979,8 @@ export class UIManager {
       this._refs.campSenate.dataset.state = rome.senate <= 30 ? 'warn' : 'ok';
     }
     if (this._refs.campPeople) {
-      this._refs.campPeople.textContent = String(rome.people);
-      this._refs.campPeople.dataset.state = rome.people <= 30 ? 'warn' : 'ok';
+      this._refs.campPeople.textContent = String(peopleRounded);
+      this._refs.campPeople.dataset.state = rome.people < 25 ? 'warn' : 'ok';
     }
     if (this._refs.campStats) {
       this._refs.campStats.textContent =
@@ -1013,6 +1027,25 @@ export class UIManager {
     if (this._refs.hudBadgeGrain) {
       this._refs.hudBadgeGrain.dataset.level =
         rome.grain === 0 ? 'danger' : rome.grain < 35 ? 'warn' : 'ok';
+    }
+    if (this._refs.hudResPeople) {
+      this._refs.hudResPeople.textContent = `${peopleRounded} %`;
+    }
+    if (this._refs.hudBadgePeople) {
+      const peopleLevel = rome.people >= 75 ? 'good' : rome.people < 25 ? 'danger' : 'ok';
+      this._refs.hudBadgePeople.dataset.level = peopleLevel;
+    }
+    if (this._refs.hudResPeopleTrend) {
+      if (peopleDrift > 0.02) {
+        this._refs.hudResPeopleTrend.textContent = '▲';
+        this._refs.hudResPeopleTrend.dataset.trend = 'up';
+      } else if (peopleDrift < -0.02) {
+        this._refs.hudResPeopleTrend.textContent = '▼';
+        this._refs.hudResPeopleTrend.dataset.trend = 'down';
+      } else {
+        this._refs.hudResPeopleTrend.textContent = '–';
+        this._refs.hudResPeopleTrend.dataset.trend = 'flat';
+      }
     }
 
     if (this._refs.campActors) {

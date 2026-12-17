@@ -149,8 +149,8 @@
 }
 
 .hud-wing-left {
-  padding: 0 10px 0 18px;
-  gap: 4px;
+  padding: 0 6px 0 12px;
+  gap: 3px;
 }
 
 .hud-wing-right {
@@ -159,15 +159,15 @@
 }
 
 /* ==========================================================================
-   3. OBEN LINKS: 5 RESSOURCEN- & TRUPPEN-BADGES
+   3. OBEN LINKS: 6 RESSOURCEN- & TRUPPEN-BADGES (INKL. VOLK)
    ========================================================================== */
 
 .res-badge {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   height: 40px;
-  padding: 4px 9px;
+  padding: 4px 7px;
   background: linear-gradient(180deg, rgba(42, 27, 18, 0.86) 0%, rgba(28, 17, 11, 0.94) 100%);
   border: 1px solid rgba(201, 162, 75, 0.36);
   border-radius: 7px;
@@ -186,15 +186,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   color: var(--accent-gold-bright);
   flex-shrink: 0;
 }
 
 .res-badge-icon svg {
-  width: 19px;
-  height: 19px;
+  width: 16px;
+  height: 16px;
 }
 
 .res-badge-body {
@@ -207,13 +207,13 @@
 .res-badge-top {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .res-badge-label {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-secondary);
 }
@@ -225,14 +225,14 @@
 }
 
 .res-badge-val {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .res-badge-val-row small {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2515,32 +2515,46 @@ body.has-unit-hud .terrain-tooltip {
 
 @media (max-width: 1360px) {
   .hud-wing-left {
-    padding: 0 6px 0 16px;
-    gap: 3px;
+    padding: 0 4px 0 10px;
+    gap: 2px;
   }
 
   .hud-wing-right {
-    padding: 0 16px 0 8px;
+    padding: 0 14px 0 8px;
     gap: 8px;
   }
 
   .res-badge {
-    padding: 4px 7px;
-    gap: 5px;
+    padding: 3px 5px;
+    gap: 4px;
   }
 
   .res-badge-icon {
-    width: 19px;
-    height: 19px;
+    width: 15px;
+    height: 15px;
   }
 
   .res-badge-icon svg {
-    width: 17px;
-    height: 17px;
+    width: 14px;
+    height: 14px;
+  }
+
+  .res-badge-label {
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
   }
 
   .res-badge-val {
-    font-size: 13px;
+    font-size: 12px;
+  }
+
+  .pause-plaque-body {
+    padding: 8px 16px;
+    gap: 10px;
+  }
+
+  .pause-plaque-hint {
+    font-size: 11px;
   }
 
   .wing-date-main {
@@ -3272,4 +3286,78 @@ body.has-unit-hud .terrain-tooltip {
   line-height: 1.38;
   color: var(--text-secondary);
   margin: 2px 0 4px;
+}
+
+
+/* ==========================================================================
+   PHASE 2C – SCHRITT 2: VOLK-INDIKATOR IM OBEREN HUD & HOI4-HOVER-TOOLTIP
+   ========================================================================== */
+
+.res-badge-people[data-level='good'] {
+  border-color: rgba(154, 209, 127, 0.62);
+}
+
+.res-badge-people[data-level='good'] .res-badge-val {
+  color: #b7de99;
+}
+
+.res-badge-people[data-level='danger'] {
+  border-color: rgba(217, 107, 92, 0.88);
+  background: linear-gradient(180deg, rgba(112, 34, 26, 0.56) 0%, rgba(44, 18, 14, 0.72) 100%);
+}
+
+.res-badge-people[data-level='danger'] .res-badge-val {
+  color: #f49b8d;
+}
+
+.res-trend {
+  margin-left: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.res-trend[data-trend='up'] {
+  color: #9ad17f;
+}
+
+.res-trend[data-trend='down'] {
+  color: #f18d7e;
+}
+
+.res-trend[data-trend='flat'] {
+  color: var(--text-muted);
+}
+
+.tip-drift-rate {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tip-drift-rate.is-good,
+.tip-kv strong.is-good {
+  color: #9ad17f;
+}
+
+.tip-drift-rate.is-danger,
+.tip-kv strong.is-danger {
+  color: #f18d7e;
+}
+
+.tip-drift-rate.is-neutral,
+.tip-kv strong.is-neutral {
+  color: var(--text-muted);
+}
+
+.tip-kv.is-highlight span {
+  color: var(--accent-gold-bright);
+  font-weight: 600;
+}
+
+.tip-note.is-danger {
+  color: #f4a496;
+  border-left: 2.5px solid #d96b5c;
+  padding-left: 8px;
 }
