@@ -77,7 +77,7 @@ test('Schritt 5C (1): Grundtempo 30 % langsamer — BASE_TIME_SCALE === 0.7 (1.0
 });
 
 test('Schritt 5C (2): Dilemma-Trigger im politischen Tick, Auto-Pause über modalPauseCount & JSON-Validität', async () => {
-  const { timeSystem, gameState, eventBus } = createPoliticsHarness({
+  const { timeSystem, gameState, eventBus, politicsModule } = createPoliticsHarness({
     startPaused: false,
     initialSpeedLevel: 3,
   });
@@ -92,19 +92,16 @@ test('Schritt 5C (2): Dilemma-Trigger im politischen Tick, Auto-Pause über moda
 
   assert.equal(gameState.config.autoPauseOnModal, true);
 
-  // Getreide unter 70 setzen -> grain_crisis_pirates erfüllt Bedingung bereits am 1. politischen Tick (Tag 7 / Basis-Tick 70)
-  gameState.factions.rome.grain = 65;
-
   let triggeredEvent = null;
   eventBus.on('politics:dilemmaTriggered', (payload) => {
     triggeredEvent = payload;
   });
 
-  // Bis zum 1. politischen Tick (70 Basis-Ticks) simulieren
-  advanceUntilBaseTick(timeSystem, 100);
+  // Kontextlose Random-Dilemmata im politischen Tick sind deaktiviert; Auslösung über triggerTestDilemma testen
+  politicsModule.triggerTestDilemma('rome');
 
   const politics = gameState.factions.rome.politics;
-  assert.ok(triggeredEvent, 'Dilemma muss im politischen Tick ausgelöst worden sein');
+  assert.ok(triggeredEvent, 'Dilemma muss ausgelöst worden sein');
   assert.ok(politics.activeDilemma, 'activeDilemma muss unter state.factions.rome.politics gesetzt sein');
   assert.equal(politics.activeDilemma.id, 'grain_crisis_pirates');
   assert.equal(timeSystem.pauseStack.modalPauseCount, 1, 'modalPauseCount muss auf 1 stehen');
@@ -116,8 +113,8 @@ test('Schritt 5C (2): Dilemma-Trigger im politischen Tick, Auto-Pause über moda
   assert.equal(frozenFrame.baseTicks, 0);
 });
 
-test('Schritt 5C (3): RESOLVE_DILEMMA via CommandDispatcher wendet JSON-Effekte exakt an, löst Modal-Pause & hält 140-Tick-Cooldown ein', () => {
-  const { timeSystem, gameState } = createPoliticsHarness({
+test('Schritt 5C (3): RESOLVE_DILEMMA via CommandDispatcher wendet JSON-Effekte exakt an, löst Modal-Pause & setzt Cooldown', () => {
+  const { timeSystem, gameState, politicsModule } = createPoliticsHarness({
     startPaused: false,
     initialSpeedLevel: 3,
   });
@@ -126,10 +123,9 @@ test('Schritt 5C (3): RESOLVE_DILEMMA via CommandDispatcher wendet JSON-Effekte 
   rome.grain = 60;
   rome.people = 55;
   const startOptimates = rome.politics.factions.optimates;
-  rome.stats.piratesDefeated = 1; // Bedingung für "triumph_or_bread" ebenfalls erfüllt (für Cooldown-Prüfung)
 
-  // 1. politischer Tick (70 Basis-Ticks) -> grain_crisis_pirates triggert
-  advanceUntilBaseTick(timeSystem, 80);
+  // Dilemma gezielt auslösen -> grain_crisis_pirates aktiv
+  politicsModule.triggerTestDilemma('rome');
   assert.equal(rome.politics.activeDilemma.id, 'grain_crisis_pirates');
   const resolvedAtBaseTick = timeSystem.getSnapshot().ticks.base;
 
@@ -164,18 +160,13 @@ test('Schritt 5C (3): RESOLVE_DILEMMA via CommandDispatcher wendet JSON-Effekte 
   assert.equal(timeSystem.isPaused, false);
   assert.equal(rome.politics.nextDilemmaAllowedAtBaseTick, resolvedAtBaseTick + DILEMMA_COOLDOWN_TICKS);
 
-  // Nächster politischer Tick (+70 Basis-Ticks = 140) liegt noch UNTER Cooldown (70 + 140 = 210) -> KEIN neues Dilemma!
+  // Während des politischen Ticks feuert kein kontextloses Random-Dilemma
   advanceUntilBaseTick(timeSystem, resolvedAtBaseTick + 75);
   assert.equal(
     rome.politics.activeDilemma,
     null,
-    'Vor Ablauf der 140 Basis-Ticks darf kein neues Dilemma auslösen'
+    'Im politischen Tick darf kein kontextloses Random-Dilemma auslösen'
   );
-
-  // Nach Ablauf des Cooldowns (nächster politischer Tick >= 210) löst das nächste passende Dilemma aus
-  advanceUntilBaseTick(timeSystem, resolvedAtBaseTick + DILEMMA_COOLDOWN_TICKS + 10);
-  assert.ok(rome.politics.activeDilemma, 'Nach Ablauf der 140 Basis-Ticks muss das nächste Dilemma auslösen');
-  assert.notEqual(rome.politics.activeDilemma.id, 'grain_crisis_pirates');
 });
 
 test('Schritt 5C (4): Pause-Stack-Schutz — vorherige isManualPaused === true bleibt nach RESOLVE_DILEMMA strikt aktiv', () => {

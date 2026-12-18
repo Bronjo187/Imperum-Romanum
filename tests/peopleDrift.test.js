@@ -12,7 +12,7 @@ import { CampaignModule } from '../src/gameplay/campaignModule.js';
 import {
   PoliticsModule,
   CURIA_CONFIG,
-  CRISIS_COOLDOWN_TICKS,
+  UNREST_CRISIS_COOLDOWN_TICKS,
   computePeopleDailyDrift,
   applyBattleVictoryPeopleImpulse,
 } from '../src/gameplay/politicsModule.js';
@@ -196,6 +196,6 @@ test('Phase 2C (3): Kontextlose Random-Dilemmata triggern nicht mehr; Schwellenw
   assert.equal(timeSystem.pauseStack.modalPauseCount, 0);
   assert.ok(
     rome.politics.nextUnrestCrisisAllowedAtBaseTick >=
-      timeSystem.getSnapshot().ticks.base + CRISIS_COOLDOWN_TICKS
+      timeSystem.getSnapshot().ticks.base + UNREST_CRISIS_COOLDOWN_TICKS
   );
 });

@@ -286,7 +286,7 @@ test('Phase 2 Politik (3): computeBudgetVoteChance, GIVE_SENATE_SPEECH (passende
   // Deterministische Ablehnung bei sehr niedriger Chance (5%) senkt Senat um -4 & erhöht Cap nicht
   const hFail = createPoliticsHarness({ seed: 99999 });
   const failRome = hFail.gameState.factions.rome;
-  failRome.politics.factions = { optimates: 20, populares: 20, militarists: 20 };
+  failRome.politics.factions = { optimates: 5, populares: 5, militarists: 5 };
   failRome.politics.treasury = 10;
   failRome.grain = 10;
   syncSenateFromCuria(failRome);

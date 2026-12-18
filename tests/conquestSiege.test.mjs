@@ -10,6 +10,7 @@ import { GameState } from '../src/state/gameState.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule, CAMPAIGN_CONFIG } from '../src/gameplay/campaignModule.js';
+import { ROME_GRAIN_ECONOMY_DEFAULTS } from '../src/gameplay/buildingsModule.js';
 import { CURIA_CONFIG, computeMilitaryGrainUpkeep, computeMilitaryUpkeep } from '../src/gameplay/politicsModule.js';
 import { FogOfWarModule } from '../src/fog/fogOfWar.js';
 
@@ -220,8 +221,8 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   const dailyGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
   assert.equal(
     rome.grain,
-    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep,
-    'Zerstörte Stadt verursacht keinen zusätzlichen Getreide-Unterhalt (nur Basis + Truppen)'
+    grainBeforeDay + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep,
+    'Zerstörte Stadt verursacht keinen zusätzlichen Getreide-Unterhalt (nur Eigenproduktion - Basis - Truppen)'
   );
 
   // Erneuter Angriff auf zerstörte Stadt wird abgelehnt
@@ -322,8 +323,8 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
   const dailyGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
   assert.equal(
     rome.grain,
-    grainBeforeDay - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep - utica.upkeepGrainPerDay,
-    'Täglicher Getreide-Unterhalt der besetzten Stadt & Truppen muss abgezogen werden'
+    grainBeforeDay + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - dailyGrainUpkeep - utica.upkeepGrainPerDay,
+    'Täglicher Getreide-Unterhalt der besetzten Stadt & Truppen (inkl. Eigenproduktion) muss gebucht werden'
   );
   assert.equal(
     utica.loyalty,

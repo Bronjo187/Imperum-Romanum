@@ -11,6 +11,7 @@ import { UnitsModule } from '../src/units/unitsModule.js';
 import { FogOfWarModule } from '../src/fog/fogOfWar.js';
 import { LAND_CLASSES, SHIP_CLASSES, applyLandClassStats } from '../src/units/unitTypes.js';
 import { CAMPAIGN_CONFIG, CampaignModule } from '../src/gameplay/campaignModule.js';
+import { ROME_GRAIN_ECONOMY_DEFAULTS } from '../src/gameplay/buildingsModule.js';
 import {
   computeCuriaSeats,
   computeMilitaryGrainUpkeep,
@@ -359,7 +360,7 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
   assert.equal(rome.politics.treasury, 200 - 13, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
-    120 - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 11,
-    'Tages-Tick muss Basis-Getreideverbrauch + Truppen-Getreideunterhalt abbuchen'
+    120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 11,
+    'Tages-Tick muss Eigenproduktion abzüglich Basis-Getreideverbrauch + Truppen-Getreideunterhalt buchen'
   );
 });
