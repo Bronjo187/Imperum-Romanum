@@ -4,6 +4,18 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { MOUNTAIN_RANGES } from './italyGeography.js';
 import { RiverRenderer } from './riverRenderer.js';
+import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
+
+/** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
+const CITY_FACTION_PALETTE = Object.freeze({
+  rome: Object.freeze({ banner: '#b91c1c', border: '#e5a93c' }),
+  etruscans: Object.freeze({ banner: '#c98a2e', border: '#e0a952' }),
+  samnites: Object.freeze({ banner: '#4d7c52', border: '#7eb683' }),
+  magna_graecia: Object.freeze({ banner: '#3b74a6', border: '#6ba8db' }),
+  carthage: Object.freeze({ banner: '#7e2262', border: '#c062a6' }),
+  barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
+  neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
+});
 
 /**
  * Deterministischer Pseudo-Zufallswert [0..1] für reproduzierbare Low-Poly-Details.
@@ -30,10 +42,12 @@ export class MapRenderer3D {
    * @param {object} params
    * @param {HTMLCanvasElement} params.canvas
    * @param {import('./mapGrid.js').MapGrid} params.mapGrid
+   * @param {any} [params.gameState=null]
    */
-  constructor({ canvas, mapGrid }) {
+  constructor({ canvas, mapGrid, gameState = null }) {
     this._canvas = canvas;
     this._mapGrid = mapGrid;
+    this._gameState = gameState;
 
     this._renderer = new THREE.WebGLRenderer({
       canvas,
@@ -75,6 +89,10 @@ export class MapRenderer3D {
     this._poiLandmarks = [];
     /** @type {Map<string, { romanBannerGroup: THREE.Group, razedGroup: THREE.Group }>} */
     this._cityStatusMarkers = new Map();
+    /** @type {Map<string, { group: THREE.Group, bannerMesh: THREE.Mesh | null, labelSprite: THREE.Sprite | null, labelY: number, labelScale: [number, number], fontSize: number, renderedFaction: string }>} */
+    this._cityVisuals = new Map();
+    /** @type {Map<string, THREE.MeshStandardMaterial>} */
+    this._cityBannerMaterials = new Map();
     /** Wiederverwendbarer Projektionsvektor (Zero-GC) */
     this._scratchProj = new THREE.Vector3();
     /**
@@ -84,6 +102,8 @@ export class MapRenderer3D {
     this._animatedHarborBoats = [];
     /** @type {RiverRenderer | null} */
     this._riverRenderer = null;
+    /** @type {TerritoryBorderRenderer | null} */
+    this._territoryBorderRenderer = null;
 
     this._setupLighting();
     this._buildDioramaPlinth();
@@ -99,6 +119,10 @@ export class MapRenderer3D {
     this._buildCitiesAndPorts();
     this._buildSecondaryPoiMarkers();
     this._buildCityConquestStatusMarkers();
+    this._territoryBorderRenderer = new TerritoryBorderRenderer({
+      mapGrid: this._mapGrid,
+      scene: this.scene,
+    });
     this._buildLogicOverlay();
     this._buildHoverCursor();
 
@@ -1679,67 +1703,96 @@ export class MapRenderer3D {
         cols.castShadow = true;
         g.add(cols);
 
-        // Wachturm + Purpur-Banner
+        // Wachturm + Fraktions-Banner
         const tower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.42, 0.55), sandstoneMat);
         tower.position.set(0.76, 0.88, 0.52);
         tower.castShadow = true;
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.15, 5), woodMat);
         pole.position.set(0.76, 2.02, 0.52);
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.36), punicPurpleMat);
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.36), this._getCityBannerMaterial(city.faction));
         banner.position.set(1.08, 2.34, 0.52);
         g.add(tower, pole, banner);
 
+        const carthageStyle = this._getCityFactionPalette(city.faction);
         const label = this._createLabelSprite('Karthago', {
-          borderColor: '#c062a6',
+          borderColor: carthageStyle.border,
           textColor: '#fff6ea',
           fontSize: 33,
         });
         label.position.set(0, 3.65, 0);
         label.scale.set(5.4, 1.55, 1);
         g.add(label);
-      } else if (city.type === 'city') {
+
+        this._cityVisuals.set(city.id, {
+          group: g,
+          bannerMesh: banner,
+          labelSprite: label,
+          labelY: 3.65,
+          labelScale: [5.4, 1.55],
+          fontSize: 33,
+          renderedFaction: city.faction,
+        });
+      } else if (city.type === 'capital' || city.type === 'city') {
         const isCarthage = city.faction === 'carthage';
+        const isCapital = city.type === 'capital';
         const baseMat = isCarthage ? sandstoneMat : marbleMat;
         const roofMat = isCarthage ? sandstoneDarkMat : terracottaMat;
+        const style = this._getCityFactionPalette(city.faction);
 
-        const base = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 1.4), isCarthage ? sandstoneDarkMat : stonePierMat);
+        const scaleXZ = isCapital ? 1.15 : 1.0;
+        const base = new THREE.Mesh(
+          new THREE.BoxGeometry(1.55 * scaleXZ, 0.45, 1.4 * scaleXZ),
+          isCarthage ? sandstoneDarkMat : stonePierMat
+        );
         base.position.y = 0.08;
         base.castShadow = true;
         base.receiveShadow = true;
         g.add(base);
 
-        const keep = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.78, 0.82), baseMat);
-        keep.position.set(-0.22, 0.62, -0.1);
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(0.85 * scaleXZ, isCapital ? 0.92 : 0.78, 0.82 * scaleXZ), baseMat);
+        keep.position.set(-0.22, isCapital ? 0.68 : 0.62, -0.1);
         keep.castShadow = true;
         g.add(keep);
 
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.42, 4), roofMat);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68 * scaleXZ, 0.44, 4), roofMat);
         roof.rotation.y = Math.PI / 4;
-        roof.position.set(-0.22, 1.2, -0.1);
+        roof.position.set(-0.22, isCapital ? 1.32 : 1.2, -0.1);
         roof.castShadow = true;
         g.add(roof);
 
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.42), baseMat);
-        tower.position.set(0.45, 0.74, 0.32);
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.44, isCapital ? 1.22 : 1.05, 0.44), baseMat);
+        tower.position.set(0.48, isCapital ? 0.82 : 0.74, 0.32);
         tower.castShadow = true;
         g.add(tower);
 
-        if (isCarthage) {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.85, 5), woodMat);
-          pole.position.set(0.45, 1.58, 0.32);
-          const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.26), punicPurpleMat);
-          flag.position.set(0.68, 1.82, 0.32);
-          g.add(pole, flag);
-        }
+        // Fraktions-Banner auf dem Wachturm (auch im abgedunkelten Italien FOG_EXPLORED=1 klar erkennbar)
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.96, 5), woodMat);
+        pole.position.set(0.48, isCapital ? 1.76 : 1.58, 0.32);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.32), this._getCityBannerMaterial(city.faction));
+        flag.position.set(0.76, isCapital ? 2.04 : 1.84, 0.32);
+        g.add(pole, flag);
 
+        const labelY = isCapital ? 3.05 : 2.75;
+        const labelScale = /** @type {[number, number]} */ (isCapital ? [4.6, 1.32] : [4.2, 1.25]);
+        const fontSize = isCapital ? 30 : 28;
         const label = this._createLabelSprite(city.name, {
-          borderColor: isCarthage ? '#c062a6' : '#e5a93c',
+          borderColor: style.border,
           textColor: '#fff8eb',
-          fontSize: 28,
+          fontSize,
         });
-        label.position.set(0, 2.75, 0);
-        label.scale.set(4.2, 1.25, 1);
+        label.position.set(0, labelY, 0);
+        label.scale.set(labelScale[0], labelScale[1], 1);
         g.add(label);
+
+        this._cityVisuals.set(city.id, {
+          group: g,
+          bannerMesh: flag,
+          labelSprite: label,
+          labelY,
+          labelScale,
+          fontSize,
+          renderedFaction: city.faction,
+        });
       } else {
         // Punisches Feldlager (Kap Bon & Hinterland)
         const tent = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.12, 6), punicPurpleMat);
@@ -2076,13 +2129,80 @@ export class MapRenderer3D {
   }
 
   /**
-   * Steuert Sichtbarkeit, Eroberungs-/Zerstörungs-Zustand & Wasserstand der POI-Marker
-   * (erst ab FOG_EXPLORED sichtbar oder bei DEV · Nebel: AUS).
+   * @param {string} factionId
+   */
+  _getCityFactionPalette(factionId) {
+    return /** @type {any} */ (CITY_FACTION_PALETTE)[factionId] || CITY_FACTION_PALETTE.neutral;
+  }
+
+  /**
+   * Liefert ein wiederverwendetes Banner-Material je Fraktion (geringe Draw-Calls).
+   * @param {string} factionId
+   * @returns {THREE.MeshStandardMaterial}
+   */
+  _getCityBannerMaterial(factionId) {
+    const key = factionId || 'neutral';
+    let mat = this._cityBannerMaterials.get(key);
+    if (!mat) {
+      const style = this._getCityFactionPalette(key);
+      mat = new THREE.MeshStandardMaterial({
+        color: style.banner,
+        flatShading: true,
+        roughness: 0.62,
+        side: THREE.DoubleSide,
+      });
+      this._cityBannerMaterials.set(key, mat);
+    }
+    return mat;
+  }
+
+  /**
+   * Aktualisiert Stadt-Banner und Label-Farbe sofort nach einer Stadteroberung.
+   * @param {any} city
+   */
+  _syncCityFactionVisual(city) {
+    const visual = this._cityVisuals.get(city.id);
+    if (!visual || visual.renderedFaction === city.faction) return;
+
+    if (visual.bannerMesh) {
+      visual.bannerMesh.material = this._getCityBannerMaterial(city.faction);
+    }
+
+    if (visual.labelSprite) {
+      visual.group.remove(visual.labelSprite);
+      if (visual.labelSprite.material?.map) {
+        visual.labelSprite.material.map.dispose();
+      }
+      if (visual.labelSprite.material) {
+        visual.labelSprite.material.dispose();
+      }
+      const style = this._getCityFactionPalette(city.faction);
+      const nextLabel = this._createLabelSprite(city.name, {
+        borderColor: style.border,
+        textColor: '#fff8eb',
+        fontSize: visual.fontSize,
+      });
+      nextLabel.position.set(0, visual.labelY, 0);
+      nextLabel.scale.set(visual.labelScale[0], visual.labelScale[1], 1);
+      visual.group.add(nextLabel);
+      visual.labelSprite = nextLabel;
+    }
+
+    visual.renderedFaction = city.faction;
+  }
+
+  /**
+   * Steuert Sichtbarkeit, Eroberungs-/Zerstörungs-Zustand, 3D-Reichsgrenzen & Wasserstand
+   * der POI-Marker (erst ab FOG_EXPLORED sichtbar oder bei DEV · Nebel: AUS).
    *
    * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} fogOfWar
    * @param {boolean} devFogDisabled
    */
   updatePoiLandmarks(fogOfWar, devFogDisabled) {
+    if (this._territoryBorderRenderer) {
+      this._territoryBorderRenderer.update(this._gameState, fogOfWar, devFogDisabled);
+    }
+
     for (let i = 0; i < this._poiLandmarks.length; i++) {
       const poi = this._poiLandmarks[i];
       const revealed = devFogDisabled || !fogOfWar || fogOfWar.isTileExplored('rome', poi.col, poi.row);
@@ -2090,6 +2210,7 @@ export class MapRenderer3D {
       const marker = this._cityStatusMarkers.get(poi.id);
 
       if (city && marker) {
+        this._syncCityFactionVisual(city);
         const isRazed = Boolean(city.razed);
         const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied);
         poi.group.visible = revealed && !isRazed;

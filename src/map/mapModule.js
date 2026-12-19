@@ -40,6 +40,7 @@ export class MapModule {
     this.renderer3D = new MapRenderer3D({
       canvas,
       mapGrid: this.grid,
+      gameState,
     });
 
     // 3) 3D-Kamera (arbeitet strikt über realDeltaTime)
