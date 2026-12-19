@@ -9,7 +9,7 @@ import { getResearchBonuses } from './researchModule.js';
 export const ROME_GRAIN_ECONOMY_DEFAULTS = Object.freeze({
   BASE_PRODUCTION: 6,
   BASE_CONSUMPTION: 2,
-  BASE_GOLD_PER_DAY: 10,
+  BASE_GOLD_PER_DAY: 2,
   BASE_MAX_GRAIN: 200,
   MIN_RECRUIT_TICKS: 10,
   MAX_CASTRA_REDUCTION: 0.55,

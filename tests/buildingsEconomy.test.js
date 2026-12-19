@@ -177,7 +177,7 @@ test('3) Marktplatz & Kaserne: Macellum bringt +5 Gold/Tag (+10 Basis-Gold), Cas
   }
   const treasuryBeforeDay = rome.politics.treasury;
   stepBaseTicks(10);
-  assert.equal(rome.politics.treasury, treasuryBeforeDay + 10 + 5);
+  assert.equal(rome.politics.treasury, treasuryBeforeDay + rome.baseGoldPerDay + 5);
   assert.equal(rome.politics.lastDailyBuildingGoldIncome, 5);
 
   // Kaserne (Castra) Stufe 1 in Rom bauen (55 Gold, 60 Ticks)

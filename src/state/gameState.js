@@ -1,6 +1,7 @@
 // @ts-check
 
 import { DEFAULT_PRNG_SEED } from '../core/prng.js';
+import { createDefaultDiplomacyState } from '../gameplay/diplomacyModule.js';
 
 /**
  * Zentraler Spielzustand (Single Source of Truth).
@@ -58,6 +59,9 @@ export class GameState {
       rivalMobilized: false,
     };
 
+    /** Diplomatie-Beziehungen je Fraktionspaar (500 v. Chr.) */
+    this.diplomacy = createDefaultDiplomacyState();
+
     /** Engine- & Multiplayer-Konfiguration */
     this.config = {
       autoPauseOnModal: true,
@@ -106,7 +110,7 @@ export class GameState {
         heroes: {},
         grain: 120,
         maxGrain: 200,
-        baseGoldPerDay: 10,
+        baseGoldPerDay: 2,
         senate: 70,
         people: 65,
         peopleDailyDrift: 0,

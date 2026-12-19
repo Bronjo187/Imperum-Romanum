@@ -41,6 +41,10 @@ import {
   getTileOwnerFaction,
   updateTerritoryState,
 } from '../map/territoryModule.js';
+import {
+  canAttackFaction,
+  processDiplomacyDailyTick,
+} from './diplomacyModule.js';
 
 export { computeTerritoryMap, getFactionBorderSegments, getTileOwnerFaction, updateTerritoryState };
 
@@ -79,7 +83,7 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   // Tages-Tick-Verbrauch, Eigenproduktion, Basis-Steuerumsatz & Heilung
   DAILY_GRAIN_PRODUCTION: 6,
   DAILY_GRAIN_CONSUMPTION: 2,
-  DAILY_ROME_BASE_GOLD_INCOME: 10,
+  DAILY_ROME_BASE_GOLD_INCOME: 2,
   STARVATION_PEOPLE_PENALTY: 2,
   DAILY_ROME_HEAL_HP: 5,
 
@@ -98,7 +102,8 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   PIRATE_RESPAWN_TICKS: 250,
 
   // Barbaren-Kriegstrupp (Norditalien / Alpen-Pässe)
-  BARBARIAN_ADVANCE_START_TICK: 150, // Tag 15
+  BARBARIAN_GRACE_PERIOD_TICKS: 450, // 45 Spieltage Schonfrist (500 v. Chr.)
+  BARBARIAN_ADVANCE_START_TICK: 450, // Tag 45
   BARBARIAN_REPATH_TICKS: 30,
   BARBARIAN_DEFEAT_SENATE: 10,
   BARBARIAN_RESPAWN_TICKS: 350,
@@ -159,12 +164,20 @@ const ROME_HOSTILE_FACTIONS = new Set([
 ]);
 
 /**
- * Prüft Feindseligkeit zwischen zwei Fraktionen.
+ * Prüft Feindseligkeit zwischen zwei Fraktionen (berücksichtigt Diplomatie-Kriegsstatus;
+ * Barbaren & Piraten sind stets feindlich gegenüber Zivilisationen).
  * @param {string} fa
  * @param {string} fb
+ * @param {any} [state=null]
  */
-function areHostile(fa, fb) {
-  if (fa === fb) return false;
+function areHostile(fa, fb, state = null) {
+  if (!fa || !fb || fa === fb) return false;
+  if (fa === 'barbarians' || fb === 'barbarians' || fa === 'pirates' || fb === 'pirates') {
+    return true;
+  }
+  if (state && state.diplomacy && state.diplomacy.relations) {
+    return canAttackFaction(state, fa, fb);
+  }
   return (
     (fa === 'rome' && ROME_HOSTILE_FACTIONS.has(fb)) ||
     (fb === 'rome' && ROME_HOSTILE_FACTIONS.has(fa))
@@ -516,9 +529,32 @@ export class CampaignModule {
     // Initiale Akteure spawnen (Sizilien-Karawane nur wenn sicilyCaravanUnlocked !== false)
     if (spawnCaravan && this._isSicilyCaravanUnlocked()) this.spawnCaravan();
     if (spawnPirate) this.spawnPirate();
-    if (spawnBarbarian) this.spawnBarbarian();
+    if (spawnBarbarian) {
+      if (this._isBarbarianGraceActive(this._currentBaseTick)) {
+        this.respawns.barbarianReadyAtTick = CAMPAIGN_CONFIG.BARBARIAN_GRACE_PERIOD_TICKS;
+      } else {
+        this.spawnBarbarian();
+      }
+    }
     if (spawnCarthage) this.spawnCarthageForces();
     if (spawnItalianRivals) this.spawnItalianRivalForces();
+  }
+
+  /**
+   * Prüft die 500-v.-Chr.-Barbaren-Schonfrist:
+   * Keine Barbaren-Spawns/Überfälle in den ersten 45 Spieltagen (450 Basis-Ticks)
+   * bzw. solange Rom noch keine erste Heeresaushebung (`armyUnlocked`) durchgeführt hat.
+   * @param {number} tick
+   * @returns {boolean}
+   */
+  _isBarbarianGraceActive(tick) {
+    if (!isArmyUnlocked(this._gameState, 'rome')) {
+      return true;
+    }
+    if (this._gameState?.campaign?.italyUnified === false) {
+      return tick < CAMPAIGN_CONFIG.BARBARIAN_GRACE_PERIOD_TICKS;
+    }
+    return false;
   }
 
   /**
@@ -859,15 +895,18 @@ export class CampaignModule {
 
   /**
    * Spawnt den Barbaren-Kriegstrupp am Norditalien-Lager nahe der Alpen-Pässe.
+   * Frühe Nord-Plünderer (vor Einigung Italiens) spawnen maximal in `centuria`-Stärke.
    */
   spawnBarbarian() {
     const camp = this._mapGrid.getPoi('barbarianCamp');
     if (!camp) return null;
 
+    const isEarlyRaider = this._gameState?.campaign?.italyUnified === false;
     const unit = this._unitsModule.spawnUnit({
-      name: 'Barbaren-Kriegstrupp',
+      name: isEarlyRaider ? 'Nord-Plünderer' : 'Barbaren-Kriegstrupp',
       faction: 'barbarians',
       type: 'barbarian',
+      landClass: isEarlyRaider ? 'centuria' : undefined,
       col: camp.col,
       row: camp.row,
     });
@@ -875,7 +914,7 @@ export class CampaignModule {
     this.respawns.barbarianReadyAtTick = -1;
     unit.nextRepathAtTick = Math.max(
       this._currentBaseTick,
-      CAMPAIGN_CONFIG.BARBARIAN_ADVANCE_START_TICK
+      isEarlyRaider ? CAMPAIGN_CONFIG.BARBARIAN_GRACE_PERIOD_TICKS : 150
     );
     return unit;
   }
@@ -1830,10 +1869,12 @@ export class CampaignModule {
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
     if (politics) {
+      const dipDaily = processDiplomacyDailyTick(this._gameState, this._currentBaseTick, 'rome');
       politics.lastDailyBaseGoldIncome = baseGoldIncome;
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
       politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;
-      const netDirectGold = baseGoldIncome + buildingGoldIncome - buildingGoldUpkeep;
+      const netDirectGold =
+        baseGoldIncome + buildingGoldIncome - buildingGoldUpkeep + (dipDaily.tributeGold || 0);
       if (netDirectGold !== 0) {
         politics.treasury = Math.max(0, Math.round(politics.treasury + netDirectGold));
         curiaChanged = true;
@@ -1932,12 +1973,19 @@ export class CampaignModule {
       this.spawnPirate();
     }
     if (this.respawns.barbarianReadyAtTick >= 0 && tick >= this.respawns.barbarianReadyAtTick) {
-      const barbCamp =
-        typeof this._mapGrid.getCity === 'function' ? this._mapGrid.getCity('barbarianCamp') : null;
-      if (barbCamp && (barbCamp.razed || barbCamp.faction === 'rome')) {
-        this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_BLOCKED_RETRY_TICKS;
+      if (this._isBarbarianGraceActive(tick)) {
+        this.respawns.barbarianReadyAtTick = Math.max(
+          tick + 10,
+          CAMPAIGN_CONFIG.BARBARIAN_GRACE_PERIOD_TICKS
+        );
       } else {
-        this.spawnBarbarian();
+        const barbCamp =
+          typeof this._mapGrid.getCity === 'function' ? this._mapGrid.getCity('barbarianCamp') : null;
+        if (barbCamp && (barbCamp.razed || barbCamp.faction === 'rome')) {
+          this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_BLOCKED_RETRY_TICKS;
+        } else {
+          this.spawnBarbarian();
+        }
       }
     }
 
@@ -2193,45 +2241,112 @@ export class CampaignModule {
     pirate.nextRepathAtTick = tick + CAMPAIGN_CONFIG.PIRATE_REPATH_TICKS;
   }
 
+  /**
+   * Ermittelt deterministisch das geografisch nächstgelegene gültige Land-Ziel (Stadt oder Einheit)
+   * für einen Barbaren-Verband (statt hartkodiertem `'rome'`).
+   * @param {import('../units/unitTypes.js').UnitEntity} barb
+   * @returns {{ col: number, row: number, kind: 'unit' | 'city', faction: string, id: number | string } | null}
+   */
+  _findNearestBarbarianTarget(barb) {
+    const bx = barb.currPos.x;
+    const by = barb.currPos.y;
+    let bestTarget = null;
+    let bestDistSq = Infinity;
+
+    const units = this._unitsModule.getAllUnits();
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.domain !== 'land' || u.faction === 'barbarians' || u.faction === 'pirates') {
+        continue;
+      }
+      if (!this._mapGrid.isPassable(u.currentTile.col, u.currentTile.row, 'land')) continue;
+      const dx = u.currPos.x - bx;
+      const dy = u.currPos.y - by;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestTarget = {
+          col: u.currentTile.col,
+          row: u.currentTile.row,
+          kind: /** @type {'unit'} */ ('unit'),
+          faction: u.faction,
+          id: u.id,
+        };
+      }
+    }
+
+    if (typeof this._mapGrid.getAllCities === 'function') {
+      const cities = this._mapGrid.getAllCities();
+      for (let i = 0; i < cities.length; i++) {
+        const city = cities[i];
+        if (!city || city.razed || city.type === 'camp') continue;
+        if (city.faction === 'barbarians' || city.faction === 'pirates') continue;
+        if (!this._mapGrid.isPassable(city.col, city.row, 'land')) continue;
+        const dx = city.col - bx;
+        const dy = city.row - by;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestTarget = {
+            col: city.col,
+            row: city.row,
+            kind: /** @type {'city'} */ ('city'),
+            faction: city.faction,
+            id: city.id,
+          };
+        }
+      }
+    }
+
+    return bestTarget;
+  }
+
   /** @param {number} tick */
   _updateBarbarianAI(tick) {
     const barb = this.getActiveBarbarian();
     if (!barb || !barb.alive || barb.combatState === 'fighting') return;
+    if (this._isBarbarianGraceActive(tick)) return;
 
-    // Nähert sich eine römische Legion dem Trupp/Lager (<= 12 Tiles), stellt sich der Kriegstrupp dem Gefecht
+    // Nähert sich eine feindliche Land-Einheit (<= 12 Tiles), stellt sich der Kriegstrupp dem Gefecht
     const units = this._unitsModule.getAllUnits();
-    let nearestRomanLand = null;
+    let nearestHostileLand = null;
     let nearestDistSq = 12 * 12;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (u.faction !== 'rome' || u.domain !== 'land' || !u.alive) continue;
+      if (!u.alive || u.domain !== 'land' || u.faction === 'barbarians' || u.faction === 'pirates') {
+        continue;
+      }
       const dx = u.currPos.x - barb.currPos.x;
       const dy = u.currPos.y - barb.currPos.y;
       const dSq = dx * dx + dy * dy;
       if (dSq <= nearestDistSq) {
         nearestDistSq = dSq;
-        nearestRomanLand = u;
+        nearestHostileLand = u;
       }
     }
 
-    if (nearestRomanLand) {
+    if (nearestHostileLand) {
       if (tick >= barb.nextRepathAtTick || barb.state === 'idle') {
         this._unitsModule.issueMoveOrder(
           barb.id,
-          nearestRomanLand.currentTile.col,
-          nearestRomanLand.currentTile.row
+          nearestHostileLand.currentTile.col,
+          nearestHostileLand.currentTile.row
         );
         barb.nextRepathAtTick = tick + CAMPAIGN_CONFIG.INTERCEPT_REPATH_TICKS;
       }
       return;
     }
 
-    if (tick < CAMPAIGN_CONFIG.BARBARIAN_ADVANCE_START_TICK) return;
+    const advanceStartTick =
+      this._gameState?.campaign?.italyUnified === false
+        ? CAMPAIGN_CONFIG.BARBARIAN_GRACE_PERIOD_TICKS
+        : 150;
+    if (tick < advanceStartTick) return;
     if (tick < barb.nextRepathAtTick) return;
 
-    const rome = this._mapGrid.getPoi('rome');
-    if (rome && (barb.currentTile.col !== rome.col || barb.currentTile.row !== rome.row)) {
-      this._unitsModule.issueMoveOrder(barb.id, rome.col, rome.row);
+    const target = this._findNearestBarbarianTarget(barb);
+    if (target && (barb.currentTile.col !== target.col || barb.currentTile.row !== target.row)) {
+      this._unitsModule.issueMoveOrder(barb.id, target.col, target.row);
     }
     barb.nextRepathAtTick = tick + CAMPAIGN_CONFIG.BARBARIAN_REPATH_TICKS;
   }
@@ -2262,7 +2377,7 @@ export class CampaignModule {
         const b = units[j];
         if (!b.alive) continue;
         if (a.domain !== b.domain) continue;
-        if (!areHostile(a.faction, b.faction)) continue;
+        if (!areHostile(a.faction, b.faction, this._gameState)) continue;
 
         const dx = a.currPos.x - b.currPos.x;
         const dy = a.currPos.y - b.currPos.y;

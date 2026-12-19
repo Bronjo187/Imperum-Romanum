@@ -16,6 +16,7 @@ import {
   startResearch,
 } from '../gameplay/researchModule.js';
 import { proclaimDilectus } from '../gameplay/politicsModule.js';
+import { canAttackFaction, declareWar, offerPeace } from '../gameplay/diplomacyModule.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -206,6 +207,14 @@ export class CommandDispatcher {
       return this._handleProclaimDilectus(cmd);
     }
 
+    if (cmd.type === 'DECLARE_WAR') {
+      return this._handleDeclareWar(cmd);
+    }
+
+    if (cmd.type === 'OFFER_PEACE') {
+      return this._handleOfferPeace(cmd);
+    }
+
     if (cmd.type === 'RESOLVE_CRISIS_STATEMENT') {
       return this._handleResolveCrisisStatement(cmd);
     }
@@ -377,6 +386,11 @@ export class CommandDispatcher {
       return this._reject(cmd, 'not_hostile');
     }
 
+    const attackState = this._getGameState();
+    if (attackState && !canAttackFaction(attackState, unit.faction, target.faction)) {
+      return this._reject(cmd, 'diplomacy_peace_protected');
+    }
+
     if (target.domain !== unit.domain) {
       return this._reject(cmd, 'domain_mismatch');
     }
@@ -415,6 +429,19 @@ export class CommandDispatcher {
 
     if (cmd.mode !== 'raze' && cmd.mode !== 'occupy') {
       return this._reject(cmd, 'invalid_mode');
+    }
+
+    const attackState = this._getGameState();
+    const mapGrid = this._unitsModule?._mapGrid || this._campaignModule?._mapGrid || null;
+    const targetCity = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(cmd.targetId) : null;
+    if (
+      attackState &&
+      targetCity &&
+      targetCity.faction &&
+      targetCity.faction !== unit.faction &&
+      !canAttackFaction(attackState, unit.faction, targetCity.faction)
+    ) {
+      return this._reject(cmd, 'diplomacy_peace_protected');
     }
 
     const result = this._unitsModule.issueAttackTargetOrder(unit.id, cmd.targetId, cmd.mode);
@@ -635,6 +662,61 @@ export class CommandDispatcher {
       return this._reject(cmd, result.reason || 'rejected', result);
     }
 
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {any} cmd
+   */
+  _handleDeclareWar(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.targetFaction !== 'string' || !cmd.targetFaction) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = declareWar(state, {
+      faction: factionId,
+      targetFaction: cmd.targetFaction,
+      casusBelli: typeof cmd.casusBelli === 'string' ? cmd.casusBelli : null,
+      eventBus: this._eventBus,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {any} cmd
+   */
+  _handleOfferPeace(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.targetFaction !== 'string' || !cmd.targetFaction) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const terms = typeof cmd.terms === 'string' && cmd.terms ? cmd.terms : 'white_peace';
+    const result = offerPeace(state, {
+      faction: factionId,
+      targetFaction: cmd.targetFaction,
+      terms,
+      eventBus: this._eventBus,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
     if (this._eventBus) {
       this._eventBus.emit('command:executed', { command: cmd, result });
     }
