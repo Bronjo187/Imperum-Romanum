@@ -183,13 +183,45 @@ export const RESEARCH_EFFECTS = Object.freeze({
 });
 
 /**
- * Erzeugt einen frischen Standard-Forschungszustand (Stufe 1 überall gratis freigeschaltet).
+ * Normalisiert Branch-Aliases (z. B. deutsches `'heer'` -> kanonisches `'army'`).
+ * @param {any} branch
+ * @returns {ResearchBranchId | string}
  */
-export function createDefaultResearchState() {
+export function normalizeResearchBranch(branch) {
+  if (branch === 'heer') return 'army';
+  return branch;
+}
+
+/**
+ * Prüft deterministisch, ob das stehende Heer (Dilectus / Bürgeraufgebot) für eine Fraktion freigeschaltet ist.
+ * Alt-State-Fallback: `true`, falls `italyUnified !== false` und `armyUnlocked === undefined`.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {boolean}
+ */
+export function isArmyUnlocked(state, factionId = 'rome') {
+  if (factionId !== 'rome') return true;
+  const factionObj = state?.factions?.[factionId];
+  if (factionObj && typeof factionObj.armyUnlocked === 'boolean') {
+    return factionObj.armyUnlocked;
+  }
+  if (state?.campaign?.italyUnified === false) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Erzeugt einen frischen Standard-Forschungszustand (Stufe 1 überall gratis freigeschaltet).
+ * @param {{ armyUnlocked?: boolean }} [options]
+ */
+export function createDefaultResearchState(options = {}) {
+  const armyUnlocked = options.armyUnlocked !== false;
   return {
     levels: {
       economy: 1,
-      army: 1,
+      army: armyUnlocked ? 1 : 0,
       navy: 1,
     },
     active: null,
@@ -197,16 +229,17 @@ export function createDefaultResearchState() {
 }
 
 /**
- * Normalisiert eine Forschungsstufe auf den gültigen Bereich 1..4.
+ * Normalisiert eine Forschungsstufe auf den gültigen Bereich 1..4 (oder 0..4 bei gesperrtem Heer).
  * @param {any} value
+ * @param {number} [minLevel=RESEARCH_MIN_LEVEL]
  * @returns {number}
  */
-function normalizeLevel(value) {
+function normalizeLevel(value, minLevel = RESEARCH_MIN_LEVEL) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return RESEARCH_MIN_LEVEL;
+    return minLevel;
   }
   const floored = Math.floor(value);
-  if (floored < RESEARCH_MIN_LEVEL) return RESEARCH_MIN_LEVEL;
+  if (floored < minLevel) return minLevel;
   if (floored > RESEARCH_MAX_LEVEL) return RESEARCH_MAX_LEVEL;
   return floored;
 }
@@ -221,16 +254,17 @@ export function ensureResearchState(factionObj) {
   if (!factionObj || typeof factionObj !== 'object') {
     return createDefaultResearchState();
   }
+  const armyLocked = factionObj.armyUnlocked === false;
   if (!factionObj.research || typeof factionObj.research !== 'object') {
-    factionObj.research = createDefaultResearchState();
+    factionObj.research = createDefaultResearchState({ armyUnlocked: !armyLocked });
     return factionObj.research;
   }
   const r = factionObj.research;
   if (!r.levels || typeof r.levels !== 'object') {
-    r.levels = { economy: 1, army: 1, navy: 1 };
+    r.levels = { economy: 1, army: armyLocked ? 0 : 1, navy: 1 };
   } else {
     r.levels.economy = normalizeLevel(r.levels.economy);
-    r.levels.army = normalizeLevel(r.levels.army);
+    r.levels.army = armyLocked ? 0 : normalizeLevel(r.levels.army);
     r.levels.navy = normalizeLevel(r.levels.navy);
   }
   if (!r.active || typeof r.active !== 'object') {
@@ -464,7 +498,24 @@ export function getEffectiveResearchDurationTicks(state, baseTicks, options = {}
 export function evaluateResearchRequirements(state, branch, targetLevel, options = {}) {
   const factionId = options?.factionId || 'rome';
   const mapGrid = options?.mapGrid || null;
+  const branchId = /** @type {ResearchBranchId} */ (normalizeResearchBranch(branch));
   const level = Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1);
+
+  if (branchId === 'army' && !isArmyUnlocked(state, factionId)) {
+    const req = {
+      id: 'dilectus_decree',
+      label: 'Senatsbeschluss Dilectus (Heeresaushebung)',
+      current: 0,
+      required: 1,
+      met: false,
+      progressText: '0/1',
+    };
+    return {
+      met: false,
+      requirements: [req],
+      summary: `${req.label} (${req.progressText})`,
+    };
+  }
 
   if (level <= 1) {
     return { met: true, requirements: [], summary: '' };
@@ -494,29 +545,29 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
   };
 
   if (level === 2) {
-    if (branch === 'economy') {
+    if (branchId === 'economy') {
       addReq('eco_buildings_built', 'Wirtschaftsgebäude gebaut', metrics.ecoBuildingsBuilt, 2);
-    } else if (branch === 'army') {
+    } else if (branchId === 'army') {
       addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 1);
-    } else if (branch === 'navy') {
+    } else if (branchId === 'navy') {
       addReq('sea_victories', 'Seesiege', metrics.seaVictories, 1);
     }
   } else if (level === 3) {
     addReq('academy_level', 'Akademie Stufe I', metrics.highestAcademyLevel, 1);
-    if (branch === 'economy') {
+    if (branchId === 'economy') {
       addReq('eco_buildings_tier2', 'Wirtschaftsgebäude Stufe II', metrics.ecoBuildingsTier2, 4);
-    } else if (branch === 'army') {
+    } else if (branchId === 'army') {
       addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 4);
-    } else if (branch === 'navy') {
+    } else if (branchId === 'navy') {
       addReq('sea_victories', 'Seesiege', metrics.seaVictories, 3);
     }
   } else if (level >= 4) {
     addReq('academy_level', 'Akademie Stufe II', metrics.highestAcademyLevel, 2);
-    if (branch === 'economy') {
+    if (branchId === 'economy') {
       addReq('controlled_cities', 'Kontrollierte Städte', metrics.controlledCities, 3);
-    } else if (branch === 'army') {
+    } else if (branchId === 'army') {
       addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 10);
-    } else if (branch === 'navy') {
+    } else if (branchId === 'navy') {
       addReq('sea_victories', 'Seesiege', metrics.seaVictories, 7);
     }
   }
@@ -535,37 +586,40 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
  * Liefert den strukturierten Status für einen einzelnen Forschungsknoten (UI-ready).
  *
  * @param {any} state
- * @param {ResearchBranchId} branch
+ * @param {ResearchBranchId | string} branch
  * @param {number} level
  * @param {{ factionId?: string, mapGrid?: any }} [options]
  */
 export function getResearchNodeStatus(state, branch, level, options = {}) {
   const factionId = options?.factionId || 'rome';
-  const branchSpec = RESEARCH_CATALOG[branch];
+  const branchId = /** @type {ResearchBranchId} */ (normalizeResearchBranch(branch));
+  const branchSpec = RESEARCH_CATALOG[branchId];
   const lvlSpec = branchSpec?.levels?.[level - 1];
   if (!branchSpec || !lvlSpec) return null;
 
   const factionObj = state?.factions?.[factionId];
   const research = ensureResearchState(factionObj);
-  const currentLvl = research.levels[branch] || 1;
+  const currentLvl = getResearchLevel(state, branchId, factionId);
   const active = research.active;
 
   const isDone = level <= currentLvl;
-  const isActive = Boolean(active && active.branch === branch && active.targetLevel === level);
+  const isActive = Boolean(active && active.branch === branchId && active.targetLevel === level);
   const isNext = !isDone && !isActive && level === currentLvl + 1;
 
-  const reqEval = evaluateResearchRequirements(state, branch, level, options);
+  const reqEval = evaluateResearchRequirements(state, branchId, level, options);
   const dur = getEffectiveResearchDurationTicks(state, lvlSpec.durationTicks, options);
 
   /** @type {'done' | 'active' | 'available' | 'locked'} */
   let status = 'locked';
   if (isDone) status = 'done';
   else if (isActive) status = 'active';
-  else if (isNext && reqEval.met && !active) status = 'available';
+  else if (isNext && reqEval.met && !active && !(branchId === 'army' && level === 1 && !isArmyUnlocked(state, factionId))) {
+    status = 'available';
+  }
 
   return {
     id: lvlSpec.id,
-    branch,
+    branch: branchId,
     branchLabel: branchSpec.label,
     level,
     name: lvlSpec.name,
@@ -606,11 +660,15 @@ export function getAllResearchNodeStatuses(state, options = {}) {
 /**
  * Liefert die aktuelle Forschungsstufe eines Zweigs direkt aus einem Fraktions-Objekt (Zero-GC).
  * @param {any} factionObj
- * @param {ResearchBranchId} branch
+ * @param {ResearchBranchId | string} branch
  * @returns {number}
  */
 export function getFactionResearchLevel(factionObj, branch) {
-  const raw = factionObj?.research?.levels?.[branch];
+  const branchId = /** @type {ResearchBranchId} */ (normalizeResearchBranch(branch));
+  if (branchId === 'army' && factionObj && factionObj.armyUnlocked === false) {
+    return 0;
+  }
+  const raw = factionObj?.research?.levels?.[branchId];
   if (typeof raw === 'number' && Number.isFinite(raw)) {
     return raw < RESEARCH_MIN_LEVEL
       ? RESEARCH_MIN_LEVEL
@@ -624,12 +682,16 @@ export function getFactionResearchLevel(factionObj, branch) {
 /**
  * Liefert die aktuelle Forschungsstufe eines Zweigs aus dem GameState (Zero-GC).
  * @param {any} state
- * @param {ResearchBranchId} branch
+ * @param {ResearchBranchId | string} branch
  * @param {string} [factionId='rome']
  * @returns {number}
  */
 export function getResearchLevel(state, branch, factionId = 'rome') {
-  return getFactionResearchLevel(state?.factions?.[factionId], branch);
+  const branchId = /** @type {ResearchBranchId} */ (normalizeResearchBranch(branch));
+  if (branchId === 'army' && !isArmyUnlocked(state, factionId)) {
+    return 0;
+  }
+  return getFactionResearchLevel(state?.factions?.[factionId], branchId);
 }
 
 /**
@@ -679,7 +741,7 @@ export function getResearchBonuses(state, factionId = 'rome') {
 
 /**
  * Prüft, ob eine Gebäude-Ausbaustufe durch die Forschung freigeschaltet ist.
- * Stufe 1 sowie `akademie` (Forschungs-Voraussetzung) sind immer freigeschaltet.
+ * Stufe 1 (außer `castra` bei gesperrtem Heer) sowie `akademie` (Forschungs-Voraussetzung) sind immer freigeschaltet.
  *
  * @param {any} state
  * @param {string} buildingId
@@ -688,6 +750,18 @@ export function getResearchBonuses(state, factionId = 'rome') {
  */
 export function checkBuildingResearchUnlock(state, buildingId, targetLevel, factionId = 'rome') {
   const safeTarget = Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1);
+
+  if (buildingId === 'castra' && !isArmyUnlocked(state, factionId)) {
+    return {
+      ok: false,
+      reason: 'Heeresaushebung (Dilectus) erforderlich: Heer Stufe 1 für Kaserne',
+      requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+      requiredLevel: Math.max(1, safeTarget),
+      currentLevel: 0,
+      armyLocked: true,
+    };
+  }
+
   if (safeTarget <= 1) {
     return { ok: true };
   }
@@ -738,6 +812,17 @@ export function checkLandUnitResearchUnlock(state, landClass, factionId = 'rome'
     unitLabel = 'volle Legion (4/4)';
   }
 
+  if (!isArmyUnlocked(state, factionId)) {
+    return {
+      ok: false,
+      reason: `Heeresaushebung (Dilectus) erforderlich: Heer Stufe ${requiredLevel} für ${unitLabel}`,
+      requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+      requiredLevel,
+      currentLevel: 0,
+      armyLocked: true,
+    };
+  }
+
   const currentLevel = getResearchLevel(state, 'army', factionId);
   if (currentLevel < requiredLevel) {
     return {
@@ -786,13 +871,24 @@ export function checkShipResearchUnlock(state, shipClass, factionId = 'rome') {
 }
 
 /**
- * Prüft, ob ein 4/4-Legion-Merge durch Heer Stufe 3 freigeschaltet ist.
+ * Prüft, ob ein Land-Truppen-Merge freigeschaltet ist (Dilectus-Sperre + Heer Stufe 3 für 4/4-Legion).
  *
  * @param {any} state
  * @param {number} totalWeight
  * @param {string} [factionId='rome']
  */
 export function checkMergeResearchUnlock(state, totalWeight, factionId = 'rome') {
+  if (!isArmyUnlocked(state, factionId)) {
+    return {
+      ok: false,
+      reason: 'Heeresaushebung (Dilectus) erforderlich: Verschmelzen gesperrt',
+      requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+      requiredLevel: 1,
+      currentLevel: 0,
+      armyLocked: true,
+    };
+  }
+
   if (!Number.isFinite(totalWeight) || totalWeight < 4) {
     return { ok: true };
   }
@@ -832,9 +928,18 @@ export function startResearch(
     return { ok: false, reason: 'Ungültige Fraktion' };
   }
 
-  const branchSpec = RESEARCH_CATALOG[/** @type {ResearchBranchId} */ (branch)];
+  const normalizedBranch = normalizeResearchBranch(branch);
+  const branchSpec = RESEARCH_CATALOG[/** @type {ResearchBranchId} */ (normalizedBranch)];
   if (!branchSpec) {
     return { ok: false, reason: 'Unbekannter Forschungszweig' };
+  }
+
+  if (branchSpec.id === 'army' && !isArmyUnlocked(state, faction)) {
+    return {
+      ok: false,
+      reason: 'Heeresaushebung (Dilectus) im Senat erforderlich, um den Zweig Heer freizuschalten',
+      armyLocked: true,
+    };
   }
 
   const research = ensureResearchState(factionObj);

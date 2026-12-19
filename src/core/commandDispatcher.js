@@ -12,8 +12,10 @@ import {
   checkLandUnitResearchUnlock,
   checkMergeResearchUnlock,
   checkShipResearchUnlock,
+  isArmyUnlocked,
   startResearch,
 } from '../gameplay/researchModule.js';
+import { proclaimDilectus } from '../gameplay/politicsModule.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -33,6 +35,7 @@ import {
  * - { type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone: 'optimates' | 'populares' | 'militarists' }
  * - { type: 'CALL_BUDGET_VOTE', faction: 'rome', increment?: number }
  * - { type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' }
+ * - { type: 'PROCLAIM_DILECTUS', faction: 'rome', spawnMilitia?: boolean }
  * - { type: 'RESOLVE_CRISIS_STATEMENT', faction: 'rome', eventId, choiceIndex }
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
@@ -65,6 +68,7 @@ let activeDispatcher = null;
  * @typedef {{ type: 'GIVE_SENATE_SPEECH', faction: string, tone: 'optimates' | 'populares' | 'militarists' }} GiveSenateSpeechCommand
  * @typedef {{ type: 'CALL_BUDGET_VOTE', faction: string, increment?: number }} CallBudgetVoteCommand
  * @typedef {{ type: 'EXPAND_SENATE_ADLECTIO', faction: string }} ExpandSenateAdlectioCommand
+ * @typedef {{ type: 'PROCLAIM_DILECTUS', faction: string, spawnMilitia?: boolean }} ProclaimDilectusCommand
  * @typedef {{ type: 'RESOLVE_CRISIS_STATEMENT', faction: string, eventId: string, choiceIndex: number }} ResolveCrisisStatementCommand
  * @typedef {{ type: 'RECRUIT_UNIT', faction: string, itemId: string, cityId?: string | null, portId?: string | null }} RecruitUnitCommand
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
@@ -78,7 +82,7 @@ let activeDispatcher = null;
  * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
  * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
  * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | StartResearchCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ProclaimDilectusCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | StartResearchCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -196,6 +200,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'EXPAND_SENATE_ADLECTIO') {
       return this._handleExpandSenateAdlectio(cmd);
+    }
+
+    if (cmd.type === 'PROCLAIM_DILECTUS') {
+      return this._handleProclaimDilectus(cmd);
     }
 
     if (cmd.type === 'RESOLVE_CRISIS_STATEMENT') {
@@ -595,6 +603,45 @@ export class CommandDispatcher {
   }
 
   /**
+   * @param {ProclaimDilectusCommand} cmd
+   */
+  _handleProclaimDilectus(cmd) {
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const mapGrid = this._unitsModule?._mapGrid || this._campaignModule?._mapGrid || null;
+    const spawnMilitia = cmd.spawnMilitia !== false;
+
+    let result;
+    if (this._politicsModule && typeof this._politicsModule.proclaimDilectus === 'function') {
+      result = this._politicsModule.proclaimDilectus(factionId, {
+        unitsModule: this._unitsModule,
+        mapGrid,
+        spawnMilitia,
+      });
+    } else {
+      const state = this._getGameState();
+      if (!state) {
+        return this._reject(cmd, 'no_state');
+      }
+      result = proclaimDilectus(state, {
+        factionId,
+        unitsModule: this._unitsModule,
+        mapGrid,
+        eventBus: this._eventBus,
+        spawnMilitia,
+      });
+    }
+
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
    * @param {ResolveCrisisStatementCommand} cmd
    */
   _handleResolveCrisisStatement(cmd) {
@@ -606,10 +653,15 @@ export class CommandDispatcher {
     }
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const mapGrid = this._unitsModule?._mapGrid || this._campaignModule?._mapGrid || null;
     const result = this._politicsModule.resolveCrisisStatement(
       factionId,
       cmd.eventId,
-      Math.floor(cmd.choiceIndex)
+      Math.floor(cmd.choiceIndex),
+      {
+        unitsModule: this._unitsModule,
+        mapGrid,
+      }
     );
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
@@ -796,7 +848,7 @@ export class CommandDispatcher {
         }
         const nextLevel = currentLevel + queued + 1;
         const spec = BUILDINGS_CATALOG[/** @type {keyof typeof BUILDINGS_CATALOG} */ (cmd.buildingId)];
-        if (spec && nextLevel >= 2 && nextLevel <= spec.maxLevel) {
+        if (spec && nextLevel >= 1 && nextLevel <= spec.maxLevel) {
           const unlock = checkBuildingResearchUnlock(state, cmd.buildingId, nextLevel, factionId);
           if (!unlock.ok) {
             return this._reject(cmd, unlock.reason || 'research_locked', unlock);
@@ -894,6 +946,10 @@ export class CommandDispatcher {
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
     const state = this._getGameState();
+    if (state && !isArmyUnlocked(state, factionId)) {
+      const unlock = checkMergeResearchUnlock(state, 2, factionId);
+      return this._reject(cmd, unlock.reason || 'army_locked', unlock);
+    }
     if (state && this._unitsModule) {
       const target = this._unitsModule.getUnitById(cmd.targetUnitId);
       if (target && target.alive && target.faction === factionId && target.domain === 'land') {

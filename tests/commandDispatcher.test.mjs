@@ -13,6 +13,8 @@ function createDispatcherHarness() {
   const eventBus = new EventBus();
   const timeSystem = new TimeSystem({ eventBus, startPaused: true });
   const gameState = new GameState({ timeSystem, eventBus });
+  gameState.factions.rome.armyUnlocked = true;
+  gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus });

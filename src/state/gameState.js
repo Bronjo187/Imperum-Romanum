@@ -55,6 +55,7 @@ export class GameState {
       scenario: 'early_republic_500bc',
       italyUnified: false,
       sicilyCaravanUnlocked: false,
+      rivalMobilized: false,
     };
 
     /** Engine- & Multiplayer-Konfiguration */
@@ -83,6 +84,7 @@ export class GameState {
         id: 'rome',
         name: 'Rom',
         fogOfWar: null,
+        armyUnlocked: false,
         cities: ['rome'],
         ports: ['portusOstiae'],
         transports: {
@@ -96,7 +98,7 @@ export class GameState {
         research: {
           levels: {
             economy: 1,
-            army: 1,
+            army: 0,
             navy: 1,
           },
           active: null,
@@ -166,6 +168,8 @@ export class GameState {
           nextCrisisAllowedAtBaseTick: 0,
           nextUnrestCrisisAllowedAtBaseTick: 0,
           nextGrainCrisisAllowedAtBaseTick: 0,
+          nextDilectusEventAllowedAtBaseTick: 0,
+          casusBelliTargets: [],
           lastCrisisId: null,
         },
       },

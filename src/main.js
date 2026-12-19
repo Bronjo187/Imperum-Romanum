@@ -81,6 +81,8 @@ function bootstrap() {
     timeSystem,
     eventBus,
     prng,
+    unitsModule,
+    mapGrid: mapModule.grid,
   });
 
   // Aushebung & Werft (Fähren-Pool, 3 Kriegsschiff-Klassen & römische Legionen)
