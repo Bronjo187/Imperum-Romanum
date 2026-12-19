@@ -29,6 +29,11 @@ import {
   getResearchLevel,
   isArmyUnlocked,
 } from '../gameplay/researchModule.js';
+import {
+  DIPLOMACY_CONFIG,
+  ensureDiplomacyState,
+  getDiplomacyRelation,
+} from '../gameplay/diplomacyModule.js';
 import { RESEARCH_BRANCH_SVGS } from './researchTreeModal.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
@@ -103,6 +108,7 @@ const TAB_HEADER_META = Object.freeze({
   build: { title: 'Bauwesen & Provinzen' },
   senate: { title: 'Senat — Curia Iulia' },
   research: { title: 'Forschung' },
+  diplomacy: { title: 'Diplomatie & Verträge' },
 });
 
 /**
@@ -284,6 +290,8 @@ export class RightDrawer {
 
     this._eventBus.on('politics:curiaUpdated', markDirty);
     this._eventBus.on('politics:dilectusProclaimed', markDirty);
+    this._eventBus.on('diplomacy:warDeclared', markDirty);
+    this._eventBus.on('diplomacy:peaceConcluded', markDirty);
     this._eventBus.on('politics:stanceChanged', markDirty);
     this._eventBus.on('politics:speechGiven', markDirty);
     this._eventBus.on('politics:budgetVoteResolved', markDirty);
@@ -412,6 +420,81 @@ export class RightDrawer {
     const openSenateBtn = rawTarget.closest('[data-drawer-open-senate]');
     if (openSenateBtn) {
       this.open('senate');
+      return;
+    }
+
+    // 3d) Diplomatie: Krieg erklären (DECLARE_WAR, auch im Pause-Modus)
+    const declareWarBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-dip-declare-war]')
+    );
+    if (declareWarBtn) {
+      if (declareWarBtn.disabled || !this._dispatcher) return;
+      const targetFaction = declareWarBtn.getAttribute('data-dip-declare-war');
+      if (!targetFaction) return;
+      const res = this._dispatcher.dispatch({
+        type: 'DECLARE_WAR',
+        faction: 'rome',
+        targetFaction,
+      });
+      if (!res.ok) {
+        const msg =
+          res.reason === 'truce_active'
+            ? 'Waffenstillstand noch aktiv — Kriegserklärung derzeit gesperrt.'
+            : res.reason === 'already_at_war'
+              ? 'Rom befindet sich bereits im Krieg mit diesem Reich.'
+              : 'Kriegserklärung derzeit nicht möglich.';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: msg });
+      }
+      this._render(true);
+      return;
+    }
+
+    // 3e) Diplomatie: Friedensangebot (OFFER_PEACE, auch im Pause-Modus)
+    const offerPeaceBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-dip-offer-peace]')
+    );
+    if (offerPeaceBtn) {
+      if (offerPeaceBtn.disabled || !this._dispatcher) return;
+      const targetFaction = offerPeaceBtn.getAttribute('data-dip-offer-peace');
+      const terms = offerPeaceBtn.getAttribute('data-peace-terms') || 'white_peace';
+      if (!targetFaction) return;
+      const res = this._dispatcher.dispatch({
+        type: 'OFFER_PEACE',
+        faction: 'rome',
+        targetFaction,
+        terms,
+      });
+      if (!res.ok) {
+        const msg =
+          res.reason === 'insufficient_war_score'
+            ? `Kriegsstand zu niedrig (${res.warScore ?? 0}/${res.requiredWarScore ?? '?'} benötigt).`
+            : 'Friedensangebot wurde abgelehnt.';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: msg });
+      }
+      this._render(true);
+      return;
+    }
+
+    // 3f) Diplomatie: Vertrag auflösen (BREAK_PACT)
+    const breakPactBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-dip-break-pact]')
+    );
+    if (breakPactBtn) {
+      if (breakPactBtn.disabled || !this._dispatcher) return;
+      const targetFaction = breakPactBtn.getAttribute('data-dip-break-pact');
+      if (!targetFaction) return;
+      const res = this._dispatcher.dispatch({
+        type: 'BREAK_PACT',
+        faction: 'rome',
+        targetFaction,
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: 'Vertrag konnte derzeit nicht aufgelöst werden.',
+        });
+      }
+      this._render(true);
       return;
     }
 
@@ -875,6 +958,8 @@ export class RightDrawer {
       this._renderBuildTab(force);
     } else if (this._activeTab === 'research') {
       this._renderResearchTab(force);
+    } else if (this._activeTab === 'diplomacy') {
+      this._renderDiplomacyTab(force);
     }
   }
 
@@ -2458,6 +2543,250 @@ export class RightDrawer {
 
     // 2) Flackerfreie In-Place-Updates (Fortschrittsbalken & Resttage)
     this._updateResearchLiveValues({ research, currentTick });
+  }
+
+  /**
+   * Tab 5: Diplomatie & Verträge (flackerfreie In-Place-Updates, auch bei Pause bedienbar).
+   * @param {boolean} force
+   */
+  _renderDiplomacyTab(force) {
+    ensureDiplomacyState(this._gameState);
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+    const ticksPerDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
+    const mapGrid = this._unitsModule?._mapGrid || null;
+    const romeFog = this._gameState?.factions?.rome?.fogOfWar || null;
+
+    const realms = [
+      { id: 'etruscans', name: 'Etrusker', capitalId: 'veii', capitalName: 'Veji', alwaysVisible: true },
+      { id: 'samnites', name: 'Samniten', capitalId: 'bovianum', capitalName: 'Bovianum', alwaysVisible: true },
+      { id: 'magna_graecia', name: 'Magna Graecia', capitalId: 'tarentum', capitalName: 'Tarent', alwaysVisible: true },
+      { id: 'carthage', name: 'Karthago', capitalId: 'carthage', capitalName: 'Karthago', alwaysVisible: false },
+    ];
+
+    const visibleRealms = realms.filter((r) => {
+      if (r.alwaysVisible) return true;
+      if (this._gameState?.campaign?.italyUnified) return true;
+      const rel = getDiplomacyRelation(this._gameState, 'rome', r.id);
+      if (rel && rel.status !== 'neutral') return true;
+      const cap = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(r.capitalId) : null;
+      if (cap && romeFog && romeFog.grid && romeFog.cols > 0) {
+        return (romeFog.grid[cap.row * romeFog.cols + cap.col] || 0) > 0;
+      }
+      return false;
+    });
+
+    const entries = visibleRealms.map((r) => {
+      const rel = getDiplomacyRelation(this._gameState, 'rome', r.id) || {
+        status: 'neutral',
+        relation: 0,
+        warScore: 0,
+        truceUntilBaseTick: 0,
+        tributePerDay: 0,
+      };
+      const cap = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(r.capitalId) : null;
+      const capitalOccupiedByRome = Boolean(cap && cap.faction === 'rome');
+      const truceDays =
+        rel.status === 'truce' && rel.truceUntilBaseTick > currentTick
+          ? Math.max(1, Math.ceil((rel.truceUntilBaseTick - currentTick) / ticksPerDay))
+          : 0;
+      return { realm: r, rel, capitalOccupiedByRome, truceDays };
+    });
+
+    const structureKey =
+      'dip-v1|' +
+      entries
+        .map(
+          ({ realm, rel, capitalOccupiedByRome }) =>
+            `${realm.id}:${rel.status}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+        )
+        .join(',');
+
+    if (force || structureKey !== this._lastRenderKey) {
+      this._lastRenderKey = structureKey;
+
+      const cardsHtml = entries
+        .map(({ realm, rel, capitalOccupiedByRome, truceDays }) => {
+          const status = rel.status || 'neutral';
+          let badgeLabel = 'Neutral';
+          let badgeClass = 'is-neutral';
+          if (status === 'war') {
+            badgeLabel = 'Krieg';
+            badgeClass = 'is-war';
+          } else if (status === 'truce') {
+            badgeLabel = `Waffenstillstand · ${truceDays} T`;
+            badgeClass = 'is-truce';
+          } else if (status === 'alliance') {
+            badgeLabel = 'Bündnis';
+            badgeClass = 'is-alliance';
+          } else if (status === 'client') {
+            badgeLabel = 'Klientelstaat';
+            badgeClass = 'is-client';
+          }
+
+          const relVal = Math.round(Number(rel.relation) || 0);
+          const relSign = relVal > 0 ? `+${relVal}` : String(relVal);
+          const relBarPct = Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)));
+          const warScoreVal = Math.round(Number(rel.warScore) || 0);
+          const canTribute = warScoreVal >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE;
+          const canSubjugate =
+            warScoreVal >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE || capitalOccupiedByRome;
+
+          let actionsHtml = '';
+          if (status === 'neutral') {
+            actionsHtml = `
+              <div class="dip-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs dip-war-btn"
+                  data-dip-declare-war="${esc(realm.id)}"
+                  title="Krieg gegen ${esc(realm.name)} erklären (ohne Casus Belli: −4 Optimaten, −40 Beziehung)"
+                >
+                  Krieg erklären
+                </button>
+              </div>
+              <div class="dip-action-note">Ohne Casus Belli: −4 Optimaten &amp; −40 Beziehung.</div>
+            `;
+          } else if (status === 'war') {
+            actionsHtml = `
+              <div class="dip-actions is-war-grid">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-dip-offer-peace="${esc(realm.id)}"
+                  data-peace-terms="white_peace"
+                  title="Weißer Frieden (30 Tage Waffenstillstand)"
+                >
+                  Weißer Frieden
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-dip-offer-peace="${esc(realm.id)}"
+                  data-peace-terms="tribute"
+                  ${canTribute ? '' : 'disabled'}
+                  title="Tribut fordern (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag, benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE})"
+                >
+                  Tribut (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} G/T)
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-xs"
+                  data-dip-offer-peace="${esc(realm.id)}"
+                  data-peace-terms="subjugate"
+                  ${canSubjugate ? '' : 'disabled'}
+                  title="Zum Klientelstaat unterwerfen (benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt)"
+                >
+                  Klientelstaat
+                </button>
+              </div>
+            `;
+          } else if (status === 'truce') {
+            actionsHtml = `
+              <div class="dip-truce-note mono" data-dip-truce="${esc(realm.id)}">
+                Waffenstillstand aktiv (${truceDays} T verbleibend)${
+                  rel.tributePerDay > 0 ? ` · Tribut +${rel.tributePerDay} Gold/Tag` : ''
+                }
+              </div>
+            `;
+          } else if (status === 'alliance' || status === 'client') {
+            actionsHtml = `
+              <div class="dip-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-dip-break-pact="${esc(realm.id)}"
+                >
+                  Vertrag auflösen
+                </button>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="dip-card is-${esc(status)}" data-dip-card="${esc(realm.id)}">
+              <div class="dip-card-head">
+                <div class="dip-card-title">
+                  <strong>${esc(realm.name)}</strong>
+                  <span class="dip-capital-sub">Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
+                </div>
+                <span class="dip-status-badge ${badgeClass}" data-dip-badge="${esc(realm.id)}">${esc(badgeLabel)}</span>
+              </div>
+
+              <div class="dip-metrics">
+                <div class="dip-metric-row">
+                  <span>Beziehung</span>
+                  <strong class="mono" data-dip-rel="${esc(realm.id)}">${relSign}</strong>
+                </div>
+                <div class="dip-rel-track">
+                  <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${relBarPct}%"></div>
+                </div>
+                ${
+                  status === 'war'
+                    ? `
+                      <div class="dip-metric-row is-warscore">
+                        <span>Kriegsstand (WarScore)</span>
+                        <strong class="mono" data-dip-warscore="${esc(realm.id)}">${warScoreVal} %</strong>
+                      </div>
+                    `
+                    : rel.tributePerDay > 0
+                      ? `<div class="dip-metric-row is-tribute"><span>Tribut</span><strong class="mono">+${rel.tributePerDay} Gold/Tag</strong></div>`
+                      : ''
+                }
+              </div>
+
+              ${actionsHtml}
+            </div>
+          `;
+        })
+        .join('');
+
+      this._bodyEl.innerHTML = `
+        <div class="dip-fixed-top">
+          <div class="dip-intro-note">
+            Verträge &amp; Kriegserklärungen der Römischen Republik. Piraten und Barbaren bleiben jederzeit frei angreifbar.
+          </div>
+        </div>
+        <div class="dip-scroll-body">
+          <div class="dip-cards-list">
+            ${cardsHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    // Flackerfreie In-Place-Updates für Beziehung, WarScore & Waffenstillstands-Resttage
+    this._updateDiplomacyLiveValues(entries);
+  }
+
+  /**
+   * @param {Array<{ realm: { id: string }, rel: any, truceDays: number }>} entries
+   */
+  _updateDiplomacyLiveValues(entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const { realm, rel, truceDays } = entries[i];
+      const relVal = Math.round(Number(rel.relation) || 0);
+      const relSign = relVal > 0 ? `+${relVal}` : String(relVal);
+      const relEl = this._bodyEl.querySelector(`[data-dip-rel="${realm.id}"]`);
+      if (relEl && relEl.textContent !== relSign) relEl.textContent = relSign;
+
+      const relBar = /** @type {HTMLElement | null} */ (
+        this._bodyEl.querySelector(`[data-dip-rel-bar="${realm.id}"]`)
+      );
+      if (relBar) {
+        const w = `${Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)))}%`;
+        if (relBar.style.width !== w) relBar.style.width = w;
+      }
+
+      if (rel.status === 'war') {
+        const wsEl = this._bodyEl.querySelector(`[data-dip-warscore="${realm.id}"]`);
+        const wsText = `${Math.round(Number(rel.warScore) || 0)} %`;
+        if (wsEl && wsEl.textContent !== wsText) wsEl.textContent = wsText;
+      } else if (rel.status === 'truce') {
+        const badgeEl = this._bodyEl.querySelector(`[data-dip-badge="${realm.id}"]`);
+        const badgeText = `Waffenstillstand · ${truceDays} T`;
+        if (badgeEl && badgeEl.textContent !== badgeText) badgeEl.textContent = badgeText;
+      }
+    }
   }
 
   /**

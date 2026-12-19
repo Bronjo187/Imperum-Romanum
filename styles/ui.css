@@ -5226,3 +5226,198 @@ body.has-unit-hud .terrain-tooltip {
   line-height: 1.3;
   text-align: left;
 }
+
+/* ============================================================================
+ * Diplomatie & Verträge (Rechtes Seitenmenü + Eingehendes Auto-Pause-Modal)
+ * ============================================================================ */
+
+.dip-fixed-top {
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(201, 162, 75, 0.22);
+  margin-bottom: 10px;
+}
+
+.dip-intro-note {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(234, 220, 195, 0.8);
+}
+
+.dip-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(93, 64, 44, 0.34) 0%, rgba(45, 29, 19, 0.88) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.32);
+  color: #eadcc3;
+}
+
+.dip-card.is-war {
+  border-color: rgba(205, 86, 74, 0.62);
+}
+
+.dip-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dip-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dip-card-title strong {
+  font-size: 13px;
+  color: #eadcc3;
+}
+
+.dip-capital-sub {
+  font-size: 11px;
+  color: rgba(234, 220, 195, 0.72);
+}
+
+.dip-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border: 1px solid rgba(201, 162, 75, 0.35);
+  background: rgba(45, 29, 19, 0.75);
+  color: #eadcc3;
+}
+
+.dip-status-badge.is-war {
+  background: rgba(145, 34, 28, 0.85);
+  border-color: rgba(232, 114, 102, 0.72);
+  color: #fde8e5;
+}
+
+.dip-status-badge.is-truce {
+  background: rgba(112, 82, 34, 0.82);
+  border-color: rgba(201, 162, 75, 0.65);
+  color: #f6e3b4;
+}
+
+.dip-status-badge.is-alliance,
+.dip-status-badge.is-client {
+  background: rgba(49, 89, 57, 0.78);
+  border-color: rgba(132, 196, 144, 0.58);
+  color: #e3f7e6;
+}
+
+.dip-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dip-metric-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: rgba(234, 220, 195, 0.82);
+}
+
+.dip-metric-row.is-warscore strong {
+  color: #e9a39b;
+}
+
+.dip-metric-row.is-tribute strong {
+  color: #c9a24b;
+}
+
+.dip-rel-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(24, 15, 10, 0.75);
+  overflow: hidden;
+  border: 1px solid rgba(201, 162, 75, 0.18);
+}
+
+.dip-rel-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b85247 0%, #c9a24b 55%, #6aa86e 100%);
+  transition: width 160ms ease;
+}
+
+.dip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.dip-war-btn {
+  border-color: rgba(205, 86, 74, 0.6);
+  color: #f7cbc6;
+}
+
+.dip-war-btn:hover:not(:disabled) {
+  border-color: #e06b5f;
+  background: rgba(145, 34, 28, 0.55);
+}
+
+.dip-action-note,
+.dip-truce-note {
+  font-size: 10.5px;
+  color: rgba(234, 220, 195, 0.68);
+}
+
+.dip-modal-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.dip-modal-card {
+  width: min(460px, 92vw);
+  padding: 20px 22px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #3c271a 0%, #2d1d13 100%);
+  border: 1px solid rgba(201, 162, 75, 0.62);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62);
+  color: #eadcc3;
+}
+
+.dip-modal-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #c9a24b;
+  margin-bottom: 6px;
+}
+
+.dip-modal-title {
+  margin: 0 0 10px 0;
+  font-size: 17px;
+  color: #eadcc3;
+}
+
+.dip-modal-desc {
+  margin: 0 0 16px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(234, 220, 195, 0.88);
+}
+
+.dip-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

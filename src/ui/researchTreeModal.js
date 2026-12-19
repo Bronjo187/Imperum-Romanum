@@ -521,7 +521,7 @@ export class ResearchTreeModal {
             : `${formatDays(selectedNode.effectiveDurationDays)}`;
 
       const checklistHtml =
-        selectedNode.level === 1 && !isDilectusLockedSelected
+        selectedNode.level === 1 && selectedNode.branch !== 'army'
           ? `<li class="rt-check-item is-met">${CHECK_SVG}<span>Von Beginn an freigeschaltet</span></li>`
           : selectedNode.requirements
               .map(

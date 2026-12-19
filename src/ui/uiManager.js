@@ -10,6 +10,7 @@ import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
 import { ResearchTreeModal } from './researchTreeModal.js';
+import { DiplomacyModal } from './diplomacyModal.js';
 import { TopFrameSvg } from './topFrameSvg.js';
 import { ConquestOverlay } from './conquestOverlay.js';
 import { HeroUI } from './heroUi.js';
@@ -220,6 +221,18 @@ export class UIManager {
           })
         : null;
 
+    /** @type {DiplomacyModal | null} */
+    this.diplomacyModal =
+      this._modalHost && commandDispatcher
+        ? new DiplomacyModal({
+            modalHost: this._modalHost,
+            gameState,
+            timeSystem,
+            commandDispatcher,
+            eventBus,
+          })
+        : null;
+
     const rightDrawerEl = document.getElementById('right-drawer');
     /** @type {RightDrawer | null} */
     this.rightDrawer = rightDrawerEl
@@ -368,6 +381,22 @@ export class UIManager {
         `Dilectus beschlossen: Bürgeraufgebot (Zenturien & Kaserne I) freigeschaltet!${suffix}`,
         'gold'
       );
+    });
+
+    this._eventBus.on('diplomacy:warDeclared', ({ faction, targetFaction }) => {
+      if (faction === 'rome') {
+        this._pushEventToast(`Kriegszustand erklärt: Rom gegen ${targetFaction}.`, 'warn');
+      }
+    });
+
+    this._eventBus.on('diplomacy:peaceConcluded', ({ targetFaction, terms }) => {
+      const label =
+        terms === 'subjugate'
+          ? 'Unterwerfung als Klientelstaat'
+          : terms === 'tribute'
+            ? 'Tributfrieden'
+            : 'Weißer Frieden';
+      this._pushEventToast(`Friedensschluss mit ${targetFaction}: ${label}.`, 'gold');
     });
 
     this._eventBus.on('transports:changed', () => {
