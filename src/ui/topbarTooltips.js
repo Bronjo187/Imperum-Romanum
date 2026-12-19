@@ -10,8 +10,15 @@ import {
 } from '../gameplay/politicsModule.js';
 import {
   getRomeBuildingGoldIncome,
+  getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
 } from '../gameplay/buildingsModule.js';
+
+const ITALIAN_KINGDOM_TARGETS = Object.freeze([
+  Object.freeze({ cityId: 'veii', label: 'Etrusker (Veji)' }),
+  Object.freeze({ cityId: 'bovianum', label: 'Samniten (Bovianum)' }),
+  Object.freeze({ cityId: 'tarentum', label: 'Magna Graecia (Tarent)' }),
+]);
 
 /**
  * Escapet Text sicher für HTML-Ausgabe.
@@ -42,7 +49,7 @@ function formatUnitStatus(unit) {
 }
 
 /**
- * Detaillierte Hover-Tooltips für die 5 Badges oben links (Armeen, Schiffe, Fähren, Gold, Getreide).
+ * Detaillierte Hover-Tooltips für die oberen Badges (Armeen, Schiffe, Fähren, Gold, Getreide, Volk & Italien-Fortschritt).
  * Läuft strikt über DOM-Events & realDeltaTime (0 WebGL Draw-Calls, aktiv auch in Pause).
  */
 export class TopbarTooltips {
@@ -50,13 +57,15 @@ export class TopbarTooltips {
    * @param {object} params
    * @param {HTMLElement} params.tooltipEl
    * @param {HTMLElement} params.badgesHost
+   * @param {HTMLElement[]} [params.extraTriggers=[]]
    * @param {import('../state/gameState.js').GameState} params.gameState
    * @param {import('../units/unitsModule.js').UnitsModule | null} params.unitsModule
    * @param {import('../gameplay/campaignModule.js').CampaignModule | null} params.campaignModule
    */
-  constructor({ tooltipEl, badgesHost, gameState, unitsModule, campaignModule }) {
+  constructor({ tooltipEl, badgesHost, extraTriggers = [], gameState, unitsModule, campaignModule }) {
     this._el = tooltipEl;
     this._badgesHost = badgesHost;
+    this._extraTriggers = extraTriggers;
     this._gameState = gameState;
     this._unitsModule = unitsModule;
     this._campaignModule = campaignModule;
@@ -71,9 +80,15 @@ export class TopbarTooltips {
   }
 
   _bindEvents() {
-    const badges = this._badgesHost.querySelectorAll('[data-tooltip-key]');
-    badges.forEach((node) => {
-      const btn = /** @type {HTMLElement} */ (node);
+    /** @type {HTMLElement[]} */
+    const nodes = Array.from(this._badgesHost.querySelectorAll('[data-tooltip-key]'));
+    for (let i = 0; i < this._extraTriggers.length; i++) {
+      const el = this._extraTriggers[i];
+      if (el && el.hasAttribute('data-tooltip-key') && !nodes.includes(el)) {
+        nodes.push(el);
+      }
+    }
+    nodes.forEach((btn) => {
       const key = btn.getAttribute('data-tooltip-key');
       if (!key) return;
 
@@ -144,8 +159,20 @@ export class TopbarTooltips {
 
     const grainEco = getRomeGrainEconomy(this._gameState);
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState);
+    const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState);
     const currentTick = this._gameState.getTimeSnapshot().ticks.base;
-    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    const italyUnified = Boolean(this._gameState?.campaign?.italyUnified);
+    const caravanUnlocked = grainEco.caravanUnlocked !== false;
+    const citiesObj = this._gameState?.map?.cities;
+    let italyStatusKey = '';
+    if (citiesObj && typeof citiesObj === 'object') {
+      for (let i = 0; i < ITALIAN_KINGDOM_TARGETS.length; i++) {
+        const c = citiesObj[ITALIAN_KINGDOM_TARGETS[i].cityId];
+        italyStatusKey += c && (c.faction === 'rome' || c.razed) ? '1' : '0';
+      }
+    }
+
+    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}/${buildingGoldUpkeep}/${grainEco.baseGoldPerDay}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${italyUnified ? 1 : 0}:${italyStatusKey}:${caravanUnlocked ? 1 : 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome') continue;
@@ -163,11 +190,13 @@ export class TopbarTooltips {
     } else if (this._activeKey === 'ferries') {
       html = this._buildFerriesHtml(pool, rome);
     } else if (this._activeKey === 'gold') {
-      html = this._buildGoldHtml(units, politics, rome, buildingGoldIncome);
+      html = this._buildGoldHtml(units, politics, rome, buildingGoldIncome, buildingGoldUpkeep, grainEco);
     } else if (this._activeKey === 'grain') {
       html = this._buildGrainHtml(rome, caravan, grainEco);
     } else if (this._activeKey === 'people') {
       html = this._buildPeopleHtml(rome, politics);
+    } else if (this._activeKey === 'italy') {
+      html = this._buildItalyHtml(italyUnified, caravanUnlocked);
     }
 
     this._el.innerHTML = html;
@@ -283,9 +312,13 @@ export class TopbarTooltips {
    * @param {any} politics
    * @param {any} rome
    * @param {number} buildingGoldIncome
+   * @param {number} buildingGoldUpkeep
+   * @param {ReturnType<typeof getRomeGrainEconomy>} grainEco
    */
-  _buildGoldHtml(units, politics, rome, buildingGoldIncome) {
+  _buildGoldHtml(units, politics, rome, buildingGoldIncome, buildingGoldUpkeep, grainEco) {
     const treasury = politics ? Math.round(politics.treasury) : 0;
+    const baseGoldPerDay = grainEco.baseGoldPerDay;
+    const caravanUnlocked = grainEco.caravanUnlocked !== false;
     const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome', units);
     const senateActive = !politics || politics.senateMode !== 'autocracy';
     const budgetCap = politics ? politics.militaryBudgetCap : CURIA_CONFIG.DEFAULT_MILITARY_BUDGET_CAP;
@@ -310,10 +343,19 @@ export class TopbarTooltips {
       }
     }
 
-    const netDaily = buildingGoldIncome + occupiedNetGold - totalMilitaryCost;
+    const netDaily = baseGoldPerDay + buildingGoldIncome - buildingGoldUpkeep + occupiedNetGold - totalMilitaryCost;
     const netLabel =
       netDaily > 0 ? `+${netDaily} Gold/Tag` : netDaily < 0 ? `${netDaily} Gold/Tag` : '±0 Gold/Tag';
     const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
+
+    const occasionalIncomeHtml = caravanUnlocked
+      ? `<strong class="mono is-gold">+${CURIA_CONFIG.CARAVAN_TREASURY_REWARD} Karawane · +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY}/${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Siege</strong>`
+      : `<strong class="mono is-gold">+${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY}/${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Siege</strong>`;
+
+    const victories = (rome.stats?.piratesDefeated ?? 0) + (rome.stats?.barbariansDefeated ?? 0);
+    const noteText = caravanUnlocked
+      ? `Bisherige Lieferungen: ${rome.stats?.caravansDelivered ?? 0} · Siege: ${victories}.${buildingGoldIncome === 0 ? ' Marktplätze im Tab Bauen sichern zusätzliche Goldeinnahmen.' : ''}`
+      : `Siege: ${victories} · Sizilien-Karawane noch gesperrt.${buildingGoldIncome === 0 ? ' Marktplätze im Tab Bauen erhöhen den Grundumsatz.' : ''}`;
 
     return `
       <div class="tip-header">
@@ -321,9 +363,21 @@ export class TopbarTooltips {
       </div>
       <div class="tip-kv-list">
         <div class="tip-kv">
+          <span>Grundumsatz (Steuern Roms)</span>
+          <strong class="mono is-good">+${baseGoldPerDay} / Tag</strong>
+        </div>
+        <div class="tip-kv">
           <span>Marktplätze (Macellum)</span>
           <strong class="mono ${buildingGoldIncome > 0 ? 'is-good' : 'is-neutral'}">+${buildingGoldIncome} / Tag</strong>
         </div>
+        ${
+          buildingGoldUpkeep > 0
+            ? `<div class="tip-kv">
+                <span>Gebäude-Unterhalt (Akademie)</span>
+                <strong class="mono is-danger">-${buildingGoldUpkeep} / Tag</strong>
+              </div>`
+            : ''
+        }
         ${
           occupiedCount > 0
             ? `<div class="tip-kv">
@@ -338,16 +392,14 @@ export class TopbarTooltips {
         </div>
         <div class="tip-kv">
           <span>Gelegentliche Einnahmen</span>
-          <strong class="mono is-gold">+${CURIA_CONFIG.CARAVAN_TREASURY_REWARD} Karawane · +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY}/${CURIA_CONFIG.BARBARIAN_DEFEAT_TREASURY} Siege</strong>
+          ${occasionalIncomeHtml}
         </div>
         <div class="tip-kv tip-kv-total">
           <span>Tagesbilanz (Netto)</span>
           <strong class="mono ${netCls}">${netLabel}</strong>
         </div>
       </div>
-      <p class="tip-note">
-        Bisherige Lieferungen: ${rome.stats?.caravansDelivered ?? 0} · Siege: ${(rome.stats?.piratesDefeated ?? 0) + (rome.stats?.barbariansDefeated ?? 0)}.${buildingGoldIncome === 0 ? ' Marktplätze im Tab Bauen sichern laufende Goldeinnahmen.' : ''}
-      </p>
+      <p class="tip-note">${esc(noteText)}</p>
       <div class="tip-footer">Klick öffnet Senat (Curia Iulia)</div>
     `;
   }
@@ -360,12 +412,21 @@ export class TopbarTooltips {
   _buildGrainHtml(rome, caravan, eco) {
     const grain = Math.round(rome.grain ?? 0);
     const people = Math.round(rome.people ?? 0);
+    const caravanUnlocked = eco.caravanUnlocked !== false;
     const netDaily = eco.netPerDay;
     const netText = netDaily > 0 ? `+${netDaily} / Tag` : `${netDaily} / Tag`;
     const netCls = netDaily >= 0 ? 'is-good' : 'is-danger';
-    const caravanStatus = caravan && caravan.alive
-      ? `Unterwegs nach Ostia (+35 bei Ankunft)`
-      : `Wartet auf Abfahrt in Syrakus (+35)`;
+
+    const caravanRowValue = caravanUnlocked
+      ? `<strong class="is-good">+35 / Tag</strong>`
+      : `<strong class="is-locked">Gesperrt (Italien einen &amp; Syrakus erkunden)</strong>`;
+
+    const caravanStatus = !caravanUnlocked
+      ? 'Sizilien-Getreideroute gesperrt bis Italien geeint und Syrakus erkundet ist'
+      : caravan && caravan.alive
+        ? 'Unterwegs nach Ostia (+35 bei Ankunft)'
+        : 'Wartet auf Abfahrt in Syrakus (+35)';
+
     const moodEffect =
       grain === 0
         ? 'Hungersnot in Rom! Starke Unruhe beim Volk.'
@@ -386,10 +447,47 @@ export class TopbarTooltips {
         <div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono ${eco.armyConsumption > 0 ? 'is-danger' : 'is-neutral'}">${eco.armyConsumption > 0 ? `-${eco.armyConsumption} / Tag` : '0 / Tag'}</strong></div>
         ${eco.cityConsumption > 0 ? `<div class="tip-kv"><span>Besetzte Provinzen</span><strong class="mono is-danger">-${eco.cityConsumption} / Tag</strong></div>` : ''}
         <div class="tip-kv tip-kv-total"><span>Tagesbilanz (ohne Karawane)</span><strong class="mono ${netCls}">${netText}</strong></div>
-        <div class="tip-kv"><span>See-Karawane (Syrakus–Ostia)</span><strong class="is-good">+35</strong></div>
+        <div class="tip-kv"><span>See-Karawane (Syrakus–Ostia)</span>${caravanRowValue}</div>
         <div class="tip-kv"><span>Volkszufriedenheit</span><strong class="mono">${people} / 100</strong></div>
       </div>
       <p class="tip-note">${esc(caravanStatus)}. ${esc(moodEffect)}</p>
+    `;
+  }
+
+  /**
+   * Hover-Tooltip für Kampagnen-Fortschritt „Einigung Italiens“ (aktiv auch im Pause-Modus).
+   * @param {boolean} italyUnified
+   * @param {boolean} caravanUnlocked
+   */
+  _buildItalyHtml(italyUnified, caravanUnlocked) {
+    const citiesObj = this._gameState?.map?.cities || {};
+    let conqueredCount = 0;
+
+    const rows = ITALIAN_KINGDOM_TARGETS.map((item) => {
+      const city = citiesObj[item.cityId];
+      const conquered = Boolean(city && (city.faction === 'rome' || city.razed === true));
+      if (conquered) conqueredCount += 1;
+      const statusText = conquered ? 'Erobert' : 'Unabhängig';
+      const statusCls = conquered ? 'is-good' : 'is-sandstone';
+      return `<div class="tip-kv"><span>${esc(item.label)}</span><strong class="${statusCls}">${statusText}</strong></div>`;
+    }).join('');
+
+    const title = italyUnified
+      ? 'Akt II · Italien geeint'
+      : `Akt I · Einigung Italiens (${conqueredCount}/3)`;
+
+    const hint = caravanUnlocked
+      ? 'Die Sizilien-Getreideroute (Syrakus–Ostia) ist aktiv und versorgt Rom.'
+      : 'Nach der Einigung Italiens und der Erkundung von Syrakus wird die Sizilien-Getreideroute (Syrakus–Ostia) freigeschaltet.';
+
+    return `
+      <div class="tip-header">
+        <strong>${esc(title)}</strong>
+      </div>
+      <div class="tip-kv-list">
+        ${rows}
+      </div>
+      <p class="tip-note">${esc(hint)}</p>
     `;
   }
 
