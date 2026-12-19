@@ -1,6 +1,7 @@
 // @ts-check
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
+import { BUILDINGS_CATALOG, getBuildingIdsByCategory } from './buildingsModule.js';
 
 /**
  * 2D-Logikmodul für das römische Forschungssystem (0-Gold-Forschung, Meilensteine & Akademie-Skalierung).
@@ -28,9 +29,6 @@ export const RESEARCH_BASE_DAYS_BY_LEVEL = Object.freeze([0, 14, 100, 210]);
 
 /** Akademie-Forschungsdauer-Reduktion je höchster Akademie-Stufe im Reich (0..4) */
 export const ACADEMY_REDUCTION_BY_LEVEL = Object.freeze([0, 0.3, 0.5, 0.65, 0.78]);
-
-/** Wirtschaftsgebäude, die für Wirtschafts-Meilensteine zählen */
-const ECONOMY_BUILDING_IDS = Object.freeze(['villa_rustica', 'macellum', 'horreum']);
 
 /**
  * Datengetriebener Forschungskatalog (3 Zweige × 4 Stufen, 0 Gold Kosten).
@@ -207,6 +205,10 @@ export function isArmyUnlocked(state, factionId = 'rome') {
     return factionObj.armyUnlocked;
   }
   if (state?.campaign?.italyUnified === false) {
+    const rawArmyLvl = factionObj?.research?.levels?.army;
+    if (typeof rawArmyLvl === 'number' && Number.isFinite(rawArmyLvl) && rawArmyLvl >= 1) {
+      return true;
+    }
     return false;
   }
   return true;
@@ -384,6 +386,7 @@ function getCitiesList(state, mapGrid = null) {
  */
 function collectEmpireResearchMetrics(state, factionId = 'rome', mapGrid = null) {
   const cities = getCitiesList(state, mapGrid);
+  const economyBuildingIds = getBuildingIdsByCategory('economy');
   let controlledCities = 0;
   let ecoBuildingsBuilt = 0;
   let ecoBuildingsTier2 = 0;
@@ -400,8 +403,8 @@ function collectEmpireResearchMetrics(state, factionId = 'rome', mapGrid = null)
 
     const buildings = city.buildings;
     if (buildings && typeof buildings === 'object') {
-      for (let b = 0; b < ECONOMY_BUILDING_IDS.length; b++) {
-        const lvl = buildings[ECONOMY_BUILDING_IDS[b]] || 0;
+      for (let b = 0; b < economyBuildingIds.length; b++) {
+        const lvl = buildings[economyBuildingIds[b]] || 0;
         if (lvl >= 1) ecoBuildingsBuilt += 1;
         if (lvl >= 2) ecoBuildingsTier2 += 1;
       }
@@ -573,7 +576,7 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
 
   if (level === 2) {
     if (branchId === 'economy') {
-      addReq('eco_buildings_built', 'Wirtschaftsgebäude gebaut', metrics.ecoBuildingsBuilt, 2);
+      addReq('eco_buildings_built', '2 Wirtschaftsgebäude auf Stufe I', metrics.ecoBuildingsBuilt, 2);
     } else if (branchId === 'army') {
       addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 1);
     } else if (branchId === 'navy') {
@@ -582,7 +585,7 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
   } else if (level === 3) {
     addReq('academy_level', 'Akademie Stufe I', metrics.highestAcademyLevel, 1);
     if (branchId === 'economy') {
-      addReq('eco_buildings_tier2', 'Wirtschaftsgebäude Stufe II', metrics.ecoBuildingsTier2, 4);
+      addReq('eco_buildings_tier2', '3 Wirtschaftsgebäude auf Stufe II', metrics.ecoBuildingsTier2, 3);
     } else if (branchId === 'army') {
       addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 4);
     } else if (branchId === 'navy') {
@@ -779,42 +782,52 @@ export function getResearchBonuses(state, factionId = 'rome') {
  * @param {string} [factionId='rome']
  */
 export function checkBuildingResearchUnlock(state, buildingId, targetLevel, factionId = 'rome') {
-  const safeTarget = Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1);
+  const safeTarget = Math.max(1, Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1));
+  const spec = BUILDINGS_CATALOG[/** @type {keyof typeof BUILDINGS_CATALOG} */ (buildingId)];
+  const category = spec?.category || null;
 
-  if (buildingId === 'castra' && !isArmyUnlocked(state, factionId)) {
-    return {
-      ok: false,
-      reason: 'Heeresaushebung (Dilectus) erforderlich: Heer Stufe 1 für Kaserne',
-      requiredBranch: /** @type {ResearchBranchId} */ ('army'),
-      requiredLevel: Math.max(1, safeTarget),
-      currentLevel: 0,
-      armyLocked: true,
-    };
+  if (!category || category === 'academy') {
+    return { ok: true };
   }
 
+  if (category === 'army') {
+    const unlocked = isArmyUnlocked(state, factionId);
+    const currentLevel = getResearchLevel(state, 'army', factionId);
+    if (!unlocked || currentLevel < 1) {
+      return {
+        ok: false,
+        reason: 'Heeresaushebung (Dilectus) erforderlich: Heer Stufe 1 für Kaserne',
+        requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+        requiredLevel: safeTarget,
+        currentLevel: 0,
+        armyLocked: true,
+      };
+    }
+    if (currentLevel < safeTarget) {
+      const branchLabel = RESEARCH_CATALOG.army.label;
+      return {
+        ok: false,
+        reason: `Forschung erforderlich: ${branchLabel} Stufe ${safeTarget}`,
+        requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+        requiredLevel: safeTarget,
+        currentLevel,
+      };
+    }
+    return { ok: true };
+  }
+
+  // category === 'economy'
   if (safeTarget <= 1) {
     return { ok: true };
   }
 
-  /** @type {ResearchBranchId | null} */
-  let branch = null;
-  if (buildingId === 'villa_rustica' || buildingId === 'macellum' || buildingId === 'horreum') {
-    branch = 'economy';
-  } else if (buildingId === 'castra') {
-    branch = 'army';
-  }
-
-  if (!branch) {
-    return { ok: true };
-  }
-
-  const currentLevel = getResearchLevel(state, branch, factionId);
+  const currentLevel = getResearchLevel(state, 'economy', factionId);
   if (currentLevel < safeTarget) {
-    const branchLabel = RESEARCH_CATALOG[branch].label;
+    const branchLabel = RESEARCH_CATALOG.economy.label;
     return {
       ok: false,
       reason: `Forschung erforderlich: ${branchLabel} Stufe ${safeTarget}`,
-      requiredBranch: branch,
+      requiredBranch: /** @type {ResearchBranchId} */ ('economy'),
       requiredLevel: safeTarget,
       currentLevel,
     };
