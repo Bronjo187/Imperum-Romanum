@@ -5421,3 +5421,139 @@ body.has-unit-hud .terrain-tooltip {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ============================================================================
+ * Casus Belli, Dilectus-Zustimmungsbalken & HUD-Volks-Trend (Schritt 2)
+ * ============================================================================ */
+
+.dip-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dip-tension-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f6e3b4;
+  background: rgba(93, 64, 44, 0.65);
+  border: 1px solid rgba(201, 162, 75, 0.45);
+  white-space: nowrap;
+}
+
+.dip-badge-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dip-cb-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: rgba(54, 104, 62, 0.85);
+  border: 1px solid rgba(132, 196, 144, 0.68);
+  color: #e3f7e6;
+}
+
+.dip-prep-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dip-prep-btn {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 11px;
+}
+
+.dip-war-btn.is-just-war {
+  border-color: rgba(132, 196, 144, 0.65);
+  color: #e3f7e6;
+}
+
+.dip-war-preview {
+  font-size: 10.8px;
+  line-height: 1.35;
+  padding: 4px 7px;
+  border-radius: 5px;
+}
+
+.dip-war-preview.is-just-war {
+  background: rgba(49, 89, 57, 0.35);
+  border: 1px solid rgba(132, 196, 144, 0.45);
+  color: #b9e8c1;
+}
+
+.dip-war-preview.is-no-cb {
+  background: rgba(145, 58, 34, 0.32);
+  border: 1px solid rgba(217, 129, 86, 0.48);
+  color: #f3c4a6;
+}
+
+.dilectus-chance-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dilectus-chance-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(234, 220, 195, 0.85);
+}
+
+.dilectus-chance-head strong {
+  color: #c9a24b;
+}
+
+.dilectus-chance-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(24, 15, 10, 0.78);
+  border: 1px solid rgba(201, 162, 75, 0.25);
+  overflow: hidden;
+}
+
+.dilectus-chance-track.is-inline {
+  margin: 5px 0 4px 0;
+  height: 5px;
+}
+
+.dilectus-chance-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9a6e2e 0%, #c9a24b 60%, #e7c875 100%);
+  transition: width 180ms ease;
+}
+
+#hud-res-people-trend.res-trend {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+#hud-res-people-trend.res-trend[data-trend='up'] {
+  color: #8fd19a;
+}
+
+#hud-res-people-trend.res-trend[data-trend='down'] {
+  color: #ef9a92;
+}
+
+#hud-res-people-trend.res-trend[data-trend='flat'] {
+  color: rgba(234, 220, 195, 0.65);
+}
