@@ -7,8 +7,9 @@ import { getResearchBonuses } from './researchModule.js';
  * Basiswerte für Roms Getreide-Ökonomie (identisch zu CAMPAIGN_CONFIG).
  */
 export const ROME_GRAIN_ECONOMY_DEFAULTS = Object.freeze({
-  BASE_PRODUCTION: 4,
+  BASE_PRODUCTION: 6,
   BASE_CONSUMPTION: 2,
+  BASE_GOLD_PER_DAY: 10,
   BASE_MAX_GRAIN: 200,
   MIN_RECRUIT_TICKS: 10,
   MAX_CASTRA_REDUCTION: 0.55,
@@ -221,12 +222,16 @@ export function getRomeMaxGrain(state, mapGrid = null) {
 /**
  * Zentrale Single-Source-of-Truth-Funktion für Roms tägliche Getreide-Bilanz.
  * Wird identisch im Tages-Tick UND in UI-Tooltips verwendet.
+ * Ohne `state.campaign.sicilyCaravanUnlocked === true` werden keinerlei Karawanenerträge gerechnet.
  *
  * @param {any} state
  * @param {any} [mapGrid=null]
  * @returns {{
  *   baseProduction: number,
  *   buildingProduction: number,
+ *   caravanGrainPerDay: number,
+ *   caravanUnlocked: boolean,
+ *   baseGoldPerDay: number,
  *   baseConsumption: number,
  *   armyConsumption: number,
  *   cityConsumption: number,
@@ -237,6 +242,19 @@ export function getRomeMaxGrain(state, mapGrid = null) {
 export function getRomeGrainEconomy(state, mapGrid = null) {
   const baseProduction = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION;
   const baseConsumption = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_CONSUMPTION;
+  const rome = state?.factions?.rome || null;
+  const baseGoldPerDay =
+    typeof rome?.baseGoldPerDay === 'number' && Number.isFinite(rome.baseGoldPerDay)
+      ? rome.baseGoldPerDay
+      : ROME_GRAIN_ECONOMY_DEFAULTS.BASE_GOLD_PER_DAY;
+
+  // Alt-States ohne campaign.sicilyCaravanUnlocked fallen sicher auf true zurück;
+  // im 500-v.-Chr.-Start-State ist sicilyCaravanUnlocked explizit false.
+  const caravanUnlocked =
+    state?.campaign && typeof state.campaign.sicilyCaravanUnlocked === 'boolean'
+      ? state.campaign.sicilyCaravanUnlocked
+      : true;
+  const caravanGrainPerDay = 0;
 
   const cities = getCitiesList(state, mapGrid);
 
@@ -266,11 +284,20 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
   const armyConsumption = computeMilitaryGrainUpkeep(state, 'rome');
   const researchMaxGrainBonus = getResearchBonuses(state, 'rome').maxGrainBonus;
   const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus + researchMaxGrainBonus;
-  const netPerDay = baseProduction + buildingProduction - baseConsumption - armyConsumption - cityConsumption;
+  const netPerDay =
+    baseProduction +
+    buildingProduction +
+    (caravanUnlocked ? caravanGrainPerDay : 0) -
+    baseConsumption -
+    armyConsumption -
+    cityConsumption;
 
   return {
     baseProduction,
     buildingProduction,
+    caravanGrainPerDay: caravanUnlocked ? caravanGrainPerDay : 0,
+    caravanUnlocked,
+    baseGoldPerDay,
     baseConsumption,
     armyConsumption,
     cityConsumption,

@@ -153,7 +153,7 @@ test('Curia Iulia (2): Senatsblockade (<16 Sitze) sperrt Regen & -25% Angriff f�
   const expectedDailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
   assert.equal(
     rome.politics.treasury,
-    treasuryBeforeDay - expectedDailyUpkeep,
+    treasuryBeforeDay + rome.baseGoldPerDay - expectedDailyUpkeep,
     'Aktive römische Truppen müssen täglichen Militär-Unterhalt aus Treasury kosten'
   );
 

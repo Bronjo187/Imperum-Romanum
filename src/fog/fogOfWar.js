@@ -59,35 +59,73 @@ export class FogOfWarModule {
 
     activeFogModule = this;
 
-    // Fraktion 'rome' initialisieren inkl. fester Stadt-Sichtquelle am POI 'rome'
+    // Fraktion 'rome' initialisieren inkl. fester Sichtquellen an Rom & Ostia
     const romePoi = mapGrid.getPoi('rome');
+    const ostiaPoi = mapGrid.getPoi('ostiaPort');
     /** @type {StaticVisionSource[]} */
-    const romeStaticSources = romePoi
-      ? [{ id: 'rome', col: romePoi.col, row: romePoi.row, visionRadius: ROME_CITY_VISION_RADIUS }]
-      : [];
+    const romeStaticSources = [];
+    if (romePoi) {
+      romeStaticSources.push({
+        id: 'rome',
+        col: romePoi.col,
+        row: romePoi.row,
+        visionRadius: ROME_CITY_VISION_RADIUS,
+      });
+    }
+    if (ostiaPoi) {
+      romeStaticSources.push({
+        id: 'ostiaPort',
+        col: ostiaPoi.col,
+        row: ostiaPoi.row,
+        visionRadius: 5,
+      });
+    }
 
     this.initFaction('rome', romeStaticSources);
+    this._applyInitialItalyExplored('rome');
 
-    // Fraktion 'carthage' mit ihren nordafrikanischen Städten/Lagern initialisieren (Multiplayer-Vorbereitung)
-    const carthageCities = typeof mapGrid.getCitiesByFaction === 'function'
-      ? mapGrid.getCitiesByFaction('carthage')
-      : [];
-    /** @type {StaticVisionSource[]} */
-    const carthageStaticSources = carthageCities.map((c) => ({
-      id: c.id,
-      col: c.col,
-      row: c.row,
-      visionRadius: c.type === 'capital' ? 8 : 5,
-    }));
-    if (this._gameState.factions.carthage) {
-      this.initFaction('carthage', carthageStaticSources);
-      this.recomputeFog('carthage', { isInitial: true });
+    // KI-Fraktionen (Karthago sowie italische Rivalen) mit ihren Städten initialisieren
+    const aiFactions = ['carthage', 'etruscans', 'samnites', 'magna_graecia'];
+    for (let f = 0; f < aiFactions.length; f++) {
+      const fId = aiFactions[f];
+      if (!this._gameState.factions[fId]) continue;
+      const factionCities = typeof mapGrid.getCitiesByFaction === 'function'
+        ? mapGrid.getCitiesByFaction(fId)
+        : [];
+      /** @type {StaticVisionSource[]} */
+      const staticSources = factionCities.map((c) => ({
+        id: c.id,
+        col: c.col,
+        row: c.row,
+        visionRadius: c.type === 'capital' ? 8 : 5,
+      }));
+      this.initFaction(fId, staticSources);
+      this.recomputeFog(fId, { isInitial: true });
     }
 
     // Initialer Sicht-Pass für Rom (markiert Start-Sichtbarkeit ohne runtime updateCount hochzuzählen)
     this.recomputeFog('rome', { isInitial: true });
 
     this._bindEvents();
+  }
+
+  /**
+   * Initialisiert alle Land-Tiles der italienischen Halbinsel (ohne Inseln, Nordafrika &
+   * Alpenhinterland) direkt als FOG_EXPLORED (1) für Rom (Kampagnen-Start 500 v. Chr.).
+   * @param {string} factionId
+   */
+  _applyInitialItalyExplored(factionId) {
+    if (factionId !== 'rome') return;
+    const fog = this._getFactionFog(factionId);
+    const italyMask = this._mapGrid?.isItalyPeninsula;
+    if (!fog || !italyMask) return;
+    const grid = fog.grid;
+    const len = Math.min(grid.length, italyMask.length);
+    for (let i = 0; i < len; i++) {
+      if (italyMask[i] === 1 && grid[i] === FOG_UNEXPLORED) {
+        grid[i] = FOG_EXPLORED;
+      }
+    }
   }
 
   /**
@@ -151,6 +189,7 @@ export class FogOfWarModule {
     const fog = this._getFactionFog(factionId);
     if (!fog) return false;
     fog.grid.fill(FOG_UNEXPLORED);
+    this._applyInitialItalyExplored(factionId);
     fog.updateCount = 0;
     return this.recomputeFog(factionId, { isInitial: true });
   }

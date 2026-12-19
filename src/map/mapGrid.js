@@ -247,6 +247,8 @@ export class MapGrid {
     this.coastDistance = new Float32Array(total);
     /** @type {Uint8Array} 1 = Zelle gehört zur nordafrikanischen Landmasse, sonst 0 */
     this.isNorthAfrica = new Uint8Array(total);
+    /** @type {Uint8Array} 1 = Land-Tile auf der italienischen Halbinsel südlich des Alpenwalls, sonst 0 */
+    this.isItalyPeninsula = new Uint8Array(total);
 
     this.stats = {
       totalCells: total,
@@ -1405,6 +1407,8 @@ export class MapGrid {
 
   _generate() {
     const polygonEntries = Object.entries(LAND_POLYGONS);
+    const alpsRange = MOUNTAIN_RANGES.find((r) => r.id === 'alps') || null;
+    const alpsEndPoint = alpsRange ? alpsRange.points[alpsRange.points.length - 1] : null;
 
     let seaCells = 0;
     let landPassableCells = 0;
@@ -1426,6 +1430,7 @@ export class MapGrid {
 
         let isLand = false;
         let inNorthAfrica = false;
+        let inItalyMainland = false;
         let minEdgeDist = Infinity;
 
         for (let p = 0; p < polygonEntries.length; p++) {
@@ -1437,6 +1442,8 @@ export class MapGrid {
             isLand = true;
             if (polyKey === 'northAfrica') {
               inNorthAfrica = true;
+            } else if (polyKey === 'italyMainland') {
+              inItalyMainland = true;
             }
           }
         }
@@ -1444,6 +1451,7 @@ export class MapGrid {
         const signedCoastDist = isLand ? minEdgeDist : -minEdgeDist;
         this.coastDistance[idx] = signedCoastDist;
         this.isNorthAfrica[idx] = inNorthAfrica ? 1 : 0;
+        this.isItalyPeninsula[idx] = 0;
 
         const mNoise = fbm2D(wx * 0.075 + 41.2, wz * 0.075 + 9.8, 3);
         this.moisture[idx] = mNoise;
@@ -1702,6 +1710,16 @@ export class MapGrid {
 
         this.terrain[idx] = terrainId;
         this.elevation[idx] = elev;
+
+        if (inItalyMainland && !inNorthAfrica) {
+          const southOfAlps =
+            !alpsRange ||
+            (nearestPolylineInfo(wx, wz, alpsRange.points).across >= 0 &&
+              (!alpsEndPoint || wx <= alpsEndPoint[0] + 1.5 || wz >= alpsEndPoint[1] + 8));
+          if (southOfAlps && terrainId !== TERRAIN_ID.MOUNTAIN) {
+            this.isItalyPeninsula[idx] = 1;
+          }
+        }
       }
     }
 

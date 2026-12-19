@@ -57,15 +57,16 @@ test('Schritt 4A (1): Fraktions-State & Initial-Sicht um Rom/Ostia vs. Alpen/Siz
   assert.equal(isTileExplored('rome', rome.col, rome.row), true);
   assert.equal(isTileVisible('rome', ostia.col - 4, ostia.row), true);
 
-  // Weit entfernte POIs: initial unerkundet (0)
-  assert.equal(getFogState('rome', camp.col, camp.row), FOG_UNEXPLORED);
+  // Italienische Halbinsel (inkl. Norditalien) initial erkundet (1); außerhalb (Syrakus) unerkundet (0)
+  assert.equal(getFogState('rome', camp.col, camp.row), FOG_EXPLORED);
   assert.equal(getFogState('rome', syracuse.col, syracuse.row), FOG_UNEXPLORED);
-  assert.equal(isTileExplored('rome', camp.col, camp.row), false);
+  assert.equal(isTileExplored('rome', camp.col, camp.row), true);
+  assert.equal(isTileVisible('rome', camp.col, camp.row), false);
   assert.equal(isTileVisible('rome', syracuse.col, syracuse.row), false);
 
   const stats = getFogStats('rome');
   assert.equal(stats.unexplored + stats.explored + stats.visible, stats.total);
-  assert.equal(stats.explored, 0);
+  assert.ok(stats.explored > 0);
   assert.ok(stats.visible > 200);
   assert.equal(stats.updateCount, 0);
 });

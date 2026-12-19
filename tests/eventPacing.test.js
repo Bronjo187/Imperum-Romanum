@@ -60,12 +60,12 @@ test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 180 Tage R
   assert.equal(afterRest?.id, 'sustained_famine');
 });
 
-test('Rom produziert im Tages-Tick eigenes Basis-Getreide (+4/Tag)', async () => {
+test('Rom produziert im Tages-Tick eigenes Basis-Getreide (+6/Tag)', async () => {
   const { MapGrid } = await import('../src/map/mapGrid.js');
   const { UnitsModule } = await import('../src/units/unitsModule.js');
   const { CampaignModule, CAMPAIGN_CONFIG } = await import('../src/gameplay/campaignModule.js');
 
-  assert.equal(CAMPAIGN_CONFIG.DAILY_GRAIN_PRODUCTION, 4);
+  assert.equal(CAMPAIGN_CONFIG.DAILY_GRAIN_PRODUCTION, 6);
 
   const eventBus = new EventBus();
   const timeSystem = new TimeSystem({ eventBus });
@@ -83,10 +83,11 @@ test('Rom produziert im Tages-Tick eigenes Basis-Getreide (+4/Tag)', async () =>
     spawnPirate: false,
     spawnBarbarian: false,
     spawnCarthage: false,
+    spawnItalianRivals: false,
   });
 
-  // Ohne Truppen: +4 Produktion - 2 Grundverbrauch = +2 Getreide/Tag
+  // Ohne Truppen: +6 Produktion - 2 Grundverbrauch = +4 Getreide/Tag
   gameState.factions.rome.grain = 50;
   eventBus.emit('time:dayTick', { dayTick: 1, date: { formatted: '2. Januar, Jahr 1' } });
-  assert.equal(gameState.factions.rome.grain, 52);
+  assert.equal(gameState.factions.rome.grain, 54);
 });

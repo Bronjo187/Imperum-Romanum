@@ -36,6 +36,10 @@ function createCampaignHarness({
   const timeSystem = new TimeSystem({ eventBus, startPaused, initialSpeedLevel });
   const engine = new Engine({ timeSystem, eventBus });
   const gameState = new GameState({ timeSystem, eventBus });
+  if (spawnCaravan) {
+    gameState.campaign.italyUnified = true;
+    gameState.campaign.sicilyCaravanUnlocked = true;
+  }
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
   const prng = new SeededPRNG(seed, gameState);
@@ -48,6 +52,7 @@ function createCampaignHarness({
     spawnCaravan,
     spawnPirate,
     spawnBarbarian,
+    spawnItalianRivals: false,
   });
   const fogOfWar = new FogOfWarModule({ gameState, mapGrid, unitsModule, eventBus });
   campaign.setFogOfWar(fogOfWar);

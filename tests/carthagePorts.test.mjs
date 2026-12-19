@@ -92,7 +92,7 @@ test('Schritt 6 (2): Getrenntes cities & ports Datenmodell — Land-Städte, ang
 
   const expectedCities = [
     { id: 'rome', faction: 'rome', type: 'capital', portId: 'portusOstiae' },
-    { id: 'syracuse', faction: 'rome', type: 'city', portId: 'portusSyracusae' },
+    { id: 'syracuse', faction: 'neutral', type: 'city', portId: 'portusSyracusae' },
     { id: 'barbarianCamp', faction: 'barbarians', type: 'camp', portId: null },
     { id: 'carthage', faction: 'carthage', type: 'capital', portId: 'kothon' },
     { id: 'utica', faction: 'carthage', type: 'city', portId: 'uticaPort' },
@@ -116,7 +116,7 @@ test('Schritt 6 (2): Getrenntes cities & ports Datenmodell — Land-Städte, ang
 
   const expectedPorts = [
     { id: 'portusOstiae', cityId: 'rome', faction: 'rome', waterType: 'river', harborStyle: 'standard' },
-    { id: 'portusSyracusae', cityId: 'syracuse', faction: 'rome', waterType: 'mediterranean', harborStyle: 'standard' },
+    { id: 'portusSyracusae', cityId: 'syracuse', faction: 'neutral', waterType: 'mediterranean', harborStyle: 'standard' },
     { id: 'kothon', cityId: 'carthage', faction: 'carthage', waterType: 'mediterranean', harborStyle: 'cothon' },
     { id: 'uticaPort', cityId: 'utica', faction: 'carthage', waterType: 'mediterranean', harborStyle: 'standard' },
   ];

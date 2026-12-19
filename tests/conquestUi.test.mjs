@@ -40,25 +40,25 @@ test('Kurzer Rechtsklick unterscheidet sauber < 5 px von Kamera-Drag (>= 5 px)',
 
 test('pickConquestTargetAtCell erkennt nur entdeckte, nicht zerstörte feindliche Städte & Lager', () => {
   const { mapGrid, fogOfWar } = createUiTestEnv();
-  const camp = mapGrid.getCity('barbarianCamp');
+  const utica = mapGrid.getCity('utica');
   const rome = mapGrid.getCity('rome');
-  assert.ok(camp && rome);
+  assert.ok(utica && rome);
 
-  // Unentdeckt im Kriegsnebel -> kein Ziel
-  const hiddenPick = pickConquestTargetAtCell(camp.col, camp.row, mapGrid, fogOfWar, false);
+  // Unentdeckt im Kriegsnebel (Nordafrika = FOG_UNEXPLORED) -> kein Ziel
+  const hiddenPick = pickConquestTargetAtCell(utica.col, utica.row, mapGrid, fogOfWar, false);
   assert.equal(hiddenPick, null);
 
-  // Mit DEV-Fog-Aus (oder nach Aufdeckung) -> Barbarenlager erkannt
-  const revealedPick = pickConquestTargetAtCell(camp.col, camp.row, mapGrid, fogOfWar, true);
-  assert.equal(revealedPick?.id, 'barbarianCamp');
+  // Mit DEV-Fog-Aus (oder nach Aufdeckung) -> Utica erkannt
+  const revealedPick = pickConquestTargetAtCell(utica.col, utica.row, mapGrid, fogOfWar, true);
+  assert.equal(revealedPick?.id, 'utica');
 
   // Eigene Stadt (Rom) ist kein Angriffsziel
   const romePick = pickConquestTargetAtCell(rome.col, rome.row, mapGrid, fogOfWar, true);
   assert.equal(romePick, null);
 
   // Zerstörtes Ziel wird ignoriert
-  camp.razed = true;
-  const razedPick = pickConquestTargetAtCell(camp.col, camp.row, mapGrid, fogOfWar, true);
+  utica.razed = true;
+  const razedPick = pickConquestTargetAtCell(utica.col, utica.row, mapGrid, fogOfWar, true);
   assert.equal(razedPick, null);
 });
 

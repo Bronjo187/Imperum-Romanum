@@ -140,6 +140,14 @@ test('Schritt 7 (2): Bau & Abbruch aller 3 Kriegsschiff-Klassen und römischer L
   assert.equal(badPort.ok, false);
   assert.equal(badPort.reason, 'invalid_port');
 
+  // Syrakus & Hafen für diesen Multi-Stadt-Rekrutierungstest unter römische Kontrolle stellen
+  const syrCityInit = /** @type {any} */ (mapGrid.getCity('syracuse'));
+  const syrPortInit = /** @type {any} */ (mapGrid.getPort('portusSyracusae'));
+  syrCityInit.faction = 'rome';
+  syrPortInit.faction = 'rome';
+  if (!gameState.factions.rome.cities.includes('syracuse')) gameState.factions.rome.cities.push('syracuse');
+  if (!gameState.factions.rome.ports.includes('portusSyracusae')) gameState.factions.rome.ports.push('portusSyracusae');
+
   // Alle 3 Kriegsschiff-Klassen + 1 Legion in Auftrag geben
   const rLib = dispatcher.dispatch({
     type: 'RECRUIT_UNIT',

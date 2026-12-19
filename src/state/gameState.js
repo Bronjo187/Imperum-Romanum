@@ -47,6 +47,14 @@ export class GameState {
       renderStats: { drawCalls: 0, triangles: 0 },
       hoveredCell: null,
       provinces: [],
+      territory: null,
+    };
+
+    /** Kampagnen-Fortschritt (Frühe Republik · 500 v. Chr. -> Akt II Sizilien) */
+    this.campaign = {
+      scenario: 'early_republic_500bc',
+      italyUnified: false,
+      sicilyCaravanUnlocked: false,
     };
 
     /** Engine- & Multiplayer-Konfiguration */
@@ -75,8 +83,8 @@ export class GameState {
         id: 'rome',
         name: 'Rom',
         fogOfWar: null,
-        cities: ['rome', 'syracuse'],
-        ports: ['portusOstiae', 'portusSyracusae'],
+        cities: ['rome'],
+        ports: ['portusOstiae'],
         transports: {
           total: 0,
           inUse: 0,
@@ -94,8 +102,9 @@ export class GameState {
           active: null,
         },
         heroes: {},
-        grain: 100,
+        grain: 120,
         maxGrain: 200,
+        baseGoldPerDay: 10,
         senate: 70,
         people: 65,
         peopleDailyDrift: 0,
@@ -132,7 +141,7 @@ export class GameState {
             populares: 65,
             militarists: 70,
           },
-          treasury: 150,
+          treasury: 200,
           senateMode: 'republic',
           seatBonus: 0,
           militaryBudgetCap: 12,
@@ -149,6 +158,7 @@ export class GameState {
           budgetExceeded: false,
           lastDailyMilitaryUpkeep: 0,
           lastDailyPenaltyUpkeep: 0,
+          lastDailyBaseGoldIncome: 0,
           lastDailyBuildingGoldIncome: 0,
           lastDailyBuildingGoldUpkeep: 0,
           victoryMomentumUntilTick: 0,
@@ -158,6 +168,36 @@ export class GameState {
           nextGrainCrisisAllowedAtBaseTick: 0,
           lastCrisisId: null,
         },
+      },
+      etruscans: {
+        id: 'etruscans',
+        name: 'Etrusker',
+        fogOfWar: null,
+        cities: ['veii'],
+        ports: [],
+        transports: { total: 0, inUse: 0 },
+        recruitmentQueue: [],
+        stats: { unitsLost: 0, shipsLost: 0 },
+      },
+      samnites: {
+        id: 'samnites',
+        name: 'Samniten',
+        fogOfWar: null,
+        cities: ['bovianum'],
+        ports: [],
+        transports: { total: 0, inUse: 0 },
+        recruitmentQueue: [],
+        stats: { unitsLost: 0, shipsLost: 0 },
+      },
+      magna_graecia: {
+        id: 'magna_graecia',
+        name: 'Magna Graecia',
+        fogOfWar: null,
+        cities: ['tarentum'],
+        ports: [],
+        transports: { total: 0, inUse: 0 },
+        recruitmentQueue: [],
+        stats: { unitsLost: 0, shipsLost: 0 },
       },
       carthage: {
         id: 'carthage',
