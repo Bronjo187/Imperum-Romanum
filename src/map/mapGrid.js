@@ -760,6 +760,7 @@ export class MapGrid {
           horreum: 0,
           macellum: 0,
           castra: 0,
+          akademie: 0,
         },
       };
     }

@@ -80,21 +80,42 @@ export class GameState {
     this.pendingHeroUnlockId = null;
 
     /**
-     * Fraktions-Struktur (Multiplayer- & Kampagnen-Grundlage):
-     * Kriegsnebel, Städte/Häfen sowie Ressourcen- und Statistikwerte liegen strikt pro Fraktion.
+     * Erzeugt einen vollständigen, symmetrischen Fraktions-State (Multiplayer-ready).
+     * @param {object} cfg
+     * @param {string} cfg.id
+     * @param {string} cfg.name
+     * @param {boolean} cfg.isAI
+     * @param {boolean} cfg.armyUnlocked
+     * @param {string[]} cfg.cities
+     * @param {string[]} cfg.ports
+     * @param {{ total: number, inUse: number }} cfg.transports
+     * @param {number} cfg.treasury
+     * @param {number} cfg.grain
+     * @param {number} [cfg.baseGoldPerDay=2]
+     * @param {'republic' | 'autocracy'} [cfg.senateMode='autocracy']
      */
-    this.factions = {
-      rome: {
-        id: 'rome',
-        name: 'Rom',
+    const createFactionState = ({
+      id,
+      name,
+      isAI,
+      armyUnlocked,
+      cities,
+      ports,
+      transports,
+      treasury,
+      grain,
+      baseGoldPerDay = 2,
+      senateMode = 'autocracy',
+    }) => {
+      const faction = {
+        id,
+        name,
+        isAI,
         fogOfWar: null,
-        armyUnlocked: false,
-        cities: ['rome'],
-        ports: ['portusOstiae'],
-        transports: {
-          total: 0,
-          inUse: 0,
-        },
+        armyUnlocked,
+        cities,
+        ports,
+        transports,
         recruitmentQueue: [],
         shipyardQueue: [],
         barracksQueue: [],
@@ -102,15 +123,15 @@ export class GameState {
         research: {
           levels: {
             economy: 1,
-            army: 0,
+            army: armyUnlocked ? 1 : 0,
             navy: 1,
           },
           active: null,
         },
         heroes: {},
-        grain: 120,
+        grain,
         maxGrain: 200,
-        baseGoldPerDay: 2,
+        baseGoldPerDay,
         senate: 70,
         people: 65,
         peopleDailyDrift: 0,
@@ -124,6 +145,9 @@ export class GameState {
           research: 0,
         },
         lowGrainDays: 0,
+        ai: {
+          lastRecruitDay: -100,
+        },
         stats: {
           caravansDelivered: 0,
           caravansLost: 0,
@@ -133,6 +157,8 @@ export class GameState {
           landVictories: 0,
           seaVictories: 0,
           romanUnitsLost: 0,
+          unitsLost: 0,
+          shipsLost: 0,
           citiesOccupied: 0,
           citiesRazed: 0,
           campsCleared: 0,
@@ -147,8 +173,8 @@ export class GameState {
             populares: 65,
             militarists: 70,
           },
-          treasury: 200,
-          senateMode: 'republic',
+          treasury,
+          senateMode,
           seatBonus: 0,
           militaryBudgetCap: 12,
           stance: 'optimates',
@@ -176,53 +202,93 @@ export class GameState {
           casusBelliTargets: [],
           lastCrisisId: null,
         },
-      },
-      etruscans: {
+      };
+
+      // Komfort-Accessor für direkten Zugriff `faction.treasury` <-> `faction.politics.treasury`
+      Object.defineProperty(faction, 'treasury', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          return this.politics.treasury;
+        },
+        set(val) {
+          this.politics.treasury = val;
+        },
+      });
+
+      return faction;
+    };
+
+    /**
+     * Fraktions-Struktur (Multiplayer- & Kampagnen-Grundlage):
+     * Kriegsnebel, Städte/Häfen sowie Ressourcen- und Statistikwerte liegen strikt pro Fraktion.
+     */
+    this.factions = {
+      rome: createFactionState({
+        id: 'rome',
+        name: 'Rom',
+        isAI: false,
+        armyUnlocked: false,
+        cities: ['rome'],
+        ports: ['portusOstiae'],
+        transports: { total: 0, inUse: 0 },
+        treasury: 200,
+        grain: 120,
+        baseGoldPerDay: 2,
+        senateMode: 'republic',
+      }),
+      etruscans: createFactionState({
         id: 'etruscans',
         name: 'Etrusker',
-        fogOfWar: null,
+        isAI: true,
+        armyUnlocked: true,
         cities: ['veii'],
         ports: [],
         transports: { total: 0, inUse: 0 },
-        recruitmentQueue: [],
-        stats: { unitsLost: 0, shipsLost: 0 },
-      },
-      samnites: {
+        treasury: 90,
+        grain: 100,
+        baseGoldPerDay: 2,
+        senateMode: 'autocracy',
+      }),
+      samnites: createFactionState({
         id: 'samnites',
         name: 'Samniten',
-        fogOfWar: null,
+        isAI: true,
+        armyUnlocked: true,
         cities: ['bovianum'],
         ports: [],
         transports: { total: 0, inUse: 0 },
-        recruitmentQueue: [],
-        stats: { unitsLost: 0, shipsLost: 0 },
-      },
-      magna_graecia: {
+        treasury: 90,
+        grain: 100,
+        baseGoldPerDay: 2,
+        senateMode: 'autocracy',
+      }),
+      magna_graecia: createFactionState({
         id: 'magna_graecia',
         name: 'Magna Graecia',
-        fogOfWar: null,
+        isAI: true,
+        armyUnlocked: true,
         cities: ['tarentum'],
         ports: [],
         transports: { total: 0, inUse: 0 },
-        recruitmentQueue: [],
-        stats: { unitsLost: 0, shipsLost: 0 },
-      },
-      carthage: {
+        treasury: 90,
+        grain: 100,
+        baseGoldPerDay: 2,
+        senateMode: 'autocracy',
+      }),
+      carthage: createFactionState({
         id: 'carthage',
         name: 'Karthago',
-        fogOfWar: null,
+        isAI: true,
+        armyUnlocked: true,
         cities: ['carthage', 'utica', 'capBonCamp', 'numidianCamp'],
         ports: ['kothon', 'uticaPort'],
-        transports: {
-          total: 2,
-          inUse: 0,
-        },
-        recruitmentQueue: [],
-        stats: {
-          unitsLost: 0,
-          shipsLost: 0,
-        },
-      },
+        transports: { total: 2, inUse: 0 },
+        treasury: 95,
+        grain: 110,
+        baseGoldPerDay: 2,
+        senateMode: 'autocracy',
+      }),
     };
 
     /** Einheiten-Slice (arbeitet rein auf gameDeltaTime & Ticks; Auswahl-ID für UI/Renderer) */
