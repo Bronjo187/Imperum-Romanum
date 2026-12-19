@@ -9,6 +9,7 @@ import { CuriaModal } from './curiaModal.js';
 import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
+import { ResearchTreeModal } from './researchTreeModal.js';
 import { TopFrameSvg } from './topFrameSvg.js';
 import { ConquestOverlay } from './conquestOverlay.js';
 import { HeroUI } from './heroUi.js';
@@ -204,6 +205,19 @@ export class UIManager {
           })
         : null;
 
+    /** @type {ResearchTreeModal | null} */
+    this.researchTreeModal =
+      this._modalHost && commandDispatcher
+        ? new ResearchTreeModal({
+            modalHost: this._modalHost,
+            gameState,
+            timeSystem,
+            commandDispatcher,
+            eventBus,
+            mapGrid: mapModule?.grid || null,
+          })
+        : null;
+
     const rightDrawerEl = document.getElementById('right-drawer');
     /** @type {RightDrawer | null} */
     this.rightDrawer = rightDrawerEl
@@ -215,6 +229,7 @@ export class UIManager {
           unitInput,
           commandDispatcher,
           eventBus,
+          onOpenResearchTree: (branch) => this.researchTreeModal?.open(branch),
         })
       : null;
 
@@ -928,6 +943,9 @@ export class UIManager {
     }
     if (this.rightDrawer) {
       this.rightDrawer.update(realDeltaTime);
+    }
+    if (this.researchTreeModal) {
+      this.researchTreeModal.update(realDeltaTime);
     }
 
     // Ereignis-Protokoll nur bei Änderung neu rendern
