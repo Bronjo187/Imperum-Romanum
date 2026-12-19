@@ -5,6 +5,14 @@ import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data
 import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES } from '../units/unitTypes.js';
 import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
+import { DIPLOMACY_CONFIG, getWorldTension, hasActiveWar } from './diplomacyModule.js';
+
+/** Deaktivierte alte Random-Dilemmata mit hartem -10/-12 Volk-Spam (abgelöst durch HOI4-Tages-Drift) */
+export const DISABLED_RANDOM_DILEMMA_IDS = Object.freeze([
+  'grain_crisis_pirates',
+  'senate_demands_north',
+  'triumph_or_bread',
+]);
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
@@ -310,8 +318,10 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
   // 7) Wirtschaftsforschung Stufe 4: leichter positiver Volks-Drift
   const research = getResearchBonuses(state, factionId).peopleDailyDriftBonus;
 
-  const totalDrift = round2(
-    base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum + research
+  const totalDrift = clamp(
+    round2(base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum + research),
+    -0.5,
+    0.5
   );
 
   return {
@@ -723,9 +733,75 @@ export function isSenateSupplyBlockaded(faction) {
 }
 
 /**
+ * Berechnet deterministisch die Zustimmungs-Wahrscheinlichkeit für *Dilectus* (Bürgeraufgebot)
+ * aus Senatsmehrheit, aktiver Kriegslage, `worldTension` und aktivem Rede-Bonus.
+ * Voraussetzung für Ausführbarkeit: mindestens 1 aktiver Krieg gegen Rom ODER `worldTension >= 35`.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ */
+export function computeDilectusChance(state, factionId = 'rome') {
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  const activeWar = hasActiveWar(state, factionId);
+  const worldTension = getWorldTension(state);
+  const requiredTension = DIPLOMACY_CONFIG.DILECTUS_MIN_WORLD_TENSION;
+  const eligible = activeWar || worldTension >= requiredTension;
+
+  if (!faction || !politics) {
+    return {
+      chance: 0,
+      eligible: false,
+      activeWar,
+      worldTension,
+      requiredTension,
+      breakdown: {
+        senateBase: 0,
+        majorityBonus: 0,
+        warBonus: 0,
+        tensionBonus: 0,
+        speechBonus: 0,
+      },
+    };
+  }
+
+  const curia = computeCuriaSeats(politics);
+  const currentTick = getCurrentBaseTick(state);
+  const speechActive = politics.speechBonus > 0 && currentTick < politics.speechExpiresAtTick;
+  const speechBonus = speechActive ? politics.speechBonus : 0;
+
+  const senateBase =
+    politics.senateMode !== 'republic'
+      ? 100
+      : Math.round((curia.loyalSeats / Math.max(1, curia.totalSeats)) * 70);
+  const majorityBonus = curia.hasMajority || politics.senateMode !== 'republic' ? 15 : 0;
+  const warBonus = activeWar ? 36 : 0;
+  const tensionBonus = Math.min(20, Math.round(worldTension * 0.4));
+
+  const rawChance = senateBase + majorityBonus + warBonus + tensionBonus + speechBonus;
+  const chance = eligible ? clamp(Math.round(rawChance), 5, 100) : 0;
+
+  return {
+    chance,
+    eligible,
+    activeWar,
+    worldTension,
+    requiredTension,
+    breakdown: {
+      senateBase,
+      majorityBonus,
+      warBonus,
+      tensionBonus,
+      speechBonus,
+    },
+  };
+}
+
+/**
  * Führt den Senatsbeschluss *Dilectus* (erste Heeresaushebung) deterministisch aus:
- * - Voraussetzung: `armyUnlocked === false` und Senatsrückhalt (`loyalSeats >= 16` oder `senateMode !== 'republic'`,
- *   bzw. `bypassMajorityCheck: true` bei Redeeinsatz im Dilectus-Ereignis).
+ * - Voraussetzung: `armyUnlocked === false`, mindestens 1 aktiver Krieg ODER `worldTension >= 35`,
+ *   sowie Senatsrückhalt (`loyalSeats >= 16` oder `senateMode !== 'republic'`).
+ * - Nutzt `computeDilectusChance(state)` deterministisch (via Mulberry32-PRNG bei < 100 %).
  * - Effekt: Setzt `armyUnlocked = true`, schaltet Heer-Forschung Stufe 1 (*Bürgeraufgebot*) frei und
  *   spawnt optional eine erste Miliz-`centuria` am POI `rome`.
  *
@@ -735,8 +811,10 @@ export function isSenateSupplyBlockaded(faction) {
  * @param {any} [options.unitsModule=null]
  * @param {any} [options.mapGrid=null]
  * @param {any} [options.eventBus=null]
+ * @param {any} [options.prng=null]
  * @param {boolean} [options.spawnMilitia=true]
  * @param {boolean} [options.bypassMajorityCheck=false]
+ * @param {boolean} [options.bypassWarTensionCheck=false]
  */
 export function proclaimDilectus(
   gameState,
@@ -745,8 +823,10 @@ export function proclaimDilectus(
     unitsModule = null,
     mapGrid = null,
     eventBus = null,
+    prng = null,
     spawnMilitia = true,
     bypassMajorityCheck = false,
+    bypassWarTensionCheck = false,
   } = {}
 ) {
   const faction = gameState?.factions?.[factionId];
@@ -756,6 +836,18 @@ export function proclaimDilectus(
 
   if (isArmyUnlocked(gameState, factionId)) {
     return { ok: false, reason: 'army_already_unlocked' };
+  }
+
+  const dilectusEval = computeDilectusChance(gameState, factionId);
+  if (!bypassWarTensionCheck && !dilectusEval.eligible) {
+    return {
+      ok: false,
+      reason: 'dilectus_requires_war_or_tension',
+      activeWar: dilectusEval.activeWar,
+      worldTension: dilectusEval.worldTension,
+      requiredTension: dilectusEval.requiredTension,
+      chance: 0,
+    };
   }
 
   const politics = ensureCuriaPolitics(faction);
@@ -771,7 +863,22 @@ export function proclaimDilectus(
       reason: 'senate_majority_required',
       loyalSeats,
       requiredSeats: CURIA_CONFIG.MAJORITY_SEATS,
+      chance: dilectusEval.chance,
     };
+  }
+
+  if (!bypassMajorityCheck && dilectusEval.chance < 100) {
+    const rng = prng || new SeededPRNG(gameState.prngState || 1, gameState);
+    const roll = Math.floor(rng.nextFloat() * 100) + 1;
+    if (roll > dilectusEval.chance) {
+      return {
+        ok: false,
+        reason: 'dilectus_vote_failed',
+        chance: dilectusEval.chance,
+        roll,
+        loyalSeats,
+      };
+    }
   }
 
   faction.armyUnlocked = true;
@@ -814,6 +921,7 @@ export function proclaimDilectus(
       armyResearchLevel: research.levels.army,
       loyalSeats,
       senateMode,
+      chance: dilectusEval.chance,
       spawnedUnit,
       curia,
     });
@@ -827,6 +935,7 @@ export function proclaimDilectus(
     armyResearchLevel: research.levels.army,
     loyalSeats,
     senateMode,
+    chance: dilectusEval.chance,
     spawnedUnit,
     curia,
   };
@@ -1547,8 +1656,10 @@ export class PoliticsModule {
       unitsModule: options.unitsModule || this._unitsModule,
       mapGrid: options.mapGrid || this._mapGrid,
       eventBus: this._eventBus,
+      prng: this._prng,
       spawnMilitia: options.spawnMilitia !== false,
       bypassMajorityCheck: Boolean(options.bypassMajorityCheck),
+      bypassWarTensionCheck: Boolean(options.bypassWarTensionCheck),
     });
   }
 

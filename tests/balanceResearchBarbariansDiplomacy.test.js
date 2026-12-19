@@ -152,7 +152,8 @@ test('3) Barbaren-Schonfrist (45 Tage / Dilectus), Centuria-Stärke & geografisc
   }
   assert.equal(campaignModule.getActiveBarbarian(), null, 'Ohne Dilectus (armyUnlocked=false) keine Barbaren');
 
-  // Dilectus ausrufen -> nach nächstem Check-Tick spawnt früher Nord-Plünderer maximal in Centuria-Stärke
+  // Dilectus ausrufen (im Krieg gegen Karthago) -> nach nächstem Check-Tick spawnt früher Nord-Plünderer maximal in Centuria-Stärke
+  gameState.diplomacy.relations['carthage:rome'].status = 'war';
   const dilectus = dispatcher.dispatch({ type: 'PROCLAIM_DILECTUS', faction: 'rome' });
   assert.equal(dilectus.ok, true);
 
@@ -183,7 +184,8 @@ test('4) Diplomatie-Basis: DECLARE_WAR, OFFER_PEACE (white_peace / tribute / sub
     spawnItalianRivals: true,
   });
 
-  // Dilectus ausrufen, damit Rom eine Land-Einheit hat
+  // Dilectus ausrufen (im Krieg gegen Karthago, italische Nachbarn bleiben neutral), damit Rom eine Land-Einheit hat
+  gameState.diplomacy.relations['carthage:rome'].status = 'war';
   const dil = dispatcher.dispatch({ type: 'PROCLAIM_DILECTUS', faction: 'rome' });
   assert.equal(dil.ok, true);
   const romanUnit = dil.spawnedUnit;

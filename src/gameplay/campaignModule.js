@@ -1869,7 +1869,12 @@ export class CampaignModule {
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
     if (politics) {
-      const dipDaily = processDiplomacyDailyTick(this._gameState, this._currentBaseTick, 'rome');
+      const dipDaily = processDiplomacyDailyTick(
+        this._gameState,
+        this._currentBaseTick,
+        'rome',
+        this._eventBus
+      );
       politics.lastDailyBaseGoldIncome = baseGoldIncome;
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
       politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;

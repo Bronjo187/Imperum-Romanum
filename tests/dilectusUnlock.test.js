@@ -165,6 +165,9 @@ test('2) Vor Dilectus sind Rekrutierung, Verschmelzen, Kaserne Stufe 1 und Heer-
 test('3) PROCLAIM_DILECTUS & kausales Dilectus-Ereignis schalten Bürgeraufgebot, Zenturie und Forschungsleiter frei', () => {
   const { gameState, timeSystem, unitsModule, politicsModule, dispatcher } = createSetup();
 
+  // Kriegslage herstellen (Voraussetzung für Dilectus)
+  gameState.diplomacy.relations['etruscans:rome'].status = 'war';
+
   // Ohne Senatsmehrheit in Republik muss direkter PROCLAIM_DILECTUS abgelehnt werden
   gameState.factions.rome.politics.factions.optimates = 30;
   gameState.factions.rome.politics.factions.populares = 30;

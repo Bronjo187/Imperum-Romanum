@@ -26,11 +26,16 @@ export const DIPLOMACY_FACTIONS = Object.freeze([
 
 export const ALWAYS_HOSTILE_FACTIONS = new Set(['pirates', 'barbarians']);
 
+export const ITALIAN_RIVAL_FACTIONS = Object.freeze(['etruscans', 'samnites', 'magna_graecia']);
+
 export const DIPLOMACY_CONFIG = Object.freeze({
   RELATION_MIN: -100,
   RELATION_MAX: 100,
   WAR_SCORE_MIN: -100,
   WAR_SCORE_MAX: 100,
+  WORLD_TENSION_MIN: 0,
+  WORLD_TENSION_MAX: 100,
+  DILECTUS_MIN_WORLD_TENSION: 35,
   WHITE_PEACE_TRUCE_TICKS: 300, // 30 Spieltage
   TRIBUTE_TRUCE_TICKS: 300, // 30 Spieltage
   SUBJUGATE_TRUCE_TICKS: 600, // 60 Spieltage
@@ -38,9 +43,18 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   SUBJUGATE_MIN_WAR_SCORE: 60,
   TRIBUTE_GOLD_PER_DAY: 4,
   SUBJUGATE_GOLD_PER_DAY: 6,
+  PROVOKE_COST_GOLD: 20,
+  PROVOKE_COOLDOWN_TICKS: 100, // 10 Spieltage
+  PROVOKE_RELATION_DELTA: -25,
+  PROVOKE_TENSION_DELTA: 8,
+  FABRICATE_CB_COST_GOLD: 30,
+  FABRICATE_CB_DURATION_TICKS: 100, // 10 Spieltage
+  HOSTILE_CB_RELATION_THRESHOLD: -50,
   DECLARE_WAR_RELATION_DELTA_CB: -25,
   DECLARE_WAR_RELATION_DELTA_NO_CB: -40,
-  DECLARE_WAR_NO_CB_OPTIMATES_PENALTY: -4,
+  DECLARE_WAR_NO_CB_PEOPLE_PENALTY: -6,
+  DECLARE_WAR_NO_CB_OPTIMATES_PENALTY: -5,
+  DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY: -12,
 });
 
 function clamp(v, min, max) {
@@ -67,6 +81,30 @@ export function isDiplomaticFaction(factionId) {
 }
 
 /**
+ * Erzeugt ein frisches Paar-Relation-Objekt.
+ * @param {string} a
+ * @param {string} b
+ * @param {number} [initialRelation=0]
+ */
+function createPairRelation(a, b, initialRelation = 0) {
+  return {
+    factionA: a < b ? a : b,
+    factionB: a < b ? b : a,
+    status: /** @type {DiplomacyStatus} */ ('neutral'),
+    relation: initialRelation,
+    warScore: 0,
+    truceUntilBaseTick: 0,
+    tributePerDay: 0,
+    tributePayer: null,
+    casusBelli: null,
+    hasCasusBelli: false,
+    fabricatingUntilBaseTick: 0,
+    provokeCooldownUntilBaseTick: 0,
+    lastChangedAtBaseTick: 0,
+  };
+}
+
+/**
  * Erzeugt den deterministischen Initial-Diplomatiezustand (500 v. Chr.).
  */
 export function createDefaultDiplomacyState() {
@@ -83,26 +121,18 @@ export function createDefaultDiplomacyState() {
       else if (key === 'rome:samnites') initialRelation = -10;
       else if (key === 'magna_graecia:rome') initialRelation = -5;
 
-      relations[key] = {
-        factionA: a < b ? a : b,
-        factionB: a < b ? b : a,
-        status: /** @type {DiplomacyStatus} */ ('neutral'),
-        relation: initialRelation,
-        warScore: 0,
-        truceUntilBaseTick: 0,
-        tributePerDay: 0,
-        tributePayer: null,
-        casusBelli: null,
-        lastChangedAtBaseTick: 0,
-      };
+      relations[key] = createPairRelation(a, b, initialRelation);
     }
   }
 
-  return { relations };
+  return {
+    worldTension: 0,
+    relations,
+  };
 }
 
 /**
- * Stellt sicher, dass `state.diplomacy.relations` vollständig initialisiert ist (Alt-State-kompatibel).
+ * Stellt sicher, dass `state.diplomacy.relations` und `worldTension` vollständig initialisiert sind (Alt-State-kompatibel).
  * @param {any} state
  */
 export function ensureDiplomacyState(state) {
@@ -113,6 +143,15 @@ export function ensureDiplomacyState(state) {
     state.diplomacy = createDefaultDiplomacyState();
     return state.diplomacy;
   }
+  if (typeof state.diplomacy.worldTension !== 'number' || !Number.isFinite(state.diplomacy.worldTension)) {
+    state.diplomacy.worldTension = 0;
+  } else {
+    state.diplomacy.worldTension = clamp(
+      state.diplomacy.worldTension,
+      DIPLOMACY_CONFIG.WORLD_TENSION_MIN,
+      DIPLOMACY_CONFIG.WORLD_TENSION_MAX
+    );
+  }
   const rels = state.diplomacy.relations;
   for (let i = 0; i < DIPLOMACY_FACTIONS.length; i++) {
     for (let j = i + 1; j < DIPLOMACY_FACTIONS.length; j++) {
@@ -120,22 +159,47 @@ export function ensureDiplomacyState(state) {
       const b = DIPLOMACY_FACTIONS[j];
       const key = getDiplomacyPairKey(a, b);
       if (!rels[key]) {
-        rels[key] = {
-          factionA: a < b ? a : b,
-          factionB: a < b ? b : a,
-          status: /** @type {DiplomacyStatus} */ ('neutral'),
-          relation: 0,
-          warScore: 0,
-          truceUntilBaseTick: 0,
-          tributePerDay: 0,
-          tributePayer: null,
-          casusBelli: null,
-          lastChangedAtBaseTick: 0,
-        };
+        rels[key] = createPairRelation(a, b, 0);
+      } else {
+        const r = rels[key];
+        if (typeof r.hasCasusBelli !== 'boolean') r.hasCasusBelli = false;
+        if (!Number.isFinite(r.fabricatingUntilBaseTick)) r.fabricatingUntilBaseTick = 0;
+        if (!Number.isFinite(r.provokeCooldownUntilBaseTick)) r.provokeCooldownUntilBaseTick = 0;
       }
     }
   }
   return state.diplomacy;
+}
+
+/**
+ * Liefert die aktuelle globale Kriegsspannung (`0..100`).
+ * @param {any} state
+ * @returns {number}
+ */
+export function getWorldTension(state) {
+  const val = state?.diplomacy?.worldTension;
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  return clamp(val, DIPLOMACY_CONFIG.WORLD_TENSION_MIN, DIPLOMACY_CONFIG.WORLD_TENSION_MAX);
+}
+
+/**
+ * Prüft deterministisch, ob für eine Fraktion mindestens 1 aktiver Krieg (`status === 'war'`) besteht.
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {boolean}
+ */
+export function hasActiveWar(state, factionId = 'rome') {
+  const rels = state?.diplomacy?.relations;
+  if (!rels || typeof rels !== 'object') return false;
+  const keys = Object.keys(rels);
+  for (let i = 0; i < keys.length; i++) {
+    const rel = rels[keys[i]];
+    if (!rel || rel.status !== 'war') continue;
+    if (rel.factionA === factionId || rel.factionB === factionId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -149,6 +213,28 @@ export function getDiplomacyRelation(state, factionA, factionB) {
   if (!isDiplomaticFaction(factionA) || !isDiplomaticFaction(factionB)) return null;
   const dip = ensureDiplomacyState(state);
   return dip.relations[getDiplomacyPairKey(factionA, factionB)] || null;
+}
+
+/**
+ * Prüft, ob zwischen zwei Fraktionen ein gültiger Casus Belli besteht
+ * (fertig fingiert, abgelaufener `fabricatingUntilBaseTick`, oder `relation <= -50`).
+ * @param {any} state
+ * @param {string} factionA
+ * @param {string} factionB
+ * @param {number} [currentBaseTick]
+ * @returns {boolean}
+ */
+export function hasValidCasusBelli(state, factionA, factionB, currentBaseTick) {
+  const rel = getDiplomacyRelation(state, factionA, factionB);
+  if (!rel) return false;
+  const nowTick =
+    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
+      ? Math.floor(currentBaseTick)
+      : getCurrentBaseTick(state);
+  if (rel.hasCasusBelli === true) return true;
+  if (rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD) return true;
+  if (rel.fabricatingUntilBaseTick > 0 && nowTick >= rel.fabricatingUntilBaseTick) return true;
+  return false;
 }
 
 /**
@@ -193,7 +279,224 @@ function getCurrentBaseTick(state) {
 }
 
 /**
+ * Befehl: `PROVOKE_BORDER_INCIDENT` — Provoziert einen Grenzkonflikt:
+ * kostet 20 Gold (Cooldown 100 Ticks), senkt `relation` um -25 und erhöht `worldTension` um +8.
+ *
+ * @param {any} state
+ * @param {object} params
+ * @param {string} [params.faction='rome']
+ * @param {string} params.targetFaction
+ * @param {number} [params.currentBaseTick]
+ * @param {any} [params.eventBus=null]
+ */
+export function provokeBorderIncident(
+  state,
+  { faction = 'rome', targetFaction, currentBaseTick, eventBus = null }
+) {
+  if (!faction || !targetFaction || faction === targetFaction) {
+    return { ok: false, reason: 'invalid_target_faction' };
+  }
+  if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
+    return { ok: false, reason: 'non_diplomatic_faction' };
+  }
+
+  const dip = ensureDiplomacyState(state);
+  const rel = getDiplomacyRelation(state, faction, targetFaction);
+  if (!rel) return { ok: false, reason: 'invalid_relation' };
+  if (rel.status === 'war') {
+    return { ok: false, reason: 'already_at_war', relation: rel };
+  }
+
+  const nowTick =
+    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
+      ? Math.floor(currentBaseTick)
+      : getCurrentBaseTick(state);
+
+  if (nowTick < (rel.provokeCooldownUntilBaseTick || 0)) {
+    return {
+      ok: false,
+      reason: 'provoke_cooldown',
+      cooldownUntilTick: rel.provokeCooldownUntilBaseTick,
+    };
+  }
+
+  const factionObj = state?.factions?.[faction];
+  const politics = factionObj?.politics;
+  const costGold = DIPLOMACY_CONFIG.PROVOKE_COST_GOLD;
+  if (!politics || (politics.treasury || 0) < costGold) {
+    return {
+      ok: false,
+      reason: 'insufficient_treasury',
+      requiredGold: costGold,
+      treasury: politics ? politics.treasury : 0,
+    };
+  }
+
+  politics.treasury = Math.max(0, Math.round(politics.treasury - costGold));
+  rel.relation = clamp(
+    rel.relation + DIPLOMACY_CONFIG.PROVOKE_RELATION_DELTA,
+    DIPLOMACY_CONFIG.RELATION_MIN,
+    DIPLOMACY_CONFIG.RELATION_MAX
+  );
+  if (rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD) {
+    rel.hasCasusBelli = true;
+    rel.fabricatingUntilBaseTick = 0;
+  }
+  rel.provokeCooldownUntilBaseTick = nowTick + DIPLOMACY_CONFIG.PROVOKE_COOLDOWN_TICKS;
+  rel.lastChangedAtBaseTick = nowTick;
+
+  dip.worldTension = clamp(
+    (dip.worldTension || 0) + DIPLOMACY_CONFIG.PROVOKE_TENSION_DELTA,
+    DIPLOMACY_CONFIG.WORLD_TENSION_MIN,
+    DIPLOMACY_CONFIG.WORLD_TENSION_MAX
+  );
+
+  if (typeof state.pushLog === 'function') {
+    state.pushLog(
+      'political',
+      'Grenzkonflikt provoziert',
+      `Zwischenfall mit ${targetFaction} (Beziehung ${rel.relation}, Spannung ${dip.worldTension} %, −${costGold} Gold).`
+    );
+  }
+
+  if (eventBus) {
+    eventBus.emit('diplomacy:borderProvoked', {
+      faction,
+      targetFaction,
+      costGold,
+      relation: rel.relation,
+      hasCasusBelli: rel.hasCasusBelli,
+      worldTension: dip.worldTension,
+      cooldownUntilTick: rel.provokeCooldownUntilBaseTick,
+      tick: nowTick,
+    });
+    eventBus.emit('politics:curiaUpdated', { factionId: faction });
+  }
+
+  return {
+    ok: true,
+    faction,
+    targetFaction,
+    costGold,
+    treasury: politics.treasury,
+    relation: rel.relation,
+    hasCasusBelli: rel.hasCasusBelli,
+    worldTension: dip.worldTension,
+    cooldownUntilTick: rel.provokeCooldownUntilBaseTick,
+  };
+}
+
+/**
+ * Befehl: `FABRICATE_CASUS_BELLI` — Fingiert einen Kriegsgrund:
+ * kostet 30 Gold, setzt `fabricatingUntilBaseTick = currentBaseTick + 100` (10 Spieltage);
+ * nach Ablauf (oder sobald `relation <= -50`) gilt `hasCasusBelli = true`.
+ *
+ * @param {any} state
+ * @param {object} params
+ * @param {string} [params.faction='rome']
+ * @param {string} params.targetFaction
+ * @param {number} [params.currentBaseTick]
+ * @param {any} [params.eventBus=null]
+ */
+export function fabricateCasusBelli(
+  state,
+  { faction = 'rome', targetFaction, currentBaseTick, eventBus = null }
+) {
+  if (!faction || !targetFaction || faction === targetFaction) {
+    return { ok: false, reason: 'invalid_target_faction' };
+  }
+  if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
+    return { ok: false, reason: 'non_diplomatic_faction' };
+  }
+
+  ensureDiplomacyState(state);
+  const rel = getDiplomacyRelation(state, faction, targetFaction);
+  if (!rel) return { ok: false, reason: 'invalid_relation' };
+  if (rel.status === 'war') {
+    return { ok: false, reason: 'already_at_war', relation: rel };
+  }
+
+  const nowTick =
+    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
+      ? Math.floor(currentBaseTick)
+      : getCurrentBaseTick(state);
+
+  if (rel.hasCasusBelli === true) {
+    return { ok: false, reason: 'already_has_casus_belli', relation: rel };
+  }
+  if (rel.fabricatingUntilBaseTick > nowTick) {
+    return {
+      ok: false,
+      reason: 'already_fabricating',
+      fabricatingUntilBaseTick: rel.fabricatingUntilBaseTick,
+    };
+  }
+
+  const factionObj = state?.factions?.[faction];
+  const politics = factionObj?.politics;
+  const costGold = DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
+  if (!politics || (politics.treasury || 0) < costGold) {
+    return {
+      ok: false,
+      reason: 'insufficient_treasury',
+      requiredGold: costGold,
+      treasury: politics ? politics.treasury : 0,
+    };
+  }
+
+  politics.treasury = Math.max(0, Math.round(politics.treasury - costGold));
+  if (rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD) {
+    rel.hasCasusBelli = true;
+    rel.fabricatingUntilBaseTick = 0;
+  } else {
+    rel.fabricatingUntilBaseTick = nowTick + DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS;
+  }
+  rel.lastChangedAtBaseTick = nowTick;
+
+  if (typeof state.pushLog === 'function') {
+    state.pushLog(
+      'political',
+      'Kriegsgrund fingiert',
+      rel.hasCasusBelli
+        ? `Sofortiger Casus Belli gegen ${targetFaction} gesichert (−${costGold} Gold).`
+        : `Fingierung eines Casus Belli gegen ${targetFaction} begonnen (10 Tage, −${costGold} Gold).`
+    );
+  }
+
+  if (eventBus) {
+    eventBus.emit('diplomacy:casusBelliStarted', {
+      faction,
+      targetFaction,
+      costGold,
+      fabricatingUntilBaseTick: rel.fabricatingUntilBaseTick,
+      hasCasusBelli: rel.hasCasusBelli,
+      tick: nowTick,
+    });
+    if (rel.hasCasusBelli) {
+      eventBus.emit('diplomacy:casusBelliFabricated', {
+        factionId: faction,
+        targetFaction,
+      });
+    }
+    eventBus.emit('politics:curiaUpdated', { factionId: faction });
+  }
+
+  return {
+    ok: true,
+    faction,
+    targetFaction,
+    costGold,
+    treasury: politics.treasury,
+    fabricatingUntilBaseTick: rel.fabricatingUntilBaseTick,
+    hasCasusBelli: rel.hasCasusBelli,
+  };
+}
+
+/**
  * Befehl: `DECLARE_WAR` — Erklärt einer diplomatischen Fraktion deterministisch den Krieg.
+ * - Mit `hasCasusBelli === true` (oder `relation <= -50` / explizitem `casusBelli`):
+ *   0 Abzug bei `people`, `optimates` oder Nachbar-Beziehungen.
+ * - Ohne Kriegsgrund: -6 `people`, -5 `optimates` und -12 Beziehung bei den übrigen italischen Reichen.
  *
  * @param {any} state
  * @param {object} params
@@ -214,6 +517,7 @@ export function declareWar(
     return { ok: false, reason: 'non_diplomatic_faction' };
   }
 
+  const dip = ensureDiplomacyState(state);
   const rel = getDiplomacyRelation(state, faction, targetFaction);
   if (!rel) {
     return { ok: false, reason: 'invalid_relation' };
@@ -237,7 +541,8 @@ export function declareWar(
     };
   }
 
-  const hasCb = typeof casusBelli === 'string' && casusBelli.trim().length > 0;
+  const hasExplicitCb = typeof casusBelli === 'string' && casusBelli.trim().length > 0;
+  const hasCb = hasExplicitCb || hasValidCasusBelli(state, faction, targetFaction, nowTick);
   const relDelta = hasCb
     ? DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_CB
     : DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_NO_CB;
@@ -248,19 +553,55 @@ export function declareWar(
   rel.truceUntilBaseTick = 0;
   rel.tributePerDay = 0;
   rel.tributePayer = null;
-  rel.casusBelli = hasCb ? casusBelli.trim() : null;
+  rel.casusBelli = hasExplicitCb ? casusBelli.trim() : hasCb ? 'Casus Belli' : null;
+  rel.hasCasusBelli = false;
+  rel.fabricatingUntilBaseTick = 0;
   rel.lastChangedAtBaseTick = nowTick;
 
-  if (!hasCb && faction === 'rome' && state?.factions?.rome?.politics?.factions) {
-    const f = state.factions.rome.politics.factions;
-    f.optimates = clamp(f.optimates + DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY, 0, 100);
+  dip.worldTension = clamp(
+    (dip.worldTension || 0) + (hasCb ? 10 : 15),
+    DIPLOMACY_CONFIG.WORLD_TENSION_MIN,
+    DIPLOMACY_CONFIG.WORLD_TENSION_MAX
+  );
+
+  let peoplePenalty = 0;
+  let optimatesPenalty = 0;
+  let neighborRelationPenalty = 0;
+
+  if (!hasCb && faction === 'rome') {
+    const rome = state?.factions?.rome;
+    if (rome && typeof rome.people === 'number' && Number.isFinite(rome.people)) {
+      peoplePenalty = DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_PEOPLE_PENALTY;
+      rome.people = clamp(Math.round((rome.people + peoplePenalty) * 100) / 100, 0, 100);
+    }
+    if (rome?.politics?.factions) {
+      optimatesPenalty = DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY;
+      rome.politics.factions.optimates = clamp(
+        rome.politics.factions.optimates + optimatesPenalty,
+        0,
+        100
+      );
+    }
+    neighborRelationPenalty = DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY;
+    for (let i = 0; i < ITALIAN_RIVAL_FACTIONS.length; i++) {
+      const other = ITALIAN_RIVAL_FACTIONS[i];
+      if (other === targetFaction) continue;
+      const otherRel = getDiplomacyRelation(state, faction, other);
+      if (otherRel) {
+        otherRel.relation = clamp(
+          otherRel.relation + neighborRelationPenalty,
+          DIPLOMACY_CONFIG.RELATION_MIN,
+          DIPLOMACY_CONFIG.RELATION_MAX
+        );
+      }
+    }
   }
 
   if (typeof state.pushLog === 'function') {
     state.pushLog(
       'political',
       'Kriegserklärung',
-      `${faction} erklärt ${targetFaction} den Krieg${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ''}.`
+      `${faction} erklärt ${targetFaction} den Krieg${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ' (ohne Kriegsgrund)'}.`
     );
   }
 
@@ -268,7 +609,10 @@ export function declareWar(
     eventBus.emit('diplomacy:warDeclared', {
       faction,
       targetFaction,
+      hasCasusBelli: hasCb,
       casusBelli: rel.casusBelli,
+      penalties: { people: peoplePenalty, optimates: optimatesPenalty, neighbors: neighborRelationPenalty },
+      worldTension: dip.worldTension,
       relation: rel,
       tick: nowTick,
     });
@@ -286,7 +630,14 @@ export function declareWar(
     faction,
     targetFaction,
     status: rel.status,
+    hasCasusBelli: hasCb,
     casusBelli: rel.casusBelli,
+    penalties: {
+      people: peoplePenalty,
+      optimates: optimatesPenalty,
+      neighbors: neighborRelationPenalty,
+    },
+    worldTension: dip.worldTension,
     relation: rel,
   };
 }
@@ -410,19 +761,45 @@ export function offerPeace(
  * @param {string} [receiverFaction='rome']
  * @returns {{ expiredTruces: number, tributeGold: number }}
  */
-export function processDiplomacyDailyTick(state, currentBaseTick, receiverFaction = 'rome') {
+export function processDiplomacyDailyTick(
+  state,
+  currentBaseTick,
+  receiverFaction = 'rome',
+  eventBus = null
+) {
   const rels = state?.diplomacy?.relations;
   if (!rels || typeof rels !== 'object') {
-    return { expiredTruces: 0, tributeGold: 0 };
+    return { expiredTruces: 0, tributeGold: 0, fabricatedCount: 0 };
   }
 
   let expiredTruces = 0;
   let tributeGold = 0;
+  let fabricatedCount = 0;
   const keys = Object.keys(rels);
 
   for (let i = 0; i < keys.length; i++) {
     const rel = rels[keys[i]];
     if (!rel) continue;
+
+    if (
+      rel.status !== 'war' &&
+      !rel.hasCasusBelli &&
+      ((rel.fabricatingUntilBaseTick > 0 && currentBaseTick >= rel.fabricatingUntilBaseTick) ||
+        rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD)
+    ) {
+      rel.hasCasusBelli = true;
+      rel.fabricatingUntilBaseTick = 0;
+      rel.lastChangedAtBaseTick = currentBaseTick;
+      fabricatedCount += 1;
+      if (eventBus && (rel.factionA === receiverFaction || rel.factionB === receiverFaction)) {
+        const targetFaction = rel.factionA === receiverFaction ? rel.factionB : rel.factionA;
+        eventBus.emit('diplomacy:casusBelliFabricated', {
+          factionId: receiverFaction,
+          targetFaction,
+          tick: currentBaseTick,
+        });
+      }
+    }
 
     if (
       rel.tributePerDay > 0 &&
@@ -444,7 +821,7 @@ export function processDiplomacyDailyTick(state, currentBaseTick, receiverFactio
     }
   }
 
-  return { expiredTruces, tributeGold };
+  return { expiredTruces, tributeGold, fabricatedCount };
 }
 
 /**
