@@ -77,30 +77,30 @@ function createHarness() {
   };
 }
 
-test('1) Tages-Tick-Präzision: Start-Rom (+4/-2) + Legio I Italica (-4) => exakt -2 Getreide/Tag', () => {
+test('1) Tages-Tick-Präzision: Start-Rom (+6/-2) + Legio I Italica (-4) => exakt 0 Getreide/Tag', () => {
   const { gameState, stepBaseTicks } = createHarness();
   const rome = gameState.factions.rome;
   const startGrain = rome.grain;
 
   const eco = getRomeGrainEconomy(gameState);
-  assert.equal(eco.baseProduction, 4);
+  assert.equal(eco.baseProduction, 6);
   assert.equal(eco.buildingProduction, 0);
   assert.equal(eco.baseConsumption, 2);
   assert.equal(eco.armyConsumption, 4);
   assert.equal(eco.cityConsumption, 0);
-  assert.equal(eco.netPerDay, -2);
+  assert.equal(eco.netPerDay, 0);
   assert.equal(eco.maxGrain, 200);
 
   // Basis-Ticks 1..9 dürfen Getreide NICHT verändern
   stepBaseTicks(9);
   assert.equal(rome.grain, startGrain);
 
-  // 10. Basis-Tick = exakt 1 Spieltag => Getreide sinkt um exakt 2 (nicht doppelt)
+  // 10. Basis-Tick = exakt 1 Spieltag => Getreide bleibt bei netto 0 konstant
   stepBaseTicks(1);
-  assert.equal(rome.grain, startGrain - 2);
+  assert.equal(rome.grain, startGrain);
 });
 
-test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1), Horreum erhöht maxGrain sofort auf 280', () => {
+test('2) Landgüter & Kornspeicher: Villa Rustica liefert +4/Tag (netPerDay +4), Horreum erhöht maxGrain sofort auf 280', () => {
   const { gameState, dispatcher, eventBus, stepBaseTicks } = createHarness();
   const rome = gameState.factions.rome;
   const startTreasury = rome.politics.treasury;
@@ -133,7 +133,7 @@ test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1),
 
   const ecoAfterVilla = getRomeGrainEconomy(gameState);
   assert.equal(ecoAfterVilla.buildingProduction, 4);
-  assert.equal(ecoAfterVilla.netPerDay, 2);
+  assert.equal(ecoAfterVilla.netPerDay, 4);
 
   // Kornspeicher (Horreum) bauen: 45 Gold, 50 Ticks -> maxGrain steigt sofort auf 280
   rome.politics.treasury = 200;
@@ -152,7 +152,7 @@ test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1),
   assert.equal(getRomeGrainEconomy(gameState).maxGrain, 280);
 });
 
-test('3) Marktplatz & Kaserne: Macellum bringt +5 Gold/Tag, Castra Stufe 1 verkürzt Legio von 140 auf 123 Ticks', () => {
+test('3) Marktplatz & Kaserne: Macellum bringt +5 Gold/Tag (+10 Basis-Gold), Castra Stufe 1 verkürzt Legio von 140 auf 123 Ticks', () => {
   const { gameState, dispatcher, stepBaseTicks } = createHarness();
   const rome = gameState.factions.rome;
   rome.politics.treasury = 400;
@@ -169,13 +169,13 @@ test('3) Marktplatz & Kaserne: Macellum bringt +5 Gold/Tag, Castra Stufe 1 verk�
   assert.equal(gameState.map.cities.rome.buildings.macellum, 1);
   assert.equal(getRomeBuildingGoldIncome(gameState), 5);
 
-  // Alle laufenden Truppen-Upkeeps entfernen, um reinen Marktplatz-Gold-Tages-Tick isoliert zu prüfen
+  // Alle laufenden Truppen-Upkeeps entfernen, um Basis-Gold (+10) + Marktplatz (+5) isoliert zu prüfen
   for (const u of gameState.units.entities) {
     u.alive = false;
   }
   const treasuryBeforeDay = rome.politics.treasury;
   stepBaseTicks(10);
-  assert.equal(rome.politics.treasury, treasuryBeforeDay + 5);
+  assert.equal(rome.politics.treasury, treasuryBeforeDay + 10 + 5);
   assert.equal(rome.politics.lastDailyBuildingGoldIncome, 5);
 
   // Kaserne (Castra) Stufe 1 in Rom bauen (55 Gold, 60 Ticks)

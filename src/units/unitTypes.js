@@ -7,7 +7,7 @@
 
 /**
  * @typedef {'land' | 'sea'} UnitDomain
- * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'carthageArmy' | 'carthageFleet'} UnitTypeKey
+ * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'italianArmy' | 'carthageArmy' | 'carthageFleet'} UnitTypeKey
  * @typedef {'liburna' | 'trireme' | 'quinquereme' | 'transport'} ShipClassKey
  * @typedef {'centuria' | 'cohors' | 'legio'} LandClassKey
  * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting' | 'forming'} UnitState
@@ -514,6 +514,17 @@ export const UNIT_TYPES = Object.freeze({
     visionRadius: 5,
     maxHp: 100,
     attack: 14,
+    transportCost: 1,
+    defaultShipClass: null,
+  }),
+  italianArmy: Object.freeze({
+    type: 'italianArmy',
+    label: 'Italisches Aufgebot',
+    domain: 'land',
+    speedTilesPerDay: 3.0,
+    visionRadius: 5,
+    maxHp: 100,
+    attack: 12,
     transportCost: 1,
     defaultShipClass: null,
   }),

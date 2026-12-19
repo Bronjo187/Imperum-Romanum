@@ -135,6 +135,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
 
     // Akademie I + 4 Wirtschaftsgebäude auf Stufe II (2 in Rom + 2 in Syrakus)
     romeCity.buildings.akademie = 1;
+    syracuse.faction = 'rome';
     syracuse.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
     assert.equal(evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid }).met, true);
 
@@ -210,16 +211,17 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
 
     // Erweiterbarer Multiplikator-Hook (z. B. künftige Wissensstadt Athen/Alexandria)
     const syracuse = mapGrid.getCity('syracuse');
+    syracuse.faction = 'rome';
     syracuse.researchDurationMult = 0.8;
     const multInfo = getRomeResearchDurationMultiplier(gameState, mapGrid);
     assert.ok(Math.abs(multInfo.totalMultiplier - 0.22 * 0.8) < 1e-6);
 
-    // Tages-Tick zieht Akademie-Unterhalt (18 Gold) sauber von Treasury ab
+    // Tages-Tick zieht Akademie-Unterhalt (18 Gold) sauber von Treasury ab (+10 Basis-Gold - 18 = -8 netto)
     for (const u of gameState.units.entities) u.alive = false;
     rome.politics.treasury = 200;
     eventBus.emit('time:dayTick', { dayTick: 1, date: { formatted: 'Tag 2' } });
     assert.equal(rome.politics.lastDailyBuildingGoldUpkeep, 18);
-    assert.equal(rome.politics.treasury, 182);
+    assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 18);
   });
 
   it('Sperren in commandDispatcher.js, Early-Game-Grundumsatz & alle Forschungs-Effekte', () => {

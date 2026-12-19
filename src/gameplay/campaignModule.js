@@ -34,6 +34,16 @@ import {
   getResearchBonusesFromFaction,
   recordCombatVictory,
 } from './researchModule.js';
+import {
+  computeTerritoryMap,
+  getFactionBorderSegments,
+  getTileOwnerFaction,
+  updateTerritoryState,
+} from '../map/territoryModule.js';
+
+export { computeTerritoryMap, getFactionBorderSegments, getTileOwnerFaction, updateTerritoryState };
+
+export const ITALIAN_RIVAL_CAPITALS = Object.freeze(['veii', 'bovianum', 'tarentum']);
 
 /**
  * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
@@ -65,9 +75,10 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   POLITICAL_MIN: 0,
   POLITICAL_MAX: 100,
 
-  // Tages-Tick-Verbrauch, Eigenproduktion & Heilung
-  DAILY_GRAIN_PRODUCTION: 4,
+  // Tages-Tick-Verbrauch, Eigenproduktion, Basis-Steuerumsatz & Heilung
+  DAILY_GRAIN_PRODUCTION: 6,
   DAILY_GRAIN_CONSUMPTION: 2,
+  DAILY_ROME_BASE_GOLD_INCOME: 10,
   STARVATION_PEOPLE_PENALTY: 2,
   DAILY_ROME_HEAL_HP: 5,
 
@@ -137,6 +148,15 @@ function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
+const ROME_HOSTILE_FACTIONS = new Set([
+  'pirates',
+  'barbarians',
+  'carthage',
+  'etruscans',
+  'samnites',
+  'magna_graecia',
+]);
+
 /**
  * Prüft Feindseligkeit zwischen zwei Fraktionen.
  * @param {string} fa
@@ -145,8 +165,8 @@ function clamp(v, min, max) {
 function areHostile(fa, fb) {
   if (fa === fb) return false;
   return (
-    (fa === 'rome' && (fb === 'pirates' || fb === 'barbarians' || fb === 'carthage')) ||
-    (fb === 'rome' && (fa === 'pirates' || fa === 'barbarians' || fa === 'carthage'))
+    (fa === 'rome' && ROME_HOSTILE_FACTIONS.has(fb)) ||
+    (fb === 'rome' && ROME_HOSTILE_FACTIONS.has(fa))
   );
 }
 
@@ -421,6 +441,7 @@ export class CampaignModule {
    * @param {boolean} [params.spawnPirate=true]
    * @param {boolean} [params.spawnBarbarian=true]
    * @param {boolean} [params.spawnCarthage=true]
+   * @param {boolean} [params.spawnItalianRivals=true]
    */
   constructor({
     gameState,
@@ -432,6 +453,7 @@ export class CampaignModule {
     spawnPirate = true,
     spawnBarbarian = true,
     spawnCarthage = true,
+    spawnItalianRivals = true,
   }) {
     this._gameState = gameState;
     this._mapGrid = mapGrid;
@@ -484,11 +506,15 @@ export class CampaignModule {
 
     this._bindEvents();
 
-    // Initiale Vertical-Slice- & Karthago-Akteure spawnen
-    if (spawnCaravan) this.spawnCaravan();
+    // Initiale 2D-Reichsgebiete aus kontrollierten Städten berechnen
+    this.recomputeTerritory();
+
+    // Initiale Akteure spawnen (Sizilien-Karawane nur wenn sicilyCaravanUnlocked !== false)
+    if (spawnCaravan && this._isSicilyCaravanUnlocked()) this.spawnCaravan();
     if (spawnPirate) this.spawnPirate();
     if (spawnBarbarian) this.spawnBarbarian();
     if (spawnCarthage) this.spawnCarthageForces();
+    if (spawnItalianRivals) this.spawnItalianRivalForces();
   }
 
   /**
@@ -568,9 +594,147 @@ export class CampaignModule {
   }
 
   /**
+   * Berechnet die deterministischen 2D-Reichsgebiete neu und aktualisiert `gameState.map.territory`.
+   */
+  recomputeTerritory() {
+    const territory = updateTerritoryState(this._gameState, this._mapGrid);
+    if (territory && this._eventBus) {
+      this._eventBus.emit('territory:updated', {
+        version: territory.version,
+        tileCounts: territory.tileCounts,
+      });
+    }
+    return territory;
+  }
+
+  /**
+   * Sicherer Fallback für Alt-States ohne `campaign.sicilyCaravanUnlocked`:
+   * Im Standard-Start 500 v. Chr. explizit `false`, in Alt-States ohne `campaign` `true`.
+   * @returns {boolean}
+   */
+  _isSicilyCaravanUnlocked() {
+    const campaign = this._gameState?.campaign;
+    if (campaign && typeof campaign.sicilyCaravanUnlocked === 'boolean') {
+      return campaign.sicilyCaravanUnlocked;
+    }
+    return true;
+  }
+
+  /**
+   * Prüft O(1), ob ein Tile für `'rome'` mindestens erkundet (`>= FOG_EXPLORED`) ist.
+   * @param {number} col
+   * @param {number} row
+   * @returns {boolean}
+   */
+  _isTileExploredByRome(col, row) {
+    if (this._fogOfWar && typeof this._fogOfWar.isTileExplored === 'function') {
+      return this._fogOfWar.isTileExplored('rome', col, row);
+    }
+    const fog = this._gameState?.factions?.rome?.fogOfWar;
+    if (!fog || !fog.grid) return false;
+    if (col < 0 || row < 0 || col >= fog.cols || row >= fog.rows) return false;
+    return fog.grid[row * fog.cols + col] >= 1;
+  }
+
+  /**
+   * Prüft, ob alle drei italischen Rivalen-Hauptstädte (`veii`, `bovianum`, `tarentum`)
+   * von Rom erobert oder unterworfen wurden, und setzt `italyUnified = true`.
+   * @param {number} tick
+   * @returns {boolean}
+   */
+  _checkItalyUnification(tick) {
+    const campaign = this._gameState?.campaign;
+    if (!campaign || campaign.italyUnified === true) return false;
+    if (typeof this._mapGrid?.getCity !== 'function') return false;
+
+    for (let i = 0; i < ITALIAN_RIVAL_CAPITALS.length; i++) {
+      const city = this._mapGrid.getCity(ITALIAN_RIVAL_CAPITALS[i]);
+      if (!city) continue;
+      if (city.faction !== 'rome' && city.razed !== true) {
+        return false;
+      }
+    }
+
+    campaign.italyUnified = true;
+    const toastText = 'Italien geeint! Alle italischen Rivalen wurden unterworfen.';
+    if (typeof this._gameState.pushLog === 'function') {
+      this._gameState.pushLog('system', 'Italien geeint', toastText);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('campaign:italyUnified', { tick, toastText });
+    }
+    return true;
+  }
+
+  /**
+   * Übergang Akt II: Sobald `italyUnified === true` UND `syracusePort` für `'rome'`
+   * erkundet ist, wird `sicilyCaravanUnlocked = true` gesetzt und die Karawane aktiviert.
+   * @param {number} tick
+   * @returns {boolean}
+   */
+  _checkSicilyCaravanUnlock(tick) {
+    const campaign = this._gameState?.campaign;
+    if (!campaign || campaign.sicilyCaravanUnlocked === true) return false;
+    if (campaign.italyUnified !== true) return false;
+
+    const syracusePort = this._mapGrid?.getPoi?.('syracusePort');
+    if (!syracusePort) return false;
+    if (!this._isTileExploredByRome(syracusePort.col, syracusePort.row)) return false;
+
+    campaign.sicilyCaravanUnlocked = true;
+    const toastText = 'Akt II: Sizilien-Seeweg erschlossen – Getreide-Karawane Syrakus–Ostia aktiviert!';
+    if (typeof this._gameState.pushLog === 'function') {
+      this._gameState.pushLog('system', 'Sizilien-Karawane aktiviert', toastText);
+    }
+    if (!this.getActiveCaravan()) {
+      this.spawnCaravan();
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('campaign:sicilyCaravanUnlocked', { tick, toastText });
+    }
+    return true;
+  }
+
+  /**
+   * Spawnt lokale Streitkräfte der drei italischen Rivalen-Reiche (`etruscans`, `samnites`, `magna_graecia`)
+   * an ihren Hauptstädten (`veii`, `bovianum`, `tarentum`).
+   */
+  spawnItalianRivalForces() {
+    if (typeof this._mapGrid?.getCity !== 'function') return [];
+
+    const specs = [
+      { cityId: 'veii', faction: 'etruscans', name: 'Etruskisches Aufgebot', maxHp: 95, attack: 12 },
+      { cityId: 'bovianum', faction: 'samnites', name: 'Samnitische Bergkrieger', maxHp: 105, attack: 13 },
+      { cityId: 'tarentum', faction: 'magna_graecia', name: 'Tarentinische Phalanx', maxHp: 110, attack: 13 },
+    ];
+
+    /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+    const spawned = [];
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      const city = this._mapGrid.getCity(s.cityId);
+      if (!city || city.faction !== s.faction || city.razed) continue;
+      const unit = this._unitsModule.spawnUnit({
+        name: s.name,
+        faction: s.faction,
+        type: 'italianArmy',
+        col: city.col,
+        row: city.row,
+      });
+      unit.maxHp = s.maxHp;
+      unit.hp = s.maxHp;
+      unit.attack = s.attack;
+      spawned.push(unit);
+    }
+    return spawned;
+  }
+
+  /**
    * Spawnt eine römische Getreide-Karawane in Syrakus und plant automatisch die A*-Route nach Ostia.
+   * Solange `sicilyCaravanUnlocked === false`, spawnt keine Karawane.
    */
   spawnCaravan() {
+    if (!this._isSicilyCaravanUnlocked()) return null;
     const syracuse = this._mapGrid.getPoi('syracusePort');
     const ostia = this._mapGrid.getPoi('ostiaPort');
     if (!syracuse || !ostia) return null;
@@ -1524,17 +1688,23 @@ export class CampaignModule {
 
     // 6) Absicherung Meilenstein-Freischaltung Kriegshelden (Zero-GC nach Freischaltung)
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
+
+    // 7) Kampagnen-Fortschritt (Einigung Italiens & Freischaltung Sizilien-Karawane Akt II)
+    this._checkItalyUnification(tick);
+    this._checkSicilyCaravanUnlock(tick);
   }
 
   /**
    * Tages-Tick: Zentrale Getreide-Bilanz (Eigenproduktion, Gebäude, Grundverbrauch, Truppen- & Provinz-Unterhalt),
-   * Gebäude-Goldeinnahmen (Macellum), besetzte Städte/Stützpunkte (Steuern, Garnisons-Sold, Loyalität & Aufstandsrisiko),
+   * direkter Basis-Goldumsatz Roms (+10 Gold/Tag), Gebäude-Goldeinnahmen (Macellum), besetzte Städte/Stützpunkte,
    * Hunger-Malus bei grain === 0, Militär-Sold aus Treasury, Populares-Kopplung & Senatsblockade bei HP-Regeneration.
    */
   _onDayTick() {
     const rome = this._gameState.factions.rome;
     if (!rome) return;
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, this._currentBaseTick, this._eventBus);
+    this._checkItalyUnification(this._currentBaseTick);
+    this._checkSicilyCaravanUnlock(this._currentBaseTick);
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
@@ -1552,15 +1722,20 @@ export class CampaignModule {
 
     let curiaChanged = false;
 
-    // Gebäude-Goldeinnahmen (Macellum) & laufender Gebäude-Unterhalt (Akademie) sauber auf Treasury verbuchen
+    // Direkter Basis-Goldumsatz Roms (+10 Gold/Tag Steuern Roms) sowie Gebäude-Bilanz (Macellum / Akademie)
+    const baseGoldIncome =
+      typeof rome.baseGoldPerDay === 'number' && Number.isFinite(rome.baseGoldPerDay)
+        ? rome.baseGoldPerDay
+        : CAMPAIGN_CONFIG.DAILY_ROME_BASE_GOLD_INCOME;
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
     if (politics) {
+      politics.lastDailyBaseGoldIncome = baseGoldIncome;
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
       politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;
-      const netBuildingGold = buildingGoldIncome - buildingGoldUpkeep;
-      if (netBuildingGold !== 0) {
-        politics.treasury = Math.max(0, Math.round(politics.treasury + netBuildingGold));
+      const netDirectGold = baseGoldIncome + buildingGoldIncome - buildingGoldUpkeep;
+      if (netDirectGold !== 0) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury + netDirectGold));
         curiaChanged = true;
       }
     }
@@ -1647,7 +1822,11 @@ export class CampaignModule {
   /** @param {number} tick */
   _processRespawns(tick) {
     if (this.respawns.caravanReadyAtTick >= 0 && tick >= this.respawns.caravanReadyAtTick) {
-      this.spawnCaravan();
+      if (this._isSicilyCaravanUnlocked()) {
+        this.spawnCaravan();
+      } else {
+        this.respawns.caravanReadyAtTick = -1;
+      }
     }
     if (this.respawns.pirateReadyAtTick >= 0 && tick >= this.respawns.pirateReadyAtTick) {
       this.spawnPirate();
@@ -1732,6 +1911,7 @@ export class CampaignModule {
 
   /** @param {number} tick */
   _checkCaravanDelivery(tick) {
+    if (!this._isSicilyCaravanUnlocked()) return;
     const caravan = this.getActiveCaravan();
     if (!caravan || !caravan.alive) return;
 
@@ -2417,6 +2597,8 @@ export class CampaignModule {
         });
       }
     }
+
+    this.recomputeTerritory();
   }
 
   /**
@@ -2700,6 +2882,8 @@ export class CampaignModule {
       }
 
       this._setCityOwnership(city, 'neutral');
+      this._checkItalyUnification(tick);
+      this._checkSicilyCaravanUnlock(tick);
       checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
       this._gameState.pushLog(
         'system',
@@ -2739,6 +2923,8 @@ export class CampaignModule {
     city.nextCombatAtTick = 0;
 
     this._setCityOwnership(city, 'rome');
+    this._checkItalyUnification(tick);
+    this._checkSicilyCaravanUnlock(tick);
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
 
     if (rome.stats) {

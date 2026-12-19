@@ -201,7 +201,7 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   assert.equal(utica.razed, true);
   assert.equal(utica.occupied, false);
   assert.equal(utica.faction, 'neutral');
-  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot - 6 * dailyUpkeep);
+  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot + 6 * (rome.baseGoldPerDay - dailyUpkeep));
   assert.equal(
     rome.politics.factions.militarists,
     Math.min(100, milBefore + utica.razeMilitaristsDelta)
@@ -209,14 +209,14 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   assert.equal(legion.targetId, null);
   assert.equal(legion.conquestMode, null);
 
-  // Zerstörte Stadt generiert im Tages-Tick weder Steuern noch Getreide-Unterhalt (nur regulärer Militär-Unterhalt)
+  // Zerstörte Stadt generiert im Tages-Tick weder Steuern noch Getreide-Unterhalt (nur Basis-Gold & Militär-Unterhalt)
   const treasuryAfterRaze = rome.politics.treasury;
   const grainBeforeDay = rome.grain;
   stepDays(1);
   assert.equal(
     rome.politics.treasury,
-    treasuryAfterRaze - dailyUpkeep,
-    'Zerstörte Stadt liefert keine Steuern (nur Militär-Unterhalt wird abgezogen)'
+    treasuryAfterRaze + rome.baseGoldPerDay - dailyUpkeep,
+    'Zerstörte Stadt liefert keine Steuern (nur Basis-Gold & Militär-Unterhalt)'
   );
   const dailyGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
   assert.equal(
@@ -314,7 +314,7 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
   stepDays(1);
 
   const effectiveTax = Math.round(utica.taxIncomePerDay * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT);
-  const expectedNetGold = effectiveTax - utica.upkeepGoldPerDay - dailyUpkeep;
+  const expectedNetGold = rome.baseGoldPerDay + effectiveTax - utica.upkeepGoldPerDay - dailyUpkeep;
   assert.equal(
     rome.politics.treasury,
     treasuryBeforeDay + expectedNetGold,
@@ -382,11 +382,11 @@ test('Eroberung (5): Pflichten bei Hunger & fehlender Ordnung — Loyalität sin
   assert.equal(utica.occupied, false);
   assert.equal(uticaPort.faction, 'carthage');
 
-  // Nach Rückfall keine Steuern mehr für Rom (nur regulärer Militär-Unterhalt)
+  // Nach Rückfall keine Steuern mehr für Rom (nur Basis-Gold & regulärer Militär-Unterhalt)
   const treasuryAfterRevolt = rome.politics.treasury;
   const dailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
   stepDays(1);
-  assert.equal(rome.politics.treasury, treasuryAfterRevolt - dailyUpkeep);
+  assert.equal(rome.politics.treasury, treasuryAfterRevolt + rome.baseGoldPerDay - dailyUpkeep);
 });
 
 test('Eroberung (6): Schutzpflicht — Unbewachte besetzte Stadt wird von feindlichem Trupp zurückerobert', () => {

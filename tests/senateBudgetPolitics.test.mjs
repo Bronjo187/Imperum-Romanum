@@ -35,6 +35,7 @@ function createPoliticsHarness({ seed = 0x524f4d45, startPaused = false } = {}) 
     spawnPirate: false,
     spawnBarbarian: false,
     spawnCarthage: false,
+    spawnItalianRivals: false,
   });
   const politicsModule = new PoliticsModule({ gameState, timeSystem, eventBus, prng, dilemmas: [] });
   const dispatcher = new CommandDispatcher({ unitsModule, politicsModule, campaignModule, eventBus });
@@ -107,10 +108,10 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
 
   assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 18);
 
-  // 1) Solange Senat aktiv: 12 normal + 6 * 2 Straf-Sold = 24 Gold/Tag
+  // 1) Solange Senat aktiv: +10 Basis-Gold - (12 normal + 6 * 2 Straf-Sold = 24 Gold/Tag) = -14 netto
   politics.treasury = 300;
   stepDays(1);
-  assert.equal(politics.treasury, 300 - 24, 'Überschreitung um 6 muss 12 + 6*2 = 24 Gold/Tag kosten');
+  assert.equal(politics.treasury, 300 + rome.baseGoldPerDay - 24, 'Überschreitung um 6 muss 12 + 6*2 = 24 Gold/Tag kosten');
   assert.equal(politics.budgetExceeded, true);
   assert.equal(politics.lastDailyMilitaryUpkeep, 18);
   assert.equal(politics.lastDailyPenaltyUpkeep, 6);
@@ -137,7 +138,7 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
   stepDays(1);
   assert.equal(
     politics.treasury,
-    treasuryBeforeAutocracyDay - 18,
+    treasuryBeforeAutocracyDay + rome.baseGoldPerDay - 18,
     'Im Prinzipat (freier Goldtopf) werden alle Truppen 1:1 (18 Gold) ohne Straf-Sold bezahlt'
   );
   assert.equal(politics.budgetExceeded, false);
@@ -285,6 +286,7 @@ test('Phase 2 Politik (3): computeBudgetVoteChance, GIVE_SENATE_SPEECH (passende
 
   // Deterministische Ablehnung bei sehr niedriger Chance (5%) senkt Senat um -4 & erhöht Cap nicht
   const hFail = createPoliticsHarness({ seed: 99999 });
+  hFail.gameState.map.cities = {};
   const failRome = hFail.gameState.factions.rome;
   failRome.politics.factions = { optimates: 5, populares: 5, militarists: 5 };
   failRome.politics.treasury = 10;

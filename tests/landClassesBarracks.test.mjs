@@ -358,7 +358,7 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
 
   stepBaseTicks(10); // 1 Tag
 
-  assert.equal(rome.politics.treasury, 200 - 13, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
+  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 13, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
     120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 11,
