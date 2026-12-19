@@ -5,6 +5,7 @@ import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTy
 import {
   CURIA_CONFIG,
   computeCuriaSeats,
+  computeDilectusChance,
   computeMilitaryUpkeep,
   computeBudgetVoteChance,
   ensureCuriaPolitics,
@@ -33,6 +34,8 @@ import {
   DIPLOMACY_CONFIG,
   ensureDiplomacyState,
   getDiplomacyRelation,
+  getWorldTension,
+  hasValidCasusBelli,
 } from '../gameplay/diplomacyModule.js';
 import { RESEARCH_BRANCH_SVGS } from './researchTreeModal.js';
 
@@ -292,6 +295,9 @@ export class RightDrawer {
     this._eventBus.on('politics:dilectusProclaimed', markDirty);
     this._eventBus.on('diplomacy:warDeclared', markDirty);
     this._eventBus.on('diplomacy:peaceConcluded', markDirty);
+    this._eventBus.on('diplomacy:borderProvoked', markDirty);
+    this._eventBus.on('diplomacy:casusBelliStarted', markDirty);
+    this._eventBus.on('diplomacy:casusBelliFabricated', markDirty);
     this._eventBus.on('politics:stanceChanged', markDirty);
     this._eventBus.on('politics:speechGiven', markDirty);
     this._eventBus.on('politics:budgetVoteResolved', markDirty);
@@ -402,11 +408,15 @@ export class RightDrawer {
       const res = this._dispatcher.dispatch({ type: 'PROCLAIM_DILECTUS', faction: 'rome' });
       if (!res.ok) {
         const msg =
-          res.reason === 'senate_majority_required'
-            ? `Fehlender Rückhalt im Senat (${res.loyalSeats ?? 0}/16 loyale Senatoren) — Rückhalt in der Curia Iulia sichern.`
-            : res.reason === 'army_already_unlocked'
-              ? 'Dilectus wurde bereits beschlossen.'
-              : 'Heeresaushebung derzeit nicht möglich.';
+          res.reason === 'dilectus_requires_war_or_tension'
+            ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${res.requiredTension ?? 35} % (aktuell ${res.worldTension ?? 0} %).`
+            : res.reason === 'dilectus_vote_failed'
+              ? `Abstimmung im Senat gescheitert (Chance ${res.chance ?? 0} %).`
+              : res.reason === 'senate_majority_required'
+                ? `Fehlender Rückhalt im Senat (${res.loyalSeats ?? 0}/16 loyale Senatoren) — Rückhalt in der Curia Iulia sichern.`
+                : res.reason === 'army_already_unlocked'
+                  ? 'Dilectus wurde bereits beschlossen.'
+                  : 'Heeresaushebung derzeit nicht möglich.';
         this._eventBus.emit('ui:feedback', {
           tone: 'error',
           message: msg,
@@ -420,6 +430,72 @@ export class RightDrawer {
     const openSenateBtn = rawTarget.closest('[data-drawer-open-senate]');
     if (openSenateBtn) {
       this.open('senate');
+      return;
+    }
+
+    // 3c-2) Diplomatie: Grenzstreit provozieren (PROVOKE_BORDER_INCIDENT, auch im Pause-Modus)
+    const provokeBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-dip-provoke]')
+    );
+    if (provokeBtn) {
+      if (provokeBtn.disabled || !this._dispatcher) return;
+      const targetFaction = provokeBtn.getAttribute('data-dip-provoke');
+      if (!targetFaction) return;
+      const res = this._dispatcher.dispatch({
+        type: 'PROVOKE_BORDER_INCIDENT',
+        faction: 'rome',
+        targetFaction,
+      });
+      if (!res.ok) {
+        const msg =
+          res.reason === 'insufficient_treasury'
+            ? `Nicht genug Gold (${res.requiredGold ?? 20} Gold benötigt).`
+            : res.reason === 'provoke_cooldown'
+              ? 'Grenzstreit-Cooldown noch aktiv.'
+              : 'Grenzstreit konnte nicht provoziert werden.';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: msg });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `Grenzstreit provoziert (−25 Beziehung, Spannung ${res.worldTension} %${res.hasCasusBelli ? ', Casus Belli aktiv!' : ''}).`,
+        });
+      }
+      this._render(true);
+      return;
+    }
+
+    // 3c-3) Diplomatie: Kriegsgrund fingieren (FABRICATE_CASUS_BELLI, auch im Pause-Modus)
+    const fabBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-dip-fabricate-cb]')
+    );
+    if (fabBtn) {
+      if (fabBtn.disabled || !this._dispatcher) return;
+      const targetFaction = fabBtn.getAttribute('data-dip-fabricate-cb');
+      if (!targetFaction) return;
+      const res = this._dispatcher.dispatch({
+        type: 'FABRICATE_CASUS_BELLI',
+        faction: 'rome',
+        targetFaction,
+      });
+      if (!res.ok) {
+        const msg =
+          res.reason === 'insufficient_treasury'
+            ? `Nicht genug Gold (${res.requiredGold ?? 30} Gold benötigt).`
+            : res.reason === 'already_fabricating'
+              ? 'Kriegsgrund wird bereits fingiert.'
+              : res.reason === 'already_has_casus_belli'
+                ? 'Ein Kriegsgrund liegt bereits vor.'
+                : 'Kriegsgrund konnte nicht fingiert werden.';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: msg });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: res.hasCasusBelli
+            ? 'Sofortiger Kriegsgrund (Casus Belli) gesichert!'
+            : 'Fingierung eines Kriegsgrunds gestartet (10 Spieltage).',
+        });
+      }
+      this._render(true);
       return;
     }
 
@@ -1100,12 +1176,14 @@ export class RightDrawer {
     const needsLegionMandate =
       politics?.senateMode === 'republic' && curia.loyalSeats < 16;
     const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
+    const dilectusEval = computeDilectusChance(this._gameState, 'rome');
     const dilectusHasBacking =
       politics?.senateMode !== 'republic' || curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
+    const canProclaimDilectus = !armyUnlocked && dilectusEval.eligible && dilectusHasBacking;
     const researchBonuses = getResearchBonuses(this._gameState, 'rome');
 
     // 1) Kompakter Struktur-Schlüssel: innerHTML wird AUSSCHLIESSLICH bei echter Strukturänderung ersetzt!
-    let structureKey = `army-v5:${subTab}|armyU:${armyUnlocked ? 1 : 0}|dilectus:${dilectusHasBacking ? 1 : 0}:${curia.loyalSeats}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
+    let structureKey = `army-v6:${subTab}|armyU:${armyUnlocked ? 1 : 0}|dilectus:${dilectusEval.eligible ? 1 : 0}:${dilectusEval.chance}:${dilectusEval.worldTension}:${dilectusHasBacking ? 1 : 0}:${curia.loyalSeats}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
       structureKey += `${u.id}:${u.name}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.allegiance}:${u.heroId || ''},`;
@@ -1295,31 +1373,44 @@ export class RightDrawer {
                 <strong>Heeresaushebung gesperrt (500 v. Chr.)</strong>
               </div>
               <p class="dilectus-lock-text">
-                Kein stehendes Heer: Der Senat muss erst die erste Heeresaushebung (Dilectus) beschließen.
+                Kein stehendes Heer: Der Senat muss erst das Bürgeraufgebot (Dilectus) beschließen.
               </p>
+              <div class="dilectus-chance-wrap">
+                <div class="dilectus-chance-head">
+                  <span>Senats-Zustimmung (Dilectus)</span>
+                  <strong class="mono" data-dilectus-chance>${dilectusEval.chance} %</strong>
+                </div>
+                <div class="dilectus-chance-track">
+                  <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
+                </div>
+              </div>
               ${
-                dilectusHasBacking
-                  ? `<div class="dilectus-lock-meta mono">Senatsrückhalt: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren · Bereit</div>`
-                  : `<div class="dilectus-lock-meta is-warning mono">Fehlender Rückhalt im Senat: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren — Rückhalt in der Curia Iulia sichern.</div>`
+                !dilectusEval.eligible
+                  ? `<div class="dilectus-lock-meta is-warning mono">Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).</div>`
+                  : dilectusHasBacking
+                    ? `<div class="dilectus-lock-meta mono">Voraussetzung erfüllt (${dilectusEval.activeWar ? 'Aktiver Krieg' : `Spannung ${dilectusEval.worldTension} %`}) · <strong>${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS}</strong> Sitze</div>`
+                    : `<div class="dilectus-lock-meta is-warning mono">Fehlender Rückhalt im Senat: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren — Rückhalt in der Curia Iulia sichern.</div>`
               }
               <div class="dilectus-lock-actions">
                 <button
                   type="button"
                   class="btn btn-primary btn-xs dilectus-proclaim-btn"
                   data-drawer-proclaim-dilectus
-                  ${dilectusHasBacking ? '' : 'disabled'}
+                  ${canProclaimDilectus ? '' : 'disabled'}
                   title="${
-                    dilectusHasBacking
-                      ? 'Dilectus im Senat beschließen (schaltet Zenturien & Kaserne Stufe I frei)'
-                      : `Benötigt mindestens ${CURIA_CONFIG.MAJORITY_SEATS} loyale Senatoren (aktuell ${curia.loyalSeats})`
+                    !dilectusEval.eligible
+                      ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} %`
+                      : !dilectusHasBacking
+                        ? `Benötigt mindestens ${CURIA_CONFIG.MAJORITY_SEATS} loyale Senatoren (aktuell ${curia.loyalSeats})`
+                        : `Bürgeraufgebot (Dilectus) im Senat ausrufen (Chance ${dilectusEval.chance} %)`
                   }"
                 >
-                  Dilectus im Senat beantragen
+                  Bürgeraufgebot (Dilectus) ausrufen
                 </button>
                 ${
-                  dilectusHasBacking
-                    ? ''
-                    : `<button type="button" class="btn btn-secondary btn-xs" data-drawer-open-senate>Curia Iulia öffnen</button>`
+                  !dilectusHasBacking && dilectusEval.eligible
+                    ? `<button type="button" class="btn btn-secondary btn-xs" data-drawer-open-senate>Curia Iulia öffnen</button>`
+                    : ''
                 }
               </div>
             </div>
@@ -1734,12 +1825,16 @@ export class RightDrawer {
     }
 
     const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
+    const dilectusEval = computeDilectusChance(this._gameState, 'rome');
     const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome');
     const voteEval = computeBudgetVoteChance(this._gameState, 'rome');
 
     const key = [
-      'senate-v3',
+      'senate-v4',
       armyUnlocked ? 1 : 0,
+      dilectusEval.eligible ? 1 : 0,
+      dilectusEval.chance,
+      dilectusEval.worldTension,
       politics.factions.optimates,
       politics.factions.populares,
       politics.factions.militarists,
@@ -1956,17 +2051,29 @@ export class RightDrawer {
                 type="button"
                 class="drawer-action-card is-gold-cta is-dilectus"
                 data-drawer-proclaim-dilectus
-                ${curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic' ? '' : 'disabled'}
+                ${
+                  dilectusEval.eligible &&
+                  (curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic')
+                    ? ''
+                    : 'disabled'
+                }
               >
                 <div class="drawer-action-head">
-                  <strong>Erste Heeresaushebung (Dilectus) ausrufen</strong>
+                  <strong>Bürgeraufgebot (Dilectus) ausrufen</strong>
                   <span class="drawer-cost-pill">${
-                    curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic'
-                      ? `Bereit (${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS})`
-                      : `Benötigt ≥ ${CURIA_CONFIG.MAJORITY_SEATS} Sitze`
+                    !dilectusEval.eligible
+                      ? `Krieg od. ≥ ${dilectusEval.requiredTension} %`
+                      : `Zustimmung ${dilectusEval.chance} %`
                   }</span>
                 </div>
-                <span class="drawer-action-desc">Ermächtigt das Bürgeraufgebot (Zenturien &amp; Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.</span>
+                <div class="dilectus-chance-track is-inline">
+                  <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
+                </div>
+                <span class="drawer-action-desc">${
+                  !dilectusEval.eligible
+                    ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).`
+                    : 'Ermächtigt das Bürgeraufgebot (Zenturien & Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.'
+                }</span>
               </button>
             `
         }
@@ -2555,6 +2662,9 @@ export class RightDrawer {
     const ticksPerDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
     const mapGrid = this._unitsModule?._mapGrid || null;
     const romeFog = this._gameState?.factions?.rome?.fogOfWar || null;
+    const rome = this._gameState?.factions?.rome;
+    const treasury = Math.round(rome?.politics?.treasury || 0);
+    const worldTension = getWorldTension(this._gameState);
 
     const realms = [
       { id: 'etruscans', name: 'Etrusker', capitalId: 'veii', capitalName: 'Veji', alwaysVisible: true },
@@ -2582,6 +2692,9 @@ export class RightDrawer {
         warScore: 0,
         truceUntilBaseTick: 0,
         tributePerDay: 0,
+        hasCasusBelli: false,
+        fabricatingUntilBaseTick: 0,
+        provokeCooldownUntilBaseTick: 0,
       };
       const cap = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(r.capitalId) : null;
       const capitalOccupiedByRome = Boolean(cap && cap.faction === 'rome');
@@ -2589,15 +2702,27 @@ export class RightDrawer {
         rel.status === 'truce' && rel.truceUntilBaseTick > currentTick
           ? Math.max(1, Math.ceil((rel.truceUntilBaseTick - currentTick) / ticksPerDay))
           : 0;
-      return { realm: r, rel, capitalOccupiedByRome, truceDays };
+      const hasCb = hasValidCasusBelli(this._gameState, 'rome', r.id, currentTick);
+      const fabDays =
+        !hasCb && rel.fabricatingUntilBaseTick > currentTick
+          ? Math.max(1, Math.ceil((rel.fabricatingUntilBaseTick - currentTick) / ticksPerDay))
+          : 0;
+      const provCdDays =
+        rel.provokeCooldownUntilBaseTick > currentTick
+          ? Math.max(1, Math.ceil((rel.provokeCooldownUntilBaseTick - currentTick) / ticksPerDay))
+          : 0;
+      return { realm: r, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays };
     });
 
+    const canAffordProvoke = treasury >= DIPLOMACY_CONFIG.PROVOKE_COST_GOLD;
+    const canAffordFab = treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
+
     const structureKey =
-      'dip-v1|' +
+      `dip-v2|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
       entries
         .map(
-          ({ realm, rel, capitalOccupiedByRome }) =>
-            `${realm.id}:${rel.status}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+          ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays }) =>
+            `${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
         )
         .join(',');
 
@@ -2605,7 +2730,7 @@ export class RightDrawer {
       this._lastRenderKey = structureKey;
 
       const cardsHtml = entries
-        .map(({ realm, rel, capitalOccupiedByRome, truceDays }) => {
+        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays }) => {
           const status = rel.status || 'neutral';
           let badgeLabel = 'Neutral';
           let badgeClass = 'is-neutral';
@@ -2631,20 +2756,64 @@ export class RightDrawer {
           const canSubjugate =
             warScoreVal >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE || capitalOccupiedByRome;
 
+          const cbBadgeHtml =
+            status !== 'war' && hasCb
+              ? `<span class="dip-cb-badge" title="Kriegsgrund liegt vor: Gerechter Krieg ohne Volks-/Senatsabzug">Casus Belli</span>`
+              : '';
+
           let actionsHtml = '';
           if (status === 'neutral') {
+            const provokeDisabled = !canAffordProvoke || provCdDays > 0;
+            const fabDisabled = hasCb || fabDays > 0 || !canAffordFab;
+            const provokeLabel =
+              provCdDays > 0
+                ? `Grenzstreit (${provCdDays} T Cooldown)`
+                : `Grenzstreit provozieren (${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold · −25 Bez.)`;
+            const fabLabel = hasCb
+              ? 'Kriegsgrund bereit'
+              : fabDays > 0
+                ? `Fingierung läuft (${fabDays} T)`
+                : `Kriegsgrund fingieren (${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold · 10 T.)`;
+            const warPreviewHtml = hasCb
+              ? `<div class="dip-war-preview is-just-war">Gerechter Krieg: 0 Volk / 0 Senat</div>`
+              : `<div class="dip-war-preview is-no-cb">Ohne Kriegsgrund: −6 Volk · −5 Optimaten</div>`;
+
             actionsHtml = `
+              <div class="dip-prep-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs dip-prep-btn"
+                  data-dip-provoke="${esc(realm.id)}"
+                  ${provokeDisabled ? 'disabled' : ''}
+                  title="Senkt Beziehung um −25, erhöht Spannung um +8 (20 Gold, 10 Tage Cooldown)"
+                >
+                  <span data-dip-prov-label="${esc(realm.id)}">${esc(provokeLabel)}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs dip-prep-btn"
+                  data-dip-fabricate-cb="${esc(realm.id)}"
+                  ${fabDisabled ? 'disabled' : ''}
+                  title="Fingiert in 10 Spieltagen (oder sofort ab −50 Beziehung) einen Kriegsgrund (30 Gold)"
+                >
+                  <span data-dip-fab-label="${esc(realm.id)}">${esc(fabLabel)}</span>
+                </button>
+              </div>
               <div class="dip-actions">
                 <button
                   type="button"
-                  class="btn btn-secondary btn-xs dip-war-btn"
+                  class="btn btn-secondary btn-xs dip-war-btn ${hasCb ? 'is-just-war' : ''}"
                   data-dip-declare-war="${esc(realm.id)}"
-                  title="Krieg gegen ${esc(realm.name)} erklären (ohne Casus Belli: −4 Optimaten, −40 Beziehung)"
+                  title="${
+                    hasCb
+                      ? `Gerechter Krieg gegen ${esc(realm.name)} (0 Abzug bei Volk & Senat)`
+                      : `Krieg gegen ${esc(realm.name)} ohne Kriegsgrund (−6 Volk, −5 Optimaten, −12 Nachbar-Beziehung)`
+                  }"
                 >
                   Krieg erklären
                 </button>
               </div>
-              <div class="dip-action-note">Ohne Casus Belli: −4 Optimaten &amp; −40 Beziehung.</div>
+              ${warPreviewHtml}
             `;
           } else if (status === 'war') {
             actionsHtml = `
@@ -2709,7 +2878,10 @@ export class RightDrawer {
                   <strong>${esc(realm.name)}</strong>
                   <span class="dip-capital-sub">Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
                 </div>
-                <span class="dip-status-badge ${badgeClass}" data-dip-badge="${esc(realm.id)}">${esc(badgeLabel)}</span>
+                <div class="dip-badge-group">
+                  ${cbBadgeHtml}
+                  <span class="dip-status-badge ${badgeClass}" data-dip-badge="${esc(realm.id)}">${esc(badgeLabel)}</span>
+                </div>
               </div>
 
               <div class="dip-metrics">
@@ -2742,8 +2914,9 @@ export class RightDrawer {
 
       this._bodyEl.innerHTML = `
         <div class="dip-fixed-top">
-          <div class="dip-intro-note">
-            Verträge &amp; Kriegserklärungen der Römischen Republik. Piraten und Barbaren bleiben jederzeit frei angreifbar.
+          <div class="dip-top-row">
+            <span class="dip-intro-note">Verträge, Kriegsgründe &amp; Kriegserklärungen</span>
+            <span class="dip-tension-pill mono" data-dip-tension>Spannung: ${worldTension} %</span>
           </div>
         </div>
         <div class="dip-scroll-body">
@@ -2754,16 +2927,23 @@ export class RightDrawer {
       `;
     }
 
-    // Flackerfreie In-Place-Updates für Beziehung, WarScore & Waffenstillstands-Resttage
-    this._updateDiplomacyLiveValues(entries);
+    // Flackerfreie In-Place-Updates für Beziehung, WarScore, Spannung & Resttage
+    this._updateDiplomacyLiveValues(entries, worldTension);
   }
 
   /**
-   * @param {Array<{ realm: { id: string }, rel: any, truceDays: number }>} entries
+   * @param {Array<{ realm: { id: string }, rel: any, truceDays: number, fabDays: number, provCdDays: number }>} entries
+   * @param {number} worldTension
    */
-  _updateDiplomacyLiveValues(entries) {
+  _updateDiplomacyLiveValues(entries, worldTension) {
+    const tensionEl = this._bodyEl.querySelector('[data-dip-tension]');
+    const tensionText = `Spannung: ${worldTension} %`;
+    if (tensionEl && tensionEl.textContent !== tensionText) {
+      tensionEl.textContent = tensionText;
+    }
+
     for (let i = 0; i < entries.length; i++) {
-      const { realm, rel, truceDays } = entries[i];
+      const { realm, rel, truceDays, fabDays, provCdDays } = entries[i];
       const relVal = Math.round(Number(rel.relation) || 0);
       const relSign = relVal > 0 ? `+${relVal}` : String(relVal);
       const relEl = this._bodyEl.querySelector(`[data-dip-rel="${realm.id}"]`);
@@ -2775,6 +2955,17 @@ export class RightDrawer {
       if (relBar) {
         const w = `${Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)))}%`;
         if (relBar.style.width !== w) relBar.style.width = w;
+      }
+
+      if (fabDays > 0) {
+        const fabEl = this._bodyEl.querySelector(`[data-dip-fab-label="${realm.id}"]`);
+        const fabText = `Fingierung läuft (${fabDays} T)`;
+        if (fabEl && fabEl.textContent !== fabText) fabEl.textContent = fabText;
+      }
+      if (provCdDays > 0) {
+        const provEl = this._bodyEl.querySelector(`[data-dip-prov-label="${realm.id}"]`);
+        const provText = `Grenzstreit (${provCdDays} T Cooldown)`;
+        if (provEl && provEl.textContent !== provText) provEl.textContent = provText;
       }
 
       if (rel.status === 'war') {

@@ -1253,14 +1253,15 @@ export class UIManager {
       this._refs.hudBadgePeople.dataset.level = peopleLevel;
     }
     if (this._refs.hudResPeopleTrend) {
+      const absStr = Math.abs(peopleDrift).toFixed(1).replace('.', ',');
       if (peopleDrift > 0.02) {
-        this._refs.hudResPeopleTrend.textContent = '▲';
+        this._refs.hudResPeopleTrend.textContent = `+${absStr} %/T`;
         this._refs.hudResPeopleTrend.dataset.trend = 'up';
       } else if (peopleDrift < -0.02) {
-        this._refs.hudResPeopleTrend.textContent = '▼';
+        this._refs.hudResPeopleTrend.textContent = `−${absStr} %/T`;
         this._refs.hudResPeopleTrend.dataset.trend = 'down';
       } else {
-        this._refs.hudResPeopleTrend.textContent = '–';
+        this._refs.hudResPeopleTrend.textContent = `0,0 %/T`;
         this._refs.hudResPeopleTrend.dataset.trend = 'flat';
       }
     }

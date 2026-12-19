@@ -1,6 +1,11 @@
 // @ts-check
 
-import { CURIA_CONFIG, computeCuriaSeats, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+import {
+  CURIA_CONFIG,
+  computeCuriaSeats,
+  computeDilectusChance,
+  ensureCuriaPolitics,
+} from '../gameplay/politicsModule.js';
 import { isArmyUnlocked } from '../gameplay/researchModule.js';
 
 /**
@@ -409,13 +414,18 @@ export class CuriaModal {
     const dilectusReq = this._backdrop.querySelector('[data-curia-dilectus-req]');
     if (dilectusBtn) {
       dilectusBtn.hidden = armyUnlocked;
+      const dEval = computeDilectusChance(this._gameState, 'rome');
       const hasBacking =
         politics.senateMode !== 'republic' || curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
-      dilectusBtn.disabled = armyUnlocked || !hasBacking;
+      dilectusBtn.disabled = armyUnlocked || !dEval.eligible || !hasBacking;
       if (dilectusReq) {
-        dilectusReq.textContent = hasBacking
-          ? `Bereit (${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS})`
-          : `Benötigt ≥ ${CURIA_CONFIG.MAJORITY_SEATS} Sitze (${curia.loyalSeats})`;
+        if (!dEval.eligible) {
+          dilectusReq.textContent = `Gesperrt: Krieg od. Spannung ≥ ${dEval.requiredTension} %`;
+        } else if (!hasBacking) {
+          dilectusReq.textContent = `Benötigt ≥ ${CURIA_CONFIG.MAJORITY_SEATS} Sitze (${curia.loyalSeats})`;
+        } else {
+          dilectusReq.textContent = `Zustimmung ${dEval.chance} %`;
+        }
       }
     }
 
