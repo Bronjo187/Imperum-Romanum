@@ -5145,3 +5145,84 @@ body.has-unit-hud .terrain-tooltip {
 
 
 
+
+/* ============================================================================
+ * Dilectus & Heeres-Sperre (500 v. Chr. · Umbra-Gold-Palette)
+ * ============================================================================ */
+
+.dilectus-lock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(93, 64, 44, 0.42) 0%, rgba(45, 29, 19, 0.88) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.48);
+  box-shadow: inset 0 1px 0 rgba(234, 220, 195, 0.14);
+  color: #eadcc3;
+}
+
+.dilectus-lock-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #c9a24b;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.dilectus-lock-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #eadcc3;
+}
+
+.dilectus-lock-meta {
+  font-size: 11.5px;
+  color: rgba(234, 220, 195, 0.85);
+}
+
+.dilectus-lock-meta strong {
+  color: #c9a24b;
+}
+
+.dilectus-lock-meta.is-warning {
+  color: #e6b89c;
+}
+
+.dilectus-lock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.dilectus-proclaim-btn {
+  border-color: rgba(201, 162, 75, 0.72);
+}
+
+.curia-action-btn.is-dilectus,
+.drawer-action-card.is-dilectus {
+  border-color: rgba(201, 162, 75, 0.65);
+  background: linear-gradient(180deg, rgba(93, 64, 44, 0.55) 0%, rgba(45, 29, 19, 0.92) 100%);
+}
+
+.curia-action-btn.is-dilectus:hover:not(:disabled),
+.drawer-action-card.is-dilectus:hover:not(:disabled) {
+  border-color: #c9a24b;
+  background: linear-gradient(180deg, rgba(114, 79, 54, 0.68) 0%, rgba(56, 36, 24, 0.95) 100%);
+}
+
+.rt-node-dilectus-hint {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(45, 29, 19, 0.78);
+  border: 1px solid rgba(201, 162, 75, 0.42);
+  color: #c9a24b;
+  font-size: 10.5px;
+  line-height: 1.3;
+  text-align: left;
+}

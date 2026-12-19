@@ -26,6 +26,8 @@ import {
   ensureResearchState,
   getAllResearchNodeStatuses,
   getResearchBonuses,
+  getResearchLevel,
+  isArmyUnlocked,
 } from '../gameplay/researchModule.js';
 import { RESEARCH_BRANCH_SVGS } from './researchTreeModal.js';
 
@@ -281,6 +283,7 @@ export class RightDrawer {
     };
 
     this._eventBus.on('politics:curiaUpdated', markDirty);
+    this._eventBus.on('politics:dilectusProclaimed', markDirty);
     this._eventBus.on('politics:stanceChanged', markDirty);
     this._eventBus.on('politics:speechGiven', markDirty);
     this._eventBus.on('politics:budgetVoteResolved', markDirty);
@@ -379,6 +382,36 @@ export class RightDrawer {
         });
       }
       this._render(false);
+      return;
+    }
+
+    // 3b) Dilectus im Senat beantragen / ausrufen (funktioniert auch im Pause-Modus)
+    const dilectusBtn = /** @type {HTMLButtonElement | null} */ (
+      rawTarget.closest('[data-drawer-proclaim-dilectus]')
+    );
+    if (dilectusBtn) {
+      if (!this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'PROCLAIM_DILECTUS', faction: 'rome' });
+      if (!res.ok) {
+        const msg =
+          res.reason === 'senate_majority_required'
+            ? `Fehlender Rückhalt im Senat (${res.loyalSeats ?? 0}/16 loyale Senatoren) — Rückhalt in der Curia Iulia sichern.`
+            : res.reason === 'army_already_unlocked'
+              ? 'Dilectus wurde bereits beschlossen.'
+              : 'Heeresaushebung derzeit nicht möglich.';
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: msg,
+        });
+      }
+      this._render(true);
+      return;
+    }
+
+    // 3c) Direktsprung zur Curia Iulia (Senats-Tab)
+    const openSenateBtn = rawTarget.closest('[data-drawer-open-senate]');
+    if (openSenateBtn) {
+      this.open('senate');
       return;
     }
 
@@ -981,10 +1014,13 @@ export class RightDrawer {
     const selectedCityCastraLevel = selectedCityObj?.buildings?.castra || 0;
     const needsLegionMandate =
       politics?.senateMode === 'republic' && curia.loyalSeats < 16;
+    const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
+    const dilectusHasBacking =
+      politics?.senateMode !== 'republic' || curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
     const researchBonuses = getResearchBonuses(this._gameState, 'rome');
 
     // 1) Kompakter Struktur-Schlüssel: innerHTML wird AUSSCHLIESSLICH bei echter Strukturänderung ersetzt!
-    let structureKey = `army-v4:${subTab}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
+    let structureKey = `army-v5:${subTab}|armyU:${armyUnlocked ? 1 : 0}|dilectus:${dilectusHasBacking ? 1 : 0}:${curia.loyalSeats}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
       structureKey += `${u.id}:${u.name}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.allegiance}:${u.heroId || ''},`;
@@ -1166,7 +1202,44 @@ export class RightDrawer {
               `;
             })
             .join('')
-        : LAND_RECRUIT_ORDER.map((classKey) => {
+        : !armyUnlocked
+          ? `
+            <div class="dilectus-lock-card" data-dilectus-lock-card>
+              <div class="dilectus-lock-head">
+                ${LOCK_ICON_SVG}
+                <strong>Heeresaushebung gesperrt (500 v. Chr.)</strong>
+              </div>
+              <p class="dilectus-lock-text">
+                Kein stehendes Heer: Der Senat muss erst die erste Heeresaushebung (Dilectus) beschließen.
+              </p>
+              ${
+                dilectusHasBacking
+                  ? `<div class="dilectus-lock-meta mono">Senatsrückhalt: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren · Bereit</div>`
+                  : `<div class="dilectus-lock-meta is-warning mono">Fehlender Rückhalt im Senat: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren — Rückhalt in der Curia Iulia sichern.</div>`
+              }
+              <div class="dilectus-lock-actions">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-xs dilectus-proclaim-btn"
+                  data-drawer-proclaim-dilectus
+                  ${dilectusHasBacking ? '' : 'disabled'}
+                  title="${
+                    dilectusHasBacking
+                      ? 'Dilectus im Senat beschließen (schaltet Zenturien & Kaserne Stufe I frei)'
+                      : `Benötigt mindestens ${CURIA_CONFIG.MAJORITY_SEATS} loyale Senatoren (aktuell ${curia.loyalSeats})`
+                  }"
+                >
+                  Dilectus im Senat beantragen
+                </button>
+                ${
+                  dilectusHasBacking
+                    ? ''
+                    : `<button type="button" class="btn btn-secondary btn-xs" data-drawer-open-senate>Curia Iulia öffnen</button>`
+                }
+              </div>
+            </div>
+          `
+          : LAND_RECRUIT_ORDER.map((classKey) => {
             const spec = LAND_CLASSES[classKey];
             const unlock = checkLandUnitResearchUnlock(this._gameState, spec.key, 'rome');
             const isLocked = !unlock.ok;
@@ -1575,11 +1648,13 @@ export class RightDrawer {
       this._selectedSpeechTone = politics.stance || 'optimates';
     }
 
+    const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
     const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome');
     const voteEval = computeBudgetVoteChance(this._gameState, 'rome');
 
     const key = [
-      'senate-v2',
+      'senate-v3',
+      armyUnlocked ? 1 : 0,
       politics.factions.optimates,
       politics.factions.populares,
       politics.factions.militarists,
@@ -1788,6 +1863,28 @@ export class RightDrawer {
     const senateOnlyActionsHtml = isAutocracy
       ? ''
       : `
+        ${
+          armyUnlocked
+            ? ''
+            : `
+              <button
+                type="button"
+                class="drawer-action-card is-gold-cta is-dilectus"
+                data-drawer-proclaim-dilectus
+                ${curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic' ? '' : 'disabled'}
+              >
+                <div class="drawer-action-head">
+                  <strong>Erste Heeresaushebung (Dilectus) ausrufen</strong>
+                  <span class="drawer-cost-pill">${
+                    curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic'
+                      ? `Bereit (${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS})`
+                      : `Benötigt ≥ ${CURIA_CONFIG.MAJORITY_SEATS} Sitze`
+                  }</span>
+                </div>
+                <span class="drawer-action-desc">Ermächtigt das Bürgeraufgebot (Zenturien &amp; Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.</span>
+              </button>
+            `
+        }
         <div class="senate-speech-box">
           <div class="drawer-action-head">
             <strong>Rede halten (Oratio)</strong>
@@ -2251,13 +2348,15 @@ export class RightDrawer {
       mapGrid: this._unitsModule?._mapGrid || null,
     });
 
+    const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
     const readinessKey = RESEARCH_BRANCH_IDS.map((bId) => {
       const nextNode = (statuses[bId] || []).find((n) => n.isNext);
-      return `${bId}:${research.levels[bId] || 1}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}`;
+      const curLvl = getResearchLevel(this._gameState, bId, 'rome');
+      return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}`;
     }).join(',');
 
     // 1) Kompakter Struktur-Schlüssel: keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
-    const structureKey = `research-v2|${readinessKey}|active:${
+    const structureKey = `research-v3|armyU:${armyUnlocked ? 1 : 0}|${readinessKey}|active:${
       active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
     }`;
 
@@ -2296,15 +2395,18 @@ export class RightDrawer {
 
       const branchCardsHtml = RESEARCH_BRANCH_IDS.map((branchId) => {
         const spec = RESEARCH_CATALOG[branchId];
-        const curLvl = research.levels[branchId] || 1;
-        const curRoman = ROMAN_LEVELS[curLvl] || String(curLvl);
+        const curLvl = getResearchLevel(this._gameState, branchId, 'rome');
+        const curRoman = curLvl > 0 ? ROMAN_LEVELS[curLvl] || String(curLvl) : '0';
         const branchNodes = statuses[branchId] || [];
         const isActiveBranch = Boolean(active && active.branch === branchId);
         const nextNode = branchNodes.find((n) => n.isNext) || null;
 
         let hintClass = 'is-muted';
         let hintText = 'Vollständig erforscht';
-        if (isActiveBranch && active) {
+        if (branchId === 'army' && !armyUnlocked) {
+          hintClass = 'is-locked';
+          hintText = 'Voraussetzung: Senatsbeschluss Dilectus';
+        } else if (isActiveBranch && active) {
           hintClass = 'is-active';
           hintText = `In Arbeit: Stufe ${ROMAN_LEVELS[active.targetLevel]} (${active.levelName})`;
         } else if (nextNode) {
