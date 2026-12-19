@@ -172,7 +172,10 @@ export function getEffectiveAttack(unit, faction = null) {
     const researchBonuses = getResearchBonusesFromFaction(faction);
     if (unit.domain === 'land') {
       atk *= researchBonuses.landAttackMult;
-    } else if (unit.domain === 'sea' && unit.shipClass === 'quinquereme') {
+    } else if (
+      unit.domain === 'sea' &&
+      (unit.shipClass === 'trireme' || unit.shipClass === 'quinquereme')
+    ) {
       atk *= researchBonuses.heavyShipAttackMult;
     }
   }

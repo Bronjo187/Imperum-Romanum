@@ -6,7 +6,7 @@ import {
   unassignHeroFromUnit,
   unlockHero,
 } from '../gameplay/heroesModule.js';
-import { enqueueBuildingConstruction, getCityById } from '../gameplay/buildingsModule.js';
+import { BUILDINGS_CATALOG, enqueueBuildingConstruction, getCityById } from '../gameplay/buildingsModule.js';
 import {
   checkBuildingResearchUnlock,
   checkLandUnitResearchUnlock,
@@ -795,7 +795,8 @@ export class CommandDispatcher {
           }
         }
         const nextLevel = currentLevel + queued + 1;
-        if (nextLevel >= 2) {
+        const spec = BUILDINGS_CATALOG[/** @type {keyof typeof BUILDINGS_CATALOG} */ (cmd.buildingId)];
+        if (spec && nextLevel >= 2 && nextLevel <= spec.maxLevel) {
           const unlock = checkBuildingResearchUnlock(state, cmd.buildingId, nextLevel, factionId);
           if (!unlock.ok) {
             return this._reject(cmd, unlock.reason || 'research_locked', unlock);

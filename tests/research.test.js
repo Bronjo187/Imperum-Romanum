@@ -210,7 +210,7 @@ describe('Forschungssystem Schritt 1 (2D-Logik)', () => {
     assert.ok(Math.abs(getEffectiveAttack(legion, gameState.factions.rome) - baseAtk * 1.3) < 1e-6);
     assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), Math.round(baseGrainUpkeep * 0.75 * 100) / 100);
 
-    // Flotte 2/3/4: Patrouillenfläche (+20% / +35%), schwere Schiffe (+25%), Bauzeit (-25%) & Kosten (-20%)
+    // Flotte 2/3/4: Patrouillenfläche (+20% / +35%), schwere Schiffe Trireme & Quinquereme (+25%), Bauzeit (-25%) & Kosten (-20%)
     const fleet = unitsModule.getAllUnits().find((u) => u.faction === 'rome' && u.domain === 'sea');
     const baseBudget = unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 }).tileBudget;
     const baseQuinqAtk = getEffectiveAttack(fleet, gameState.factions.rome);
@@ -221,6 +221,11 @@ describe('Forschungssystem Schritt 1 (2D-Logik)', () => {
 
     gameState.factions.rome.research.levels.navy = 3;
     assert.ok(Math.abs(getEffectiveAttack(fleet, gameState.factions.rome) - baseQuinqAtk * 1.25) < 1e-6);
+    unitsModule.setFleetConfig(fleet.id, { shipClass: 'trireme', shipCount: 1 });
+    assert.ok(Math.abs(getEffectiveAttack(fleet, gameState.factions.rome) - 16 * 1.25) < 1e-6);
+    unitsModule.setFleetConfig(fleet.id, { shipClass: 'liburna', shipCount: 1 });
+    assert.equal(getEffectiveAttack(fleet, gameState.factions.rome), 12);
+    unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 });
 
     gameState.factions.rome.research.levels.navy = 4;
     const l4Budget = unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 }).tileBudget;
