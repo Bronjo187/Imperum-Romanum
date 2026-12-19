@@ -10,6 +10,7 @@ import { CampaignModule, getEffectiveAttack } from '../src/gameplay/campaignModu
 import {
   ResearchModule,
   RESEARCH_CATALOG,
+  checkBuildingResearchUnlock,
   ensureResearchState,
   evaluateResearchRequirements,
   getAllResearchNodeStatuses,
@@ -21,6 +22,7 @@ import {
 import {
   BUILDINGS_CATALOG,
   getBuildingGoldUpkeep,
+  getBuildingIdsByCategory,
   getBuildingLevelTotal,
   getCityRecruitTicks,
   getRomeBuildingGoldIncome,
@@ -129,17 +131,20 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(evaluateResearchRequirements(gameState, 'navy', 2, { mapGrid }).met, true);
 
     // Stufe III: alle Zweige brauchen Akademie Stufe I + spezifische Meilensteine
-    romeCity.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
+    // castra & akademie dürfen niemals als Wirtschaftsgebäude zählen!
+    romeCity.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 2, akademie: 0 };
     const eco3NoAkad = evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid });
     assert.equal(eco3NoAkad.met, false);
     assert.equal(eco3NoAkad.requirements[0].progressText, '0/1');
-    assert.equal(eco3NoAkad.requirements[1].progressText, '2/4');
+    assert.equal(eco3NoAkad.requirements[1].label, '3 Wirtschaftsgebäude auf Stufe II');
+    assert.equal(eco3NoAkad.requirements[1].progressText, '2/3');
 
-    // Akademie I + 4 Wirtschaftsgebäude auf Stufe II (2 in Rom + 2 in Syrakus)
+    // Akademie I + alle 3 Wirtschaftsgebäude in Rom auf Stufe II -> Wirtschaft III ohne Eroberungszwang!
     romeCity.buildings.akademie = 1;
-    syracuse.faction = 'rome';
-    syracuse.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
-    assert.equal(evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid }).met, true);
+    romeCity.buildings.horreum = 2;
+    const eco3RomeOnly = evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid });
+    assert.equal(eco3RomeOnly.met, true);
+    assert.equal(eco3RomeOnly.requirements[1].progressText, '3/3');
 
     // Heer III (Stufe II + Akademie I + 4 Landsiege) & Flotte III (3 Seesiege)
     gameState.factions.rome.research.levels.army = 2;
@@ -151,6 +156,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(evaluateResearchRequirements(gameState, 'navy', 3, { mapGrid }).met, true);
 
     // Stufe IV: Akademie II + 3 kontrollierte Städte (Wirtschaft) / 10 Landsiege (Heer) / 7 Seesiege (Flotte)
+    syracuse.faction = 'rome';
     const eco4Missing = evaluateResearchRequirements(gameState, 'economy', 4, { mapGrid });
     assert.equal(eco4Missing.met, false);
     assert.equal(eco4Missing.requirements[0].progressText, '1/2'); // Akademie
@@ -310,5 +316,52 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(shipOrder.ok, true);
     assert.equal(shipOrder.order.buildCost, Math.round(130 * 0.8));
     assert.equal(shipOrder.order.buildTicks, Math.round(140 * 0.75));
+  });
+
+  it('Gebäude-Kategorien (economy/army/academy) & Castra Stufe 1 nach Heer I sofort baubar', () => {
+    const { gameState, dispatcher } = createHarness();
+    const rome = gameState.factions.rome;
+    rome.politics.treasury = 500;
+
+    // Explizite Kategorien im Katalog prüfen
+    assert.equal(BUILDINGS_CATALOG.villa_rustica.category, 'economy');
+    assert.equal(BUILDINGS_CATALOG.horreum.category, 'economy');
+    assert.equal(BUILDINGS_CATALOG.macellum.category, 'economy');
+    assert.equal(BUILDINGS_CATALOG.castra.category, 'army');
+    assert.equal(BUILDINGS_CATALOG.akademie.category, 'academy');
+    assert.deepEqual(getBuildingIdsByCategory('economy').sort(), ['horreum', 'macellum', 'villa_rustica']);
+    assert.deepEqual(getBuildingIdsByCategory('army'), ['castra']);
+    assert.deepEqual(getBuildingIdsByCategory('academy'), ['akademie']);
+
+    // Vor Dilectus / Heer I ist castra Stufe 1 gesperrt
+    rome.armyUnlocked = false;
+    rome.research.levels.army = 0;
+    assert.equal(checkBuildingResearchUnlock(gameState, 'castra', 1, 'rome').ok, false);
+    assert.equal(
+      dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'castra' }).ok,
+      false
+    );
+
+    // Nach Heer I (Bürgeraufgebot / Dilectus) ist castra Stufe 1 sofort baubar, Stufe 2 braucht Heer II
+    rome.armyUnlocked = true;
+    rome.research.levels.army = 1;
+    assert.equal(checkBuildingResearchUnlock(gameState, 'castra', 1, 'rome').ok, true);
+    assert.equal(checkBuildingResearchUnlock(gameState, 'castra', 2, 'rome').ok, false);
+
+    const buildCastra1 = dispatcher.dispatch({
+      type: 'CONSTRUCT_BUILDING',
+      faction: 'rome',
+      cityId: 'rome',
+      buildingId: 'castra',
+    });
+    assert.equal(buildCastra1.ok, true);
+
+    const buildCastra2Blocked = dispatcher.dispatch({
+      type: 'CONSTRUCT_BUILDING',
+      faction: 'rome',
+      cityId: 'rome',
+      buildingId: 'castra',
+    });
+    assert.equal(buildCastra2Blocked.ok, false);
   });
 });

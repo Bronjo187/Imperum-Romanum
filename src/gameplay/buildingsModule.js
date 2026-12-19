@@ -1,7 +1,15 @@
 // @ts-check
 
 import { computeMilitaryGrainUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { getResearchBonuses } from './researchModule.js';
+import { checkBuildingResearchUnlock, getResearchBonuses } from './researchModule.js';
+
+/** @typedef {'economy' | 'army' | 'academy'} BuildingCategory */
+
+export const BUILDING_CATEGORIES = Object.freeze({
+  ECONOMY: /** @type {'economy'} */ ('economy'),
+  ARMY: /** @type {'army'} */ ('army'),
+  ACADEMY: /** @type {'academy'} */ ('academy'),
+});
 
 /**
  * Basiswerte für Roms Getreide-Ökonomie (identisch zu CAMPAIGN_CONFIG).
@@ -23,6 +31,7 @@ export const ROME_GRAIN_ECONOMY_DEFAULTS = Object.freeze({
 export const BUILDINGS_CATALOG = Object.freeze({
   villa_rustica: Object.freeze({
     id: 'villa_rustica',
+    category: /** @type {'economy'} */ ('economy'),
     label: 'Landgüter',
     latin: 'Villa Rustica',
     maxLevel: 4,
@@ -33,6 +42,7 @@ export const BUILDINGS_CATALOG = Object.freeze({
   }),
   horreum: Object.freeze({
     id: 'horreum',
+    category: /** @type {'economy'} */ ('economy'),
     label: 'Kornspeicher',
     latin: 'Horreum',
     maxLevel: 4,
@@ -43,6 +53,7 @@ export const BUILDINGS_CATALOG = Object.freeze({
   }),
   macellum: Object.freeze({
     id: 'macellum',
+    category: /** @type {'economy'} */ ('economy'),
     label: 'Marktplatz',
     latin: 'Macellum',
     maxLevel: 4,
@@ -53,6 +64,7 @@ export const BUILDINGS_CATALOG = Object.freeze({
   }),
   castra: Object.freeze({
     id: 'castra',
+    category: /** @type {'army'} */ ('army'),
     label: 'Kaserne',
     latin: 'Castra',
     maxLevel: 4,
@@ -63,6 +75,7 @@ export const BUILDINGS_CATALOG = Object.freeze({
   }),
   akademie: Object.freeze({
     id: 'akademie',
+    category: /** @type {'academy'} */ ('academy'),
     label: 'Akademie',
     latin: 'Schola',
     tierNames: Object.freeze(['Schola', 'Bibliotheca', 'Athenaeum', 'Magna Bibliotheca']),
@@ -80,6 +93,23 @@ export const BUILDINGS_CATALOG = Object.freeze({
 const BUILDING_IDS = /** @type {ReadonlyArray<BuildingId>} */ (
   Object.freeze(/** @type {BuildingId[]} */ (Object.keys(BUILDINGS_CATALOG)))
 );
+
+/**
+ * Liefert alle Gebäude-IDs einer bestimmten Kategorie (`economy`, `army`, `academy`).
+ * @param {BuildingCategory} category
+ * @returns {BuildingId[]}
+ */
+export function getBuildingIdsByCategory(category) {
+  /** @type {BuildingId[]} */
+  const result = [];
+  for (let i = 0; i < BUILDING_IDS.length; i++) {
+    const id = BUILDING_IDS[i];
+    if (BUILDINGS_CATALOG[id].category === category) {
+      result.push(id);
+    }
+  }
+  return result;
+}
 
 /**
  * Liefert den progressiven Gesamtwert eines Gebäudes auf der angegebenen Stufe (0 = 0).
@@ -526,6 +556,15 @@ export function enqueueBuildingConstruction(
       reason: 'Maximale Ausbaustufe erreicht',
       currentLevel,
       maxLevel: spec.maxLevel,
+    };
+  }
+
+  const unlock = checkBuildingResearchUnlock(state, spec.id, nextLevel, faction);
+  if (!unlock.ok) {
+    return {
+      ok: false,
+      reason: unlock.reason || 'Forschung erforderlich',
+      ...unlock,
     };
   }
 
