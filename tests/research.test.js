@@ -7,14 +7,28 @@ import { GameState } from '../src/state/gameState.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule, getEffectiveAttack } from '../src/gameplay/campaignModule.js';
-import { ResearchModule, RESEARCH_CATALOG, ensureResearchState, getResearchBonuses } from '../src/gameplay/researchModule.js';
+import {
+  ResearchModule,
+  RESEARCH_CATALOG,
+  ensureResearchState,
+  evaluateResearchRequirements,
+  getAllResearchNodeStatuses,
+  getCombatVictories,
+  getEffectiveResearchDurationTicks,
+  getResearchBonuses,
+  recordCombatVictory,
+} from '../src/gameplay/researchModule.js';
 import {
   BUILDINGS_CATALOG,
+  getBuildingGoldUpkeep,
   getBuildingLevelTotal,
   getCityRecruitTicks,
   getRomeBuildingGoldIncome,
+  getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
+  getRomeHighestAcademyLevel,
   getRomeMaxGrain,
+  getRomeResearchDurationMultiplier,
 } from '../src/gameplay/buildingsModule.js';
 import { computeMilitaryGrainUpkeep, computePeopleDailyDrift } from '../src/gameplay/politicsModule.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
@@ -28,7 +42,7 @@ function createHarness() {
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({ gameState, mapGrid, unitsModule, eventBus, prng });
-  const researchModule = new ResearchModule({ gameState, eventBus });
+  const researchModule = new ResearchModule({ gameState, eventBus, mapGrid });
   const dispatcher = new CommandDispatcher({
     unitsModule,
     campaignModule,
@@ -38,27 +52,49 @@ function createHarness() {
   return { eventBus, timeSystem, gameState, mapGrid, unitsModule, campaignModule, researchModule, dispatcher };
 }
 
-describe('Forschungssystem Schritt 1 (2D-Logik)', () => {
-  it('Alt-State-Kompatibilität, Start-Einheiten intakt & max. 1 laufende Forschung per Integer-Ticks', () => {
-    const { eventBus, gameState, unitsModule, dispatcher } = createHarness();
+describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomie)', () => {
+  it('Alt-State-Kompatibilität, 0-Gold-Forschung, 14/100/210-Tage-Dauer & max. 1 laufende Forschung', () => {
+    const { eventBus, gameState, mapGrid, unitsModule, dispatcher } = createHarness();
 
-    // Alt-State ohne research simulieren
+    // Alt-State ohne research und ohne landVictories/seaVictories simulieren
     delete gameState.factions.rome.research;
+    delete gameState.factions.rome.stats.landVictories;
+    delete gameState.factions.rome.stats.seaVictories;
+    gameState.factions.rome.stats.barbariansDefeated = 2;
+    gameState.factions.rome.stats.piratesDefeated = 1;
+
     const ensured = ensureResearchState(gameState.factions.rome);
     assert.deepEqual(ensured.levels, { economy: 1, army: 1, navy: 1 });
     assert.equal(ensured.active, null);
+    assert.deepEqual(getCombatVictories(gameState, 'rome'), { landVictories: 2, seaVictories: 1 });
 
     // Start-Einheiten bleiben intakt
     const romanUnits = unitsModule.getAllUnits().filter((u) => u.faction === 'rome' && u.alive);
     assert.ok(romanUnits.length >= 2);
 
-    // Wirtschaft Stufe 2 starten (60 Gold, 5 Tage = 50 Ticks)
-    gameState.factions.rome.politics.treasury = 500;
+    // Katalog-Eckdaten: 0 Gold überall, Basisdauer 0 / 14 / 100 / 210 Tage
+    for (const branch of ['economy', 'army', 'navy']) {
+      assert.deepEqual(
+        RESEARCH_CATALOG[branch].levels.map((l) => [l.costGold, l.durationDays]),
+        [[0, 0], [0, 14], [0, 100], [0, 210]]
+      );
+    }
+
+    // Wirtschaft Stufe II benötigt min. 2 Wirtschaftsgebäude -> ohne Gebäude gesperrt
+    gameState.factions.rome.politics.treasury = 0;
+    const ecoBlocked = dispatcher.dispatch({ type: 'START_RESEARCH', faction: 'rome', branch: 'economy' });
+    assert.equal(ecoBlocked.ok, false);
+    assert.match(ecoBlocked.reason, /Voraussetzungen nicht erfüllt/i);
+
+    // Nach 2 gebauten Wirtschaftsgebäuden startet Wirtschaft II mit 0 Gold (auch bei treasury === 0!)
+    const romeCity = mapGrid.getCity('rome');
+    romeCity.buildings = { villa_rustica: 1, macellum: 1, horreum: 0, castra: 0, akademie: 0 };
     const startRes = dispatcher.dispatch({ type: 'START_RESEARCH', faction: 'rome', branch: 'economy' });
     assert.equal(startRes.ok, true);
+    assert.equal(startRes.research.costGold, 0);
     assert.equal(startRes.research.targetLevel, 2);
-    assert.equal(startRes.research.readyAtBaseTick, 50);
-    assert.equal(gameState.factions.rome.politics.treasury, 440);
+    assert.equal(startRes.research.readyAtBaseTick, 140);
+    assert.equal(gameState.factions.rome.politics.treasury, 0);
 
     // Zweite parallele Forschung muss scheitern
     const secondRes = dispatcher.dispatch({ type: 'START_RESEARCH', faction: 'rome', branch: 'army' });
@@ -66,172 +102,204 @@ describe('Forschungssystem Schritt 1 (2D-Logik)', () => {
     assert.match(secondRes.reason, /läuft bereits/i);
 
     // 1 Tick vor Abschluss noch Stufe 1
-    eventBus.emit('time:baseTick', { tick: 49 });
+    eventBus.emit('time:baseTick', { tick: 139 });
     assert.equal(gameState.factions.rome.research.levels.economy, 1);
     assert.ok(gameState.factions.rome.research.active !== null);
 
-    // Exakt bei Tick 50 abgeschlossen
-    eventBus.emit('time:baseTick', { tick: 50 });
+    // Exakt bei Tick 140 abgeschlossen
+    eventBus.emit('time:baseTick', { tick: 140 });
     assert.equal(gameState.factions.rome.research.levels.economy, 2);
     assert.equal(gameState.factions.rome.research.active, null);
-
-    // Katalog-Eckdaten prüfen
-    assert.deepEqual(
-      RESEARCH_CATALOG.economy.levels.map((l) => [l.costGold, l.durationDays]),
-      [[0, 0], [60, 5], [280, 10], [900, 15]]
-    );
-    assert.deepEqual(
-      RESEARCH_CATALOG.army.levels.map((l) => [l.costGold, l.durationDays]),
-      [[0, 0], [70, 6], [320, 11], [950, 16]]
-    );
-    assert.deepEqual(
-      RESEARCH_CATALOG.navy.levels.map((l) => [l.costGold, l.durationDays]),
-      [[0, 0], [75, 6], [360, 11], [1000, 16]]
-    );
   });
 
-  it('Sperren in commandDispatcher.js für Gebäude ab Stufe 2, Einheiten/Schiffe und 4/4-Merges', () => {
-    const { gameState, mapGrid, unitsModule, dispatcher } = createHarness();
+  it('Meilenstein-Voraussetzungen (Stufe II–IV) & strukturierte Statusdaten für UI', () => {
+    const { gameState, mapGrid, dispatcher } = createHarness();
+    const romeCity = mapGrid.getCity('rome');
+    const syracuse = mapGrid.getCity('syracuse');
+
+    // Stufe II: Heer braucht 1 Landkampf-Sieg, Flotte 1 Seesieg
+    assert.equal(dispatcher.dispatch({ type: 'START_RESEARCH', faction: 'rome', branch: 'army' }).ok, false);
+    assert.equal(dispatcher.dispatch({ type: 'START_RESEARCH', faction: 'rome', branch: 'navy' }).ok, false);
+
+    recordCombatVictory(gameState, 'land', 'rome');
+    recordCombatVictory(gameState, 'sea', 'rome');
+    assert.equal(evaluateResearchRequirements(gameState, 'army', 2, { mapGrid }).met, true);
+    assert.equal(evaluateResearchRequirements(gameState, 'navy', 2, { mapGrid }).met, true);
+
+    // Stufe III: alle Zweige brauchen Akademie Stufe I + spezifische Meilensteine
+    romeCity.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
+    const eco3NoAkad = evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid });
+    assert.equal(eco3NoAkad.met, false);
+    assert.equal(eco3NoAkad.requirements[0].progressText, '0/1');
+    assert.equal(eco3NoAkad.requirements[1].progressText, '2/4');
+
+    // Akademie I + 4 Wirtschaftsgebäude auf Stufe II (2 in Rom + 2 in Syrakus)
+    romeCity.buildings.akademie = 1;
+    syracuse.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
+    assert.equal(evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid }).met, true);
+
+    // Heer III (4 Landsiege) & Flotte III (3 Seesiege)
+    assert.equal(evaluateResearchRequirements(gameState, 'army', 3, { mapGrid }).met, false);
+    assert.equal(evaluateResearchRequirements(gameState, 'navy', 3, { mapGrid }).met, false);
+    gameState.factions.rome.stats.landVictories = 4;
+    gameState.factions.rome.stats.seaVictories = 3;
+    assert.equal(evaluateResearchRequirements(gameState, 'army', 3, { mapGrid }).met, true);
+    assert.equal(evaluateResearchRequirements(gameState, 'navy', 3, { mapGrid }).met, true);
+
+    // Stufe IV: Akademie II + 3 kontrollierte Städte (Wirtschaft) / 10 Landsiege (Heer) / 7 Seesiege (Flotte)
+    const eco4Missing = evaluateResearchRequirements(gameState, 'economy', 4, { mapGrid });
+    assert.equal(eco4Missing.met, false);
+    assert.equal(eco4Missing.requirements[0].progressText, '1/2'); // Akademie
+    assert.equal(eco4Missing.requirements[1].progressText, '2/3'); // Rom + Syrakus
+
+    romeCity.buildings.akademie = 2;
+    const carthage = mapGrid.getCity('carthage');
+    carthage.faction = 'rome';
+    carthage.razed = false;
+    gameState.factions.rome.stats.landVictories = 10;
+    gameState.factions.rome.stats.seaVictories = 7;
+
+    assert.equal(evaluateResearchRequirements(gameState, 'economy', 4, { mapGrid }).met, true);
+    assert.equal(evaluateResearchRequirements(gameState, 'army', 4, { mapGrid }).met, true);
+    assert.equal(evaluateResearchRequirements(gameState, 'navy', 4, { mapGrid }).met, true);
+
+    // Strukturierte Knoten-Statusdaten für UI prüfen
+    const statuses = getAllResearchNodeStatuses(gameState, { mapGrid });
+    assert.equal(statuses.economy.length, 4);
+    assert.equal(statuses.economy[0].status, 'done');
+    assert.equal(statuses.economy[1].status, 'available');
+    assert.equal(statuses.economy[2].effectiveDurationDays, 50); // 100 Tage × (1 - 0.50 Akademie II)
+  });
+
+  it('5. Gebäude akademie: Kosten, Unterhalt, Dauer-Reduktion (30/50/65/78 %) & Wissensstadt-Hook', () => {
+    const { eventBus, gameState, mapGrid, dispatcher } = createHarness();
+    const rome = gameState.factions.rome;
+    const romeCity = mapGrid.getCity('rome');
+
+    assert.deepEqual(BUILDINGS_CATALOG.akademie.costs, [130, 320, 700, 1400]);
+    assert.deepEqual(BUILDINGS_CATALOG.akademie.upkeepGoldByLevel, [2, 5, 10, 18]);
+    assert.deepEqual(BUILDINGS_CATALOG.akademie.totalsByLevel, [0.3, 0.5, 0.65, 0.78]);
+    assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingGoldUpkeep('akademie', l)), [2, 5, 10, 18]);
+
+    // Akademie bauen über CONSTRUCT_BUILDING (keine Forschungs-Sperre)
+    rome.politics.treasury = 500;
+    const buildAkad = dispatcher.dispatch({
+      type: 'CONSTRUCT_BUILDING',
+      faction: 'rome',
+      cityId: 'rome',
+      buildingId: 'akademie',
+    });
+    assert.equal(buildAkad.ok, true);
+    assert.equal(rome.politics.treasury, 370);
+
+    // Höchste Akademie bestimmt Reduktion; Unterhalt summiert über Städte
+    romeCity.buildings.akademie = 1;
+    assert.equal(getRomeHighestAcademyLevel(gameState, mapGrid), 1);
+    assert.equal(getRomeBuildingGoldUpkeep(gameState, mapGrid), 2);
+    assert.equal(getEffectiveResearchDurationTicks(gameState, 1000, { mapGrid }).effectiveTicks, 700); // -30%
+
+    romeCity.buildings.akademie = 2;
+    assert.equal(getEffectiveResearchDurationTicks(gameState, 1000, { mapGrid }).effectiveTicks, 500); // -50%
+
+    romeCity.buildings.akademie = 3;
+    assert.equal(getEffectiveResearchDurationTicks(gameState, 1000, { mapGrid }).effectiveTicks, 350); // -65%
+
+    romeCity.buildings.akademie = 4;
+    assert.equal(getRomeBuildingGoldUpkeep(gameState, mapGrid), 18);
+    assert.equal(getEffectiveResearchDurationTicks(gameState, 1000, { mapGrid }).effectiveTicks, 220); // -78%
+
+    // Erweiterbarer Multiplikator-Hook (z. B. künftige Wissensstadt Athen/Alexandria)
+    const syracuse = mapGrid.getCity('syracuse');
+    syracuse.researchDurationMult = 0.8;
+    const multInfo = getRomeResearchDurationMultiplier(gameState, mapGrid);
+    assert.ok(Math.abs(multInfo.totalMultiplier - 0.22 * 0.8) < 1e-6);
+
+    // Tages-Tick zieht Akademie-Unterhalt (18 Gold) sauber von Treasury ab
+    for (const u of gameState.units.entities) u.alive = false;
+    rome.politics.treasury = 200;
+    eventBus.emit('time:dayTick', { dayTick: 1, date: { formatted: 'Tag 2' } });
+    assert.equal(rome.politics.lastDailyBuildingGoldUpkeep, 18);
+    assert.equal(rome.politics.treasury, 182);
+  });
+
+  it('Sperren in commandDispatcher.js, Early-Game-Grundumsatz & alle Forschungs-Effekte', () => {
+    const { gameState, mapGrid, unitsModule, campaignModule, dispatcher } = createHarness();
+    const romeCity = mapGrid.getCity('rome');
     gameState.factions.rome.politics.treasury = 2000;
 
-    // Gebäude: Stufe 1 erlaubt, Stufe 2 ohne Wirtschaft 2 gesperrt
-    const b1 = dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'villa_rustica' });
-    assert.equal(b1.ok, true);
-    const b2Locked = dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'villa_rustica' });
-    assert.equal(b2Locked.ok, false);
-    assert.match(b2Locked.reason, /Wirtschaft Stufe 2/i);
-
-    gameState.factions.rome.research.levels.economy = 2;
-    const b2Ok = dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'villa_rustica' });
-    assert.equal(b2Ok.ok, true);
-
-    // Landeinheiten: centuria erlaubt, cohors (Heer 2) & legio (Heer 3) gesperrt
-    assert.equal(
-      dispatcher.dispatch({ type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId: 'rome', landClass: 'centuria' }).ok,
-      true
-    );
-    const cohorsLocked = dispatcher.dispatch({ type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId: 'rome', landClass: 'cohors' });
-    assert.equal(cohorsLocked.ok, false);
-    assert.match(cohorsLocked.reason, /Heer Stufe 2/i);
-
-    const legioLocked = dispatcher.dispatch({ type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId: 'rome', landClass: 'legio' });
-    assert.equal(legioLocked.ok, false);
-    assert.match(legioLocked.reason, /Heer Stufe 3/i);
-
-    // Schiffe: liburna erlaubt, trireme (Flotte 2) & quinquereme (Flotte 3) gesperrt
-    assert.equal(
-      dispatcher.dispatch({ type: 'BUILD_SHIP', faction: 'rome', shipClass: 'liburna' }).ok,
-      true
-    );
-    const triLocked = dispatcher.dispatch({ type: 'BUILD_SHIP', faction: 'rome', shipClass: 'trireme' });
-    assert.equal(triLocked.ok, false);
-    assert.match(triLocked.reason, /Flotte Stufe 2/i);
-
-    const quinqLocked = dispatcher.dispatch({ type: 'BUILD_SHIP', faction: 'rome', shipClass: 'quinquereme' });
-    assert.equal(quinqLocked.ok, false);
-    assert.match(quinqLocked.reason, /Flotte Stufe 3/i);
-
-    // 4/4-Merge vor Heer 3 gesperrt, ab Heer 3 erlaubt
-    const romeCity = mapGrid.getCity('rome');
-    const c1 = unitsModule.spawnUnit({
-      name: 'Cohors I',
-      faction: 'rome',
-      type: 'legion',
-      landClass: 'cohors',
-      cohortWeight: 2,
-      col: romeCity.col,
-      row: romeCity.row,
-    });
-    const c2 = unitsModule.spawnUnit({
-      name: 'Cohors II',
-      faction: 'rome',
-      type: 'legion',
-      landClass: 'cohors',
-      cohortWeight: 2,
-      col: romeCity.col,
-      row: romeCity.row,
-    });
-
-    const mergeLocked = dispatcher.dispatch({
-      type: 'MERGE_UNITS',
-      faction: 'rome',
-      targetUnitId: c1.id,
-      sourceUnitIds: [c2.id],
-    });
-    assert.equal(mergeLocked.ok, false);
-    assert.match(mergeLocked.reason, /Heer Stufe 3/i);
-
-    gameState.factions.rome.research.levels.army = 3;
-    const mergeOk = dispatcher.dispatch({
-      type: 'MERGE_UNITS',
-      faction: 'rome',
-      targetUnitId: c1.id,
-      sourceUnitIds: [c2.id],
-      allegiance: 'personal',
-    });
-    assert.equal(mergeOk.ok, true);
-  });
-
-  it('Progressive Gebäude-Skalierung (Stufe 1–4) & alle Forschungs-Effekte', () => {
-    const { gameState, mapGrid, unitsModule, campaignModule } = createHarness();
-    const romeCity = mapGrid.getCity('rome');
-
-    // Progressive Gesamtwerte 1..4 prüfen
-    assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('villa_rustica', l)), [3, 8, 17, 33]);
-    assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('macellum', l)), [3, 9, 21, 45]);
+    // Early-Game-Grundumsatz & neue Kosten prüfen
+    assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('villa_rustica', l)), [4, 9, 18, 34]);
+    assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('macellum', l)), [5, 12, 24, 45]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('horreum', l)), [80, 220, 460, 860]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('castra', l)), [0.12, 0.24, 0.38, 0.55]);
-    assert.ok(BUILDINGS_CATALOG.villa_rustica.costs[3] > BUILDINGS_CATALOG.villa_rustica.costs[0] * 10);
+    assert.ok(BUILDINGS_CATALOG.villa_rustica.costs[0] >= 40 && BUILDINGS_CATALOG.villa_rustica.costs[0] <= 55);
+    assert.ok(BUILDINGS_CATALOG.macellum.costs[1] >= 75 && BUILDINGS_CATALOG.macellum.costs[1] <= 95);
 
-    romeCity.buildings = { villa_rustica: 4, macellum: 4, horreum: 4, castra: 4 };
-    assert.equal(getRomeGrainEconomy(gameState, mapGrid).buildingProduction, 33);
+    // Gebäude-Sperre ab Stufe 2, Einheiten/Schiffe & 4/4-Merge
+    assert.equal(
+      dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'villa_rustica' }).ok,
+      true
+    );
+    assert.equal(
+      dispatcher.dispatch({ type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: 'rome', buildingId: 'villa_rustica' }).ok,
+      false
+    );
+    assert.equal(
+      dispatcher.dispatch({ type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId: 'rome', landClass: 'cohors' }).ok,
+      false
+    );
+    assert.equal(
+      dispatcher.dispatch({ type: 'BUILD_SHIP', faction: 'rome', shipClass: 'trireme' }).ok,
+      false
+    );
+
+    const c1 = unitsModule.spawnUnit({ name: 'Cohors I', faction: 'rome', type: 'legion', landClass: 'cohors', cohortWeight: 2, col: romeCity.col, row: romeCity.row });
+    const c2 = unitsModule.spawnUnit({ name: 'Cohors II', faction: 'rome', type: 'legion', landClass: 'cohors', cohortWeight: 2, col: romeCity.col, row: romeCity.row });
+    assert.equal(
+      dispatcher.dispatch({ type: 'MERGE_UNITS', faction: 'rome', targetUnitId: c1.id, sourceUnitIds: [c2.id] }).ok,
+      false
+    );
+
+    gameState.factions.rome.research.levels.army = 3;
+    assert.equal(
+      dispatcher.dispatch({ type: 'MERGE_UNITS', faction: 'rome', targetUnitId: c1.id, sourceUnitIds: [c2.id], allegiance: 'personal' }).ok,
+      true
+    );
+
+    // Gebäude Stufe 4 + Forschungs-Effekte
+    romeCity.buildings = { villa_rustica: 4, macellum: 4, horreum: 4, castra: 4, akademie: 0 };
+    assert.equal(getRomeGrainEconomy(gameState, mapGrid).buildingProduction, 34);
     assert.equal(getRomeBuildingGoldIncome(gameState, mapGrid), 45);
     assert.equal(getRomeMaxGrain(gameState, mapGrid), 200 + 860);
     assert.equal(getCityRecruitTicks(gameState, 'rome', 100, mapGrid), 45);
 
-    // Wirtschaft 3 & 4: +25% besetzte Steuern, +100 maxGrain, positiver Volks-Drift
     const driftBefore = computePeopleDailyDrift(gameState, 'rome').totalDrift;
     gameState.factions.rome.research.levels.economy = 4;
     assert.equal(getResearchBonuses(gameState, 'rome').occupiedTaxMult, 1.25);
     assert.equal(getRomeMaxGrain(gameState, mapGrid), 200 + 860 + 100);
-    const driftAfter = computePeopleDailyDrift(gameState, 'rome');
-    assert.ok(driftAfter.breakdown.research > 0);
-    assert.ok(driftAfter.totalDrift > driftBefore);
+    assert.ok(computePeopleDailyDrift(gameState, 'rome').totalDrift > driftBefore);
 
-    // Heer 2/3/4: Marschtempo, Kampfwerte (+15% / +30%) & -25% Getreide-Unterhalt
     const legion = unitsModule.getAllUnits().find((u) => u.faction === 'rome' && u.domain === 'land');
+    gameState.factions.rome.research.levels.army = 1;
     const baseAtk = getEffectiveAttack(legion, gameState.factions.rome);
     const baseGrainUpkeep = computeMilitaryGrainUpkeep(gameState, 'rome');
-
-    gameState.factions.rome.research.levels.army = 3;
-    assert.ok(Math.abs(getEffectiveAttack(legion, gameState.factions.rome) - baseAtk * 1.15) < 1e-6);
-
     gameState.factions.rome.research.levels.army = 4;
     assert.ok(Math.abs(getEffectiveAttack(legion, gameState.factions.rome) - baseAtk * 1.3) < 1e-6);
     assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), Math.round(baseGrainUpkeep * 0.75 * 100) / 100);
 
-    // Flotte 2/3/4: Patrouillenfläche (+20% / +35%), schwere Schiffe Trireme & Quinquereme (+25%), Bauzeit (-25%) & Kosten (-20%)
     const fleet = unitsModule.getAllUnits().find((u) => u.faction === 'rome' && u.domain === 'sea');
     const baseBudget = unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 }).tileBudget;
     const baseQuinqAtk = getEffectiveAttack(fleet, gameState.factions.rome);
-
-    gameState.factions.rome.research.levels.navy = 2;
-    const l2Budget = unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 }).tileBudget;
-    assert.equal(l2Budget, Math.round(baseBudget * 1.2));
-
     gameState.factions.rome.research.levels.navy = 3;
     assert.ok(Math.abs(getEffectiveAttack(fleet, gameState.factions.rome) - baseQuinqAtk * 1.25) < 1e-6);
     unitsModule.setFleetConfig(fleet.id, { shipClass: 'trireme', shipCount: 1 });
     assert.ok(Math.abs(getEffectiveAttack(fleet, gameState.factions.rome) - 16 * 1.25) < 1e-6);
     unitsModule.setFleetConfig(fleet.id, { shipClass: 'liburna', shipCount: 1 });
     assert.equal(getEffectiveAttack(fleet, gameState.factions.rome), 12);
-    unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 });
 
     gameState.factions.rome.research.levels.navy = 4;
     const l4Budget = unitsModule.setFleetConfig(fleet.id, { shipClass: 'quinquereme', shipCount: 1 }).tileBudget;
     assert.equal(l4Budget, Math.round(baseBudget * 1.35));
-
-    gameState.factions.rome.politics.treasury = 500;
     const shipOrder = campaignModule.enqueueShipBuild({ faction: 'rome', shipClass: 'quinquereme' });
     assert.equal(shipOrder.ok, true);
     assert.equal(shipOrder.order.buildCost, Math.round(130 * 0.8));

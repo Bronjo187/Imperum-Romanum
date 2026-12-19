@@ -95,6 +95,7 @@ function bootstrap() {
   const researchModule = new ResearchModule({
     gameState,
     eventBus,
+    mapGrid: mapModule.grid,
   });
 
   const commandDispatcher = new CommandDispatcher({

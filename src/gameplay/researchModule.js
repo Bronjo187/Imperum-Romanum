@@ -1,16 +1,16 @@
 // @ts-check
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
-import { ensureCuriaPolitics } from './politicsModule.js';
 
 /**
- * 2D-Logikmodul für das römische Forschungssystem (Schritt 1, ohne UI/3D).
+ * 2D-Logikmodul für das römische Forschungssystem (0-Gold-Forschung, Meilensteine & Akademie-Skalierung).
  *
  * Invarianten:
  * - Deterministische Integer-Ziel-Ticks (`readyAtBaseTick`).
  * - Maximal 1 laufende Forschung pro Fraktion gleichzeitig.
  * - 3 Zweige (`economy`, `army`, `navy`) mit je 4 Stufen; Stufe 1 ist gratis freigeschaltet.
- * - Vollständig kompatibel mit Alt-States ohne `faction.research`.
+ * - Forschung kostet 0 Gold; höhere Stufen erfordern konkrete Reichs-/Kampf-Meilensteine & Akademie-Stufen.
+ * - Vollständig kompatibel mit Alt-States ohne `faction.research` oder `landVictories`/`seaVictories`.
  */
 
 /** @typedef {'economy' | 'army' | 'navy'} ResearchBranchId */
@@ -23,8 +23,17 @@ export const RESEARCH_MAX_LEVEL = 4;
 
 const TICKS_PER_DAY = TIME_CONFIG.BASE_TICKS_PER_DAY;
 
+/** Basis-Forschungsdauer pro Stufe in Spieltagen (Stufe I..IV) */
+export const RESEARCH_BASE_DAYS_BY_LEVEL = Object.freeze([0, 14, 100, 210]);
+
+/** Akademie-Forschungsdauer-Reduktion je höchster Akademie-Stufe im Reich (0..4) */
+export const ACADEMY_REDUCTION_BY_LEVEL = Object.freeze([0, 0.3, 0.5, 0.65, 0.78]);
+
+/** Wirtschaftsgebäude, die für Wirtschafts-Meilensteine zählen */
+const ECONOMY_BUILDING_IDS = Object.freeze(['villa_rustica', 'macellum', 'horreum']);
+
 /**
- * Datengetriebener Forschungskatalog (3 Zweige × 4 Stufen).
+ * Datengetriebener Forschungskatalog (3 Zweige × 4 Stufen, 0 Gold Kosten).
  */
 export const RESEARCH_CATALOG = Object.freeze({
   economy: Object.freeze({
@@ -44,27 +53,27 @@ export const RESEARCH_CATALOG = Object.freeze({
         id: 'economy_2',
         level: 2,
         name: 'Landwirtschaftsreform',
-        costGold: 60,
-        durationDays: 5,
-        durationTicks: 5 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 14,
+        durationTicks: 14 * TICKS_PER_DAY,
         effectText: 'Schaltet Wirtschaftsgebäude bis Stufe II frei',
       }),
       Object.freeze({
         id: 'economy_3',
         level: 3,
         name: 'Provinzialsteuerwesen',
-        costGold: 280,
-        durationDays: 10,
-        durationTicks: 10 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 100,
+        durationTicks: 100 * TICKS_PER_DAY,
         effectText: 'Wirtschaftsgebäude Stufe III · +25 % Steuern auf besetzte Städte',
       }),
       Object.freeze({
         id: 'economy_4',
         level: 4,
         name: 'Annona-System',
-        costGold: 900,
-        durationDays: 15,
-        durationTicks: 15 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 210,
+        durationTicks: 210 * TICKS_PER_DAY,
         effectText: 'Wirtschaftsgebäude Stufe IV · +100 Getreidelager · +0,08 Volks-Drift/T',
       }),
     ]),
@@ -86,27 +95,27 @@ export const RESEARCH_CATALOG = Object.freeze({
         id: 'army_2',
         level: 2,
         name: 'Kohortentaktik',
-        costGold: 70,
-        durationDays: 6,
-        durationTicks: 6 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 14,
+        durationTicks: 14 * TICKS_PER_DAY,
         effectText: 'Kaserne Stufe II · Kohorte · +15 % Marschtempo (Land)',
       }),
       Object.freeze({
         id: 'army_3',
         level: 3,
         name: 'Legionsreform',
-        costGold: 320,
-        durationDays: 11,
-        durationTicks: 11 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 100,
+        durationTicks: 100 * TICKS_PER_DAY,
         effectText: 'Kaserne Stufe III · volle 4/4-Legion inkl. Merge · +15 % Kampfwerte',
       }),
       Object.freeze({
         id: 'army_4',
         level: 4,
         name: 'Berufsheer & Heereslogistik',
-        costGold: 950,
-        durationDays: 16,
-        durationTicks: 16 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 210,
+        durationTicks: 210 * TICKS_PER_DAY,
         effectText: 'Kaserne Stufe IV · −25 % Getreide-Unterhalt · +15 % Kampfwerte',
       }),
     ]),
@@ -128,27 +137,27 @@ export const RESEARCH_CATALOG = Object.freeze({
         id: 'navy_2',
         level: 2,
         name: 'Triremen-Flottenbau',
-        costGold: 75,
-        durationDays: 6,
-        durationTicks: 6 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 14,
+        durationTicks: 14 * TICKS_PER_DAY,
         effectText: 'Schaltet Trireme frei · +20 % Patrouillenfläche',
       }),
       Object.freeze({
         id: 'navy_3',
         level: 3,
         name: 'Corvus & Schwere Schlachtschiffe',
-        costGold: 360,
-        durationDays: 11,
-        durationTicks: 11 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 100,
+        durationTicks: 100 * TICKS_PER_DAY,
         effectText: 'Schaltet Quinquereme frei · +25 % Kampfkraft (Trireme & Quinquereme)',
       }),
       Object.freeze({
         id: 'navy_4',
         level: 4,
         name: 'Serienwerften & Seeherrschaft',
-        costGold: 1000,
-        durationDays: 16,
-        durationTicks: 16 * TICKS_PER_DAY,
+        costGold: 0,
+        durationDays: 210,
+        durationTicks: 210 * TICKS_PER_DAY,
         effectText: '−25 % Schiffsbauzeit · −20 % Schiffskosten · +15 % Patrouillenfläche',
       }),
     ]),
@@ -231,6 +240,370 @@ export function ensureResearchState(factionObj) {
 }
 
 /**
+ * Stellt sicher, dass `factionObj.stats` deterministische Felder `landVictories` und `seaVictories` besitzt
+ * (Alt-State-kompatibel mit Fallback aus bestehenden Statistik-Zählern).
+ *
+ * @param {any} factionObj
+ * @returns {{ landVictories: number, seaVictories: number }}
+ */
+export function ensureCombatVictoryStats(factionObj) {
+  if (!factionObj || typeof factionObj !== 'object') {
+    return { landVictories: 0, seaVictories: 0 };
+  }
+  if (!factionObj.stats || typeof factionObj.stats !== 'object') {
+    factionObj.stats = {};
+  }
+  const stats = factionObj.stats;
+  if (typeof stats.landVictories !== 'number' || !Number.isFinite(stats.landVictories) || stats.landVictories < 0) {
+    const fallbackLand =
+      (typeof stats.barbariansDefeated === 'number' && Number.isFinite(stats.barbariansDefeated)
+        ? stats.barbariansDefeated
+        : 0) +
+      (typeof stats.campsCleared === 'number' && Number.isFinite(stats.campsCleared)
+        ? stats.campsCleared
+        : 0);
+    stats.landVictories = Math.max(0, Math.floor(fallbackLand));
+  }
+  if (typeof stats.seaVictories !== 'number' || !Number.isFinite(stats.seaVictories) || stats.seaVictories < 0) {
+    const fallbackSea =
+      typeof stats.piratesDefeated === 'number' && Number.isFinite(stats.piratesDefeated)
+        ? stats.piratesDefeated
+        : 0;
+    stats.seaVictories = Math.max(0, Math.floor(fallbackSea));
+  }
+  return {
+    landVictories: stats.landVictories,
+    seaVictories: stats.seaVictories,
+  };
+}
+
+/**
+ * Erfasst einen gewonnenen Land- oder Seekampf deterministisch im Fraktions-State.
+ *
+ * @param {any} state
+ * @param {'land' | 'sea'} domain
+ * @param {string} [factionId='rome']
+ */
+export function recordCombatVictory(state, domain, factionId = 'rome') {
+  const factionObj = state?.factions?.[factionId];
+  if (!factionObj) return { landVictories: 0, seaVictories: 0 };
+  ensureCombatVictoryStats(factionObj);
+  if (domain === 'sea') {
+    factionObj.stats.seaVictories += 1;
+  } else {
+    factionObj.stats.landVictories += 1;
+  }
+  return {
+    landVictories: factionObj.stats.landVictories,
+    seaVictories: factionObj.stats.seaVictories,
+  };
+}
+
+/**
+ * Liest Land- und Seesiege einer Fraktion ohne Mutation (Alt-State-kompatibel).
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ */
+export function getCombatVictories(state, factionId = 'rome') {
+  const stats = state?.factions?.[factionId]?.stats;
+  if (!stats || typeof stats !== 'object') {
+    return { landVictories: 0, seaVictories: 0 };
+  }
+  const landVictories =
+    typeof stats.landVictories === 'number' && Number.isFinite(stats.landVictories)
+      ? Math.max(0, Math.floor(stats.landVictories))
+      : Math.max(
+          0,
+          Math.floor((stats.barbariansDefeated || 0) + (stats.campsCleared || 0))
+        );
+  const seaVictories =
+    typeof stats.seaVictories === 'number' && Number.isFinite(stats.seaVictories)
+      ? Math.max(0, Math.floor(stats.seaVictories))
+      : Math.max(0, Math.floor(stats.piratesDefeated || 0));
+  return { landVictories, seaVictories };
+}
+
+/**
+ * Liefert alle Städte aus `mapGrid` oder `state.map.cities`.
+ * @param {any} state
+ * @param {any} [mapGrid=null]
+ * @returns {Array<any>}
+ */
+function getCitiesList(state, mapGrid = null) {
+  if (mapGrid && typeof mapGrid.getAllCities === 'function') {
+    return mapGrid.getAllCities();
+  }
+  const citiesMap = state?.map?.cities;
+  if (Array.isArray(citiesMap)) return citiesMap;
+  if (citiesMap && typeof citiesMap === 'object') {
+    return Object.values(citiesMap);
+  }
+  return [];
+}
+
+/**
+ * Sammelt alle Reichs-Kennzahlen für Forschungs-Meilensteine & Akademie-Beschleunigung.
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {any} [mapGrid=null]
+ */
+function collectEmpireResearchMetrics(state, factionId = 'rome', mapGrid = null) {
+  const cities = getCitiesList(state, mapGrid);
+  let controlledCities = 0;
+  let ecoBuildingsBuilt = 0;
+  let ecoBuildingsTier2 = 0;
+  let highestAcademyLevel = 0;
+  let knowledgeCityMult = 1;
+
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== factionId || city.razed === true) continue;
+
+    if (city.type !== 'camp') {
+      controlledCities += 1;
+    }
+
+    const buildings = city.buildings;
+    if (buildings && typeof buildings === 'object') {
+      for (let b = 0; b < ECONOMY_BUILDING_IDS.length; b++) {
+        const lvl = buildings[ECONOMY_BUILDING_IDS[b]] || 0;
+        if (lvl >= 1) ecoBuildingsBuilt += 1;
+        if (lvl >= 2) ecoBuildingsTier2 += 1;
+      }
+      const akadLvl = buildings.akademie || 0;
+      if (akadLvl > highestAcademyLevel) {
+        highestAcademyLevel = Math.min(4, Math.floor(akadLvl));
+      }
+    }
+
+    // Erweiterbarer Multiplikator-Hook für spätere Wissensstädte (z. B. Athen / Alexandria)
+    if (
+      typeof city.researchDurationMult === 'number' &&
+      Number.isFinite(city.researchDurationMult) &&
+      city.researchDurationMult > 0 &&
+      city.researchDurationMult < 1
+    ) {
+      knowledgeCityMult *= city.researchDurationMult;
+    }
+  }
+
+  const { landVictories, seaVictories } = getCombatVictories(state, factionId);
+  const academyReduction = ACADEMY_REDUCTION_BY_LEVEL[highestAcademyLevel] || 0;
+
+  return {
+    controlledCities,
+    ecoBuildingsBuilt,
+    ecoBuildingsTier2,
+    highestAcademyLevel,
+    academyReduction,
+    knowledgeCityMult,
+    landVictories,
+    seaVictories,
+  };
+}
+
+/**
+ * Berechnet die effektive Forschungsdauer in Integer-Basis-Ticks unter Berücksichtigung der
+ * höchsten Akademie im Reich sowie optionaler Wissensstadt-/Multiplikator-Hooks.
+ *
+ * @param {any} state
+ * @param {number} baseTicks
+ * @param {{ factionId?: string, mapGrid?: any, externalMultiplier?: number }} [options]
+ */
+export function getEffectiveResearchDurationTicks(state, baseTicks, options = {}) {
+  const factionId = options?.factionId || 'rome';
+  const mapGrid = options?.mapGrid || null;
+  const metrics = collectEmpireResearchMetrics(state, factionId, mapGrid);
+
+  const ext =
+    typeof options?.externalMultiplier === 'number' &&
+    Number.isFinite(options.externalMultiplier) &&
+    options.externalMultiplier > 0
+      ? options.externalMultiplier
+      : 1;
+
+  const academyMult = Math.max(0.05, 1 - metrics.academyReduction);
+  const totalMultiplier = Math.max(0.05, academyMult * metrics.knowledgeCityMult * ext);
+
+  if (!Number.isFinite(baseTicks) || baseTicks <= 0) {
+    return {
+      baseTicks: 0,
+      effectiveTicks: 0,
+      effectiveDays: 0,
+      highestAcademyLevel: metrics.highestAcademyLevel,
+      academyReduction: metrics.academyReduction,
+      knowledgeCityMult: metrics.knowledgeCityMult,
+      totalMultiplier,
+    };
+  }
+
+  const effectiveTicks = Math.max(10, Math.round(baseTicks * totalMultiplier));
+  const effectiveDays = Math.round((effectiveTicks / TICKS_PER_DAY) * 10) / 10;
+
+  return {
+    baseTicks: Math.round(baseTicks),
+    effectiveTicks,
+    effectiveDays,
+    highestAcademyLevel: metrics.highestAcademyLevel,
+    academyReduction: metrics.academyReduction,
+    knowledgeCityMult: metrics.knowledgeCityMult,
+    totalMultiplier,
+  };
+}
+
+/**
+ * Prüft alle Meilenstein- & Akademie-Voraussetzungen für einen Forschungsknoten
+ * und liefert strukturierte Statusdaten (erfüllt/offen mit aktuellem Zähler, z. B. `2/4`).
+ *
+ * @param {any} state
+ * @param {ResearchBranchId} branch
+ * @param {number} targetLevel
+ * @param {{ factionId?: string, mapGrid?: any }} [options]
+ */
+export function evaluateResearchRequirements(state, branch, targetLevel, options = {}) {
+  const factionId = options?.factionId || 'rome';
+  const mapGrid = options?.mapGrid || null;
+  const level = Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1);
+
+  if (level <= 1) {
+    return { met: true, requirements: [], summary: '' };
+  }
+
+  const metrics = collectEmpireResearchMetrics(state, factionId, mapGrid);
+
+  /** @type {Array<{ id: string, label: string, current: number, required: number, met: boolean, progressText: string }>} */
+  const requirements = [];
+
+  /**
+   * @param {string} id
+   * @param {string} label
+   * @param {number} current
+   * @param {number} required
+   */
+  const addReq = (id, label, current, required) => {
+    const met = current >= required;
+    requirements.push({
+      id,
+      label,
+      current,
+      required,
+      met,
+      progressText: `${current}/${required}`,
+    });
+  };
+
+  if (level === 2) {
+    if (branch === 'economy') {
+      addReq('eco_buildings_built', 'Wirtschaftsgebäude gebaut', metrics.ecoBuildingsBuilt, 2);
+    } else if (branch === 'army') {
+      addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 1);
+    } else if (branch === 'navy') {
+      addReq('sea_victories', 'Seesiege', metrics.seaVictories, 1);
+    }
+  } else if (level === 3) {
+    addReq('academy_level', 'Akademie Stufe I', metrics.highestAcademyLevel, 1);
+    if (branch === 'economy') {
+      addReq('eco_buildings_tier2', 'Wirtschaftsgebäude Stufe II', metrics.ecoBuildingsTier2, 4);
+    } else if (branch === 'army') {
+      addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 4);
+    } else if (branch === 'navy') {
+      addReq('sea_victories', 'Seesiege', metrics.seaVictories, 3);
+    }
+  } else if (level >= 4) {
+    addReq('academy_level', 'Akademie Stufe II', metrics.highestAcademyLevel, 2);
+    if (branch === 'economy') {
+      addReq('controlled_cities', 'Kontrollierte Städte', metrics.controlledCities, 3);
+    } else if (branch === 'army') {
+      addReq('land_victories', 'Landkampf-Siege', metrics.landVictories, 10);
+    } else if (branch === 'navy') {
+      addReq('sea_victories', 'Seesiege', metrics.seaVictories, 7);
+    }
+  }
+
+  const missing = requirements.filter((r) => !r.met);
+  const summary = missing.map((r) => `${r.label} (${r.progressText})`).join(', ');
+
+  return {
+    met: missing.length === 0,
+    requirements,
+    summary,
+  };
+}
+
+/**
+ * Liefert den strukturierten Status für einen einzelnen Forschungsknoten (UI-ready).
+ *
+ * @param {any} state
+ * @param {ResearchBranchId} branch
+ * @param {number} level
+ * @param {{ factionId?: string, mapGrid?: any }} [options]
+ */
+export function getResearchNodeStatus(state, branch, level, options = {}) {
+  const factionId = options?.factionId || 'rome';
+  const branchSpec = RESEARCH_CATALOG[branch];
+  const lvlSpec = branchSpec?.levels?.[level - 1];
+  if (!branchSpec || !lvlSpec) return null;
+
+  const factionObj = state?.factions?.[factionId];
+  const research = ensureResearchState(factionObj);
+  const currentLvl = research.levels[branch] || 1;
+  const active = research.active;
+
+  const isDone = level <= currentLvl;
+  const isActive = Boolean(active && active.branch === branch && active.targetLevel === level);
+  const isNext = !isDone && !isActive && level === currentLvl + 1;
+
+  const reqEval = evaluateResearchRequirements(state, branch, level, options);
+  const dur = getEffectiveResearchDurationTicks(state, lvlSpec.durationTicks, options);
+
+  /** @type {'done' | 'active' | 'available' | 'locked'} */
+  let status = 'locked';
+  if (isDone) status = 'done';
+  else if (isActive) status = 'active';
+  else if (isNext && reqEval.met && !active) status = 'available';
+
+  return {
+    id: lvlSpec.id,
+    branch,
+    branchLabel: branchSpec.label,
+    level,
+    name: lvlSpec.name,
+    effectText: lvlSpec.effectText,
+    costGold: 0,
+    baseDurationDays: lvlSpec.durationDays,
+    baseDurationTicks: lvlSpec.durationTicks,
+    effectiveDurationDays: dur.effectiveDays,
+    effectiveDurationTicks: dur.effectiveTicks,
+    academyReduction: dur.academyReduction,
+    status,
+    isNext,
+    requirementsMet: reqEval.met,
+    requirements: reqEval.requirements,
+    missingSummary: reqEval.summary,
+  };
+}
+
+/**
+ * Liefert strukturierte Status- & Voraussetzungsdaten für alle 12 Forschungsknoten (3 Zweige × 4 Stufen).
+ *
+ * @param {any} state
+ * @param {{ factionId?: string, mapGrid?: any }} [options]
+ */
+export function getAllResearchNodeStatuses(state, options = {}) {
+  /** @type {Record<ResearchBranchId, Array<NonNullable<ReturnType<typeof getResearchNodeStatus>>>>} */
+  const result = { economy: [], army: [], navy: [] };
+  for (let i = 0; i < RESEARCH_BRANCH_IDS.length; i++) {
+    const branch = RESEARCH_BRANCH_IDS[i];
+    for (let lvl = 1; lvl <= RESEARCH_MAX_LEVEL; lvl++) {
+      const node = getResearchNodeStatus(state, branch, lvl, options);
+      if (node) result[branch].push(node);
+    }
+  }
+  return result;
+}
+
+/**
  * Liefert die aktuelle Forschungsstufe eines Zweigs direkt aus einem Fraktions-Objekt (Zero-GC).
  * @param {any} factionObj
  * @param {ResearchBranchId} branch
@@ -306,7 +679,7 @@ export function getResearchBonuses(state, factionId = 'rome') {
 
 /**
  * Prüft, ob eine Gebäude-Ausbaustufe durch die Forschung freigeschaltet ist.
- * Stufe 1 ist immer freigeschaltet; ab Stufe 2 wird der zugehörige Zweig geprüft.
+ * Stufe 1 sowie `akademie` (Forschungs-Voraussetzung) sind immer freigeschaltet.
  *
  * @param {any} state
  * @param {string} buildingId
@@ -439,7 +812,8 @@ export function checkMergeResearchUnlock(state, totalWeight, factionId = 'rome')
 }
 
 /**
- * Startet eine neue Forschung für eine Fraktion (max. 1 laufende Forschung, Integer-Ziel-Ticks).
+ * Startet eine neue Forschung für eine Fraktion (0 Gold, Meilenstein-Prüfung,
+ * max. 1 laufende Forschung, Akademie-skalierte Integer-Ziel-Ticks).
  *
  * @param {any} state
  * @param {object} params
@@ -447,10 +821,11 @@ export function checkMergeResearchUnlock(state, totalWeight, factionId = 'rome')
  * @param {string} params.branch
  * @param {number} [params.currentBaseTick]
  * @param {any} [params.eventBus=null]
+ * @param {any} [params.mapGrid=null]
  */
 export function startResearch(
   state,
-  { faction = 'rome', branch, currentBaseTick, eventBus = null }
+  { faction = 'rome', branch, currentBaseTick, eventBus = null, mapGrid = null }
 ) {
   const factionObj = state?.factions?.[faction];
   if (!factionObj) {
@@ -483,21 +858,25 @@ export function startResearch(
 
   const targetLevel = currentLevel + 1;
   const levelSpec = branchSpec.levels[targetLevel - 1];
-  const costGold = levelSpec.costGold;
-  const durationDays = levelSpec.durationDays;
-  const durationTicks = levelSpec.durationTicks;
 
-  const politics = ensureCuriaPolitics(factionObj);
-  if (!politics || politics.treasury < costGold) {
+  // Meilenstein- & Akademie-Voraussetzungen prüfen
+  const reqEval = evaluateResearchRequirements(state, branchSpec.id, targetLevel, {
+    factionId: faction,
+    mapGrid,
+  });
+  if (!reqEval.met) {
     return {
       ok: false,
-      reason: 'Nicht genug Gold',
-      requiredGold: costGold,
-      treasury: politics ? politics.treasury : 0,
+      reason: `Voraussetzungen nicht erfüllt: ${reqEval.summary}`,
+      requirements: reqEval.requirements,
     };
   }
 
-  politics.treasury = Math.max(0, Math.round(politics.treasury - costGold));
+  // Effektive Dauer (Integer-Ticks) unter Berücksichtigung der höchsten Akademie & Wissensstadt-Hooks
+  const dur = getEffectiveResearchDurationTicks(state, levelSpec.durationTicks, {
+    factionId: faction,
+    mapGrid,
+  });
 
   const nowTick =
     typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
@@ -507,35 +886,39 @@ export function startResearch(
         : 0;
 
   const order = {
+    id: levelSpec.id,
     branch: branchSpec.id,
     label: branchSpec.label,
     levelName: levelSpec.name,
     targetLevel,
-    costGold,
-    durationDays,
-    durationTicks,
+    costGold: 0,
+    baseDurationDays: levelSpec.durationDays,
+    baseDurationTicks: levelSpec.durationTicks,
+    durationDays: dur.effectiveDays,
+    durationTicks: dur.effectiveTicks,
+    academyReduction: dur.academyReduction,
+    durationMultiplier: dur.totalMultiplier,
     startedAtBaseTick: nowTick,
-    readyAtBaseTick: nowTick + durationTicks,
+    readyAtBaseTick: nowTick + dur.effectiveTicks,
   };
 
   research.active = order;
+
+  const treasury =
+    typeof factionObj.politics?.treasury === 'number' ? Math.round(factionObj.politics.treasury) : 0;
 
   if (eventBus) {
     eventBus.emit('research:started', {
       faction,
       research: order,
-      treasury: politics.treasury,
-    });
-    eventBus.emit('politics:curiaUpdated', {
-      factionId: faction,
-      treasury: politics.treasury,
+      treasury,
     });
   }
 
   return {
     ok: true,
     research: order,
-    treasury: politics.treasury,
+    treasury,
   };
 }
 
@@ -594,14 +977,17 @@ export class ResearchModule {
    * @param {object} params
    * @param {import('../state/gameState.js').GameState} params.gameState
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
+   * @param {any} [params.mapGrid=null]
    */
-  constructor({ gameState, eventBus }) {
+  constructor({ gameState, eventBus, mapGrid = null }) {
     this._gameState = gameState;
     this._eventBus = eventBus;
+    this._mapGrid = mapGrid;
     this._currentBaseTick = 0;
 
     if (this._gameState?.factions?.rome) {
       ensureResearchState(this._gameState.factions.rome);
+      ensureCombatVictoryStats(this._gameState.factions.rome);
     }
 
     this._eventBus.on('time:baseTick', (payload) => {
@@ -623,6 +1009,7 @@ export class ResearchModule {
       branch,
       currentBaseTick: this._currentBaseTick,
       eventBus: this._eventBus,
+      mapGrid: this._mapGrid,
     });
   }
 
@@ -638,5 +1025,27 @@ export class ResearchModule {
    */
   getBonuses(factionId = 'rome') {
     return getResearchBonuses(this._gameState, factionId);
+  }
+
+  /**
+   * @param {ResearchBranchId} branch
+   * @param {number} targetLevel
+   * @param {string} [factionId='rome']
+   */
+  evaluateRequirements(branch, targetLevel, factionId = 'rome') {
+    return evaluateResearchRequirements(this._gameState, branch, targetLevel, {
+      factionId,
+      mapGrid: this._mapGrid,
+    });
+  }
+
+  /**
+   * @param {string} [factionId='rome']
+   */
+  getAllNodeStatuses(factionId = 'rome') {
+    return getAllResearchNodeStatuses(this._gameState, {
+      factionId,
+      mapGrid: this._mapGrid,
+    });
   }
 }

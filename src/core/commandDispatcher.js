@@ -867,6 +867,7 @@ export class CommandDispatcher {
         branch: rawBranch,
         currentBaseTick: state?.units?.baseTicksProcessed || 0,
         eventBus: this._eventBus,
+        mapGrid: this._unitsModule?._mapGrid || this._campaignModule?._mapGrid || null,
       });
     }
 

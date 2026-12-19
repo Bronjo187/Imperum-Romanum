@@ -132,10 +132,10 @@ test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1),
   assert.equal(toasts[0], 'Landgüter (Stufe 1) in Rom fertiggestellt');
 
   const ecoAfterVilla = getRomeGrainEconomy(gameState);
-  assert.equal(ecoAfterVilla.buildingProduction, 3);
-  assert.equal(ecoAfterVilla.netPerDay, 1);
+  assert.equal(ecoAfterVilla.buildingProduction, 4);
+  assert.equal(ecoAfterVilla.netPerDay, 2);
 
-  // Kornspeicher (Horreum) bauen: 50 Gold, 50 Ticks -> maxGrain steigt sofort auf 280
+  // Kornspeicher (Horreum) bauen: 45 Gold, 50 Ticks -> maxGrain steigt sofort auf 280
   rome.politics.treasury = 200;
   const horreumRes = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
@@ -152,12 +152,12 @@ test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1),
   assert.equal(getRomeGrainEconomy(gameState).maxGrain, 280);
 });
 
-test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verkürzt Legio von 140 auf 123 Ticks', () => {
+test('3) Marktplatz & Kaserne: Macellum bringt +5 Gold/Tag, Castra Stufe 1 verkürzt Legio von 140 auf 123 Ticks', () => {
   const { gameState, dispatcher, stepBaseTicks } = createHarness();
   const rome = gameState.factions.rome;
   rome.politics.treasury = 400;
 
-  // Marktplatz in Rom bauen (55 Gold, 50 Ticks)
+  // Marktplatz in Rom bauen (50 Gold, 50 Ticks)
   const macRes = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
     faction: 'rome',
@@ -167,7 +167,7 @@ test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verk�
   assert.equal(macRes.ok, true);
   stepBaseTicks(50);
   assert.equal(gameState.map.cities.rome.buildings.macellum, 1);
-  assert.equal(getRomeBuildingGoldIncome(gameState), 3);
+  assert.equal(getRomeBuildingGoldIncome(gameState), 5);
 
   // Alle laufenden Truppen-Upkeeps entfernen, um reinen Marktplatz-Gold-Tages-Tick isoliert zu prüfen
   for (const u of gameState.units.entities) {
@@ -175,10 +175,10 @@ test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verk�
   }
   const treasuryBeforeDay = rome.politics.treasury;
   stepBaseTicks(10);
-  assert.equal(rome.politics.treasury, treasuryBeforeDay + 3);
-  assert.equal(rome.politics.lastDailyBuildingGoldIncome, 3);
+  assert.equal(rome.politics.treasury, treasuryBeforeDay + 5);
+  assert.equal(rome.politics.lastDailyBuildingGoldIncome, 5);
 
-  // Kaserne (Castra) Stufe 1 in Rom bauen (65 Gold, 60 Ticks)
+  // Kaserne (Castra) Stufe 1 in Rom bauen (55 Gold, 60 Ticks)
   const castraRes = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
     faction: 'rome',
@@ -241,7 +241,7 @@ test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, 
   });
   assert.equal(razedCity.ok, false);
 
-  // Sequenzielle Queue in derselben Stadt (Horreum Stufe 1–4 mit Wirtschaft Stufe 4: 50 / 65 / 85 / 110 Ticks)
+  // Sequenzielle Queue in derselben Stadt (Horreum Stufe 1–4 mit Wirtschaft Stufe 4: 50 / 50 / 80 / 110 Ticks)
   rome.research.levels.economy = 4;
   const h1 = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
@@ -272,9 +272,9 @@ test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, 
   assert.equal(h3.ok, true);
   assert.equal(h4.ok, true);
   assert.equal(h1.order.readyAtBaseTick, 50);
-  assert.equal(h2.order.readyAtBaseTick, 115);
-  assert.equal(h3.order.readyAtBaseTick, 200);
-  assert.equal(h4.order.readyAtBaseTick, 310);
+  assert.equal(h2.order.readyAtBaseTick, 100);
+  assert.equal(h3.order.readyAtBaseTick, 180);
+  assert.equal(h4.order.readyAtBaseTick, 290);
 
   // Überschreiten von maxLevel (Horreum maxLevel = 4) wird sauber abgelehnt
   const h5 = dispatcher.dispatch({
