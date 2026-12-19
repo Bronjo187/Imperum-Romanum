@@ -16,7 +16,13 @@ import {
   startResearch,
 } from '../gameplay/researchModule.js';
 import { proclaimDilectus } from '../gameplay/politicsModule.js';
-import { canAttackFaction, declareWar, offerPeace } from '../gameplay/diplomacyModule.js';
+import {
+  canAttackFaction,
+  declareWar,
+  fabricateCasusBelli,
+  offerPeace,
+  provokeBorderIncident,
+} from '../gameplay/diplomacyModule.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -209,6 +215,14 @@ export class CommandDispatcher {
 
     if (cmd.type === 'DECLARE_WAR') {
       return this._handleDeclareWar(cmd);
+    }
+
+    if (cmd.type === 'PROVOKE_BORDER_INCIDENT') {
+      return this._handleProvokeBorderIncident(cmd);
+    }
+
+    if (cmd.type === 'FABRICATE_CASUS_BELLI') {
+      return this._handleFabricateCasusBelli(cmd);
     }
 
     if (cmd.type === 'OFFER_PEACE') {
@@ -684,6 +698,58 @@ export class CommandDispatcher {
       faction: factionId,
       targetFaction: cmd.targetFaction,
       casusBelli: typeof cmd.casusBelli === 'string' ? cmd.casusBelli : null,
+      eventBus: this._eventBus,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {any} cmd
+   */
+  _handleProvokeBorderIncident(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.targetFaction !== 'string' || !cmd.targetFaction) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = provokeBorderIncident(state, {
+      faction: factionId,
+      targetFaction: cmd.targetFaction,
+      eventBus: this._eventBus,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {any} cmd
+   */
+  _handleFabricateCasusBelli(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.targetFaction !== 'string' || !cmd.targetFaction) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = fabricateCasusBelli(state, {
+      faction: factionId,
+      targetFaction: cmd.targetFaction,
       eventBus: this._eventBus,
     });
     if (!result.ok) {
