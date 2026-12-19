@@ -22,6 +22,8 @@ function createPoliticsHarness({ seed = 0x524f4d45, startPaused = false } = {}) 
   const eventBus = new EventBus();
   const timeSystem = new TimeSystem({ eventBus, startPaused, initialSpeedLevel: 1 });
   const gameState = new GameState({ timeSystem, eventBus });
+  gameState.factions.rome.armyUnlocked = true;
+  gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
   const prng = new SeededPRNG(seed, gameState);

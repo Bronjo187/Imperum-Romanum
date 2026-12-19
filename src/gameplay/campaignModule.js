@@ -32,6 +32,7 @@ import {
 import {
   getResearchBonuses,
   getResearchBonusesFromFaction,
+  isArmyUnlocked,
   recordCombatVictory,
 } from './researchModule.js';
 import {
@@ -247,6 +248,9 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
 
   if (!state || typeof targetUnitId !== 'number' || !Number.isFinite(targetUnitId)) {
     return invalid('Ungültige Ziel-Einheit');
+  }
+  if (!isArmyUnlocked(state, 'rome')) {
+    return invalid('Heeresaushebung (Dilectus) erforderlich');
   }
   if (!Array.isArray(sourceUnitIds) || sourceUnitIds.length === 0) {
     return invalid('Mindestens eine Quell-Einheit erforderlich');
@@ -696,35 +700,115 @@ export class CampaignModule {
   }
 
   /**
+   * Sucht deterministisch eine gültige passierbare Land-Kachel nahe einer Stadt,
+   * bevorzugt im eigenen Fraktionsgebiet und ohne Doppelbelegung.
+   * @param {{ col: number, row: number }} city
+   * @param {string} factionId
+   * @param {Set<string>} usedKeys
+   * @returns {{ col: number, row: number } | null}
+   */
+  _findRivalSpawnLandTile(city, factionId, usedKeys) {
+    if (!this._mapGrid) return null;
+    const baseCol = Math.round(city.col);
+    const baseRow = Math.round(city.row);
+
+    const isUsable = (c, r, requireOwnTerritory) => {
+      if (!this._mapGrid.isPassable(c, r, 'land')) return false;
+      const key = `${c},${r}`;
+      if (usedKeys.has(key)) return false;
+      if (requireOwnTerritory) {
+        const owner = getTileOwnerFaction(this._gameState, c, r);
+        if (owner && owner !== factionId) return false;
+      }
+      return true;
+    };
+
+    if (isUsable(baseCol, baseRow, false)) {
+      return { col: baseCol, row: baseRow };
+    }
+
+    for (let pass = 0; pass < 2; pass++) {
+      const requireOwn = pass === 0;
+      for (let radius = 1; radius <= 5; radius++) {
+        for (let dr = -radius; dr <= radius; dr++) {
+          for (let dc = -radius; dc <= radius; dc++) {
+            if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue;
+            const c = baseCol + dc;
+            const r = baseRow + dr;
+            if (isUsable(c, r, requireOwn)) {
+              return { col: c, row: r };
+            }
+          }
+        }
+      }
+    }
+
+    if (this._mapGrid.isPassable(baseCol, baseRow, 'land')) {
+      return { col: baseCol, row: baseRow };
+    }
+    return null;
+  }
+
+  /**
    * Spawnt lokale Streitkräfte der drei italischen Rivalen-Reiche (`etruscans`, `samnites`, `magna_graecia`)
-   * an ihren Hauptstädten (`veii`, `bovianum`, `tarentum`).
+   * zum 500-v.-Chr.-Start mit je 1–2 kleinen Start-Verbänden (`centuria` bzw. `cohors`)
+   * auf gültigen passierbaren Land-Tiles in ihrem Gebiet.
    */
   spawnItalianRivalForces() {
     if (typeof this._mapGrid?.getCity !== 'function') return [];
 
+    /** @type {Array<{ cityId: string, faction: string, units: Array<{ name: string, landClass: 'centuria' | 'cohors' }> }>} */
     const specs = [
-      { cityId: 'veii', faction: 'etruscans', name: 'Etruskisches Aufgebot', maxHp: 95, attack: 12 },
-      { cityId: 'bovianum', faction: 'samnites', name: 'Samnitische Bergkrieger', maxHp: 105, attack: 13 },
-      { cityId: 'tarentum', faction: 'magna_graecia', name: 'Tarentinische Phalanx', maxHp: 110, attack: 13 },
+      {
+        cityId: 'veii',
+        faction: 'etruscans',
+        units: [
+          { name: 'Etruskisches Aufgebot I', landClass: 'centuria' },
+          { name: 'Etruskisches Aufgebot II', landClass: 'centuria' },
+        ],
+      },
+      {
+        cityId: 'bovianum',
+        faction: 'samnites',
+        units: [
+          { name: 'Samnitische Bergkrieger', landClass: 'cohors' },
+        ],
+      },
+      {
+        cityId: 'tarentum',
+        faction: 'magna_graecia',
+        units: [
+          { name: 'Tarentinische Phalanx', landClass: 'cohors' },
+          { name: 'Tarentinische Vorhut', landClass: 'centuria' },
+        ],
+      },
     ];
 
     /** @type {import('../units/unitTypes.js').UnitEntity[]} */
     const spawned = [];
+    const usedKeys = new Set();
+
     for (let i = 0; i < specs.length; i++) {
       const s = specs[i];
       const city = this._mapGrid.getCity(s.cityId);
       if (!city || city.faction !== s.faction || city.razed) continue;
-      const unit = this._unitsModule.spawnUnit({
-        name: s.name,
-        faction: s.faction,
-        type: 'italianArmy',
-        col: city.col,
-        row: city.row,
-      });
-      unit.maxHp = s.maxHp;
-      unit.hp = s.maxHp;
-      unit.attack = s.attack;
-      spawned.push(unit);
+
+      for (let u = 0; u < s.units.length; u++) {
+        const uSpec = s.units[u];
+        const tile = this._findRivalSpawnLandTile(city, s.faction, usedKeys);
+        if (!tile) continue;
+        usedKeys.add(`${tile.col},${tile.row}`);
+
+        const unit = this._unitsModule.spawnUnit({
+          name: uSpec.name,
+          faction: s.faction,
+          type: 'italianArmy',
+          landClass: uSpec.landClass,
+          col: tile.col,
+          row: tile.row,
+        });
+        spawned.push(unit);
+      }
     }
     return spawned;
   }
@@ -1207,6 +1291,14 @@ export class CampaignModule {
       return { ok: false, reason: 'Ungültige Fraktion' };
     }
 
+    if (!isArmyUnlocked(this._gameState, faction)) {
+      return {
+        ok: false,
+        reason: 'Heeresaushebung (Dilectus) im Senat erforderlich',
+        armyLocked: true,
+      };
+    }
+
     const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (landClass)];
     if (!spec) {
       return { ok: false, reason: 'Ungültige Land-Truppenklasse' };
@@ -1451,6 +1543,14 @@ export class CampaignModule {
     const rome = this._gameState.factions.rome;
     if (!rome) {
       return { ok: false, reason: 'Ungültige Fraktion' };
+    }
+
+    if (!isArmyUnlocked(this._gameState, faction)) {
+      return {
+        ok: false,
+        reason: 'Heeresaushebung (Dilectus) im Senat erforderlich',
+        armyLocked: true,
+      };
     }
 
     const preview = getMergePreview(this._gameState, targetUnitId, sourceUnitIds);

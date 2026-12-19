@@ -36,6 +36,8 @@ function createCampaignHarness({
   const timeSystem = new TimeSystem({ eventBus, startPaused, initialSpeedLevel });
   const engine = new Engine({ timeSystem, eventBus });
   const gameState = new GameState({ timeSystem, eventBus });
+  gameState.factions.rome.armyUnlocked = true;
+  gameState.factions.rome.research.levels.army = 1;
   if (spawnCaravan) {
     gameState.campaign.italyUnified = true;
     gameState.campaign.sicilyCaravanUnlocked = true;

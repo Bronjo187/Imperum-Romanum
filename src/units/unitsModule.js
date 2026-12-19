@@ -16,7 +16,7 @@ import {
   isTileInPatrolZone,
 } from './patrolZone.js';
 import { detachUnitFromHero, getUnitHeroBonuses } from '../gameplay/heroesModule.js';
-import { getResearchBonuses } from '../gameplay/researchModule.js';
+import { getResearchBonuses, isArmyUnlocked } from '../gameplay/researchModule.js';
 
 export { applyShipClassStats, computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
 
@@ -532,8 +532,13 @@ export class UnitsModule {
     this._unitsById.clear();
     this._nextUnitId = 1;
 
+    const romeArmyUnlocked = isArmyUnlocked(this._gameState, 'rome');
+
     for (let i = 0; i < INITIAL_UNIT_SPAWNS.length; i++) {
       const def = INITIAL_UNIT_SPAWNS[i];
+      if (def.faction === 'rome' && def.type === 'legion' && !romeArmyUnlocked) {
+        continue;
+      }
       const poi = this._mapGrid.getPoi(def.poiId);
       if (!poi) {
         throw new Error(`Start-POI "${def.poiId}" für Einheit "${def.name}" nicht gefunden.`);

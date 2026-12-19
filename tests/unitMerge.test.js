@@ -23,6 +23,8 @@ import {
 function createMergeEnv({ loyalSeatsMajority = true } = {}) {
   const eventBus = new EventBus();
   const gameState = new GameState({ eventBus, seed: 20260301 });
+  gameState.factions.rome.armyUnlocked = true;
+  gameState.factions.rome.research.levels.army = 1;
   const prng = new SeededPRNG(gameState.prngState);
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({

@@ -25,6 +25,8 @@ function createHarness() {
   const eventBus = new EventBus();
   const timeSystem = new TimeSystem({ eventBus, startPaused: false });
   const gameState = new GameState({ timeSystem, eventBus });
+  gameState.factions.rome.armyUnlocked = true;
+  gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   gameState.map.cities = mapGrid.cities;
   gameState.map.ports = mapGrid.ports;

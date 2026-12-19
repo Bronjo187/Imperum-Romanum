@@ -4,7 +4,7 @@ import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
 import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES } from '../units/unitTypes.js';
-import { getResearchBonuses } from './researchModule.js';
+import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
@@ -197,6 +197,8 @@ export function ensureCuriaPolitics(faction) {
   if (!Number.isFinite(p.nextCrisisAllowedAtBaseTick)) p.nextCrisisAllowedAtBaseTick = 0;
   if (!Number.isFinite(p.nextUnrestCrisisAllowedAtBaseTick)) p.nextUnrestCrisisAllowedAtBaseTick = 0;
   if (!Number.isFinite(p.nextGrainCrisisAllowedAtBaseTick)) p.nextGrainCrisisAllowedAtBaseTick = 0;
+  if (!Number.isFinite(p.nextDilectusEventAllowedAtBaseTick)) p.nextDilectusEventAllowedAtBaseTick = 0;
+  if (!Array.isArray(p.casusBelliTargets)) p.casusBelliTargets = [];
   if (p.lastCrisisId === undefined) p.lastCrisisId = null;
   return p;
 }
@@ -721,6 +723,116 @@ export function isSenateSupplyBlockaded(faction) {
 }
 
 /**
+ * Führt den Senatsbeschluss *Dilectus* (erste Heeresaushebung) deterministisch aus:
+ * - Voraussetzung: `armyUnlocked === false` und Senatsrückhalt (`loyalSeats >= 16` oder `senateMode !== 'republic'`,
+ *   bzw. `bypassMajorityCheck: true` bei Redeeinsatz im Dilectus-Ereignis).
+ * - Effekt: Setzt `armyUnlocked = true`, schaltet Heer-Forschung Stufe 1 (*Bürgeraufgebot*) frei und
+ *   spawnt optional eine erste Miliz-`centuria` am POI `rome`.
+ *
+ * @param {any} gameState
+ * @param {object} [options]
+ * @param {string} [options.factionId='rome']
+ * @param {any} [options.unitsModule=null]
+ * @param {any} [options.mapGrid=null]
+ * @param {any} [options.eventBus=null]
+ * @param {boolean} [options.spawnMilitia=true]
+ * @param {boolean} [options.bypassMajorityCheck=false]
+ */
+export function proclaimDilectus(
+  gameState,
+  {
+    factionId = 'rome',
+    unitsModule = null,
+    mapGrid = null,
+    eventBus = null,
+    spawnMilitia = true,
+    bypassMajorityCheck = false,
+  } = {}
+) {
+  const faction = gameState?.factions?.[factionId];
+  if (!faction) {
+    return { ok: false, reason: 'invalid_faction' };
+  }
+
+  if (isArmyUnlocked(gameState, factionId)) {
+    return { ok: false, reason: 'army_already_unlocked' };
+  }
+
+  const politics = ensureCuriaPolitics(faction);
+  const curia = politics ? computeCuriaSeats(politics) : null;
+  const loyalSeats = curia ? curia.loyalSeats : 0;
+  const senateMode = politics ? politics.senateMode : 'republic';
+  const hasPoliticalBacking =
+    bypassMajorityCheck || senateMode !== 'republic' || loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
+
+  if (!hasPoliticalBacking) {
+    return {
+      ok: false,
+      reason: 'senate_majority_required',
+      loyalSeats,
+      requiredSeats: CURIA_CONFIG.MAJORITY_SEATS,
+    };
+  }
+
+  faction.armyUnlocked = true;
+  const research = ensureResearchState(faction);
+  if (research.levels.army < 1) {
+    research.levels.army = 1;
+  }
+
+  let spawnedUnit = null;
+  const resolvedMapGrid = mapGrid || unitsModule?._mapGrid || null;
+  if (spawnMilitia !== false && unitsModule && resolvedMapGrid) {
+    const romePoi =
+      (typeof resolvedMapGrid.getPoi === 'function' ? resolvedMapGrid.getPoi('rome') : null) ||
+      (typeof resolvedMapGrid.getCity === 'function' ? resolvedMapGrid.getCity('rome') : null);
+    if (romePoi && resolvedMapGrid.isPassable(romePoi.col, romePoi.row, 'land')) {
+      spawnedUnit = unitsModule.spawnUnit({
+        name: 'Centuria I Urbana',
+        faction: factionId,
+        allegiance: 'senate',
+        type: 'legion',
+        landClass: 'centuria',
+        col: romePoi.col,
+        row: romePoi.row,
+      });
+    }
+  }
+
+  if (typeof gameState.pushLog === 'function') {
+    gameState.pushLog(
+      'political',
+      'Dilectus verkündet',
+      'Der Senat genehmigt die erste Heeresaushebung (Bürgeraufgebot: Zenturien & Kaserne Stufe I freigeschaltet).'
+    );
+  }
+
+  if (eventBus) {
+    eventBus.emit('politics:dilectusProclaimed', {
+      factionId,
+      armyUnlocked: true,
+      armyResearchLevel: research.levels.army,
+      loyalSeats,
+      senateMode,
+      spawnedUnit,
+      curia,
+    });
+    eventBus.emit('politics:curiaUpdated', { factionId, curia });
+  }
+
+  return {
+    ok: true,
+    faction: factionId,
+    armyUnlocked: true,
+    armyResearchLevel: research.levels.army,
+    loyalSeats,
+    senateMode,
+    spawnedUnit,
+    curia,
+  };
+}
+
+/**
  * Politik-, Dilemma- & Curia-Iulia-Modul (Schritt 5C + Curia Iulia).
  *
  * Verantwortlichkeiten:
@@ -740,6 +852,8 @@ export class PoliticsModule {
    * @param {readonly any[]} [params.dilemmas]
    * @param {readonly any[]} [params.crisisEvents]
    * @param {string} [params.factionId]
+   * @param {import('../units/unitsModule.js').UnitsModule | null} [params.unitsModule]
+   * @param {import('../map/mapGrid.js').MapGrid | null} [params.mapGrid]
    */
   constructor({
     gameState,
@@ -749,6 +863,8 @@ export class PoliticsModule {
     dilemmas = DILEMMAS,
     crisisEvents = CRISIS_EVENTS,
     factionId = 'rome',
+    unitsModule = null,
+    mapGrid = null,
   }) {
     this._gameState = gameState;
     this._timeSystem = timeSystem;
@@ -757,6 +873,8 @@ export class PoliticsModule {
     this._dilemmas = dilemmas;
     this._crisisEvents = crisisEvents;
     this._factionId = factionId;
+    this._unitsModule = unitsModule;
+    this._mapGrid = mapGrid;
 
     /** @type {symbol | null} */
     this._activeModalToken = null;
@@ -774,6 +892,31 @@ export class PoliticsModule {
     this._eventBus.on('time:reset', () => {
       this._resetPoliticsState(this._factionId);
     });
+
+    this._eventBus.on('diplomacy:casusBelliFabricated', (payload) => {
+      const targetFaction = payload?.targetFaction || payload?.target || 'etruscans';
+      const fId = payload?.factionId || payload?.faction || this._factionId;
+      this.onCasusBelliFabricated(targetFaction, fId);
+    });
+
+    this._eventBus.on('campaign:rivalMobilized', (payload) => {
+      const rivalFaction = payload?.rivalFaction || payload?.faction || 'etruscans';
+      this.onRivalMobilized(rivalFaction, this._factionId);
+    });
+  }
+
+  /**
+   * @param {import('../units/unitsModule.js').UnitsModule | null} unitsModule
+   */
+  setUnitsModule(unitsModule) {
+    this._unitsModule = unitsModule;
+  }
+
+  /**
+   * @param {import('../map/mapGrid.js').MapGrid | null} mapGrid
+   */
+  setMapGrid(mapGrid) {
+    this._mapGrid = mapGrid;
   }
 
   /**
@@ -1347,6 +1490,15 @@ export class PoliticsModule {
     const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
     if (modalOpen) return null;
 
+    // 0) Kausales Ereignis „Dilectus – Erste Heeresaushebung“ bei gesperrtem Heer + Casus Belli oder Nachbar-Mobilmachung
+    if (
+      !isArmyUnlocked(this._gameState, factionId) &&
+      (politics.casusBelliTargets.length > 0 || this._gameState?.campaign?.rivalMobilized === true) &&
+      baseTickCount >= (politics.nextDilectusEventAllowedAtBaseTick || 0)
+    ) {
+      return this._activateCrisis(factionId, CAUSAL_CRISIS_EVENTS.dilectus_first_levy, baseTickCount);
+    }
+
     // 1) Schwellenwert-Krise „Unruhe im Volk“: löst ausschließlich aus, wenn people < 25
     if (
       faction.people < CURIA_CONFIG.UNREST_CRISIS_PEOPLE_THRESHOLD &&
@@ -1382,6 +1534,74 @@ export class PoliticsModule {
     }
 
     return null;
+  }
+
+  /**
+   * Befehl: PROCLAIM_DILECTUS — Verkündet die erste Heeresaushebung im Senat.
+   * @param {string} [factionId]
+   * @param {{ unitsModule?: any, mapGrid?: any, spawnMilitia?: boolean, bypassMajorityCheck?: boolean }} [options]
+   */
+  proclaimDilectus(factionId = this._factionId, options = {}) {
+    return proclaimDilectus(this._gameState, {
+      factionId,
+      unitsModule: options.unitsModule || this._unitsModule,
+      mapGrid: options.mapGrid || this._mapGrid,
+      eventBus: this._eventBus,
+      spawnMilitia: options.spawnMilitia !== false,
+      bypassMajorityCheck: Boolean(options.bypassMajorityCheck),
+    });
+  }
+
+  /**
+   * Löst das kausale politische Ereignis „Dilectus – Erste Heeresaushebung“ (mit Auto-Pause über modalPauseCount)
+   * aus, solange `armyUnlocked === false`.
+   * @param {string} [triggerReason='rival_mobilized']
+   * @param {string} [factionId]
+   */
+  triggerDilectusEvent(triggerReason = 'rival_mobilized', factionId = this._factionId) {
+    if (isArmyUnlocked(this._gameState, factionId)) return null;
+    const faction = this._gameState.factions[factionId];
+    if (!faction) return null;
+    const politics = this._ensurePoliticsState(factionId);
+    if (!politics) return null;
+    if (politics.activeCrisis !== null || politics.activeDilemma !== null) return null;
+
+    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
+    const activated = this._activateCrisis(
+      factionId,
+      CAUSAL_CRISIS_EVENTS.dilectus_first_levy,
+      baseTickCount
+    );
+    if (activated && politics.activeCrisis) {
+      politics.activeCrisis.triggerReason = triggerReason;
+    }
+    return activated;
+  }
+
+  /**
+   * Kausaler Auslöser: Rom fingiert einen Casus Belli gegen einen italischen Nachbarn.
+   * @param {string} targetFaction
+   * @param {string} [factionId]
+   */
+  onCasusBelliFabricated(targetFaction, factionId = this._factionId) {
+    const politics = this._ensurePoliticsState(factionId);
+    if (!politics) return null;
+    if (typeof targetFaction === 'string' && targetFaction && !politics.casusBelliTargets.includes(targetFaction)) {
+      politics.casusBelliTargets.push(targetFaction);
+    }
+    return this.triggerDilectusEvent(`casus_belli:${targetFaction}`, factionId);
+  }
+
+  /**
+   * Kausaler Auslöser: Ein italischer Nachbar macht mobil.
+   * @param {string} rivalFaction
+   * @param {string} [factionId]
+   */
+  onRivalMobilized(rivalFaction, factionId = this._factionId) {
+    if (this._gameState?.campaign) {
+      this._gameState.campaign.rivalMobilized = true;
+    }
+    return this.triggerDilectusEvent(`rival_mobilized:${rivalFaction}`, factionId);
   }
 
   /**
@@ -1451,12 +1671,13 @@ export class PoliticsModule {
   }
 
   /**
-   * Befehl: RESOLVE_CRISIS_STATEMENT — Löst das aktive Krisen-Event über eines der 3 öffentlichen Statements auf.
+   * Befehl: RESOLVE_CRISIS_STATEMENT — Löst das aktive Krisen-Event über eines der Statements auf.
    * @param {string} factionId
    * @param {string} eventId
    * @param {number} choiceIndex
+   * @param {{ unitsModule?: any, mapGrid?: any, spawnMilitia?: boolean }} [options]
    */
-  resolveCrisisStatement(factionId, eventId, choiceIndex) {
+  resolveCrisisStatement(factionId, eventId, choiceIndex, options = {}) {
     const faction = this._gameState.factions[factionId];
     if (!faction) {
       return { ok: false, reason: 'invalid_faction' };
@@ -1481,6 +1702,43 @@ export class PoliticsModule {
 
     const choice = crisis.choices[idx];
     const eff = choice.effects || {};
+    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
+
+    // Sonderbehandlung: Kausales Dilectus-Ereignis Option A (Senatsbeschluss durchsetzen)
+    let dilectusResult = null;
+    if (eventId === 'dilectus_first_levy' && choice.action === 'PROCLAIM_DILECTUS') {
+      const preCuria = computeCuriaSeats(politics);
+      const hasMajority =
+        politics.senateMode !== 'republic' || preCuria.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
+      const hasActiveSpeech =
+        politics.speechBonus > 0 && baseTickCount < politics.speechExpiresAtTick;
+      let usedEmergencySpeech = false;
+
+      if (!hasMajority && !hasActiveSpeech) {
+        if (politics.treasury >= CURIA_CONFIG.SPEECH_COST) {
+          politics.treasury = Math.max(0, Math.round(politics.treasury - CURIA_CONFIG.SPEECH_COST));
+          usedEmergencySpeech = true;
+        } else {
+          return {
+            ok: false,
+            reason: 'dilectus_requires_majority_or_speech',
+            loyalSeats: preCuria.loyalSeats,
+            requiredSeats: CURIA_CONFIG.MAJORITY_SEATS,
+            speechCost: CURIA_CONFIG.SPEECH_COST,
+          };
+        }
+      }
+
+      dilectusResult = this.proclaimDilectus(factionId, {
+        unitsModule: options.unitsModule || this._unitsModule,
+        mapGrid: options.mapGrid || this._mapGrid,
+        spawnMilitia: options.spawnMilitia !== false,
+        bypassMajorityCheck: hasActiveSpeech || usedEmergencySpeech,
+      });
+      if (!dilectusResult.ok) {
+        return dilectusResult;
+      }
+    }
 
     if (Number.isFinite(eff.treasury) && eff.treasury !== 0) {
       politics.treasury = Math.max(0, Math.round(politics.treasury + eff.treasury));
@@ -1521,11 +1779,12 @@ export class PoliticsModule {
     const curia = syncSenateFromCuria(faction);
 
     const wasAutoPaused = Boolean(politics.activeCrisis.pausedByAutoModal);
-    const baseTickCount = this._timeSystem.getSnapshot().ticks.base;
 
     politics.activeCrisis = null;
     politics.lastCrisisId = eventId;
-    if (eventId === 'popular_unrest') {
+    if (eventId === 'dilectus_first_levy') {
+      politics.nextDilectusEventAllowedAtBaseTick = baseTickCount + 70;
+    } else if (eventId === 'popular_unrest') {
       politics.nextUnrestCrisisAllowedAtBaseTick = baseTickCount + UNREST_CRISIS_COOLDOWN_TICKS;
       politics.nextCrisisAllowedAtBaseTick = Math.max(
         politics.nextCrisisAllowedAtBaseTick || 0,
@@ -1556,6 +1815,7 @@ export class PoliticsModule {
       crisis,
       choice,
       effects: eff,
+      dilectusResult,
       toastText: choice.toastText,
       cooldownUntilTick: politics.nextCrisisAllowedAtBaseTick,
     });
@@ -1567,6 +1827,7 @@ export class PoliticsModule {
       choiceIndex: idx,
       stance: choice.stance,
       effects: eff,
+      dilectusResult,
       toastText: choice.toastText,
       cooldownUntilTick: politics.nextCrisisAllowedAtBaseTick,
       curia,
