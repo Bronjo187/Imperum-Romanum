@@ -24,11 +24,16 @@ import {
   enqueueBuildingConstruction,
   getCityRecruitTicks,
   getRomeBuildingGoldIncome,
+  getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
   getRomeMaxGrain,
   processConstructionQueue,
 } from './buildingsModule.js';
-import { getResearchBonuses, getResearchBonusesFromFaction } from './researchModule.js';
+import {
+  getResearchBonuses,
+  getResearchBonusesFromFaction,
+  recordCombatVictory,
+} from './researchModule.js';
 
 /**
  * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
@@ -1547,12 +1552,15 @@ export class CampaignModule {
 
     let curiaChanged = false;
 
-    // Gebäude-Goldeinnahmen (Macellum) sauber auf Treasury gutschreiben
+    // Gebäude-Goldeinnahmen (Macellum) & laufender Gebäude-Unterhalt (Akademie) sauber auf Treasury verbuchen
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
+    const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
     if (politics) {
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
-      if (buildingGoldIncome > 0) {
-        politics.treasury = Math.max(0, Math.round(politics.treasury + buildingGoldIncome));
+      politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;
+      const netBuildingGold = buildingGoldIncome - buildingGoldUpkeep;
+      if (netBuildingGold !== 0) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury + netBuildingGold));
         curiaChanged = true;
       }
     }
@@ -2182,6 +2190,7 @@ export class CampaignModule {
 
     if (unit.type === 'pirate') {
       rome.stats.piratesDefeated += 1;
+      recordCombatVictory(this._gameState, 'sea', 'rome');
       const victor = this._findRomanVictorNear(unit);
       const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
         enemyMaxHp: unit.maxHp,
@@ -2225,6 +2234,7 @@ export class CampaignModule {
       this._gameState.pushLog('system', 'Karawane versenkt', `Volk -${CAMPAIGN_CONFIG.CARAVAN_LOST_PEOPLE_PENALTY}`);
     } else if (unit.type === 'barbarian') {
       rome.stats.barbariansDefeated += 1;
+      recordCombatVictory(this._gameState, 'land', 'rome');
       const victor = this._findRomanVictorNear(unit);
       const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
         enemyMaxHp: unit.maxHp,
@@ -2262,6 +2272,7 @@ export class CampaignModule {
       if (rome.stats && typeof rome.stats.carthageUnitsDefeated === 'number') {
         rome.stats.carthageUnitsDefeated += 1;
       }
+      recordCombatVictory(this._gameState, unit.domain === 'sea' ? 'sea' : 'land', 'rome');
       const victor = this._findRomanVictorNear(unit);
       const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
         enemyMaxHp: unit.maxHp,
@@ -2645,6 +2656,7 @@ export class CampaignModule {
     const previousFaction = city.faction;
 
     // Schlacht- & Helden-Impuls für eroberte oder geräumte feindliche Garnison
+    recordCombatVictory(this._gameState, 'land', 'rome');
     applyBattleVictoryPeopleImpulse(this._gameState, {
       enemyMaxHp: city.maxGarrisonHp || 120,
       victorUnit,

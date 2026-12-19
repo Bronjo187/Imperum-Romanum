@@ -25,18 +25,18 @@ export const BUILDINGS_CATALOG = Object.freeze({
     label: 'Landgüter',
     latin: 'Villa Rustica',
     maxLevel: 4,
-    costs: Object.freeze([40, 110, 260, 560]),
-    buildTicks: Object.freeze([40, 55, 75, 100]),
-    totalsByLevel: Object.freeze([3, 8, 17, 33]),
-    effectPerLevel: Object.freeze({ grainPerDay: 3 }),
+    costs: Object.freeze([40, 75, 260, 650]),
+    buildTicks: Object.freeze([40, 40, 75, 105]),
+    totalsByLevel: Object.freeze([4, 9, 18, 34]),
+    effectPerLevel: Object.freeze({ grainPerDay: 4 }),
   }),
   horreum: Object.freeze({
     id: 'horreum',
     label: 'Kornspeicher',
     latin: 'Horreum',
     maxLevel: 4,
-    costs: Object.freeze([50, 135, 310, 660]),
-    buildTicks: Object.freeze([50, 65, 85, 110]),
+    costs: Object.freeze([45, 85, 290, 720]),
+    buildTicks: Object.freeze([50, 50, 80, 110]),
     totalsByLevel: Object.freeze([80, 220, 460, 860]),
     effectPerLevel: Object.freeze({ maxGrain: 80 }),
   }),
@@ -45,20 +45,32 @@ export const BUILDINGS_CATALOG = Object.freeze({
     label: 'Marktplatz',
     latin: 'Macellum',
     maxLevel: 4,
-    costs: Object.freeze([55, 150, 340, 720]),
-    buildTicks: Object.freeze([50, 65, 85, 110]),
-    totalsByLevel: Object.freeze([3, 9, 21, 45]),
-    effectPerLevel: Object.freeze({ goldPerDay: 3 }),
+    costs: Object.freeze([50, 90, 310, 780]),
+    buildTicks: Object.freeze([50, 50, 80, 110]),
+    totalsByLevel: Object.freeze([5, 12, 24, 45]),
+    effectPerLevel: Object.freeze({ goldPerDay: 5 }),
   }),
   castra: Object.freeze({
     id: 'castra',
     label: 'Kaserne',
     latin: 'Castra',
     maxLevel: 4,
-    costs: Object.freeze([65, 170, 380, 800]),
-    buildTicks: Object.freeze([60, 75, 95, 120]),
+    costs: Object.freeze([55, 95, 340, 850]),
+    buildTicks: Object.freeze([60, 60, 90, 120]),
     totalsByLevel: Object.freeze([0.12, 0.24, 0.38, 0.55]),
     effectPerLevel: Object.freeze({ recruitTimeReduction: 0.12 }),
+  }),
+  akademie: Object.freeze({
+    id: 'akademie',
+    label: 'Akademie',
+    latin: 'Schola',
+    tierNames: Object.freeze(['Schola', 'Bibliotheca', 'Athenaeum', 'Magna Bibliotheca']),
+    maxLevel: 4,
+    costs: Object.freeze([130, 320, 700, 1400]),
+    buildTicks: Object.freeze([60, 90, 120, 150]),
+    totalsByLevel: Object.freeze([0.3, 0.5, 0.65, 0.78]),
+    upkeepGoldByLevel: Object.freeze([2, 5, 10, 18]),
+    effectPerLevel: Object.freeze({ researchTimeReduction: 0.3 }),
   }),
 });
 
@@ -84,8 +96,23 @@ export function getBuildingLevelTotal(buildingId, level) {
 }
 
 /**
+ * Liefert den laufenden täglichen Gold-Unterhalt eines Gebäudes auf der angegebenen Stufe (0 für unterhaltsfreie Gebäude).
+ * @param {BuildingId} buildingId
+ * @param {number} level
+ * @returns {number}
+ */
+export function getBuildingGoldUpkeep(buildingId, level) {
+  const spec = /** @type {any} */ (BUILDINGS_CATALOG[buildingId]);
+  if (!spec || !Array.isArray(spec.upkeepGoldByLevel) || typeof level !== 'number' || !Number.isFinite(level) || level <= 0) {
+    return 0;
+  }
+  const idx = Math.min(spec.maxLevel, Math.floor(level)) - 1;
+  return spec.upkeepGoldByLevel[idx] || 0;
+}
+
+/**
  * Erzeugt ein frisches Gebäude-Stufen-Objekt für eine Stadt.
- * @returns {{ villa_rustica: number, horreum: number, macellum: number, castra: number }}
+ * @returns {{ villa_rustica: number, horreum: number, macellum: number, castra: number, akademie: number }}
  */
 export function createDefaultCityBuildings() {
   return {
@@ -93,6 +120,7 @@ export function createDefaultCityBuildings() {
     horreum: 0,
     macellum: 0,
     castra: 0,
+    akademie: 0,
   };
 }
 
@@ -272,6 +300,99 @@ export function getRomeBuildingGoldIncome(state, mapGrid = null) {
   }
 
   return total;
+}
+
+/**
+ * Summiert den laufenden täglichen Gold-Unterhalt aller unterhaltspflichtigen Gebäude (z. B. Akademie)
+ * in unzerstörten römischen Städten.
+ *
+ * @param {any} state
+ * @param {any} [mapGrid=null]
+ * @returns {number}
+ */
+export function getRomeBuildingGoldUpkeep(state, mapGrid = null) {
+  const cities = getCitiesList(state, mapGrid);
+  let total = 0;
+
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== 'rome' || city.razed === true) continue;
+    const akadLvl = city.buildings?.akademie || 0;
+    if (akadLvl > 0) {
+      total += getBuildingGoldUpkeep('akademie', akadLvl);
+    }
+  }
+
+  return total;
+}
+
+/**
+ * Liefert die höchste ausgebaute Akademie-Stufe (0..4) im gesamten römischen Reich.
+ *
+ * @param {any} state
+ * @param {any} [mapGrid=null]
+ * @returns {number}
+ */
+export function getRomeHighestAcademyLevel(state, mapGrid = null) {
+  const cities = getCitiesList(state, mapGrid);
+  let highest = 0;
+
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== 'rome' || city.razed === true) continue;
+    const lvl = city.buildings?.akademie || 0;
+    if (lvl > highest) {
+      highest = Math.min(BUILDINGS_CATALOG.akademie.maxLevel, Math.floor(lvl));
+    }
+  }
+
+  return highest;
+}
+
+/**
+ * Berechnet den effektiven Forschungsdauer-Multiplikator (höchste Akademie im Reich +
+ * erweiterbarer Hook für spätere Wissensstädte wie Athen/Alexandria).
+ *
+ * @param {any} state
+ * @param {any} [mapGrid=null]
+ * @param {{ externalMultiplier?: number }} [options]
+ */
+export function getRomeResearchDurationMultiplier(state, mapGrid = null, options = {}) {
+  const highestAcademyLevel = getRomeHighestAcademyLevel(state, mapGrid);
+  const academyReduction = getBuildingLevelTotal('akademie', highestAcademyLevel);
+  const academyMult = Math.max(0.05, 1 - academyReduction);
+
+  // Erweiterbarer Multiplikator-Hook für spätere Wissensstädte (z. B. Athen/Alexandria via city.researchDurationMult)
+  let knowledgeCityMult = 1;
+  const cities = getCitiesList(state, mapGrid);
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== 'rome' || city.razed === true) continue;
+    if (
+      typeof city.researchDurationMult === 'number' &&
+      Number.isFinite(city.researchDurationMult) &&
+      city.researchDurationMult > 0 &&
+      city.researchDurationMult < 1
+    ) {
+      knowledgeCityMult *= city.researchDurationMult;
+    }
+  }
+
+  const ext =
+    typeof options?.externalMultiplier === 'number' &&
+    Number.isFinite(options.externalMultiplier) &&
+    options.externalMultiplier > 0
+      ? options.externalMultiplier
+      : 1;
+
+  const totalMultiplier = Math.max(0.05, academyMult * knowledgeCityMult * ext);
+
+  return {
+    highestAcademyLevel,
+    academyReduction,
+    knowledgeCityMult,
+    totalMultiplier,
+  };
 }
 
 /**
