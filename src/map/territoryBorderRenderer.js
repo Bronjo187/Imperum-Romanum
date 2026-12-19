@@ -1,0 +1,292 @@
+// @ts-check
+
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { getFactionBorderSegments } from './territoryModule.js';
+
+/**
+ * Visuelle Stil-Palette für 3D-Reichsgrenzen (gebatchtes Band-Mesh pro Fraktion = 1 Draw-Call/Fraktion).
+ * Rom in klar erkennbarem Römisch-Rot/Gold (~0.55), italische & externe Reiche dezent gedämpft (~0.35).
+ */
+export const FACTION_BORDER_STYLES = Object.freeze({
+  rome: Object.freeze({ color: '#d94b38', opacity: 0.56, width: 0.24, yOffset: 0.11 }),
+  etruscans: Object.freeze({ color: '#c98a2e', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  samnites: Object.freeze({ color: '#5f8f63', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  magna_graecia: Object.freeze({ color: '#4c88b8', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  carthage: Object.freeze({ color: '#a85597', opacity: 0.36, width: 0.18, yOffset: 0.09 }),
+  barbarians: Object.freeze({ color: '#7a7267', opacity: 0.34, width: 0.16, yOffset: 0.085 }),
+  default: Object.freeze({ color: '#94a3b8', opacity: 0.35, width: 0.16, yOffset: 0.085 }),
+});
+
+/**
+ * Rendert feine, halbtransparente 3D-Reichsgrenzen direkt aus `getFactionBorderSegments(state)`.
+ *
+ * Architektur- & Performance-Garantien:
+ * - Reine 3D-Darstellung (keine 2D-Spiellogik).
+ * - Maximal 1 Draw-Call pro sichtbarer Fraktion (zusammengefasste BufferGeometry).
+ * - Kriegsnebel-Filter: zeichnet nur Kanten, an denen mindestens eines der beiden
+ *   angrenzenden Tiles für `'rome'` erkundet ist (`fog >= 1` oder `devFogDisabled`).
+ * - Dirty-Prüfung über `territory.version`, `fog.version` & `devFogDisabled` (Zero-GC bei Stillstand).
+ * - Sauberes `dispose()` alter Geometrien bei jeder Aktualisierung (z. B. nach Stadteroberung).
+ */
+export class TerritoryBorderRenderer {
+  /**
+   * @param {object} params
+   * @param {import('./mapGrid.js').MapGrid} params.mapGrid
+   * @param {THREE.Scene} params.scene
+   */
+  constructor({ mapGrid, scene }) {
+    this._mapGrid = mapGrid;
+    this._scene = scene;
+
+    this._group = new THREE.Group();
+    this._group.name = 'TerritoryBorders3D';
+    this._scene.add(this._group);
+
+    /** @type {Map<string, THREE.MeshBasicMaterial>} */
+    this._materials = new Map();
+    /** @type {Map<string, THREE.Mesh>} */
+    this._meshes = new Map();
+
+    this._lastTerritoryVersion = -1;
+    this._lastFogVersion = -1;
+    this._lastDevFogDisabled = null;
+  }
+
+  /**
+   * @param {string} factionId
+   * @returns {Readonly<{ color: string, opacity: number, width: number, yOffset: number }>}
+   */
+  _getStyle(factionId) {
+    return /** @type {any} */ (FACTION_BORDER_STYLES)[factionId] || FACTION_BORDER_STYLES.default;
+  }
+
+  /**
+   * @param {string} factionId
+   * @returns {THREE.MeshBasicMaterial}
+   */
+  _getMaterial(factionId) {
+    let mat = this._materials.get(factionId);
+    if (!mat) {
+      const style = this._getStyle(factionId);
+      mat = new THREE.MeshBasicMaterial({
+        color: style.color,
+        transparent: true,
+        opacity: style.opacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      this._materials.set(factionId, mat);
+    }
+    return mat;
+  }
+
+  /**
+   * Prüft, ob mindestens eines der beiden an ein Grenzsegment angrenzenden Tiles
+   * für `'rome'` erkundet ist (`fog >= 1`).
+   * @param {{ x1: number, y1: number, x2: number, y2: number }} seg
+   * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} fogOfWar
+   * @param {boolean} devFogDisabled
+   * @returns {boolean}
+   */
+  _isSegmentRevealed(seg, fogOfWar, devFogDisabled) {
+    if (devFogDisabled || !fogOfWar) return true;
+    if (seg.y1 === seg.y2) {
+      // Horizontale Kante zwischen (x1, y1 - 1) und (x1, y1)
+      return (
+        fogOfWar.isTileExplored('rome', seg.x1, seg.y1 - 1) ||
+        fogOfWar.isTileExplored('rome', seg.x1, seg.y1)
+      );
+    }
+    // Vertikale Kante zwischen (x1 - 1, y1) und (x1, y1)
+    return (
+      fogOfWar.isTileExplored('rome', seg.x1 - 1, seg.y1) ||
+      fogOfWar.isTileExplored('rome', seg.x1, seg.y1)
+    );
+  }
+
+  /**
+   * Wandelt eine 2D-Grid-Ecke `(gx, gz)` exakt über `gridToWorld` in Weltkoordinaten um.
+   * @param {number} gx
+   * @param {number} gz
+   * @returns {{ x: number, z: number }}
+   */
+  _cornerToWorld(gx, gz) {
+    const halfCell = this._mapGrid.cellSize * 0.5;
+    const center = this._mapGrid.gridToWorld(gx, gz);
+    return {
+      x: center.x - halfCell,
+      z: center.z - halfCell,
+    };
+  }
+
+  /**
+   * Erzeugt genau eine zusammengefasste Relief-Band-Geometrie für alle sichtbaren
+   * Grenzsegmente einer Fraktion (2 Untersegmente je Kante für saubere Hang-Anpassung).
+   *
+   * @param {Array<{ x1: number, y1: number, x2: number, y2: number }>} segments
+   * @param {{ width: number, yOffset: number }} style
+   * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} fogOfWar
+   * @param {boolean} devFogDisabled
+   * @returns {THREE.BufferGeometry | null}
+   */
+  _buildFactionRibbonGeometry(segments, style, fogOfWar, devFogDisabled) {
+    const grid = this._mapGrid;
+    const halfW = style.width * 0.5;
+    const cornerExtend = halfW * 0.85;
+    const yOff = style.yOffset;
+
+    /** @type {number[]} */
+    const positions = [];
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!this._isSegmentRevealed(seg, fogOfWar, devFogDisabled)) continue;
+
+      const pA = this._cornerToWorld(seg.x1, seg.y1);
+      const pB = this._cornerToWorld(seg.x2, seg.y2);
+
+      const dx = pB.x - pA.x;
+      const dz = pB.z - pA.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-5) continue;
+
+      const tx = dx / len;
+      const tz = dz / len;
+      // Senkrechter Normalenvektor in der XZ-Ebene
+      const nx = -tz * halfW;
+      const nz = tx * halfW;
+
+      // Leicht überlappende Enden schließen 90°-Ecken ohne Lücken
+      const ax = pA.x - tx * cornerExtend;
+      const az = pA.z - tz * cornerExtend;
+      const bx = pB.x + tx * cornerExtend;
+      const bz = pB.z + tz * cornerExtend;
+      const mx = (pA.x + pB.x) * 0.5;
+      const mz = (pA.z + pB.z) * 0.5;
+
+      // 3 Stützpunkte (A -> M -> B), jeder sauber auf getTerrainHeight() + yOffset
+      const yA = grid.getTerrainHeight(ax, az) + yOff;
+      const yM = grid.getTerrainHeight(mx, mz) + yOff;
+      const yB = grid.getTerrainHeight(bx, bz) + yOff;
+
+      // Erstes Teilband: A -> M (2 Dreiecke)
+      const aLx = ax + nx, aLz = az + nz;
+      const aRx = ax - nx, aRz = az - nz;
+      const mLx = mx + nx, mLz = mz + nz;
+      const mRx = mx - nx, mRz = mz - nz;
+      const bLx = bx + nx, bLz = bz + nz;
+      const bRx = bx - nx, bRz = bz - nz;
+
+      positions.push(
+        aLx, yA, aLz,
+        aRx, yA, aRz,
+        mLx, yM, mLz,
+
+        mLx, yM, mLz,
+        aRx, yA, aRz,
+        mRx, yM, mRz,
+
+        // Zweites Teilband: M -> B (2 Dreiecke)
+        mLx, yM, mLz,
+        mRx, yM, mRz,
+        bLx, yB, bLz,
+
+        bLx, yB, bLz,
+        mRx, yM, mRz,
+        bRx, yB, bRz
+      );
+    }
+
+    if (positions.length === 0) return null;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.computeBoundingSphere();
+    return geo;
+  }
+
+  /**
+   * Gibt alle bestehenden Grenz-Geometrien sauber frei und entfernt ihre Meshes aus der Szene.
+   */
+  _clearMeshes() {
+    for (const mesh of this._meshes.values()) {
+      this._group.remove(mesh);
+      if (mesh.geometry) {
+        mesh.geometry.dispose();
+      }
+    }
+    this._meshes.clear();
+  }
+
+  /**
+   * Prüft auf Änderungen an Territorium oder Kriegsnebel und aktualisiert bei Bedarf
+   * alle 3D-Reichsgrenzen sofort (ohne unnötige Arbeit im Ruhezustand).
+   *
+   * @param {any} gameState
+   * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} fogOfWar
+   * @param {boolean} devFogDisabled
+   */
+  update(gameState, fogOfWar, devFogDisabled) {
+    const territoryVersion =
+      typeof gameState?.map?.territory?.version === 'number'
+        ? gameState.map.territory.version
+        : typeof this._mapGrid?.territory?.version === 'number'
+          ? this._mapGrid.territory.version
+          : 0;
+    const fogVersion =
+      typeof gameState?.factions?.rome?.fogOfWar?.version === 'number'
+        ? gameState.factions.rome.fogOfWar.version
+        : 0;
+    const devFlag = Boolean(devFogDisabled);
+
+    if (
+      territoryVersion === this._lastTerritoryVersion &&
+      fogVersion === this._lastFogVersion &&
+      devFlag === this._lastDevFogDisabled
+    ) {
+      return;
+    }
+
+    this._lastTerritoryVersion = territoryVersion;
+    this._lastFogVersion = fogVersion;
+    this._lastDevFogDisabled = devFlag;
+
+    this._clearMeshes();
+
+    const stateSource = gameState?.map?.territory ? gameState : { map: { territory: this._mapGrid?.territory } };
+    const segmentsByFaction = getFactionBorderSegments(stateSource);
+    const factionIds = Object.keys(segmentsByFaction);
+
+    for (let i = 0; i < factionIds.length; i++) {
+      const factionId = factionIds[i];
+      const segments = segmentsByFaction[factionId];
+      if (!Array.isArray(segments) || segments.length === 0) continue;
+
+      const style = this._getStyle(factionId);
+      const geo = this._buildFactionRibbonGeometry(segments, style, fogOfWar, devFlag);
+      if (!geo) continue;
+
+      const mat = this._getMaterial(factionId);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = `TerritoryBorder_${factionId}`;
+      mesh.renderOrder = factionId === 'rome' ? 7 : 6;
+      mesh.frustumCulled = true;
+      this._group.add(mesh);
+      this._meshes.set(factionId, mesh);
+    }
+  }
+
+  /**
+   * Gibt alle Geometrien & Materialien vollständig frei.
+   */
+  dispose() {
+    this._clearMeshes();
+    for (const mat of this._materials.values()) {
+      mat.dispose();
+    }
+    this._materials.clear();
+  }
+}
