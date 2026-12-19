@@ -840,7 +840,13 @@ export class CommandDispatcher {
    * @param {StartResearchCommand} cmd
    */
   _handleStartResearch(cmd) {
-    if (typeof cmd.branch !== 'string' || !cmd.branch) {
+    const rawBranch =
+      typeof cmd.branch === 'string' && cmd.branch
+        ? cmd.branch
+        : typeof cmd.researchId === 'string' && cmd.researchId
+          ? cmd.researchId.split('_')[0]
+          : '';
+    if (!rawBranch) {
       return this._reject(cmd, 'invalid_payload');
     }
 
@@ -849,7 +855,7 @@ export class CommandDispatcher {
     if (this._researchModule && typeof this._researchModule.startResearch === 'function') {
       result = this._researchModule.startResearch({
         faction: factionId,
-        branch: cmd.branch,
+        branch: rawBranch,
       });
     } else {
       const state = this._getGameState();
@@ -858,7 +864,7 @@ export class CommandDispatcher {
       }
       result = startResearch(state, {
         faction: factionId,
-        branch: cmd.branch,
+        branch: rawBranch,
         currentBaseTick: state?.units?.baseTicksProcessed || 0,
         eventBus: this._eventBus,
       });

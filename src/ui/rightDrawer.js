@@ -13,11 +13,42 @@ import {
 import {
   BUILDINGS_CATALOG,
   ensureCityBuildings,
+  getBuildingLevelTotal,
   getCityRecruitTicks,
 } from '../gameplay/buildingsModule.js';
+import {
+  RESEARCH_BRANCH_IDS,
+  RESEARCH_CATALOG,
+  checkBuildingResearchUnlock,
+  checkLandUnitResearchUnlock,
+  checkShipResearchUnlock,
+  ensureResearchState,
+  getResearchBonuses,
+} from '../gameplay/researchModule.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
 const LAND_RECRUIT_ORDER = /** @type {const} */ (['centuria', 'cohors', 'legio']);
+const ROMAN_LEVELS = Object.freeze(['', 'I', 'II', 'III', 'IV']);
+
+const LOCK_ICON_SVG =
+  '<svg class="research-lock-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+const CHECK_ICON_SVG =
+  '<svg class="research-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+
+/**
+ * Formatiert eine kurze Sperr-Angabe (z. B. "Benötigt: Heer II").
+ * @param {string | undefined} branch
+ * @param {number | undefined} level
+ */
+function formatResearchReq(branch, level) {
+  const branchLabel =
+    branch && RESEARCH_CATALOG[/** @type {keyof typeof RESEARCH_CATALOG} */ (branch)]
+      ? RESEARCH_CATALOG[/** @type {keyof typeof RESEARCH_CATALOG} */ (branch)].label
+      : 'Forschung';
+  const roman = (level && ROMAN_LEVELS[level]) || String(level || '');
+  return `Benötigt: ${branchLabel} ${roman}`.trim();
+}
 
 const SEMICIRCLE_ROWS = Object.freeze([
   { radius: 88, count: 8, split: [3, 2, 3], dotR: 7.2 },
@@ -265,6 +296,8 @@ export class RightDrawer {
     this._eventBus.on('barracks:completed', markDirty);
     this._eventBus.on('buildings:queued', markDirty);
     this._eventBus.on('buildings:completed', markDirty);
+    this._eventBus.on('research:started', markDirty);
+    this._eventBus.on('research:completed', markDirty);
     this._eventBus.on('heroes:unlocked', markDirty);
     this._eventBus.on('heroes:assigned', markDirty);
     this._eventBus.on('heroes:unassigned', markDirty);
@@ -629,11 +662,27 @@ export class RightDrawer {
       return;
     }
 
-    // 15) Forschung: Sub-Tab
-    const researchSubBtn = rawTarget.closest('[data-research-subtab]');
-    if (researchSubBtn) {
-      this._researchSubTab = researchSubBtn.getAttribute('data-research-subtab') || 'military';
+    // 15) Forschung starten (START_RESEARCH)
+    const researchBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-research-start]'));
+    if (researchBtn) {
+      if (researchBtn.disabled || !this._dispatcher) return;
+      const researchId = researchBtn.getAttribute('data-research-id') || '';
+      const branch = researchBtn.getAttribute('data-research-start') || '';
+      if (!researchId && !branch) return;
+      const res = this._dispatcher.dispatch({
+        type: 'START_RESEARCH',
+        faction: 'rome',
+        researchId: researchId || branch,
+        branch: /** @type {'economy' | 'army' | 'navy'} */ (branch || researchId.split('_')[0]),
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
+        });
+      }
       this._render(false);
+      return;
     }
   }
 
@@ -685,7 +734,7 @@ export class RightDrawer {
     this._root.hidden = false;
     this._root.setAttribute('aria-hidden', 'false');
     this._root.classList.toggle('is-senate-tab', tab === 'senate');
-    this._root.classList.toggle('is-build-tab', tab === 'build');
+    this._root.classList.toggle('is-build-tab', tab === 'build' || tab === 'research');
     this._syncTabButtons();
     this._syncArmyFolderTabs();
     this._render(true);
@@ -739,12 +788,13 @@ export class RightDrawer {
   _syncArmyFolderTabs() {
     const isArmy = this._activeTab === 'army';
     const isBuild = this._activeTab === 'build';
+    const isResearch = this._activeTab === 'research';
     this._root.classList.toggle('has-folder-tabs', isArmy);
     if (this._folderTabsEl) {
       this._folderTabsEl.hidden = !isArmy;
     }
     if (this._goldEl) {
-      this._goldEl.hidden = !(isArmy || isBuild);
+      this._goldEl.hidden = !(isArmy || isBuild || isResearch);
     }
     for (const btn of this._armySubTabButtons) {
       const isActive = btn.dataset.armySubtab === this._armySubTab;
@@ -920,9 +970,10 @@ export class RightDrawer {
     const selectedCityCastraLevel = selectedCityObj?.buildings?.castra || 0;
     const needsLegionMandate =
       politics?.senateMode === 'republic' && curia.loyalSeats < 16;
+    const researchBonuses = getResearchBonuses(this._gameState, 'rome');
 
     // 1) Kompakter Struktur-Schlüssel: innerHTML wird AUSSCHLIESSLICH bei echter Strukturänderung ersetzt!
-    let structureKey = `army-v3:${subTab}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
+    let structureKey = `army-v4:${subTab}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
       structureKey += `${u.id}:${u.name}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.allegiance}:${u.heroId || ''},`;
@@ -1043,22 +1094,31 @@ export class RightDrawer {
             .map((item) => {
               const isWarship = item.kind === 'fleet' && item.shipClass && SHIP_CLASSES[item.shipClass];
               const shipSpec = isWarship ? SHIP_CLASSES[item.shipClass] : null;
-              const costGold = shipSpec ? shipSpec.buildCost : item.costGold;
-              const buildDays = shipSpec
-                ? Math.round(shipSpec.buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY)
-                : item.buildDays;
-              const canAfford = treasury >= costGold;
+              const rawCost = shipSpec ? shipSpec.buildCost : item.costGold;
+              const rawTicks = shipSpec ? shipSpec.buildTicks : item.buildDays * TIME_CONFIG.BASE_TICKS_PER_DAY;
+              const costGold = Math.max(1, Math.round(rawCost * researchBonuses.shipCostMult));
+              const buildTicks = Math.max(10, Math.round(rawTicks * researchBonuses.shipBuildTimeMult));
+              const buildDaysRaw = buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY;
+              const buildDays = Number.isInteger(buildDaysRaw)
+                ? String(buildDaysRaw)
+                : buildDaysRaw.toFixed(1).replace('.', ',');
+              const unlock = checkShipResearchUnlock(this._gameState, item.shipClass || item.id, 'rome');
+              const isLocked = !unlock.ok;
+              const lockHint = isLocked ? formatResearchReq(unlock.requiredBranch, unlock.requiredLevel) : '';
+              const canAfford = !isLocked && treasury >= costGold;
               const isTransport = item.kind === 'transport';
               const tag = isTransport ? 'Fähren-Pool' : 'Werft';
               const roleLine = shipSpec
                 ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
                 : '';
-              const tooltipText = shipSpec
-                ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
-                : item.description;
+              const tooltipText = isLocked
+                ? `${item.label} gesperrt — ${lockHint}`
+                : shipSpec
+                  ? `${shipSpec.label} (${shipSpec.role}): ${shipSpec.maxHp} HP, ${shipSpec.attack} Angr., Tempo ${shipSpec.speedTilesPerDay.toFixed(1)}, Sicht ${shipSpec.visionRadius}, Unterhalt ${shipSpec.upkeepPerDay} Gold/T`
+                  : item.description;
 
               return `
-                <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''}" title="${esc(tooltipText)}">
+                <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''} ${isLocked ? 'is-research-locked' : ''}" title="${esc(tooltipText)}">
                   <div class="drawer-recruit-info">
                     <div class="drawer-recruit-head">
                       <strong>${esc(item.label)}</strong>
@@ -1067,21 +1127,39 @@ export class RightDrawer {
                     <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
                     ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
                   </div>
-                  <button
-                    type="button"
-                    class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
-                    data-drawer-recruit="${esc(item.id)}"
-                    data-cost-gold="${costGold}"
-                    ${canAfford ? '' : 'disabled'}
-                  >
-                    Bauen
-                  </button>
+                  ${
+                    isLocked
+                      ? `<button
+                          type="button"
+                          class="btn btn-secondary btn-xs research-lock-hint"
+                          data-drawer-recruit="${esc(item.id)}"
+                          data-cost-gold="${costGold}"
+                          data-research-locked="1"
+                          disabled
+                          title="${esc(lockHint)}"
+                        >
+                          ${LOCK_ICON_SVG}<span>${esc(lockHint)}</span>
+                        </button>`
+                      : `<button
+                          type="button"
+                          class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
+                          data-drawer-recruit="${esc(item.id)}"
+                          data-cost-gold="${costGold}"
+                          data-research-locked="0"
+                          ${canAfford ? '' : 'disabled'}
+                        >
+                          Bauen
+                        </button>`
+                  }
                 </div>
               `;
             })
             .join('')
         : LAND_RECRUIT_ORDER.map((classKey) => {
             const spec = LAND_CLASSES[classKey];
+            const unlock = checkLandUnitResearchUnlock(this._gameState, spec.key, 'rome');
+            const isLocked = !unlock.ok;
+            const lockHint = isLocked ? formatResearchReq(unlock.requiredBranch, unlock.requiredLevel) : '';
             const effectiveTicks = getCityRecruitTicks(
               this._gameState,
               this._selectedCityId || 'rome',
@@ -1091,20 +1169,23 @@ export class RightDrawer {
             const buildDaysText = Number.isInteger(effectiveDaysRaw)
               ? String(effectiveDaysRaw)
               : effectiveDaysRaw.toFixed(1).replace('.', ',');
+            const castraPct = Math.round(getBuildingLevelTotal('castra', selectedCityCastraLevel) * 100);
             const hasCastraBonus = selectedCityCastraLevel > 0 && effectiveTicks < spec.buildTicks;
             const buildDaysHtml = hasCastraBonus
-              ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${Math.round(selectedCityCastraLevel * 15)} % Aushebungszeit">${buildDaysText} Tage</span>`
+              ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${castraPct} % Aushebungszeit">${buildDaysText} Tage</span>`
               : `${buildDaysText} Tage`;
-            const needsMandate = Boolean(spec.requiresMandate && needsLegionMandate);
-            const canAffordSenate = !needsMandate && treasury >= spec.buildCost;
+            const needsMandate = !isLocked && Boolean(spec.requiresMandate && needsLegionMandate);
+            const canAffordSenate = !isLocked && !needsMandate && treasury >= spec.buildCost;
             const personalCost = spec.buildCost + 40;
-            const canAffordPersonal = treasury >= personalCost;
+            const canAffordPersonal = !isLocked && treasury >= personalCost;
             const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
             const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
-            const tooltipText = `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
+            const tooltipText = isLocked
+              ? `${spec.label} gesperrt — ${lockHint}`
+              : `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
 
             return `
-              <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''}" title="${esc(tooltipText)}">
+              <div class="drawer-recruit-row drawer-recruit-land ${needsMandate ? 'is-mandate-blocked' : ''} ${isLocked ? 'is-research-locked' : ''}" title="${esc(tooltipText)}">
                 <div class="drawer-recruit-main">
                   <div class="drawer-recruit-info">
                     <div class="drawer-recruit-head">
@@ -1114,22 +1195,39 @@ export class RightDrawer {
                     <div class="drawer-recruit-sub">${econLine}</div>
                     <div class="drawer-recruit-sub drawer-recruit-stats">${statsLine}</div>
                   </div>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-xs"
-                    data-drawer-recruit-land="${esc(spec.key)}"
-                    data-allegiance="senate"
-                    data-cost-gold="${spec.buildCost}"
-                    data-needs-mandate="${needsMandate ? '1' : '0'}"
-                    ${canAffordSenate ? '' : 'disabled'}
-                    title="${
-                      needsMandate
-                        ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
-                        : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
-                    }"
-                  >
-                    ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
-                  </button>
+                  ${
+                    isLocked
+                      ? `<button
+                          type="button"
+                          class="btn btn-secondary btn-xs research-lock-hint"
+                          data-drawer-recruit-land="${esc(spec.key)}"
+                          data-allegiance="senate"
+                          data-cost-gold="${spec.buildCost}"
+                          data-needs-mandate="0"
+                          data-research-locked="1"
+                          disabled
+                          title="${esc(lockHint)}"
+                        >
+                          ${LOCK_ICON_SVG}<span>${esc(lockHint)}</span>
+                        </button>`
+                      : `<button
+                          type="button"
+                          class="btn btn-secondary btn-xs"
+                          data-drawer-recruit-land="${esc(spec.key)}"
+                          data-allegiance="senate"
+                          data-cost-gold="${spec.buildCost}"
+                          data-needs-mandate="${needsMandate ? '1' : '0'}"
+                          data-research-locked="0"
+                          ${canAffordSenate ? '' : 'disabled'}
+                          title="${
+                            needsMandate
+                              ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
+                              : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
+                          }"
+                        >
+                          ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
+                        </button>`
+                  }
                 </div>
                 ${
                   needsMandate
@@ -1140,6 +1238,7 @@ export class RightDrawer {
                           data-drawer-recruit-land="${esc(spec.key)}"
                           data-allegiance="personal"
                           data-cost-gold="${personalCost}"
+                          data-research-locked="0"
                           ${canAffordPersonal ? '' : 'disabled'}
                           title="Ohne Senatsmehrheit als persönliche Klientel-Legion ausheben (${personalCost} Gold, −6 Optimaten)"
                         >
@@ -1395,7 +1494,8 @@ export class RightDrawer {
       const btn = /** @type {HTMLButtonElement} */ (costButtons[i]);
       const cost = Number(btn.getAttribute('data-cost-gold'));
       const needsMandate = btn.getAttribute('data-needs-mandate') === '1';
-      btn.disabled = needsMandate || (Number.isFinite(cost) && treasury < cost);
+      const isResearchLocked = btn.getAttribute('data-research-locked') === '1';
+      btn.disabled = isResearchLocked || needsMandate || (Number.isFinite(cost) && treasury < cost);
     }
 
     // Warteschlange: Fortschrittsbalken & Resttage in-place aktualisieren
@@ -1829,8 +1929,10 @@ export class RightDrawer {
       }
     }
 
+    const researchBonuses = getResearchBonuses(this._gameState, 'rome');
+
     // 1) Kompakter Struktur-Schlüssel: kein treasury, keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
-    let structureKey = `build-v3|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
+    let structureKey = `build-v4|res:${researchBonuses.economyLevel}:${researchBonuses.armyLevel}|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
     for (let i = 0; i < queue.length; i++) {
       const o = queue[i];
       const isAct = activeOrderIdByCity.get(o.cityId) === o.id;
@@ -1843,13 +1945,11 @@ export class RightDrawer {
       const prevScrollEl = this._bodyEl.querySelector('.build-scroll-body');
       const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
-      // 1-Zeilen-Zusammenfassung für die gewählte Stadt
-      const cityGrain = buildings.villa_rustica * BUILDINGS_CATALOG.villa_rustica.effectPerLevel.grainPerDay;
-      const cityGold = buildings.macellum * BUILDINGS_CATALOG.macellum.effectPerLevel.goldPerDay;
-      const cityCastraPct = Math.round(
-        Math.min(0.45, buildings.castra * BUILDINGS_CATALOG.castra.effectPerLevel.recruitTimeReduction) * 100
-      );
-      const cityMaxGrainBonus = buildings.horreum * BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
+      // 1-Zeilen-Zusammenfassung für die gewählte Stadt (progressive Gesamtwerte)
+      const cityGrain = getBuildingLevelTotal('villa_rustica', buildings.villa_rustica);
+      const cityGold = getBuildingLevelTotal('macellum', buildings.macellum);
+      const cityCastraPct = Math.round(getBuildingLevelTotal('castra', buildings.castra) * 100);
+      const cityMaxGrainBonus = getBuildingLevelTotal('horreum', buildings.horreum);
 
       const summaryParts = [
         `Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`,
@@ -1867,13 +1967,16 @@ export class RightDrawer {
         })
         .join('');
 
-      // Effekt-Beschreibung der nächsten Stufe je Gebäude
-      /** @param {string} id */
-      const getNextEffectLabel = (id) => {
-        if (id === 'villa_rustica') return '+3 Getreide/Tag';
-        if (id === 'horreum') return '+80 max. Getreide';
-        if (id === 'macellum') return '+3 Gold/Tag';
-        if (id === 'castra') return '−15 % Aushebungszeit';
+      // Progressive Effekt-Beschreibung der nächsten Stufe je Gebäude
+      /** @param {keyof typeof BUILDINGS_CATALOG} id @param {number} targetLvl */
+      const getNextEffectLabel = (id, targetLvl) => {
+        const nextTotal = getBuildingLevelTotal(id, targetLvl);
+        const prevTotal = getBuildingLevelTotal(id, targetLvl - 1);
+        const delta = nextTotal - prevTotal;
+        if (id === 'villa_rustica') return `+${delta} Getreide/Tag (Gesamt ${nextTotal})`;
+        if (id === 'horreum') return `+${delta} Lager (Gesamt +${nextTotal})`;
+        if (id === 'macellum') return `+${delta} Gold/Tag (Gesamt ${nextTotal})`;
+        if (id === 'castra') return `−${Math.round(nextTotal * 100)} % Aushebungszeit`;
         return '';
       };
 
@@ -1888,20 +1991,30 @@ export class RightDrawer {
           }
           const nextLevel = currentLevel + queuedCount + 1;
           const isMaxed = nextLevel > spec.maxLevel;
+          const unlock = !isMaxed
+            ? checkBuildingResearchUnlock(this._gameState, spec.id, nextLevel, 'rome')
+            : { ok: true };
+          const isLocked = !isMaxed && !unlock.ok;
+          const lockHint = isLocked ? formatResearchReq(unlock.requiredBranch, unlock.requiredLevel) : '';
           const cost = isMaxed ? 0 : spec.costs[nextLevel - 1];
           const buildTicks = isMaxed ? 0 : spec.buildTicks[nextLevel - 1];
-          const buildDays = Math.round(buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY);
-          const canAfford = !isMaxed && treasury >= cost;
+          const buildDaysRaw = buildTicks / TIME_CONFIG.BASE_TICKS_PER_DAY;
+          const buildDays = Number.isInteger(buildDaysRaw)
+            ? String(buildDaysRaw)
+            : buildDaysRaw.toFixed(1).replace('.', ',');
+          const canAfford = !isMaxed && !isLocked && treasury >= cost;
 
           const btnLabel = isMaxed ? 'Max. Stufe' : canAfford ? 'Ausbauen' : 'Zu wenig Gold';
           const btnTitle = isMaxed
             ? `${spec.label} hat bereits die maximale Ausbaustufe (${spec.maxLevel}) erreicht`
-            : canAfford
-              ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
-              : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
+            : isLocked
+              ? `${spec.label} (Stufe ${nextLevel}) gesperrt — ${lockHint}`
+              : canAfford
+                ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
+                : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
 
           return `
-            <article class="build-card ${isMaxed ? 'is-maxed' : ''}">
+            <article class="build-card ${isMaxed ? 'is-maxed' : ''} ${isLocked ? 'is-locked' : ''}">
               <div class="build-card-head">
                 <div class="build-card-titles">
                   <strong>${esc(spec.label)}</strong>
@@ -1914,24 +2027,40 @@ export class RightDrawer {
               </div>
               <div class="build-card-foot">
                 <div class="build-card-info">
-                  <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Nächste Stufe: ${getNextEffectLabel(spec.id)}`}</span>
+                  <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Stufe ${nextLevel}: ${getNextEffectLabel(spec.id, nextLevel)}`}</span>
                   ${
                     isMaxed
                       ? ''
-                      : `<span class="build-card-cost mono ${canAfford ? '' : 'is-short'}" data-build-cost="${esc(spec.id)}">${cost} Gold · ${buildDays} Tage</span>`
+                      : `<span class="build-card-cost mono ${!isLocked && !canAfford ? 'is-short' : ''}" data-build-cost="${esc(spec.id)}">${cost} Gold · ${buildDays} Tage</span>`
                   }
                 </div>
-                <button
-                  type="button"
-                  class="btn ${canAfford ? 'btn-primary' : 'btn-secondary'} btn-xs build-action-btn"
-                  data-build-construct="${esc(spec.id)}"
-                  data-build-cost-gold="${cost}"
-                  data-build-maxed="${isMaxed ? '1' : '0'}"
-                  ${canAfford ? '' : 'disabled'}
-                  title="${esc(btnTitle)}"
-                >
-                  ${btnLabel}
-                </button>
+                ${
+                  isLocked
+                    ? `<button
+                        type="button"
+                        class="btn btn-secondary btn-xs research-lock-hint"
+                        data-build-construct="${esc(spec.id)}"
+                        data-build-cost-gold="${cost}"
+                        data-build-maxed="0"
+                        data-build-locked="1"
+                        disabled
+                        title="${esc(btnTitle)}"
+                      >
+                        ${LOCK_ICON_SVG}<span>${esc(lockHint)}</span>
+                      </button>`
+                    : `<button
+                        type="button"
+                        class="btn ${canAfford ? 'btn-primary' : 'btn-secondary'} btn-xs build-action-btn"
+                        data-build-construct="${esc(spec.id)}"
+                        data-build-cost-gold="${cost}"
+                        data-build-maxed="${isMaxed ? '1' : '0'}"
+                        data-build-locked="0"
+                        ${canAfford ? '' : 'disabled'}
+                        title="${esc(btnTitle)}"
+                      >
+                        ${btnLabel}
+                      </button>`
+                }
               </div>
             </article>
           `;
@@ -2026,6 +2155,11 @@ export class RightDrawer {
       const btn = /** @type {HTMLButtonElement} */ (buildBtns[i]);
       const buildingId = btn.getAttribute('data-build-construct') || '';
       const isMaxed = btn.getAttribute('data-build-maxed') === '1';
+      const isLocked = btn.getAttribute('data-build-locked') === '1';
+      if (isLocked) {
+        btn.disabled = true;
+        continue;
+      }
       const cost = Number(btn.getAttribute('data-build-cost-gold')) || 0;
       const canAfford = !isMaxed && treasury >= cost;
       btn.disabled = !canAfford;
@@ -2073,39 +2207,246 @@ export class RightDrawer {
   }
 
   /**
-   * Tab 4: Forschung — bewusst leer mit vorbereiteter Tab-Struktur im Walnuss-Umbra-Gold-Stil
+   * Tab 4: Forschung & Doktrinen — fixierte Statuszeile oben + scrollbare 3 Zweige (Wirtschaft, Heer, Flotte)
+   * mit 4x-stabilen In-Place-Updates für Fortschrittsbalken, Resttage und Button-Status.
    * @param {boolean} force
    */
   _renderResearchTab(force) {
-    const key = `research|${this._researchSubTab}`;
-    if (!force && key === this._lastRenderKey) return;
-    this._lastRenderKey = key;
+    const rome = this._gameState.factions.rome;
+    if (!rome) return;
 
-    const tabs = [
-      { id: 'military', label: 'Militär' },
-      { id: 'naval', label: 'Marine' },
-      { id: 'civic', label: 'Verwaltung' },
-    ];
+    const politics = ensureCuriaPolitics(rome);
+    const treasury = politics ? Math.round(politics.treasury) : 0;
+    const currentTick = this._gameState.getTimeSnapshot().ticks.base;
+    const research = ensureResearchState(rome);
+    const active = research.active;
 
-    this._bodyEl.innerHTML = `
-      <div class="drawer-subtabs" role="tablist" aria-label="Forschungs-Kategorien">
-        ${tabs
-          .map(
-            (t) =>
-              `<button type="button" role="tab" class="drawer-subtab ${t.id === this._researchSubTab ? 'is-active' : ''}" data-research-subtab="${t.id}" aria-selected="${t.id === this._researchSubTab}">${t.label}</button>`
-          )
-          .join('')}
-      </div>
-      <div class="drawer-empty-state">
-        <svg class="drawer-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-          <path d="M6 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
-          <path d="M8 8h6M8 12h6M8 16h4" />
-        </svg>
-        <span class="drawer-empty-rule" aria-hidden="true"></span>
-        <strong>Noch keine Forschungen verfügbar</strong>
-        <p>Römische Militärdoktrinen, Schiffbaukunst und Staatsreformen werden in einem späteren Schritt hier verwaltet.</p>
-      </div>
-    `;
+    // 1) Kompakter Struktur-Schlüssel: kein treasury, keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
+    const structureKey = `research-v1|${research.levels.economy},${research.levels.army},${research.levels.navy}|active:${
+      active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
+    }`;
+
+    if (force || structureKey !== this._lastRenderKey) {
+      this._lastRenderKey = structureKey;
+
+      const prevScrollEl = this._bodyEl.querySelector('.research-scroll-body');
+      const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
+      let statusHtml = '';
+      if (active) {
+        const totalTicks = Math.max(1, active.durationTicks || 10);
+        const elapsedTicks = Math.max(0, currentTick - active.startedAtBaseTick);
+        const pct = Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)));
+        const remTicks = Math.max(0, active.readyAtBaseTick - currentTick);
+        const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
+        const roman = ROMAN_LEVELS[active.targetLevel] || String(active.targetLevel);
+        const activeTitle = `${active.label} ${roman} — ${active.levelName || ''}`.trim();
+
+        statusHtml = `
+          <div class="research-status-card is-running" data-research-status>
+            <div class="research-status-top">
+              <span class="research-status-title">${esc(activeTitle)}</span>
+              <span class="research-status-rem mono" data-research-rem>${remDays} T</span>
+            </div>
+            <div class="drawer-progress-track">
+              <div class="drawer-progress-fill" data-research-progress style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      } else {
+        statusHtml = `
+          <div class="research-status-card is-idle" data-research-status>
+            <span class="research-status-title">Kein Forschungsauftrag aktiv</span>
+            <span class="research-status-sub">Wähle unten eine verfügbare Stufe (max. 1 gleichzeitig).</span>
+          </div>
+        `;
+      }
+
+      const branchesHtml = RESEARCH_BRANCH_IDS.map((branchId) => {
+        const spec = RESEARCH_CATALOG[branchId];
+        const currentLvl = research.levels[branchId] || 1;
+        const currentRoman = ROMAN_LEVELS[currentLvl] || String(currentLvl);
+
+        const tiersHtml = spec.levels
+          .map((lvlSpec) => {
+            const lvl = lvlSpec.level;
+            const roman = ROMAN_LEVELS[lvl] || String(lvl);
+            const isDone = lvl <= currentLvl;
+            const isActive = Boolean(active && active.branch === branchId && active.targetLevel === lvl);
+            const isNext = !isDone && !isActive && lvl === currentLvl + 1;
+            const isFutureLocked = !isDone && !isActive && lvl > currentLvl + 1;
+
+            const cardClass = isDone
+              ? 'is-done'
+              : isActive
+                ? 'is-active'
+                : isNext
+                  ? 'is-next'
+                  : 'is-locked';
+
+            let footHtml = '';
+            if (isDone) {
+              footHtml = '';
+            } else if (isActive) {
+              footHtml = `
+                <div class="research-tier-foot">
+                  <span class="research-tier-cost mono">${lvlSpec.costGold} Gold · ${lvlSpec.durationDays} Tage</span>
+                  <span class="research-active-badge">In Arbeit</span>
+                </div>
+              `;
+            } else if (isNext) {
+              const busy = Boolean(active);
+              const canAfford = treasury >= lvlSpec.costGold;
+              const canStart = !busy && canAfford;
+              const btnLabel = busy ? 'Läuft bereits' : canAfford ? 'Erforschen' : 'Zu wenig Gold';
+              const btnTitle = busy
+                ? 'Es läuft bereits ein anderer Forschungsauftrag'
+                : canAfford
+                  ? `${spec.label} ${roman} (${lvlSpec.name}) für ${lvlSpec.costGold} Gold erforschen (${lvlSpec.durationDays} Tage)`
+                  : `Benötigt ${lvlSpec.costGold} Gold (aktuell ${treasury} Gold)`;
+
+              footHtml = `
+                <div class="research-tier-foot">
+                  <span class="research-tier-cost mono ${!busy && !canAfford ? 'is-short' : ''}" data-research-cost="${esc(lvlSpec.id)}">${lvlSpec.costGold} Gold · ${lvlSpec.durationDays} Tage</span>
+                  <button
+                    type="button"
+                    class="btn ${canStart ? 'btn-primary' : 'btn-secondary'} btn-xs research-action-btn"
+                    data-research-start="${esc(branchId)}"
+                    data-research-id="${esc(lvlSpec.id)}"
+                    data-research-cost-gold="${lvlSpec.costGold}"
+                    data-research-busy="${busy ? '1' : '0'}"
+                    ${canStart ? '' : 'disabled'}
+                    title="${esc(btnTitle)}"
+                  >
+                    ${btnLabel}
+                  </button>
+                </div>
+              `;
+            } else if (isFutureLocked) {
+              const reqHint = formatResearchReq(branchId, lvl - 1);
+              footHtml = `
+                <div class="research-tier-foot">
+                  <span class="research-tier-cost mono">${lvlSpec.costGold} Gold · ${lvlSpec.durationDays} Tage</span>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-xs research-lock-hint"
+                    disabled
+                    title="${esc(reqHint)}"
+                  >
+                    ${LOCK_ICON_SVG}<span>${esc(reqHint)}</span>
+                  </button>
+                </div>
+              `;
+            }
+
+            return `
+              <article class="research-tier-card ${cardClass}" data-research-tier="${esc(lvlSpec.id)}">
+                <div class="research-tier-head">
+                  <div class="research-tier-title">
+                    <span class="research-tier-num mono">${roman}</span>
+                    <span class="research-tier-name">${esc(lvlSpec.name)}</span>
+                  </div>
+                  ${
+                    isDone
+                      ? `<span class="research-done-badge">${CHECK_ICON_SVG}<span>Erledigt</span></span>`
+                      : ''
+                  }
+                </div>
+                <div class="research-tier-effect">${esc(lvlSpec.effectText)}</div>
+                ${footHtml}
+              </article>
+            `;
+          })
+          .join('');
+
+        return `
+          <section class="research-branch" data-research-branch="${esc(branchId)}">
+            <div class="research-branch-head">
+              <h3>${esc(spec.label)}</h3>
+              <span class="build-level-pill mono">Stufe ${currentRoman} / IV</span>
+            </div>
+            <div class="research-tier-list">${tiersHtml}</div>
+          </section>
+        `;
+      }).join('');
+
+      this._bodyEl.innerHTML = `
+        <div class="research-fixed-top">
+          ${statusHtml}
+        </div>
+        <div class="research-scroll-body">
+          ${branchesHtml}
+        </div>
+      `;
+
+      const nextScrollEl = this._bodyEl.querySelector('.research-scroll-body');
+      if (nextScrollEl && prevScrollTop > 0) {
+        nextScrollEl.scrollTop = prevScrollTop;
+      }
+    }
+
+    // 2) Flackerfreie In-Place-Updates (Gold, Fortschrittsbalken, Resttage, Button-Status)
+    this._updateResearchLiveValues({ treasury, research, currentTick });
+  }
+
+  /**
+   * Aktualisiert Fortschrittsbalken, Resttage und Button-Status im Forschung-Tab direkt in-place.
+   * @param {object} ctx
+   */
+  _updateResearchLiveValues({ treasury, research, currentTick }) {
+    if (this._goldEl) {
+      const goldText = `${treasury} Gold`;
+      if (this._goldEl.textContent !== goldText) {
+        this._goldEl.textContent = goldText;
+      }
+    }
+
+    const active = research.active;
+    if (active) {
+      const totalTicks = Math.max(1, active.durationTicks || 10);
+      const elapsedTicks = Math.max(0, currentTick - active.startedAtBaseTick);
+      const pct = Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)));
+      const remTicks = Math.max(0, active.readyAtBaseTick - currentTick);
+      const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
+
+      const remEl = this._bodyEl.querySelector('[data-research-rem]');
+      const remText = `${remDays} T`;
+      if (remEl && remEl.textContent !== remText) {
+        remEl.textContent = remText;
+      }
+
+      const barEl = /** @type {HTMLElement | null} */ (this._bodyEl.querySelector('[data-research-progress]'));
+      if (barEl) {
+        const widthStr = `${pct}%`;
+        if (barEl.style.width !== widthStr) {
+          barEl.style.width = widthStr;
+        }
+      }
+    }
+
+    const startBtns = this._bodyEl.querySelectorAll('[data-research-start]');
+    for (let i = 0; i < startBtns.length; i++) {
+      const btn = /** @type {HTMLButtonElement} */ (startBtns[i]);
+      const busy = Boolean(active) || btn.getAttribute('data-research-busy') === '1';
+      const cost = Number(btn.getAttribute('data-research-cost-gold')) || 0;
+      const researchId = btn.getAttribute('data-research-id') || '';
+      const canAfford = treasury >= cost;
+      const canStart = !busy && canAfford;
+
+      btn.disabled = !canStart;
+      btn.classList.toggle('btn-primary', canStart);
+      btn.classList.toggle('btn-secondary', !canStart);
+
+      const label = busy ? 'Läuft bereits' : canAfford ? 'Erforschen' : 'Zu wenig Gold';
+      if (btn.textContent?.trim() !== label) {
+        btn.textContent = label;
+      }
+
+      const costEl = this._bodyEl.querySelector(`[data-research-cost="${researchId}"]`);
+      if (costEl) {
+        costEl.classList.toggle('is-short', !busy && !canAfford);
+      }
+    }
   }
 
   /** @param {string | undefined} reason */
