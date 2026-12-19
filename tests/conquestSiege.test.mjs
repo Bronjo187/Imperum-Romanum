@@ -26,6 +26,7 @@ function createConquestHarness({
   const gameState = new GameState({ timeSystem, eventBus });
   gameState.factions.rome.armyUnlocked = true;
   gameState.factions.rome.research.levels.army = 1;
+  gameState.diplomacy.relations['carthage:rome'].status = 'war';
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
   const prng = new SeededPRNG(seed, gameState);

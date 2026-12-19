@@ -141,7 +141,8 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     syracuse.buildings = { villa_rustica: 2, macellum: 2, horreum: 0, castra: 0, akademie: 0 };
     assert.equal(evaluateResearchRequirements(gameState, 'economy', 3, { mapGrid }).met, true);
 
-    // Heer III (4 Landsiege) & Flotte III (3 Seesiege)
+    // Heer III (Stufe II + Akademie I + 4 Landsiege) & Flotte III (3 Seesiege)
+    gameState.factions.rome.research.levels.army = 2;
     assert.equal(evaluateResearchRequirements(gameState, 'army', 3, { mapGrid }).met, false);
     assert.equal(evaluateResearchRequirements(gameState, 'navy', 3, { mapGrid }).met, false);
     gameState.factions.rome.stats.landVictories = 4;
@@ -158,6 +159,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     romeCity.buildings.akademie = 2;
     const carthage = mapGrid.getCity('carthage');
     carthage.faction = 'rome';
+    gameState.factions.rome.research.levels.army = 3;
     carthage.razed = false;
     gameState.factions.rome.stats.landVictories = 10;
     gameState.factions.rome.stats.seaVictories = 7;

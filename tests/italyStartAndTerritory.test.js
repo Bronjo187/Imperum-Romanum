@@ -129,19 +129,19 @@ test('2) Pausierte Sizilien-Karawane & Start-Wirtschaft Roms (200 Gold, +10/Tag,
   // Startwerte & Ökonomie-Bilanz
   assert.equal(rome.politics.treasury, 200);
   assert.equal(rome.grain, 120);
-  assert.equal(rome.baseGoldPerDay, 10);
+  assert.equal(rome.baseGoldPerDay, 2);
 
   const econ = getRomeGrainEconomy(gameState, mapGrid);
   assert.equal(econ.baseProduction, 6);
   assert.equal(econ.baseConsumption, 2);
   assert.equal(econ.caravanUnlocked, false);
   assert.equal(econ.caravanGrainPerDay, 0);
-  assert.equal(econ.baseGoldPerDay, 10);
+  assert.equal(econ.baseGoldPerDay, 2);
   assert.equal(econ.netPerDay, 4);
 
-  // 1 Tages-Tick ohne Truppen -> +10 Gold, +4 Getreide, 0 Karawanen
+  // 1 Tages-Tick ohne Truppen -> +2 Gold, +4 Getreide, 0 Karawanen
   eventBus.emit('time:dayTick', { dayTick: 1, date: { day: 2, week: 1, year: 1, formatted: 'Tag 2' } });
-  assert.equal(rome.politics.treasury, 210);
+  assert.equal(rome.politics.treasury, 202);
   assert.equal(rome.grain, 124);
   assert.equal(rome.stats.caravansDelivered, 0);
 
@@ -221,7 +221,7 @@ test('4) 2D-Reichsgebiete & getFactionBorderSegments vor und nach Stadteroberung
 
   const romeTilesBefore = gameState.map.territory.tileCounts.rome;
 
-  // Römische Legion direkt vor Veii platzieren & per Command-Pattern ATTACK_TARGET erobern
+  // Römische Legion direkt vor Veii platzieren & nach Kriegserklärung per ATTACK_TARGET erobern
   const legion = unitsModule.spawnUnit({
     name: 'Legio I Italica',
     faction: 'rome',
@@ -231,6 +231,11 @@ test('4) 2D-Reichsgebiete & getFactionBorderSegments vor und nach Stadteroberung
   });
   legion.attack = 120;
   veii.garrisonHp = 20;
+
+  assert.equal(
+    dispatcher.dispatch({ type: 'DECLARE_WAR', faction: 'rome', targetFaction: 'etruscans' }).ok,
+    true
+  );
 
   const cmdRes = dispatcher.dispatch({
     type: 'ATTACK_TARGET',

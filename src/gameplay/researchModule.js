@@ -501,23 +501,23 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
   const branchId = /** @type {ResearchBranchId} */ (normalizeResearchBranch(branch));
   const level = Math.floor(Number.isFinite(targetLevel) ? targetLevel : 1);
 
-  if (branchId === 'army' && !isArmyUnlocked(state, factionId)) {
-    const req = {
-      id: 'dilectus_decree',
-      label: 'Senatsbeschluss Dilectus (Heeresaushebung)',
-      current: 0,
-      required: 1,
-      met: false,
-      progressText: '0/1',
-    };
-    return {
-      met: false,
-      requirements: [req],
-      summary: `${req.label} (${req.progressText})`,
-    };
-  }
-
   if (level <= 1) {
+    if (branchId === 'army') {
+      const unlocked = isArmyUnlocked(state, factionId);
+      const req = {
+        id: 'dilectus_decree',
+        label: 'Senatsbeschluss Dilectus',
+        current: unlocked ? 1 : 0,
+        required: 1,
+        met: unlocked,
+        progressText: unlocked ? '1/1' : '0/1',
+      };
+      return {
+        met: unlocked,
+        requirements: [req],
+        summary: unlocked ? '' : `${req.label} (${req.progressText})`,
+      };
+    }
     return { met: true, requirements: [], summary: '' };
   }
 
@@ -543,6 +543,33 @@ export function evaluateResearchRequirements(state, branch, targetLevel, options
       progressText: `${current}/${required}`,
     });
   };
+
+  // Direkte Vorstufe im Zweig Heer (ohne Dilectus-Vererbung auf Stufe II, III oder IV)
+  if (branchId === 'army') {
+    const currentArmyLvl = getResearchLevel(state, 'army', factionId);
+    if (level === 2) {
+      addReq(
+        'prev_tier_army_1',
+        'Stufe I (Bürgeraufgebot) abgeschlossen',
+        currentArmyLvl >= 1 ? 1 : 0,
+        1
+      );
+    } else if (level === 3) {
+      addReq(
+        'prev_tier_army_2',
+        'Stufe II (Kohortentaktik) abgeschlossen',
+        currentArmyLvl >= 2 ? 1 : 0,
+        1
+      );
+    } else if (level >= 4) {
+      addReq(
+        'prev_tier_army_3',
+        'Stufe III (Legionsreform) abgeschlossen',
+        currentArmyLvl >= 3 ? 1 : 0,
+        1
+      );
+    }
+  }
 
   if (level === 2) {
     if (branchId === 'economy') {
@@ -637,6 +664,9 @@ export function getResearchNodeStatus(state, branch, level, options = {}) {
     missingSummary: reqEval.summary,
   };
 }
+
+/** Alias für UI/Tests: liefert direkte Knoten-Details & Voraussetzungen ohne Vererbung */
+export const getResearchNodeDetails = getResearchNodeStatus;
 
 /**
  * Liefert strukturierte Status- & Voraussetzungsdaten für alle 12 Forschungsknoten (3 Zweige × 4 Stufen).
