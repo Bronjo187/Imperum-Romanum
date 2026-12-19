@@ -193,12 +193,14 @@ export class UIManager {
         : null;
 
     const hoverTooltipEl = document.getElementById('topbar-hover-tooltip');
+    const italyBadgeEl = document.getElementById('hud-badge-italy');
     /** @type {TopbarTooltips | null} */
     this.topbarTooltips =
       leftWingEl && hoverTooltipEl
         ? new TopbarTooltips({
             tooltipEl: hoverTooltipEl,
             badgesHost: leftWingEl,
+            extraTriggers: italyBadgeEl ? [italyBadgeEl] : [],
             gameState,
             unitsModule,
             campaignModule,
@@ -283,6 +285,10 @@ export class UIManager {
       devFogTopBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-dev-fog-top')),
       devFogTopLabel: document.getElementById('val-dev-fog-top-label'),
       devFogInspectorBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-dev-fog-inspector')),
+      bordersToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-toggle-borders')),
+      bordersToggleLabel: document.getElementById('val-borders-label'),
+      hudBadgeItaly: /** @type {HTMLButtonElement | null} */ (document.getElementById('hud-badge-italy')),
+      hudResItalyLabel: document.getElementById('hud-res-italy-label'),
       campGrain: document.getElementById('val-camp-grain'),
       campSenate: document.getElementById('val-camp-senate'),
       campPeople: document.getElementById('val-camp-people'),
@@ -338,6 +344,12 @@ export class UIManager {
 
     this._eventBus.on('campaign:caravanDelivered', () => {
       this._pushEventToast('Getreide-Karawane in Ostia eingetroffen (+35 Getreide)', 'success');
+    });
+    this._eventBus.on('campaign:italyUnified', ({ toastText }) => {
+      if (toastText) this._pushEventToast(toastText, 'gold');
+    });
+    this._eventBus.on('campaign:sicilyCaravanUnlocked', ({ toastText }) => {
+      if (toastText) this._pushEventToast(toastText, 'gold');
     });
 
     this._eventBus.on('politics:curiaUpdated', () => {
@@ -527,6 +539,30 @@ export class UIManager {
     }
     if (this._refs.devFogInspectorBtn) {
       this._refs.devFogInspectorBtn.addEventListener('click', () => toggleHandler(this._refs.devFogInspectorBtn));
+    }
+
+    const syncBorderButton = (visible) => {
+      const btn = this._refs.bordersToggleBtn;
+      if (btn) {
+        btn.classList.toggle('is-active', visible);
+        btn.classList.toggle('is-off', !visible);
+        btn.setAttribute('aria-pressed', String(visible));
+      }
+      if (this._refs.bordersToggleLabel) {
+        this._refs.bordersToggleLabel.textContent = visible ? 'Grenzen: AN' : 'Grenzen: AUS';
+      }
+    };
+
+    if (this._refs.bordersToggleBtn && this._mapModule) {
+      syncBorderButton(this._mapModule.isTerritoryBordersVisible);
+      this._refs.bordersToggleBtn.addEventListener('click', () => {
+        const next = this._mapModule.toggleTerritoryBorders();
+        syncBorderButton(next);
+        this._refs.bordersToggleBtn?.blur();
+      });
+      this._eventBus.on('map:territoryBordersChanged', ({ visible }) => {
+        syncBorderButton(Boolean(visible));
+      });
     }
 
     const resetFogBtn = document.getElementById('btn-reset-fog');
@@ -1049,6 +1085,16 @@ export class UIManager {
     const peopleDrift = peopleDriftInfo.totalDrift;
     const peopleRounded = Math.round(rome.people ?? 0);
     const grainEco = getRomeGrainEconomy(this._gameState);
+    const italyUnified = Boolean(this._gameState?.campaign?.italyUnified);
+    const citiesMap = this._gameState?.map?.cities || {};
+    const italyTargets = ['veii', 'bovianum', 'tarentum'];
+    let italyConqueredCount = 0;
+    for (let i = 0; i < italyTargets.length; i++) {
+      const c = citiesMap[italyTargets[i]];
+      if (c && (c.faction === 'rome' || c.razed === true)) {
+        italyConqueredCount += 1;
+      }
+    }
 
     const key = [
       rome.grain,
@@ -1065,6 +1111,8 @@ export class UIManager {
       pool.inUse,
       pool.total,
       queueCount,
+      italyUnified ? 1 : 0,
+      italyConqueredCount,
       politics ? politics.senateMode : 'republic',
       politics ? politics.stance : 'optimates',
       politics ? politics.seatBonus : 0,
@@ -1079,6 +1127,16 @@ export class UIManager {
 
     if (key === this._lastCampaignRenderKey) return;
     this._lastCampaignRenderKey = key;
+
+    // Kampagnen-Fortschritts-Plakette („Akt I · Italien (X/3)“ -> „Akt II · Italien geeint“)
+    if (this._refs.hudResItalyLabel) {
+      this._refs.hudResItalyLabel.textContent = italyUnified
+        ? 'Akt II · Italien geeint'
+        : `Akt I · Italien (${italyConqueredCount}/3)`;
+    }
+    if (this._refs.hudBadgeItaly) {
+      this._refs.hudBadgeItaly.classList.toggle('is-unified', italyUnified);
+    }
 
     if (this._refs.campGrain) {
       this._refs.campGrain.textContent = String(rome.grain);

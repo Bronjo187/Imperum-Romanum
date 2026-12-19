@@ -109,6 +109,29 @@ export class MapModule {
     return this.renderer3D.isLogicOverlayVisible;
   }
 
+  /** @returns {boolean} */
+  get isTerritoryBordersVisible() {
+    return this.renderer3D.isTerritoryBordersVisible;
+  }
+
+  /**
+   * Schaltet die Sichtbarkeit der 3D-Reichsgrenzen um (über realDeltaTime auch in Pause).
+   * @param {boolean} visible
+   */
+  setTerritoryBordersVisible(visible) {
+    this.renderer3D.setTerritoryBordersVisible(visible);
+    this._eventBus.emit('map:territoryBordersChanged', {
+      visible: this.renderer3D.isTerritoryBordersVisible,
+    });
+  }
+
+  /** @returns {boolean} */
+  toggleTerritoryBorders() {
+    const next = !this.renderer3D.isTerritoryBordersVisible;
+    this.setTerritoryBordersVisible(next);
+    return next;
+  }
+
   /**
    * Aktuelle vertikale Gezeiten-Abweichung der Wasseroberfläche (für Schiffe & Patrouillenzonen).
    * @returns {number}

@@ -279,6 +279,19 @@ export class TerritoryBorderRenderer {
     }
   }
 
+  /** @returns {boolean} */
+  get isVisible() {
+    return this._group.visible;
+  }
+
+  /**
+   * Schaltet die Sichtbarkeit der 3D-Reichsgrenzen ohne Geometrie-Neuaufbau um.
+   * @param {boolean} visible
+   */
+  setVisible(visible) {
+    this._group.visible = Boolean(visible);
+  }
+
   /**
    * Gibt alle Geometrien & Materialien vollständig frei.
    */

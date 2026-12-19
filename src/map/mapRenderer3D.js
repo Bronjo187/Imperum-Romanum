@@ -2226,6 +2226,21 @@ export class MapRenderer3D {
     }
   }
 
+  /** @returns {boolean} */
+  get isTerritoryBordersVisible() {
+    return this._territoryBorderRenderer ? this._territoryBorderRenderer.isVisible : false;
+  }
+
+  /**
+   * Schaltet die Sichtbarkeit der 3D-Reichsgrenzen um (auch im Pause-Modus).
+   * @param {boolean} visible
+   */
+  setTerritoryBordersVisible(visible) {
+    if (this._territoryBorderRenderer) {
+      this._territoryBorderRenderer.setVisible(visible);
+    }
+  }
+
   /**
    * Zuschaltbares 2D-Logik-Overlay direkt aus MapGrid:
    * - Rot-Amber-Markierungen auf unpassierbaren Gebirgs-Blockaden

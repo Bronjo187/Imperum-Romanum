@@ -203,7 +203,7 @@
                     <span class="res-badge-label">Gold</span>
                     <span id="hud-res-gold-delta" class="res-delta" data-tone="warn" hidden>-3/T</span>
                   </span>
-                  <strong id="hud-res-gold" class="res-badge-val">150</strong>
+                  <strong id="hud-res-gold" class="res-badge-val">200</strong>
                 </span>
               </button>
 
@@ -230,7 +230,7 @@
                 <span class="res-badge-body">
                   <span class="res-badge-label">Getreide</span>
                   <span class="res-badge-val-row">
-                    <strong id="hud-res-grain" class="res-badge-val">100</strong><small id="hud-res-grain-max">/200</small>
+                    <strong id="hud-res-grain" class="res-badge-val">120</strong><small id="hud-res-grain-max">/200</small>
                   </span>
                 </span>
               </button>
@@ -365,8 +365,28 @@
         <!-- Detaillierter Hover-Tooltip für die 5 oberen linken Badges -->
         <div id="topbar-hover-tooltip" class="topbar-hover-tooltip" role="tooltip" hidden></div>
 
-        <!-- Kompakter DEV- & Kamera-Streifen direkt unter der linken oberen Leiste -->
-        <div id="dev-controls-strip" class="dev-controls-strip" aria-label="Entwickler- und Kamera-Werkzeuge">
+        <!-- Kompakter Kampagnen-, Grenz- & DEV-Streifen direkt unter der linken oberen Leiste -->
+        <div id="dev-controls-strip" class="dev-controls-strip" aria-label="Kampagnenstatus, Karten- und Entwickler-Werkzeuge">
+          <button
+            id="hud-badge-italy"
+            type="button"
+            class="campaign-plaque"
+            data-tooltip-key="italy"
+            aria-label="Kampagnen-Fortschritt Einigung Italiens"
+          >
+            <span class="campaign-plaque-dot" aria-hidden="true"></span>
+            <span id="hud-res-italy-label">Akt I · Italien (0/3)</span>
+          </button>
+          <button
+            id="btn-toggle-borders"
+            type="button"
+            class="dev-chip is-active"
+            aria-pressed="true"
+            title="3D-Reichsgrenzen ein- oder ausblenden"
+          >
+            <span class="dev-border-dot" aria-hidden="true"></span>
+            <span id="val-borders-label">Grenzen: AN</span>
+          </button>
           <button
             id="btn-dev-fog-top"
             type="button"
