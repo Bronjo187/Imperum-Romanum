@@ -10,6 +10,8 @@ import {
   RESEARCH_CATALOG,
   ensureResearchState,
   getAllResearchNodeStatuses,
+  getResearchLevel,
+  isArmyUnlocked,
 } from '../gameplay/researchModule.js';
 
 const ROMAN_LEVELS = Object.freeze(['', 'I', 'II', 'III', 'IV']);
@@ -153,6 +155,7 @@ export class ResearchTreeModal {
     this._eventBus.on('research:completed', markDirty);
     this._eventBus.on('buildings:completed', markDirty);
     this._eventBus.on('politics:curiaUpdated', markDirty);
+    this._eventBus.on('politics:dilectusProclaimed', markDirty);
   }
 
   get isOpen() {
@@ -225,7 +228,7 @@ export class ResearchTreeModal {
     if (research.active && research.active.branch === branch) {
       return research.active.targetLevel;
     }
-    const cur = research.levels[branch] || 1;
+    const cur = getResearchLevel(this._gameState, branch, 'rome');
     return Math.min(4, cur + 1);
   }
 
@@ -328,10 +331,11 @@ export class ResearchTreeModal {
       branchNodes.find((n) => n.level === this._selectedLevel) || branchNodes[0] || null;
     const durInfo = getRomeResearchDurationMultiplier(this._gameState, this._mapGrid);
 
+    const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
     const reqMask = branchNodes
       .map((n) => `${n.level}:${n.status}:${n.requirementsMet ? 1 : 0}`)
       .join(',');
-    const structureKey = `rt-v1|b:${this._activeBranch}|sel:${this._selectedLevel}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
+    const structureKey = `rt-v2|b:${this._activeBranch}|sel:${this._selectedLevel}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
       active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
     }|akad:${durInfo.highestAcademyLevel}:${Math.round(durInfo.totalMultiplier * 100)}|${reqMask}`;
 
@@ -443,6 +447,11 @@ export class ResearchTreeModal {
         const badgesHtml = badges
           .map((b) => `<span class="rt-unlock-chip">${esc(b)}</span>`)
           .join('');
+        const isDilectusLockedNode =
+          node.branch === 'army' && node.level === 1 && !isArmyUnlocked(this._gameState, 'rome');
+        const dilectusHintHtml = isDilectusLockedNode
+          ? '<div class="rt-node-dilectus-hint">Voraussetzung: Senatsbeschluss Dilectus</div>'
+          : '';
 
         return `
           <button
@@ -460,6 +469,7 @@ export class ResearchTreeModal {
               <strong class="rt-node-name">${esc(node.name)}</strong>
             </div>
             <div class="rt-node-chips">${badgesHtml}</div>
+            ${dilectusHintHtml}
             ${progressHtml}
           </button>
         `;
@@ -472,6 +482,10 @@ export class ResearchTreeModal {
       const roman = ROMAN_LEVELS[selectedNode.level] || String(selectedNode.level);
       const isActiveSelected = selectedNode.status === 'active';
       const isDoneSelected = selectedNode.status === 'done';
+      const isDilectusLockedSelected =
+        selectedNode.branch === 'army' &&
+        selectedNode.level === 1 &&
+        !isArmyUnlocked(this._gameState, 'rome');
       const busyElsewhere = Boolean(active && !isActiveSelected);
       const needsPrevTier = !isDoneSelected && !isActiveSelected && !selectedNode.isNext;
       const canStart = selectedNode.status === 'available';
@@ -481,6 +495,9 @@ export class ResearchTreeModal {
       if (isDoneSelected) {
         actionLabel = 'Erforscht';
         actionTitle = 'Diese Forschungsstufe ist bereits abgeschlossen';
+      } else if (isDilectusLockedSelected) {
+        actionLabel = 'Dilectus erforderlich';
+        actionTitle = 'Voraussetzung: Senatsbeschluss Dilectus (Heer-Tab oder Curia Iulia)';
       } else if (isActiveSelected) {
         actionLabel = 'In Arbeit';
         actionTitle = 'Diese Forschung läuft aktuell';
@@ -495,15 +512,16 @@ export class ResearchTreeModal {
         actionTitle = selectedNode.missingSummary || 'Voraussetzungen noch nicht erfüllt';
       }
 
-      const durationText =
-        selectedNode.level === 1
+      const durationText = isDilectusLockedSelected
+        ? 'Voraussetzung: Senatsbeschluss Dilectus'
+        : selectedNode.level === 1
           ? 'Sofort freigeschaltet'
           : akadLvl > 0
             ? `${formatDays(selectedNode.effectiveDurationDays)} (Basis ${formatDays(selectedNode.baseDurationDays)} · −${reductionPct} %)`
             : `${formatDays(selectedNode.effectiveDurationDays)}`;
 
       const checklistHtml =
-        selectedNode.level === 1
+        selectedNode.level === 1 && !isDilectusLockedSelected
           ? `<li class="rt-check-item is-met">${CHECK_SVG}<span>Von Beginn an freigeschaltet</span></li>`
           : selectedNode.requirements
               .map(

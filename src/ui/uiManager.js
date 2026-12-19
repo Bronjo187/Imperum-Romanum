@@ -357,6 +357,19 @@ export class UIManager {
       this._renderCampaignInspector();
     });
 
+    this._eventBus.on('politics:dilectusProclaimed', ({ spawnedUnit }) => {
+      this._lastCampaignRenderKey = '';
+      this._lastUnitsRenderKey = '';
+      this._lastBarracksRenderKey = '';
+      this._renderCampaignInspector();
+      this._renderUnitsInspector();
+      const suffix = spawnedUnit ? ` (${spawnedUnit.name} in Rom aufgestellt)` : '';
+      this._pushEventToast(
+        `Dilectus beschlossen: Bürgeraufgebot (Zenturien & Kaserne I) freigeschaltet!${suffix}`,
+        'gold'
+      );
+    });
+
     this._eventBus.on('transports:changed', () => {
       this._lastCampaignRenderKey = '';
       this._renderCampaignInspector();

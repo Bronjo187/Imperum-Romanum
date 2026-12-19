@@ -1,6 +1,7 @@
 // @ts-check
 
 import { CURIA_CONFIG, computeCuriaSeats, ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+import { isArmyUnlocked } from '../gameplay/researchModule.js';
 
 /**
  * Berechnet deterministisch die 30 Sitzpositionen im klassischen Halbkreis (3 konzentrische Reihen:
@@ -101,6 +102,12 @@ export class CuriaModal {
         this._render(true);
       }
     });
+
+    this._eventBus.on('politics:dilectusProclaimed', () => {
+      if (this._isOpen) {
+        this._render(true);
+      }
+    });
   }
 
   get isOpen() {
@@ -192,6 +199,13 @@ export class CuriaModal {
         <div class="curia-factions-grid" data-curia-factions></div>
 
         <div class="curia-actions">
+          <button type="button" class="curia-action-btn is-dilectus" data-curia-dilectus>
+            <div class="curia-action-head">
+              <strong>Erste Heeresaushebung (Dilectus) ausrufen</strong>
+              <span class="curia-cost-tag" data-curia-dilectus-req>Benötigt ≥ 16 Sitze</span>
+            </div>
+            <span class="curia-action-desc">Ermächtigt das Bürgeraufgebot (Zenturien &amp; Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.</span>
+          </button>
           <button type="button" class="curia-action-btn" data-curia-subvert>
             <div class="curia-action-head">
               <strong>Senatssitz unterwandern</strong>
@@ -213,12 +227,24 @@ export class CuriaModal {
     const closeBtn = /** @type {HTMLButtonElement} */ (card.querySelector('[data-curia-close]'));
     closeBtn.addEventListener('click', () => this.close());
 
+    const dilectusBtn = /** @type {HTMLButtonElement} */ (card.querySelector('[data-curia-dilectus]'));
+    dilectusBtn.addEventListener('click', () => {
+      const res = this._dispatcher.dispatch({ type: 'PROCLAIM_DILECTUS', faction: 'rome' });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          message: this._reasonToGerman(res.reason, res),
+          tone: 'error',
+        });
+      }
+      this._render(true);
+    });
+
     const subvertBtn = /** @type {HTMLButtonElement} */ (card.querySelector('[data-curia-subvert]'));
     subvertBtn.addEventListener('click', () => {
       const res = this._dispatcher.dispatch({ type: 'SUBVERT_SENATE', faction: 'rome' });
       if (!res.ok) {
         this._eventBus.emit('ui:feedback', {
-          message: this._reasonToGerman(res.reason),
+          message: this._reasonToGerman(res.reason, res),
           tone: 'error',
         });
       }
@@ -230,7 +256,7 @@ export class CuriaModal {
       const res = this._dispatcher.dispatch({ type: 'ABOLISH_SENATE_AUTHORITY', faction: 'rome' });
       if (!res.ok) {
         this._eventBus.emit('ui:feedback', {
-          message: this._reasonToGerman(res.reason),
+          message: this._reasonToGerman(res.reason, res),
           tone: 'error',
         });
       }
@@ -242,8 +268,16 @@ export class CuriaModal {
     this._backdrop = backdrop;
   }
 
-  /** @param {string | undefined} reason */
-  _reasonToGerman(reason) {
+  /**
+   * @param {string | undefined} reason
+   * @param {any} [res]
+   */
+  _reasonToGerman(reason, res = null) {
+    if (reason === 'senate_majority_required') {
+      const seats = res?.loyalSeats ?? 0;
+      return `Senatsmehrheit erforderlich (${seats} / 16 loyale Senatoren)`;
+    }
+    if (reason === 'army_already_unlocked') return 'Die Heeresaushebung (Dilectus) wurde bereits beschlossen';
     if (reason === 'insufficient_treasury') return 'Nicht genug Gold in der Kriegskasse';
     if (reason === 'max_seat_bonus') return 'Maximale Patronage-Sitze (15) erreicht';
     if (reason === 'no_personal_unit') return 'Mindestens 1 eigene Klientel-Armee erforderlich';
@@ -258,6 +292,8 @@ export class CuriaModal {
     const rome = this._gameState.factions.rome;
     const politics = ensureCuriaPolitics(rome);
     if (!politics) return;
+
+    const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
 
     let senateUnits = 0;
     let personalUnits = 0;
@@ -281,6 +317,7 @@ export class CuriaModal {
       politics.seatBonus,
       senateUnits,
       personalUnits,
+      armyUnlocked ? 1 : 0,
     ].join('|');
 
     if (!force && key === this._lastRenderKey) return;
@@ -364,6 +401,22 @@ export class CuriaModal {
         `;
       }
       factionsHost.innerHTML = html;
+    }
+
+    const dilectusBtn = /** @type {HTMLButtonElement | null} */ (
+      this._backdrop.querySelector('[data-curia-dilectus]')
+    );
+    const dilectusReq = this._backdrop.querySelector('[data-curia-dilectus-req]');
+    if (dilectusBtn) {
+      dilectusBtn.hidden = armyUnlocked;
+      const hasBacking =
+        politics.senateMode !== 'republic' || curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
+      dilectusBtn.disabled = armyUnlocked || !hasBacking;
+      if (dilectusReq) {
+        dilectusReq.textContent = hasBacking
+          ? `Bereit (${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS})`
+          : `Benötigt ≥ ${CURIA_CONFIG.MAJORITY_SEATS} Sitze (${curia.loyalSeats})`;
+      }
     }
 
     const subvertBtn = /** @type {HTMLButtonElement | null} */ (
