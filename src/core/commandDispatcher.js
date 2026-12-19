@@ -23,6 +23,7 @@ import {
   offerPeace,
   provokeBorderIncident,
 } from '../gameplay/diplomacyModule.js';
+import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -48,7 +49,7 @@ import {
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
- * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }
+ * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' | 'akademie' }
  * - { type: 'START_RESEARCH', faction: 'rome', branch: 'economy' | 'army' | 'navy' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
  * - { type: 'DISBAND_UNIT', faction: 'rome', unitId }
@@ -56,6 +57,7 @@ import {
  * - { type: 'UNASSIGN_HERO', faction: 'rome', heroId, unitId }
  * - { type: 'ACK_HERO_CARD', faction: 'rome', heroId }
  * - { type: 'DEV_UNLOCK_HERO', faction: 'rome', heroId }
+ * - { type: 'DEV_SPAWN_UNIT', faction: 'rome', unitClass: 'centuria' | 'cohors' | 'legio' | 'liburna' | 'trireme' | 'quinquereme', targetFaction?: string }
  */
 
 /** @type {CommandDispatcher | null} */
@@ -81,7 +83,7 @@ let activeDispatcher = null;
  * @typedef {{ type: 'CANCEL_RECRUITMENT', faction: string, orderId: number }} CancelRecruitmentCommand
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
- * @typedef {{ type: 'CONSTRUCT_BUILDING', faction: string, cityId?: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }} ConstructBuildingCommand
+ * @typedef {{ type: 'CONSTRUCT_BUILDING', faction: string, cityId?: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' | 'akademie' }} ConstructBuildingCommand
  * @typedef {{ type: 'START_RESEARCH', faction: string, branch: 'economy' | 'army' | 'navy' }} StartResearchCommand
  * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
  * @typedef {{ type: 'DISBAND_UNIT', faction: string, unitId: number }} DisbandUnitCommand
@@ -89,7 +91,8 @@ let activeDispatcher = null;
  * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
  * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
  * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ProclaimDilectusCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | StartResearchCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
+ * @typedef {{ type: 'DEV_SPAWN_UNIT', faction: string, unitClass: 'centuria' | 'cohors' | 'legio' | 'liburna' | 'trireme' | 'quinquereme', targetFaction?: string }} DevSpawnUnitCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ProclaimDilectusCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | StartResearchCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand | DevSpawnUnitCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -117,6 +120,9 @@ export class CommandDispatcher {
     this._researchModule = researchModule;
     this._eventBus = eventBus;
     activeDispatcher = this;
+    if (this._campaignModule && typeof this._campaignModule.setCommandDispatcher === 'function') {
+      this._campaignModule.setCommandDispatcher(this);
+    }
   }
 
   /**
@@ -138,6 +144,9 @@ export class CommandDispatcher {
    */
   setCampaignModule(campaignModule) {
     this._campaignModule = campaignModule;
+    if (this._campaignModule && typeof this._campaignModule.setCommandDispatcher === 'function') {
+      this._campaignModule.setCommandDispatcher(this);
+    }
   }
 
   /**
@@ -279,6 +288,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'DEV_UNLOCK_HERO') {
       return this._handleDevUnlockHero(cmd);
+    }
+
+    if (cmd.type === 'DEV_SPAWN_UNIT') {
+      return this._handleDevSpawnUnit(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -1265,6 +1278,189 @@ export class CommandDispatcher {
       this._eventBus.emit('command:executed', { command: cmd, result });
     }
     return result;
+  }
+
+  /**
+   * Entwickler-Sofortspawn: umgeht armyUnlocked/Dilectus, Forschung, Goldkosten und Bauzeiten
+   * und spawnt die gewünschte Land- oder See-Einheit sofort nahe der Hauptstadt der Zielfraktion.
+   *
+   * @param {DevSpawnUnitCommand} cmd
+   */
+  _handleDevSpawnUnit(cmd) {
+    const state = this._getGameState();
+    if (!state || !this._unitsModule) {
+      return this._reject(cmd, 'no_state');
+    }
+
+    const unitClass = typeof cmd.unitClass === 'string' ? cmd.unitClass : '';
+    const landSpec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unitClass)] || null;
+    const rawShipSpec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (unitClass)] || null;
+    const shipSpec = rawShipSpec && !rawShipSpec.isPoolOnly ? rawShipSpec : null;
+
+    if (!landSpec && !shipSpec) {
+      return this._reject(cmd, 'invalid_unit_class');
+    }
+
+    const spawnFaction =
+      typeof cmd.targetFaction === 'string' && cmd.targetFaction
+        ? cmd.targetFaction
+        : typeof cmd.faction === 'string' && cmd.faction
+          ? cmd.faction
+          : 'rome';
+
+    const factionObj = state.factions?.[spawnFaction];
+    if (!factionObj) {
+      return this._reject(cmd, 'invalid_faction');
+    }
+
+    const mapGrid = this._unitsModule._mapGrid || this._campaignModule?._mapGrid || null;
+    if (!mapGrid) {
+      return this._reject(cmd, 'no_map_grid');
+    }
+
+    const domain = landSpec ? 'land' : 'sea';
+    const spawnTile = this._findDevSpawnTile(state, mapGrid, spawnFaction, domain);
+    if (!spawnTile) {
+      return this._reject(cmd, 'no_valid_spawn_tile');
+    }
+
+    let unit;
+    if (landSpec) {
+      const unitType =
+        spawnFaction === 'rome'
+          ? 'legion'
+          : spawnFaction === 'carthage'
+            ? 'carthageArmy'
+            : 'italianArmy';
+      const unitName =
+        this._campaignModule && typeof this._campaignModule._allocateNextLandUnitName === 'function'
+          ? this._campaignModule._allocateNextLandUnitName(landSpec.key)
+          : `DEV ${landSpec.label}`;
+
+      unit = this._unitsModule.spawnUnit({
+        name: unitName,
+        faction: spawnFaction,
+        allegiance: 'senate',
+        type: unitType,
+        landClass: landSpec.key,
+        heroId: null,
+        col: spawnTile.col,
+        row: spawnTile.row,
+      });
+    } else if (shipSpec) {
+      const unitType = spawnFaction === 'carthage' ? 'carthageFleet' : 'fleet';
+      unit = this._unitsModule.spawnUnit({
+        name: `Classis ${shipSpec.label}`,
+        faction: spawnFaction,
+        allegiance: 'senate',
+        type: unitType,
+        shipClass: shipSpec.key,
+        shipCount: 1,
+        heroId: null,
+        col: spawnTile.col,
+        row: spawnTile.row,
+      });
+    } else {
+      return this._reject(cmd, 'invalid_unit_class');
+    }
+
+    unit.prevPos = { ...unit.currPos };
+    unit.state = 'idle';
+    unit.fogDirty = true;
+    if (factionObj.fogOfWar) {
+      factionObj.fogOfWar.fogDirty = true;
+    }
+
+    const result = {
+      ok: true,
+      unit,
+      faction: spawnFaction,
+      unitClass,
+      domain,
+    };
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * Sucht deterministisch ein gültiges passierbares Land- oder See-Tile nahe der Hauptstadt einer Fraktion.
+   * @param {any} state
+   * @param {any} mapGrid
+   * @param {string} factionId
+   * @param {'land' | 'sea'} domain
+   * @returns {{ col: number, row: number } | null}
+   */
+  _findDevSpawnTile(state, mapGrid, factionId, domain) {
+    const factionObj = state?.factions?.[factionId];
+
+    // 1) Bei See-Einheiten zuerst eigenen Hafen / Ostia-Hafen prüfen
+    if (domain === 'sea') {
+      if (Array.isArray(factionObj?.ports) && typeof mapGrid.getPort === 'function') {
+        for (let i = 0; i < factionObj.ports.length; i++) {
+          const port = mapGrid.getPort(factionObj.ports[i]);
+          if (port && mapGrid.isPassable(port.col, port.row, 'sea')) {
+            return { col: Math.round(port.col), row: Math.round(port.row) };
+          }
+        }
+      }
+      if (factionId === 'rome' && typeof mapGrid.getPoi === 'function') {
+        const ostia = mapGrid.getPoi('ostiaPort');
+        if (ostia && mapGrid.isPassable(ostia.col, ostia.row, 'sea')) {
+          return { col: Math.round(ostia.col), row: Math.round(ostia.row) };
+        }
+      }
+    }
+
+    // 2) Hauptstadt der Zielfraktion auflösen
+    let anchor = null;
+    if (Array.isArray(factionObj?.cities) && typeof mapGrid.getCity === 'function') {
+      for (let i = 0; i < factionObj.cities.length; i++) {
+        const city = mapGrid.getCity(factionObj.cities[i]);
+        if (city && city.razed !== true && city.type !== 'camp') {
+          anchor = city;
+          break;
+        }
+      }
+    }
+    if (!anchor && typeof mapGrid.getAllCities === 'function') {
+      const allCities = mapGrid.getAllCities();
+      for (let i = 0; i < allCities.length; i++) {
+        const city = allCities[i];
+        if (city && city.faction === factionId && city.razed !== true && city.type !== 'camp') {
+          anchor = city;
+          break;
+        }
+      }
+    }
+    if (!anchor && factionId === 'rome' && typeof mapGrid.getPoi === 'function') {
+      anchor = mapGrid.getPoi('rome');
+    }
+    if (!anchor) return null;
+
+    const baseCol = Math.round(anchor.col);
+    const baseRow = Math.round(anchor.row);
+    if (mapGrid.isPassable(baseCol, baseRow, domain)) {
+      return { col: baseCol, row: baseRow };
+    }
+
+    const maxRadius = domain === 'sea' ? 24 : 10;
+    for (let radius = 1; radius <= maxRadius; radius++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        for (let dc = -radius; dc <= radius; dc++) {
+          if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue;
+          const c = baseCol + dc;
+          const r = baseRow + dr;
+          if (mapGrid.isPassable(c, r, domain)) {
+            return { col: c, row: r };
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
   /**

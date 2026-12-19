@@ -23,6 +23,9 @@ import {
 import {
   enqueueBuildingConstruction,
   getCityRecruitTicks,
+  getFactionBuildingGoldIncome,
+  getFactionBuildingGoldUpkeep,
+  getFactionGrainEconomy,
   getRomeBuildingGoldIncome,
   getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
@@ -45,6 +48,8 @@ import {
   canAttackFaction,
   processDiplomacyDailyTick,
 } from './diplomacyModule.js';
+import { processAiFactionsDayTick } from './aiFactionModule.js';
+import { dispatchCommand } from '../core/commandDispatcher.js';
 
 export { computeTerritoryMap, getFactionBorderSegments, getTileOwnerFaction, updateTerritoryState };
 
@@ -242,7 +247,7 @@ const MERGE_FORMATION_TICKS_LEGIO = 30;
  * @param {number} targetUnitId
  * @param {number[]} sourceUnitIds
  */
-export function getMergePreview(state, targetUnitId, sourceUnitIds) {
+export function getMergePreview(state, targetUnitId, sourceUnitIds, factionId = null) {
   const invalid = (reason, extra = {}) => ({
     valid: false,
     reason,
@@ -262,12 +267,6 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
   if (!state || typeof targetUnitId !== 'number' || !Number.isFinite(targetUnitId)) {
     return invalid('Ungültige Ziel-Einheit');
   }
-  if (!isArmyUnlocked(state, 'rome')) {
-    return invalid('Heeresaushebung (Dilectus) erforderlich');
-  }
-  if (!Array.isArray(sourceUnitIds) || sourceUnitIds.length === 0) {
-    return invalid('Mindestens eine Quell-Einheit erforderlich');
-  }
 
   const allUnits = Array.isArray(state?.units?.entities)
     ? state.units.entities
@@ -284,10 +283,24 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
     }
   }
 
-  const seenIds = new Set([targetUnitId]);
   const targetUnit = byId.get(targetUnitId);
-  if (!targetUnit || !targetUnit.alive || targetUnit.faction !== 'rome' || targetUnit.domain !== 'land') {
-    return invalid('Ungültige römische Land-Einheit');
+  const resolvedFaction =
+    typeof factionId === 'string' && factionId
+      ? factionId
+      : targetUnit && typeof targetUnit.faction === 'string'
+        ? targetUnit.faction
+        : 'rome';
+
+  if (!isArmyUnlocked(state, resolvedFaction)) {
+    return invalid('Heeresaushebung (Dilectus) erforderlich');
+  }
+  if (!Array.isArray(sourceUnitIds) || sourceUnitIds.length === 0) {
+    return invalid('Mindestens eine Quell-Einheit erforderlich');
+  }
+
+  const seenIds = new Set([targetUnitId]);
+  if (!targetUnit || !targetUnit.alive || targetUnit.faction !== resolvedFaction || targetUnit.domain !== 'land') {
+    return invalid('Ungültige Land-Einheit');
   }
 
   const participants = [targetUnit];
@@ -302,8 +315,8 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
     seenIds.add(srcId);
 
     const srcUnit = byId.get(srcId);
-    if (!srcUnit || !srcUnit.alive || srcUnit.faction !== 'rome' || srcUnit.domain !== 'land') {
-      return invalid('Ungültige römische Land-Einheit');
+    if (!srcUnit || !srcUnit.alive || srcUnit.faction !== resolvedFaction || srcUnit.domain !== 'land') {
+      return invalid('Ungültige Land-Einheit');
     }
     participants.push(srcUnit);
   }
@@ -369,7 +382,7 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
   }
 
   if (preservedHeroId !== null) {
-    const heroCheck = canHeroAbsorbMergeWeight(state, preservedHeroId, participants, 'rome');
+    const heroCheck = canHeroAbsorbMergeWeight(state, preservedHeroId, participants, resolvedFaction);
     if (!heroCheck.ok) {
       return invalid(heroCheck.reason || 'Kommando-Limit überschritten', { totalWeight });
     }
@@ -384,8 +397,8 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds) {
   const formationTicks = totalWeight === 4 ? MERGE_FORMATION_TICKS_LEGIO : MERGE_FORMATION_TICKS_COHORS;
   const formationDays = formationTicks / 10;
 
-  const rome = state?.factions?.rome || null;
-  const politics = rome ? ensureCuriaPolitics(rome) : null;
+  const factionObj = state?.factions?.[resolvedFaction] || null;
+  const politics = factionObj ? ensureCuriaPolitics(factionObj) : null;
   const curia = politics ? computeCuriaSeats(politics) : null;
   const requiresPersonalClient = Boolean(
     !hasPersonal &&
@@ -482,6 +495,8 @@ export class CampaignModule {
     this._prng = prng;
     /** @type {import('../fog/fogOfWar.js').FogOfWarModule | null} */
     this._fogOfWar = null;
+    /** @type {import('../core/commandDispatcher.js').CommandDispatcher | null} */
+    this._commandDispatcher = null;
 
     this._currentBaseTick = 0;
     this._nextShipyardOrderId = 1;
@@ -563,6 +578,14 @@ export class CampaignModule {
    */
   setFogOfWar(fogOfWar) {
     this._fogOfWar = fogOfWar;
+  }
+
+  /**
+   * Verknüpft den CommandDispatcher für reguläre KI-Befehle im Tages-Tick.
+   * @param {import('../core/commandDispatcher.js').CommandDispatcher | null} dispatcher
+   */
+  setCommandDispatcher(dispatcher) {
+    this._commandDispatcher = dispatcher;
   }
 
   _bindEvents() {
@@ -800,21 +823,19 @@ export class CampaignModule {
         faction: 'etruscans',
         units: [
           { name: 'Etruskisches Aufgebot I', landClass: 'centuria' },
-          { name: 'Etruskisches Aufgebot II', landClass: 'centuria' },
         ],
       },
       {
         cityId: 'bovianum',
         faction: 'samnites',
         units: [
-          { name: 'Samnitische Bergkrieger', landClass: 'cohors' },
+          { name: 'Samnitische Bergkrieger', landClass: 'centuria' },
         ],
       },
       {
         cityId: 'tarentum',
         faction: 'magna_graecia',
         units: [
-          { name: 'Tarentinische Phalanx', landClass: 'cohors' },
           { name: 'Tarentinische Vorhut', landClass: 'centuria' },
         ],
       },
@@ -1473,59 +1494,73 @@ export class CampaignModule {
   }
 
   /**
-   * Verarbeitet fällige Kasernen-Aufträge deterministisch im Basis-Tick (zero-GC bei leerer/wartender Queue).
+   * Verarbeitet fällige Kasernen-Aufträge aller Fraktionen deterministisch im Basis-Tick (zero-GC bei leerer/wartender Queue).
    * @param {number} tick
    */
   _processBarracksQueue(tick) {
-    const rome = this._gameState.factions.rome;
-    if (!rome || !Array.isArray(rome.barracksQueue) || rome.barracksQueue.length === 0) {
+    const factions = this._gameState?.factions;
+    if (!factions || typeof factions !== 'object') {
       return;
     }
 
-    const queue = rome.barracksQueue;
-    for (let i = 0; i < queue.length; ) {
-      const order = queue[i];
-      if (tick < order.readyAtBaseTick) {
-        i += 1;
+    for (const factionId in factions) {
+      const factionObj = factions[factionId];
+      if (!factionObj || !Array.isArray(factionObj.barracksQueue) || factionObj.barracksQueue.length === 0) {
         continue;
       }
 
-      queue.splice(i, 1);
+      const queue = factionObj.barracksQueue;
+      for (let i = 0; i < queue.length; ) {
+        const order = queue[i];
+        if (tick < order.readyAtBaseTick) {
+          i += 1;
+          continue;
+        }
 
-      const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (order.landClass)];
-      if (!spec) continue;
+        queue.splice(i, 1);
 
-      const resolvedCity = this._resolveBarracksCity(order.faction, order.cityId);
-      const spawnCol = resolvedCity ? resolvedCity.col : order.col;
-      const spawnRow = resolvedCity ? resolvedCity.row : order.row;
-      if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'land')) continue;
+        const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (order.landClass)];
+        if (!spec) continue;
 
-      const unit = this._unitsModule.spawnUnit({
-        name: this._allocateNextLandUnitName(spec.key),
-        faction: order.faction,
-        allegiance: order.allegiance === 'personal' ? 'personal' : 'senate',
-        type: 'legion',
-        landClass: spec.key,
-        heroId: null,
-        col: spawnCol,
-        row: spawnRow,
-      });
+        const resolvedCity = this._resolveBarracksCity(order.faction, order.cityId);
+        const spawnCol = resolvedCity ? resolvedCity.col : order.col;
+        const spawnRow = resolvedCity ? resolvedCity.row : order.row;
+        if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'land')) continue;
 
-      unit.prevPos.x = unit.currPos.x;
-      unit.prevPos.y = unit.currPos.y;
-      unit.state = 'idle';
-      unit.fogDirty = true;
-      unit.heroId = unit.heroId ?? null;
+        const unitType =
+          order.faction === 'rome'
+            ? 'legion'
+            : order.faction === 'carthage'
+              ? 'carthageArmy'
+              : 'italianArmy';
 
-      if (rome.fogOfWar) {
-        rome.fogOfWar.fogDirty = true;
+        const unit = this._unitsModule.spawnUnit({
+          name: this._allocateNextLandUnitName(spec.key),
+          faction: order.faction,
+          allegiance: order.allegiance === 'personal' ? 'personal' : 'senate',
+          type: unitType,
+          landClass: spec.key,
+          heroId: null,
+          col: spawnCol,
+          row: spawnRow,
+        });
+
+        unit.prevPos.x = unit.currPos.x;
+        unit.prevPos.y = unit.currPos.y;
+        unit.state = 'idle';
+        unit.fogDirty = true;
+        unit.heroId = unit.heroId ?? null;
+
+        if (factionObj.fogOfWar) {
+          factionObj.fogOfWar.fogDirty = true;
+        }
+
+        this._eventBus.emit('barracks:completed', {
+          faction: order.faction,
+          order,
+          unit,
+        });
       }
-
-      this._eventBus.emit('barracks:completed', {
-        faction: order.faction,
-        order,
-        unit,
-      });
     }
   }
 
@@ -1575,12 +1610,8 @@ export class CampaignModule {
    * @param {'senate' | 'personal'} [params.allegiance]
    */
   mergeUnits({ faction = 'rome', targetUnitId, sourceUnitIds, allegiance }) {
-    if (faction !== 'rome') {
-      return { ok: false, reason: 'Ungültige Fraktion' };
-    }
-
-    const rome = this._gameState.factions.rome;
-    if (!rome) {
+    const factionObj = this._gameState?.factions?.[faction];
+    if (!factionObj) {
       return { ok: false, reason: 'Ungültige Fraktion' };
     }
 
@@ -1592,14 +1623,14 @@ export class CampaignModule {
       };
     }
 
-    const preview = getMergePreview(this._gameState, targetUnitId, sourceUnitIds);
+    const preview = getMergePreview(this._gameState, targetUnitId, sourceUnitIds, faction);
     if (!preview.valid) {
       return { ok: false, reason: preview.reason || 'Verschmelzen nicht möglich' };
     }
 
     const targetUnit = this._unitsModule.getUnitById(targetUnitId);
     if (!targetUnit) {
-      return { ok: false, reason: 'Ungültige römische Land-Einheit' };
+      return { ok: false, reason: 'Ungültige Land-Einheit' };
     }
 
     /** @type {Array<import('../units/unitTypes.js').UnitEntity>} */
@@ -1607,7 +1638,7 @@ export class CampaignModule {
     for (let i = 0; i < sourceUnitIds.length; i++) {
       const src = this._unitsModule.getUnitById(sourceUnitIds[i]);
       if (!src) {
-        return { ok: false, reason: 'Ungültige römische Land-Einheit' };
+        return { ok: false, reason: 'Ungültige Land-Einheit' };
       }
       participants.push(src);
     }
@@ -1626,7 +1657,7 @@ export class CampaignModule {
       }
     }
 
-    const politics = ensureCuriaPolitics(rome);
+    const politics = ensureCuriaPolitics(factionObj);
     const curia = politics ? computeCuriaSeats(politics) : null;
     /** @type {'senate' | 'personal'} */
     let resolvedAllegiance = hasPersonal ? 'personal' : 'senate';
@@ -1655,7 +1686,7 @@ export class CampaignModule {
         0,
         100
       );
-      syncSenateFromCuria(rome);
+      syncSenateFromCuria(factionObj);
       resolvedAllegiance = 'personal';
       clientCostPaid = MERGE_LEGIO_CLIENT_COST;
     }
@@ -1685,7 +1716,7 @@ export class CampaignModule {
     }
 
     if (preservedHeroId !== null) {
-      syncHeroAfterMerge(this._gameState, preservedHeroId, targetUnit.id, sourceUnitIds, 'rome');
+      syncHeroAfterMerge(this._gameState, preservedHeroId, targetUnit.id, sourceUnitIds, faction);
     }
 
     if (this._gameState.units) {
@@ -1728,12 +1759,12 @@ export class CampaignModule {
     targetUnit.state = 'forming';
     targetUnit.fogDirty = true;
 
-    if (rome.fogOfWar) {
-      rome.fogOfWar.fogDirty = true;
+    if (factionObj.fogOfWar) {
+      factionObj.fogOfWar.fogDirty = true;
     }
 
     this._eventBus.emit('units:merged', {
-      faction: 'rome',
+      faction,
       targetUnitId: targetUnit.id,
       removedUnitIds: [...sourceUnitIds],
       totalWeight: preview.totalWeight,
@@ -1746,7 +1777,7 @@ export class CampaignModule {
 
     if (clientCostPaid > 0 && politics) {
       this._eventBus.emit('politics:curiaUpdated', {
-        factionId: 'rome',
+        factionId: faction,
         treasury: politics.treasury,
       });
     }
@@ -1959,6 +1990,70 @@ export class CampaignModule {
       const u = units[i];
       if (u.faction === 'rome' && u.alive && u.combatState === 'none' && u.hp < u.maxHp) {
         if (u.allegiance === 'personal' || !blockaded) {
+          u.hp = Math.min(u.maxHp, u.hp + CAMPAIGN_CONFIG.DAILY_ROME_HEAL_HP);
+        }
+      }
+    }
+
+    // Symmetrische Tages-Wirtschaft & Heilung für alle KI-Staaten (`isAI === true`)
+    this._updateAiFactionsEconomyDaily(units);
+
+    // Ausbalancierter, gestaffelter KI-Controller (nutzt reguläre Commands)
+    const dispatchFn = this._commandDispatcher
+      ? (cmd) => this._commandDispatcher.dispatch(cmd)
+      : dispatchCommand;
+    processAiFactionsDayTick({
+      gameState: this._gameState,
+      mapGrid: this._mapGrid,
+      unitsModule: this._unitsModule,
+      dispatch: dispatchFn,
+      day: this._gameState?.units?.dayTicksProcessed || Math.floor(this._currentBaseTick / 10),
+    });
+  }
+
+  /**
+   * Führt die symmetrische tägliche Getreide-, Gold- und Heilungsbilanz für alle KI-Staaten aus.
+   * @param {Array<import('../units/unitTypes.js').UnitEntity>} units
+   */
+  _updateAiFactionsEconomyDaily(units) {
+    const factions = this._gameState?.factions;
+    if (!factions || typeof factions !== 'object') return;
+
+    for (const factionId in factions) {
+      const factionObj = factions[factionId];
+      if (!factionObj || factionObj.isAI !== true) continue;
+
+      const aiPolitics = ensureCuriaPolitics(factionObj);
+      const aiGrain = getFactionGrainEconomy(this._gameState, factionId, this._mapGrid);
+      factionObj.maxGrain = aiGrain.maxGrain;
+      factionObj.grain = clamp(
+        (typeof factionObj.grain === 'number' ? factionObj.grain : 100) + aiGrain.netPerDay,
+        CAMPAIGN_CONFIG.GRAIN_MIN,
+        aiGrain.maxGrain
+      );
+
+      if (aiPolitics) {
+        const aiBaseGold =
+          typeof factionObj.baseGoldPerDay === 'number' && Number.isFinite(factionObj.baseGoldPerDay)
+            ? factionObj.baseGoldPerDay
+            : CAMPAIGN_CONFIG.DAILY_ROME_BASE_GOLD_INCOME;
+        const aiBuildingGold = getFactionBuildingGoldIncome(this._gameState, factionId, this._mapGrid);
+        const aiBuildingUpkeep = getFactionBuildingGoldUpkeep(this._gameState, factionId, this._mapGrid);
+        const aiMilUpkeep = computeMilitaryUpkeep(this._gameState, factionId, units);
+
+        aiPolitics.lastDailyBaseGoldIncome = aiBaseGold;
+        aiPolitics.lastDailyBuildingGoldIncome = aiBuildingGold;
+        aiPolitics.lastDailyBuildingGoldUpkeep = aiBuildingUpkeep;
+        aiPolitics.lastDailyMilitaryUpkeep = aiMilUpkeep;
+        aiPolitics.lastDailyMilitaryGrainUpkeep = aiGrain.armyConsumption;
+
+        const netGold = aiBaseGold + aiBuildingGold - aiBuildingUpkeep - aiMilUpkeep;
+        aiPolitics.treasury = Math.max(0, Math.round(aiPolitics.treasury + netGold));
+      }
+
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.faction === factionId && u.alive && u.combatState === 'none' && u.hp < u.maxHp) {
           u.hp = Math.min(u.maxHp, u.hp + CAMPAIGN_CONFIG.DAILY_ROME_HEAL_HP);
         }
       }

@@ -1071,50 +1071,59 @@ export function startResearch(
 }
 
 /**
- * Verarbeitet fällige Forschungen deterministisch im Basis-Tick (Zero-GC bei inaktiver/wartender Forschung).
+ * Verarbeitet fällige Forschungen aller Fraktionen deterministisch im Basis-Tick (Zero-GC bei inaktiver/wartender Forschung).
  *
  * @param {any} state
  * @param {number} currentBaseTick
  * @param {any} [eventBus=null]
  */
 export function processResearchProgress(state, currentBaseTick, eventBus = null) {
-  const rome = state?.factions?.rome;
-  const active = rome?.research?.active;
-  if (!active) return false;
+  const factions = state?.factions;
+  if (!factions || typeof factions !== 'object') return false;
 
-  if (currentBaseTick < active.readyAtBaseTick) {
-    return false;
+  let anyCompleted = false;
+
+  for (const factionId in factions) {
+    const factionObj = factions[factionId];
+    const active = factionObj?.research?.active;
+    if (!active) continue;
+
+    if (currentBaseTick < active.readyAtBaseTick) {
+      continue;
+    }
+
+    const research = ensureResearchState(factionObj);
+    const branch = /** @type {ResearchBranchId} */ (active.branch);
+    const nextLevel = normalizeLevel(active.targetLevel);
+    research.levels[branch] = nextLevel;
+    research.active = null;
+
+    // Bei Wirtschaft Stufe 4 das gecachte maxGrain direkt mitziehen (+100)
+    if (branch === 'economy' && nextLevel === 4 && typeof factionObj.maxGrain === 'number') {
+      factionObj.maxGrain += RESEARCH_EFFECTS.ECONOMY_L4_MAX_GRAIN_BONUS;
+    }
+
+    const branchLabel = RESEARCH_CATALOG[branch]?.label || branch;
+    const toastText = `Forschung abgeschlossen: ${branchLabel} Stufe ${nextLevel}`;
+
+    if (factionId === 'rome' && typeof state.pushLog === 'function') {
+      state.pushLog('system', 'Forschung abgeschlossen', toastText);
+    }
+
+    if (eventBus) {
+      eventBus.emit('research:completed', {
+        faction: factionId,
+        branch,
+        level: nextLevel,
+        completedAtBaseTick: currentBaseTick,
+        toastText,
+      });
+    }
+
+    anyCompleted = true;
   }
 
-  const research = ensureResearchState(rome);
-  const branch = /** @type {ResearchBranchId} */ (active.branch);
-  const nextLevel = normalizeLevel(active.targetLevel);
-  research.levels[branch] = nextLevel;
-  research.active = null;
-
-  // Bei Wirtschaft Stufe 4 das gecachte maxGrain direkt mitziehen (+100)
-  if (branch === 'economy' && nextLevel === 4 && typeof rome.maxGrain === 'number') {
-    rome.maxGrain += RESEARCH_EFFECTS.ECONOMY_L4_MAX_GRAIN_BONUS;
-  }
-
-  const branchLabel = RESEARCH_CATALOG[branch]?.label || branch;
-  const toastText = `Forschung abgeschlossen: ${branchLabel} Stufe ${nextLevel}`;
-
-  if (typeof state.pushLog === 'function') {
-    state.pushLog('system', 'Forschung abgeschlossen', toastText);
-  }
-
-  if (eventBus) {
-    eventBus.emit('research:completed', {
-      faction: 'rome',
-      branch,
-      level: nextLevel,
-      completedAtBaseTick: currentBaseTick,
-      toastText,
-    });
-  }
-
-  return true;
+  return anyCompleted;
 }
 
 /**
@@ -1133,9 +1142,14 @@ export class ResearchModule {
     this._mapGrid = mapGrid;
     this._currentBaseTick = 0;
 
-    if (this._gameState?.factions?.rome) {
-      ensureResearchState(this._gameState.factions.rome);
-      ensureCombatVictoryStats(this._gameState.factions.rome);
+    const factions = this._gameState?.factions;
+    if (factions && typeof factions === 'object') {
+      for (const factionId in factions) {
+        const f = factions[factionId];
+        if (!f) continue;
+        ensureResearchState(f);
+        ensureCombatVictoryStats(f);
+      }
     }
 
     this._eventBus.on('time:baseTick', (payload) => {

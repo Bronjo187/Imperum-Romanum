@@ -231,30 +231,41 @@ export function getCityById(state, cityId, mapGrid = null) {
 }
 
 /**
+ * Berechnet das maximale Kornspeicher-Limit einer Fraktion (Basis 200 + progressive Horreum-Boni + Forschungsbonus).
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {any} [mapGrid=null]
+ * @returns {number}
+ */
+export function getFactionMaxGrain(state, factionId = 'rome', mapGrid = null) {
+  const cities = getCitiesList(state, mapGrid);
+  let bonus = 0;
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== factionId || city.razed === true) continue;
+    const lvl = city.buildings?.horreum || 0;
+    if (lvl > 0) bonus += getBuildingLevelTotal('horreum', lvl);
+  }
+  const researchBonus = getResearchBonuses(state, factionId).maxGrainBonus;
+  return ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + bonus + researchBonus;
+}
+
+/**
  * Berechnet Roms maximales Kornspeicher-Limit (Basis 200 + progressive Horreum-Boni + Forschungsbonus).
  * @param {any} state
  * @param {any} [mapGrid=null]
  * @returns {number}
  */
 export function getRomeMaxGrain(state, mapGrid = null) {
-  const cities = getCitiesList(state, mapGrid);
-  let bonus = 0;
-  for (let i = 0; i < cities.length; i++) {
-    const city = cities[i];
-    if (!city || city.faction !== 'rome' || city.razed === true) continue;
-    const lvl = city.buildings?.horreum || 0;
-    if (lvl > 0) bonus += getBuildingLevelTotal('horreum', lvl);
-  }
-  const researchBonus = getResearchBonuses(state, 'rome').maxGrainBonus;
-  return ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + bonus + researchBonus;
+  return getFactionMaxGrain(state, 'rome', mapGrid);
 }
 
 /**
- * Zentrale Single-Source-of-Truth-Funktion für Roms tägliche Getreide-Bilanz.
- * Wird identisch im Tages-Tick UND in UI-Tooltips verwendet.
- * Ohne `state.campaign.sicilyCaravanUnlocked === true` werden keinerlei Karawanenerträge gerechnet.
+ * Zentrale Single-Source-of-Truth-Funktion für die tägliche Getreide-Bilanz einer Fraktion.
+ * Wird identisch im Tages-Tick, von der KI UND in UI-Tooltips verwendet.
  *
  * @param {any} state
+ * @param {string} [factionId='rome']
  * @param {any} [mapGrid=null]
  * @returns {{
  *   baseProduction: number,
@@ -269,21 +280,19 @@ export function getRomeMaxGrain(state, mapGrid = null) {
  *   maxGrain: number
  * }}
  */
-export function getRomeGrainEconomy(state, mapGrid = null) {
+export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null) {
   const baseProduction = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION;
   const baseConsumption = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_CONSUMPTION;
-  const rome = state?.factions?.rome || null;
+  const factionObj = state?.factions?.[factionId] || null;
   const baseGoldPerDay =
-    typeof rome?.baseGoldPerDay === 'number' && Number.isFinite(rome.baseGoldPerDay)
-      ? rome.baseGoldPerDay
+    typeof factionObj?.baseGoldPerDay === 'number' && Number.isFinite(factionObj.baseGoldPerDay)
+      ? factionObj.baseGoldPerDay
       : ROME_GRAIN_ECONOMY_DEFAULTS.BASE_GOLD_PER_DAY;
 
-  // Alt-States ohne campaign.sicilyCaravanUnlocked fallen sicher auf true zurück;
-  // im 500-v.-Chr.-Start-State ist sicilyCaravanUnlocked explizit false.
   const caravanUnlocked =
-    state?.campaign && typeof state.campaign.sicilyCaravanUnlocked === 'boolean'
+    factionId === 'rome' && state?.campaign && typeof state.campaign.sicilyCaravanUnlocked === 'boolean'
       ? state.campaign.sicilyCaravanUnlocked
-      : true;
+      : factionId === 'rome';
   const caravanGrainPerDay = 0;
 
   const cities = getCitiesList(state, mapGrid);
@@ -294,7 +303,7 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
 
   for (let i = 0; i < cities.length; i++) {
     const city = cities[i];
-    if (!city || city.faction !== 'rome' || city.razed === true) continue;
+    if (!city || city.faction !== factionId || city.razed === true) continue;
 
     const villaLvl = city.buildings?.villa_rustica || 0;
     if (villaLvl > 0) {
@@ -311,8 +320,8 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
     }
   }
 
-  const armyConsumption = computeMilitaryGrainUpkeep(state, 'rome');
-  const researchMaxGrainBonus = getResearchBonuses(state, 'rome').maxGrainBonus;
+  const armyConsumption = computeMilitaryGrainUpkeep(state, factionId);
+  const researchMaxGrainBonus = getResearchBonuses(state, factionId).maxGrainBonus;
   const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus + researchMaxGrainBonus;
   const netPerDay =
     baseProduction +
@@ -337,6 +346,40 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
 }
 
 /**
+ * Zentrale Single-Source-of-Truth-Funktion für Roms tägliche Getreide-Bilanz.
+ *
+ * @param {any} state
+ * @param {any} [mapGrid=null]
+ */
+export function getRomeGrainEconomy(state, mapGrid = null) {
+  return getFactionGrainEconomy(state, 'rome', mapGrid);
+}
+
+/**
+ * Summiert das tägliche Gold-Einkommen aller Marktplätze (Macellum) in unzerstörten Städten einer Fraktion.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {any} [mapGrid=null]
+ * @returns {number}
+ */
+export function getFactionBuildingGoldIncome(state, factionId = 'rome', mapGrid = null) {
+  const cities = getCitiesList(state, mapGrid);
+  let total = 0;
+
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city || city.faction !== factionId || city.razed === true) continue;
+    const lvl = city.buildings?.macellum || 0;
+    if (lvl > 0) {
+      total += getBuildingLevelTotal('macellum', lvl);
+    }
+  }
+
+  return total;
+}
+
+/**
  * Summiert das tägliche Gold-Einkommen aller Marktplätze (Macellum) in unzerstörten römischen Städten.
  *
  * @param {any} state
@@ -344,15 +387,28 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
  * @returns {number}
  */
 export function getRomeBuildingGoldIncome(state, mapGrid = null) {
+  return getFactionBuildingGoldIncome(state, 'rome', mapGrid);
+}
+
+/**
+ * Summiert den laufenden täglichen Gold-Unterhalt aller unterhaltspflichtigen Gebäude (z. B. Akademie)
+ * in unzerstörten Städten einer Fraktion.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @param {any} [mapGrid=null]
+ * @returns {number}
+ */
+export function getFactionBuildingGoldUpkeep(state, factionId = 'rome', mapGrid = null) {
   const cities = getCitiesList(state, mapGrid);
   let total = 0;
 
   for (let i = 0; i < cities.length; i++) {
     const city = cities[i];
-    if (!city || city.faction !== 'rome' || city.razed === true) continue;
-    const lvl = city.buildings?.macellum || 0;
-    if (lvl > 0) {
-      total += getBuildingLevelTotal('macellum', lvl);
+    if (!city || city.faction !== factionId || city.razed === true) continue;
+    const akadLvl = city.buildings?.akademie || 0;
+    if (akadLvl > 0) {
+      total += getBuildingGoldUpkeep('akademie', akadLvl);
     }
   }
 
@@ -368,19 +424,7 @@ export function getRomeBuildingGoldIncome(state, mapGrid = null) {
  * @returns {number}
  */
 export function getRomeBuildingGoldUpkeep(state, mapGrid = null) {
-  const cities = getCitiesList(state, mapGrid);
-  let total = 0;
-
-  for (let i = 0; i < cities.length; i++) {
-    const city = cities[i];
-    if (!city || city.faction !== 'rome' || city.razed === true) continue;
-    const akadLvl = city.buildings?.akademie || 0;
-    if (akadLvl > 0) {
-      total += getBuildingGoldUpkeep('akademie', akadLvl);
-    }
-  }
-
-  return total;
+  return getFactionBuildingGoldUpkeep(state, 'rome', mapGrid);
 }
 
 /**
@@ -469,7 +513,7 @@ export function getCityRecruitTicks(state, cityId, baseBuildTicks, mapGrid = nul
       : ROME_GRAIN_ECONOMY_DEFAULTS.MIN_RECRUIT_TICKS;
 
   const city = getCityById(state, cityId, mapGrid);
-  if (!city || city.faction !== 'rome' || city.razed === true) {
+  if (!city || !city.faction || city.razed === true) {
     return safeBase;
   }
 
@@ -623,7 +667,7 @@ export function enqueueBuildingConstruction(
 }
 
 /**
- * Verarbeitet fällige Bauaufträge deterministisch im Basis-Tick (Zero-GC bei leerer/wartender Queue).
+ * Verarbeitet fällige Bauaufträge aller Fraktionen deterministisch im Basis-Tick (Zero-GC bei leerer/wartender Queue).
  *
  * @param {any} state
  * @param {number} currentBaseTick
@@ -631,54 +675,61 @@ export function enqueueBuildingConstruction(
  * @param {any} [eventBus=null]
  */
 export function processConstructionQueue(state, currentBaseTick, mapGrid = null, eventBus = null) {
-  const rome = state?.factions?.rome;
-  if (!rome || !Array.isArray(rome.constructionQueue) || rome.constructionQueue.length === 0) {
+  const factions = state?.factions;
+  if (!factions || typeof factions !== 'object') {
     return;
   }
 
-  const queue = rome.constructionQueue;
-  for (let i = 0; i < queue.length; ) {
-    const order = queue[i];
-    if (currentBaseTick < order.readyAtBaseTick) {
-      i += 1;
+  for (const factionId in factions) {
+    const factionObj = factions[factionId];
+    if (!factionObj || !Array.isArray(factionObj.constructionQueue) || factionObj.constructionQueue.length === 0) {
       continue;
     }
 
-    queue.splice(i, 1);
+    const queue = factionObj.constructionQueue;
+    for (let i = 0; i < queue.length; ) {
+      const order = queue[i];
+      if (currentBaseTick < order.readyAtBaseTick) {
+        i += 1;
+        continue;
+      }
 
-    const spec = BUILDINGS_CATALOG[/** @type {BuildingId} */ (order.buildingId)];
-    if (!spec) continue;
+      queue.splice(i, 1);
 
-    const city = getCityById(state, order.cityId, mapGrid);
-    if (!city || city.faction !== order.faction || city.razed === true) {
-      continue;
-    }
+      const spec = BUILDINGS_CATALOG[/** @type {BuildingId} */ (order.buildingId)];
+      if (!spec) continue;
 
-    const buildings = ensureCityBuildings(city);
-    const nextLevel = Math.min(spec.maxLevel, (buildings[spec.id] || 0) + 1);
-    buildings[spec.id] = nextLevel;
+      const city = getCityById(state, order.cityId, mapGrid);
+      if (!city || city.faction !== order.faction || city.razed === true) {
+        continue;
+      }
 
-    const maxGrain = getRomeMaxGrain(state, mapGrid);
-    rome.maxGrain = maxGrain;
+      const buildings = ensureCityBuildings(city);
+      const nextLevel = Math.min(spec.maxLevel, (buildings[spec.id] || 0) + 1);
+      buildings[spec.id] = nextLevel;
 
-    const cityDisplayName = city.id === 'rome' ? 'Rom' : city.name;
-    const toastText = `${spec.label} (Stufe ${nextLevel}) in ${cityDisplayName} fertiggestellt`;
+      const maxGrain = getFactionMaxGrain(state, order.faction, mapGrid);
+      factionObj.maxGrain = maxGrain;
 
-    if (typeof state.pushLog === 'function') {
-      state.pushLog('system', 'Bauwerk fertiggestellt', toastText);
-    }
+      const cityDisplayName = city.id === 'rome' ? 'Rom' : city.name;
+      const toastText = `${spec.label} (Stufe ${nextLevel}) in ${cityDisplayName} fertiggestellt`;
 
-    if (eventBus) {
-      eventBus.emit('buildings:completed', {
-        faction: order.faction,
-        cityId: city.id,
-        cityName: city.name,
-        buildingId: spec.id,
-        level: nextLevel,
-        maxGrain,
-        order,
-        toastText,
-      });
+      if (order.faction === 'rome' && typeof state.pushLog === 'function') {
+        state.pushLog('system', 'Bauwerk fertiggestellt', toastText);
+      }
+
+      if (eventBus) {
+        eventBus.emit('buildings:completed', {
+          faction: order.faction,
+          cityId: city.id,
+          cityName: city.name,
+          buildingId: spec.id,
+          level: nextLevel,
+          maxGrain,
+          order,
+          toastText,
+        });
+      }
     }
   }
 }
