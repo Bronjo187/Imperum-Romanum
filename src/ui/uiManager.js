@@ -831,6 +831,83 @@ export class UIManager {
       });
     }
 
+    // DEV · Live-Werte (Ressourcen, Politik, Forschung & ausgewählte Einheit)
+    const dispatchDevLive = (payload, btnEl) => {
+      if (!this._commandDispatcher) return;
+      const res = this._commandDispatcher.dispatch({
+        type: 'DEV_SET_VALUE',
+        faction: 'rome',
+        ...payload,
+      });
+      if (res && res.ok) {
+        this._renderCampaignInspector();
+        this._renderUnitsInspector();
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: res.message || 'DEV-Wert angewendet',
+        });
+      } else {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: res?.reason || 'DEV-Aktion fehlgeschlagen',
+        });
+      }
+      if (btnEl) btnEl.blur();
+    };
+
+    const devGoldPlusBtn = document.getElementById('btn-dev-gold-plus');
+    if (devGoldPlusBtn) {
+      devGoldPlusBtn.addEventListener('click', () =>
+        dispatchDevLive({ action: 'add_gold', amount: 500 }, devGoldPlusBtn)
+      );
+    }
+    const devGoldMinusBtn = document.getElementById('btn-dev-gold-minus');
+    if (devGoldMinusBtn) {
+      devGoldMinusBtn.addEventListener('click', () =>
+        dispatchDevLive({ action: 'add_gold', amount: -500 }, devGoldMinusBtn)
+      );
+    }
+    const devGrainPlusBtn = document.getElementById('btn-dev-grain-plus');
+    if (devGrainPlusBtn) {
+      devGrainPlusBtn.addEventListener('click', () =>
+        dispatchDevLive({ action: 'add_grain', amount: 200 }, devGrainPlusBtn)
+      );
+    }
+    const devSenate30Btn = document.getElementById('btn-dev-senate-30');
+    if (devSenate30Btn) {
+      devSenate30Btn.addEventListener('click', () =>
+        dispatchDevLive({ action: 'senate_loyal_30' }, devSenate30Btn)
+      );
+    }
+    const devResearchAllBtn = document.getElementById('btn-dev-research-all');
+    if (devResearchAllBtn) {
+      devResearchAllBtn.addEventListener('click', () =>
+        dispatchDevLive({ action: 'unlock_all_research' }, devResearchAllBtn)
+      );
+    }
+
+    this._devLiveUnitWrap = document.getElementById('dev-live-unit-wrap');
+    this._devUnitHealBtn = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById('btn-dev-unit-heal')
+    );
+    this._devUnitFinishFormingBtn = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById('btn-dev-unit-finish-forming')
+    );
+    if (this._devUnitHealBtn) {
+      this._devUnitHealBtn.addEventListener('click', () => {
+        const unitId = this._unitInput?.selectedUnitId ?? null;
+        if (unitId === null) return;
+        dispatchDevLive({ action: 'heal_unit', unitId }, this._devUnitHealBtn);
+      });
+    }
+    if (this._devUnitFinishFormingBtn) {
+      this._devUnitFinishFormingBtn.addEventListener('click', () => {
+        const unitId = this._unitInput?.selectedUnitId ?? null;
+        if (unitId === null) return;
+        dispatchDevLive({ action: 'finish_forming', unitId }, this._devUnitFinishFormingBtn);
+      });
+    }
+
     // Topbar-Toggle: Rand-Scrollen AN / AUS (HOI4-Edge-Scroll, auch in der Pause)
     const edgeScrollBtn = /** @type {HTMLButtonElement | null} */ (
       document.getElementById('btn-toggle-edge-scroll')
@@ -1118,6 +1195,20 @@ export class UIManager {
       this._devUnlockScipioBtn.textContent = unlocked
         ? 'DEV · Scipio freigeschaltet'
         : 'DEV · Scipio freischalten';
+    }
+    if (this._devLiveUnitWrap) {
+      const selId = this._unitInput?.selectedUnitId ?? null;
+      const selUnit = selId !== null && this._unitsModule ? this._unitsModule.getUnitById(selId) : null;
+      const hasAliveUnit = Boolean(selUnit && selUnit.alive);
+      this._devLiveUnitWrap.hidden = !hasAliveUnit;
+      if (hasAliveUnit && selUnit) {
+        if (this._devUnitHealBtn) {
+          this._devUnitHealBtn.disabled = selUnit.hp >= selUnit.maxHp;
+        }
+        if (this._devUnitFinishFormingBtn) {
+          this._devUnitFinishFormingBtn.disabled = selUnit.state !== 'forming';
+        }
+      }
     }
     if (this.conquestOverlay) {
       this.conquestOverlay.update();

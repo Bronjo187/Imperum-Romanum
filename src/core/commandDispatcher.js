@@ -12,10 +12,15 @@ import {
   checkLandUnitResearchUnlock,
   checkMergeResearchUnlock,
   checkShipResearchUnlock,
+  ensureResearchState,
   isArmyUnlocked,
   startResearch,
 } from '../gameplay/researchModule.js';
-import { proclaimDilectus } from '../gameplay/politicsModule.js';
+import {
+  ensureCuriaPolitics,
+  proclaimDilectus,
+  syncSenateFromCuria,
+} from '../gameplay/politicsModule.js';
 import {
   canAttackFaction,
   declareWar,
@@ -292,6 +297,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'DEV_SPAWN_UNIT') {
       return this._handleDevSpawnUnit(cmd);
+    }
+
+    if (cmd.type === 'DEV_SET_VALUE') {
+      return this._handleDevSetValue(cmd);
     }
 
     return this._reject(cmd, 'unknown_command');
@@ -1459,6 +1468,109 @@ export class CommandDispatcher {
     }
 
     return null;
+  }
+
+  /**
+   * Leichtgewichtiger Entwickler-Live-Hook für Ressourcen, Politik, Forschung & ausgewählte Einheit.
+   * Funktioniert jederzeit (auch in der Pause).
+   *
+   * @param {any} cmd
+   */
+  _handleDevSetValue(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const factionObj = state.factions?.[factionId];
+    if (!factionObj) {
+      return this._reject(cmd, 'invalid_faction');
+    }
+
+    const action = typeof cmd.action === 'string' ? cmd.action : '';
+    const politics = ensureCuriaPolitics(factionObj);
+    let message = '';
+
+    if (action === 'add_gold') {
+      const delta = Number.isFinite(cmd.amount) ? Math.round(cmd.amount) : 0;
+      if (politics) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury + delta));
+      }
+      message = delta >= 0 ? `DEV: +${delta} Gold` : `DEV: ${delta} Gold`;
+      if (this._eventBus) {
+        this._eventBus.emit('politics:curiaUpdated', { factionId, treasury: politics?.treasury ?? 0 });
+      }
+    } else if (action === 'add_grain') {
+      const delta = Number.isFinite(cmd.amount) ? Math.round(cmd.amount) : 200;
+      const maxGrain = typeof factionObj.maxGrain === 'number' && factionObj.maxGrain > 0 ? factionObj.maxGrain : 200;
+      factionObj.grain = Math.max(0, Math.min(maxGrain, Math.round((factionObj.grain || 0) + delta)));
+      message = `DEV: +${delta} Getreide (${factionObj.grain}/${maxGrain})`;
+    } else if (action === 'senate_loyal_30') {
+      if (politics) {
+        politics.factions.optimates = 100;
+        politics.factions.populares = 100;
+        politics.factions.militarists = 100;
+        politics.speechBonus = 0;
+        syncSenateFromCuria(factionObj);
+      }
+      message = 'DEV: Senat auf 30/30 loyale Sitze gesetzt';
+      if (this._eventBus) {
+        this._eventBus.emit('politics:curiaUpdated', { factionId });
+      }
+    } else if (action === 'unlock_all_research') {
+      factionObj.armyUnlocked = true;
+      const research = ensureResearchState(factionObj);
+      const hadEco4 = research.levels.economy >= 4;
+      research.levels.economy = 4;
+      research.levels.army = 4;
+      research.levels.navy = 4;
+      research.active = null;
+      if (!hadEco4 && typeof factionObj.maxGrain === 'number') {
+        factionObj.maxGrain += 100;
+      }
+      message = 'DEV: Alle Forschungen (Stufe IV) & Heer freigeschaltet';
+      if (this._eventBus) {
+        this._eventBus.emit('research:completed', {
+          faction: factionId,
+          branch: 'army',
+          level: 4,
+          completedAtBaseTick: state?.units?.baseTicksProcessed || 0,
+          toastText: message,
+        });
+      }
+    } else if (action === 'heal_unit') {
+      if (!this._unitsModule || !Number.isFinite(cmd.unitId)) {
+        return this._reject(cmd, 'invalid_unit');
+      }
+      const unit = this._unitsModule.getUnitById(cmd.unitId);
+      if (!unit || !unit.alive) {
+        return this._reject(cmd, 'not_found');
+      }
+      unit.hp = unit.maxHp;
+      message = `DEV: ${unit.name} voll geheilt (${unit.hp}/${unit.maxHp} HP)`;
+    } else if (action === 'finish_forming') {
+      if (!this._unitsModule || !Number.isFinite(cmd.unitId)) {
+        return this._reject(cmd, 'invalid_unit');
+      }
+      const unit = this._unitsModule.getUnitById(cmd.unitId);
+      if (!unit || !unit.alive) {
+        return this._reject(cmd, 'not_found');
+      }
+      unit.formingUntilBaseTick = 0;
+      if (unit.state === 'forming') {
+        unit.state = 'idle';
+      }
+      message = `DEV: Formierung von ${unit.name} sofort abgeschlossen`;
+    } else {
+      return this._reject(cmd, 'unknown_dev_action');
+    }
+
+    const result = { ok: true, action, faction: factionId, message };
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
   }
 
   /**

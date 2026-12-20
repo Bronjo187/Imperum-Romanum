@@ -1564,13 +1564,6 @@ export class RightDrawer {
         this._bodyEl.innerHTML = `
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Aktive Flotten (${tabUnits.length})</h3>
-            </div>
-            <div class="drawer-units-list">${unitCardsHtml}</div>
-          </section>
-
-          <section class="drawer-section">
-            <div class="drawer-section-head">
               <h3>Werft &amp; Fähren</h3>
               <span class="mono" data-ferry-summary>Fähren: ${pool.available}/${pool.total} frei</span>
             </div>
@@ -1594,6 +1587,13 @@ export class RightDrawer {
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
           </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aktive Flotten (${tabUnits.length})</h3>
+            </div>
+            <div class="drawer-units-list">${unitCardsHtml}</div>
+          </section>
         `;
       } else {
         const citySelectorHtml =
@@ -1609,13 +1609,6 @@ export class RightDrawer {
         this._bodyEl.innerHTML = `
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
-            </div>
-            <div class="drawer-units-list">${unitCardsHtml}</div>
-          </section>
-
-          <section class="drawer-section">
-            <div class="drawer-section-head">
               <h3>Aushebung</h3>
             </div>
             ${citySelectorHtml}
@@ -1627,6 +1620,13 @@ export class RightDrawer {
               <h3>Aushebungs-Warteschlange (${tabQueue.length})</h3>
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
+            </div>
+            <div class="drawer-units-list">${unitCardsHtml}</div>
           </section>
         `;
       }

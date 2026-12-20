@@ -5826,3 +5826,41 @@ body.has-unit-hud .terrain-tooltip {
   font-size: 13.5px;
   font-weight: 700;
 }
+
+/* ============================================================================
+ * Gruppen-Merge-Button unten links & DEV · Live-Werte (Umbra-Gold)
+ * ============================================================================ */
+.uh-group-merge-wrap {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(201, 162, 75, 0.28);
+}
+
+.uh-group-merge-btn {
+  width: 100%;
+}
+
+.dev-live-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.dev-live-wide {
+  grid-column: 1 / -1;
+}
+
+.dev-live-unit-wrap {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(201, 162, 75, 0.28);
+}
+
+.dev-live-sublabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #c9a24b;
+  margin-bottom: 6px;
+}
