@@ -5557,3 +5557,141 @@ body.has-unit-hud .terrain-tooltip {
 #hud-res-people-trend.res-trend[data-trend='flat'] {
   color: rgba(234, 220, 195, 0.65);
 }
+
+/* ============================================================================
+ * DEV · Truppen-Spawn (rechter Entwickler-Inspector, Umbra-Gold)
+ * ============================================================================ */
+.dev-spawn-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.dev-spawn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: rgba(234, 220, 195, 0.82);
+}
+
+.dev-spawn-select {
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(201, 162, 75, 0.45);
+  background: rgba(45, 29, 19, 0.92);
+  color: #eadcc3;
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.dev-spawn-select:focus {
+  outline: none;
+  border-color: #c9a24b;
+}
+
+.dev-spawn-btn {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+/* ============================================================================
+ * Einheiten-HUD: Truppen verschmelzen
+ * ============================================================================ */
+.uh-merge-wrap {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(201, 162, 75, 0.28);
+}
+
+.uh-merge-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #c9a24b;
+  margin-bottom: 6px;
+}
+
+.uh-merge-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.uh-merge-hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(234, 220, 195, 0.78);
+  background: rgba(45, 29, 19, 0.55);
+  border: 1px dashed rgba(201, 162, 75, 0.35);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.uh-merge-hint.is-locked {
+  color: #e6bd5a;
+  border-color: rgba(201, 162, 75, 0.52);
+}
+
+.uh-merge-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.uh-merge-btn {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.uh-merge-meta {
+  font-size: 10.5px;
+  color: rgba(234, 220, 195, 0.74);
+  font-variant-numeric: tabular-nums;
+}
+
+.uh-merge-meta.is-locked {
+  color: #ef9a92;
+}
+
+/* ============================================================================
+ * Schwebender Rechtsklick-Merge-Chip (Umbra-Gold)
+ * ============================================================================ */
+.unit-merge-chip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 65;
+  min-width: 210px;
+  max-width: 290px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(93, 64, 44, 0.96) 0%, rgba(45, 29, 19, 0.97) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.78);
+  box-shadow: 0 10px 26px rgba(15, 9, 5, 0.62);
+  color: #eadcc3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.unit-merge-chip-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #eadcc3;
+  line-height: 1.25;
+}
+
+.unit-merge-chip-hint {
+  font-size: 10.5px;
+  color: #f0c975;
+  line-height: 1.3;
+}
+
+.unit-merge-chip-btn {
+  width: 100%;
+}

@@ -33,6 +33,7 @@ import {
   processConstructionQueue,
 } from './buildingsModule.js';
 import {
+  checkMergeResearchUnlock,
   getResearchBonuses,
   getResearchBonusesFromFaction,
   isArmyUnlocked,
@@ -379,6 +380,14 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds, factionId = 
   }
   if (totalWeight < 2) {
     return invalid('Ungültiges Truppengewicht', { totalWeight });
+  }
+
+  const mergeUnlock = checkMergeResearchUnlock(state, totalWeight, resolvedFaction);
+  if (!mergeUnlock.ok) {
+    return invalid(mergeUnlock.reason || 'Benötigt Forschung: Heer II (Kohortentaktik)', {
+      totalWeight,
+      researchLocked: true,
+    });
   }
 
   if (preservedHeroId !== null) {

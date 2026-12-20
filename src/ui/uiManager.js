@@ -768,6 +768,41 @@ export class UIManager {
       });
     }
 
+    const devSpawnUnitBtn = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById('btn-dev-spawn-unit')
+    );
+    const devSpawnClassSelect = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById('dev-spawn-unit-class')
+    );
+    const devSpawnFactionSelect = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById('dev-spawn-faction')
+    );
+    if (devSpawnUnitBtn && this._commandDispatcher) {
+      devSpawnUnitBtn.addEventListener('click', () => {
+        const unitClass = /** @type {any} */ (devSpawnClassSelect?.value || 'centuria');
+        const targetFaction = devSpawnFactionSelect?.value || 'rome';
+        const res = this._commandDispatcher?.dispatch({
+          type: 'DEV_SPAWN_UNIT',
+          faction: 'rome',
+          targetFaction,
+          unitClass,
+        });
+        if (res && res.ok) {
+          this._renderUnitsInspector();
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `DEV-Spawn: ${res.unit?.name || unitClass} (${targetFaction})`,
+          });
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: res?.reason || 'DEV-Spawn fehlgeschlagen',
+          });
+        }
+        devSpawnUnitBtn.blur();
+      });
+    }
+
     const resetClockBtn = document.getElementById('btn-reset-clock');
     if (resetClockBtn) {
       resetClockBtn.addEventListener('click', () => {

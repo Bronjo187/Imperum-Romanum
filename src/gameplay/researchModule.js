@@ -914,7 +914,7 @@ export function checkShipResearchUnlock(state, shipClass, factionId = 'rome') {
 }
 
 /**
- * Prüft, ob ein Land-Truppen-Merge freigeschaltet ist (Dilectus-Sperre + Heer Stufe 3 für 4/4-Legion).
+ * Prüft, ob ein Land-Truppen-Merge freigeschaltet ist (Dilectus-Sperre + Heer Stufe 2 Kohortentaktik + Heer Stufe 3 für 4/4-Legion).
  *
  * @param {any} state
  * @param {number} totalWeight
@@ -926,18 +926,24 @@ export function checkMergeResearchUnlock(state, totalWeight, factionId = 'rome')
       ok: false,
       reason: 'Heeresaushebung (Dilectus) erforderlich: Verschmelzen gesperrt',
       requiredBranch: /** @type {ResearchBranchId} */ ('army'),
-      requiredLevel: 1,
+      requiredLevel: 2,
       currentLevel: 0,
       armyLocked: true,
     };
   }
 
-  if (!Number.isFinite(totalWeight) || totalWeight < 4) {
-    return { ok: true };
+  const currentLevel = getResearchLevel(state, 'army', factionId);
+  if (currentLevel < 2) {
+    return {
+      ok: false,
+      reason: 'Benötigt Forschung: Heer II (Kohortentaktik)',
+      requiredBranch: /** @type {ResearchBranchId} */ ('army'),
+      requiredLevel: 2,
+      currentLevel,
+    };
   }
 
-  const currentLevel = getResearchLevel(state, 'army', factionId);
-  if (currentLevel < 3) {
+  if (Number.isFinite(totalWeight) && totalWeight >= 4 && currentLevel < 3) {
     return {
       ok: false,
       reason: 'Forschung erforderlich: Heer Stufe 3 für 4/4-Legion-Merge',
