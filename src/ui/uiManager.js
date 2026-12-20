@@ -428,17 +428,20 @@ export class UIManager {
       this._renderUnitsInspector();
     });
 
-    this._eventBus.on('barracks:completed', ({ order, unit }) => {
+    this._eventBus.on('barracks:completed', ({ faction, order, unit }) => {
       this._lastUnitsRenderKey = '';
       this._lastBarracksRenderKey = '';
       this._lastCampaignRenderKey = '';
       this._renderCampaignInspector();
       this._renderUnitsInspector();
-      if (unit) {
+      const resolvedFaction = faction || order?.faction || unit?.faction || 'rome';
+      if (resolvedFaction === 'rome' && unit) {
         this._pushEventToast(
           `${unit.name} in ${order?.cityName || 'Rom'} ausgehoben!`,
           'gold'
         );
+      } else {
+        this._renderDevEventLog();
       }
     });
 
@@ -447,17 +450,42 @@ export class UIManager {
       this._renderCampaignInspector();
     });
 
-    this._eventBus.on('buildings:completed', ({ toastText }) => {
+    this._eventBus.on('buildings:completed', ({ faction, order, toastText }) => {
       this._lastCampaignRenderKey = '';
       this._renderCampaignInspector();
-      if (toastText) {
+      const resolvedFaction = faction || order?.faction || 'rome';
+      if (resolvedFaction === 'rome' && toastText) {
         this._pushEventToast(toastText, 'gold');
+      } else {
+        this._renderDevEventLog();
       }
     });
 
-    this._eventBus.on('recruitment:completed', ({ order, unit, pool }) => {
+    this._eventBus.on('research:completed', ({ faction, toastText }) => {
+      const resolvedFaction = faction || 'rome';
+      if (resolvedFaction === 'rome' && toastText) {
+        this._pushEventToast(toastText, 'gold');
+      } else {
+        this._renderDevEventLog();
+      }
+    });
+
+    this._eventBus.on('dev:eventLogUpdated', () => {
+      this._renderDevEventLog();
+    });
+
+    this._eventBus.on('campaign:gameOver', (payload) => {
+      this._syncGameOverModal(payload);
+    });
+
+    this._eventBus.on('recruitment:completed', ({ faction, order, unit, pool }) => {
       this._lastCampaignRenderKey = '';
       this._renderCampaignInspector();
+      const resolvedFaction = faction || order?.faction || unit?.faction || 'rome';
+      if (resolvedFaction !== 'rome') {
+        this._renderDevEventLog();
+        return;
+      }
       if (order?.kind === 'transport') {
         this._pushEventToast(
           `Transportschiff (Fähre) fertiggestellt — Pool: ${pool?.available ?? 0}/${pool?.total ?? 0} frei`,
@@ -802,6 +830,55 @@ export class UIManager {
         devSpawnUnitBtn.blur();
       });
     }
+
+    // Topbar-Toggle: Rand-Scrollen AN / AUS (HOI4-Edge-Scroll, auch in der Pause)
+    const edgeScrollBtn = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById('btn-toggle-edge-scroll')
+    );
+    const edgeScrollLabel = document.getElementById('val-edge-scroll-label');
+    const syncEdgeScrollBtn = (enabled) => {
+      if (!edgeScrollBtn) return;
+      edgeScrollBtn.classList.toggle('is-active', enabled);
+      edgeScrollBtn.setAttribute('aria-pressed', String(enabled));
+      if (edgeScrollLabel) {
+        edgeScrollLabel.textContent = enabled ? 'Rand-Scrollen: AN' : 'Rand-Scrollen: AUS';
+      }
+    };
+    if (edgeScrollBtn) {
+      const cam = this._mapModule?.cameraController || null;
+      syncEdgeScrollBtn(cam ? cam.isEdgeScrollEnabled : true);
+      edgeScrollBtn.addEventListener('click', () => {
+        const controller = this._mapModule?.cameraController || null;
+        if (controller) {
+          const next = !controller.isEdgeScrollEnabled;
+          controller.setEdgeScrollEnabled(next);
+          syncEdgeScrollBtn(next);
+        }
+        edgeScrollBtn.blur();
+      });
+    }
+
+    // KI-Protokoll im rechten Entwickler-Inspector (Leeren-Button)
+    const clearDevLogBtn = document.getElementById('btn-clear-dev-ai-log');
+    if (clearDevLogBtn) {
+      clearDevLogBtn.addEventListener('click', () => {
+        if (typeof this._gameState?.clearDevEventLog === 'function') {
+          this._gameState.clearDevEventLog();
+        }
+        this._renderDevEventLog();
+        clearDevLogBtn.blur();
+      });
+    }
+    this._renderDevEventLog();
+
+    // Game-Over-Screen Restart-Button (über realDeltaTime bedienbar)
+    const gameOverRestartBtn = document.getElementById('btn-game-over-restart');
+    if (gameOverRestartBtn) {
+      gameOverRestartBtn.addEventListener('click', () => {
+        window.location.reload();
+      });
+    }
+    this._syncGameOverModal(this._gameState?.gameOver || null);
 
     const resetClockBtn = document.getElementById('btn-reset-clock');
     if (resetClockBtn) {
@@ -1468,5 +1545,65 @@ export class UIManager {
         `
       )
       .join('');
+  }
+
+  /**
+   * Rendert den kompakten Ringpuffer `gameState.devEventLog` im Block „KI-Protokoll“ des Entwickler-UIs.
+   */
+  _renderDevEventLog() {
+    const listEl = document.getElementById('dev-ai-log-list');
+    if (!listEl) return;
+    const entries = Array.isArray(this._gameState?.devEventLog) ? this._gameState.devEventLog : [];
+    if (entries.length === 0) {
+      listEl.innerHTML = '<div class="dev-ai-log-empty">Noch keine KI-Ereignisse protokolliert.</div>';
+      return;
+    }
+
+    const factionLabels = {
+      etruscans: 'Etrusker',
+      samnites: 'Samniten',
+      magna_graecia: 'Magna Graecia',
+      carthage: 'Karthago',
+    };
+
+    let html = '';
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const fLabel = factionLabels[e.faction] || e.faction;
+      html += `<div class="dev-ai-log-row"><span class="dev-ai-log-meta">T${e.day} · ${fLabel}</span><span class="dev-ai-log-text">${e.text}</span></div>`;
+    }
+    listEl.innerHTML = html;
+  }
+
+  /**
+   * Zeigt das Umbra-Gold Game-Over-Modal „Roma Victa – Niederlage“ bei Verlust von Rom an.
+   * @param {{ reason: string, conquerorFaction: string, dayCount: number } | null} gameOver
+   */
+  _syncGameOverModal(gameOver) {
+    const modal = document.getElementById('game-over-modal');
+    if (!modal) return;
+    if (!gameOver) {
+      modal.hidden = true;
+      return;
+    }
+
+    const factionLabels = {
+      etruscans: 'die Etrusker',
+      samnites: 'die Samniten',
+      magna_graecia: 'Magna Graecia',
+      carthage: 'Karthago',
+      barbarians: 'Barbaren',
+    };
+    const conqueror = factionLabels[gameOver.conquerorFaction] || gameOver.conquerorFaction || 'Feinde';
+    const reasonEl = document.getElementById('game-over-reason');
+    const daysEl = document.getElementById('game-over-days');
+
+    if (reasonEl) {
+      reasonEl.textContent = `Die Ewige Stadt Rom ist an ${conqueror} gefallen. Die Republik ist untergegangen.`;
+    }
+    if (daysEl) {
+      daysEl.textContent = `Überlebte Spieltage: ${gameOver.dayCount ?? 0}`;
+    }
+    modal.hidden = false;
   }
 }

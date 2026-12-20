@@ -716,6 +716,13 @@ export function processConstructionQueue(state, currentBaseTick, mapGrid = null,
 
       if (order.faction === 'rome' && typeof state.pushLog === 'function') {
         state.pushLog('system', 'Bauwerk fertiggestellt', toastText);
+      } else if (order.faction !== 'rome' && typeof state.pushDevEventLog === 'function') {
+        state.pushDevEventLog({
+          faction: order.faction,
+          kind: 'building',
+          text: toastText,
+          day: Math.floor(state?.units?.dayTicksProcessed || currentBaseTick / 10),
+        });
       }
 
       if (eventBus) {

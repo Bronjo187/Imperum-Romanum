@@ -75,8 +75,10 @@ export class CameraController3D {
     this._lastPointerX = 0;
     this._lastPointerY = 0;
 
-    // HOI4 Edge-Scrolling Zustand (nur aktiv wenn Mauszeiger über dem Karten-Canvas am Rand steht)
+    // HOI4 Edge-Scrolling Zustand (nur aktiv wenn Mauszeiger >= 200 ms über dem Karten-Canvas am Rand steht)
     this._edgeScrollEnabled = true;
+    this._edgeScrollDwellSec = 0.2;
+    this._edgeScrollDwellTime = 0;
     this._pointerOverCanvas = false;
     this._pointerClientX = 0;
     this._pointerClientY = 0;
@@ -92,6 +94,9 @@ export class CameraController3D {
    */
   setEdgeScrollEnabled(enabled) {
     this._edgeScrollEnabled = Boolean(enabled);
+    if (!this._edgeScrollEnabled) {
+      this._edgeScrollDwellTime = 0;
+    }
   }
 
   get isEdgeScrollEnabled() {
@@ -109,10 +114,14 @@ export class CameraController3D {
       this._pointerClientX = e.clientX;
       this._pointerClientY = e.clientY;
       this._pointerOverCanvas = e.target === this._canvas;
+      if (!this._pointerOverCanvas) {
+        this._edgeScrollDwellTime = 0;
+      }
     });
 
     document.documentElement.addEventListener('mouseleave', () => {
       this._pointerOverCanvas = false;
+      this._edgeScrollDwellTime = 0;
     });
 
     this._canvas.addEventListener('pointerdown', (e) => {
@@ -301,9 +310,17 @@ export class CameraController3D {
     ) {
       return { forward: 0, right: 0 };
     }
-    // Kein Edge-Scroll solange ein Modal (Curia / Werft / Dilemma) geöffnet ist
-    if (document.querySelector('#modal-stack-host .modal-layer')) {
+    // Kein Edge-Scroll solange ein Modal (Curia / Werft / Dilemma / Game Over) geöffnet ist
+    if (document.querySelector('#modal-stack-host .modal-layer, #game-over-modal:not([hidden])')) {
       return { forward: 0, right: 0 };
+    }
+
+    // Strikt kein Edge-Scroll solange der Cursor über irgendeinem UI-Element liegt
+    if (typeof document.elementFromPoint === 'function') {
+      const topEl = document.elementFromPoint(this._pointerClientX, this._pointerClientY);
+      if (topEl && topEl !== this._canvas) {
+        return { forward: 0, right: 0 };
+      }
     }
 
     const rect = this._canvas.getBoundingClientRect();
@@ -353,7 +370,7 @@ export class CameraController3D {
   update(realDeltaTime) {
     if (realDeltaTime <= 0) return;
 
-    // 1) Tastatur-Schwenken (WASD / Pfeile) + HOI4 Bildschirmrand-Schwenken (Edge-Scroll)
+    // 1) Tastatur-Schwenken (WASD / Pfeile) + HOI4 Bildschirmrand-Schwenken (Edge-Scroll mit 200 ms Verweildauer)
     let forward = 0;
     let right = 0;
     if (this._keysPressed.has('KeyW') || this._keysPressed.has('ArrowUp')) forward += 1;
@@ -363,8 +380,17 @@ export class CameraController3D {
 
     if (forward === 0 && right === 0) {
       const edge = this._computeEdgeScrollVector();
-      forward = edge.forward;
-      right = edge.right;
+      if (edge.forward !== 0 || edge.right !== 0) {
+        this._edgeScrollDwellTime += realDeltaTime;
+        if (this._edgeScrollDwellTime >= this._edgeScrollDwellSec) {
+          forward = edge.forward;
+          right = edge.right;
+        }
+      } else {
+        this._edgeScrollDwellTime = 0;
+      }
+    } else {
+      this._edgeScrollDwellTime = 0;
     }
 
     if (forward !== 0 || right !== 0) {

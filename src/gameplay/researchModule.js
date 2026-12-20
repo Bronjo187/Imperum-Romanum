@@ -1114,6 +1114,13 @@ export function processResearchProgress(state, currentBaseTick, eventBus = null)
 
     if (factionId === 'rome' && typeof state.pushLog === 'function') {
       state.pushLog('system', 'Forschung abgeschlossen', toastText);
+    } else if (factionId !== 'rome' && typeof state.pushDevEventLog === 'function') {
+      state.pushDevEventLog({
+        faction: factionId,
+        kind: 'research',
+        text: toastText,
+        day: Math.floor(state?.units?.dayTicksProcessed || currentBaseTick / 10),
+      });
     }
 
     if (eventBus) {

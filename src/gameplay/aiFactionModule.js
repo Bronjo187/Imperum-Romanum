@@ -15,7 +15,7 @@ import {
   getResearchLevel,
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { hasActiveWar } from './diplomacyModule.js';
+import { canAttackFaction, hasActiveWar } from './diplomacyModule.js';
 import { LAND_CLASSES } from '../units/unitTypes.js';
 
 /**
@@ -40,6 +40,12 @@ export const AI_FACTION_CONFIG = Object.freeze({
   MERGE_MAX_DIST_SQ: 2.5 * 2.5,
   /** Mindest-Getreidebestand vor neuer Rekrutierung */
   MIN_GRAIN_FOR_RECRUIT: 20,
+  /** Sammelpunkt-Abstand vor der Hauptstadt (~2 Tiles) und Sammel-Radius */
+  RALLY_OFFSET_TILES: 2,
+  RALLY_GATHER_RADIUS_SQ: 3.2 * 3.2,
+  /** Mindeststärke für koordinierte KI-Offensive im Krieg */
+  OFFENSIVE_MIN_WEIGHT: 3,
+  OFFENSIVE_MIN_UNITS: 2,
 });
 
 /**
@@ -514,5 +520,189 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       atWar,
       dispatch
     );
+
+    // 5) Truppensammlung am Sammelpunkt (~2 Tiles vor Hauptstadt) & koordinierte Offensive im Krieg
+    updateAiRallyAndOffensive({
+      gameState,
+      factionId,
+      cities,
+      landUnits,
+      mapGrid,
+      atWar,
+      dispatch,
+    });
+  }
+}
+
+/**
+ * Findet die nächste feindliche (unzerstörte) Stadt einer Fraktion, mit der `factionId` im Krieg ist.
+ * @param {any} state
+ * @param {string} factionId
+ * @param {{ col: number, row: number }} origin
+ * @param {any} mapGrid
+ */
+function findNearestWarTargetCity(state, factionId, origin, mapGrid) {
+  const allCities =
+    mapGrid && typeof mapGrid.getAllCities === 'function'
+      ? mapGrid.getAllCities()
+      : Array.isArray(state?.map?.cities)
+        ? state.map.cities
+        : state?.map?.cities && typeof state.map.cities === 'object'
+          ? Object.values(state.map.cities)
+          : [];
+
+  let bestCity = null;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < allCities.length; i++) {
+    const c = allCities[i];
+    if (!c || c.razed === true || c.type === 'camp') continue;
+    if (!c.faction || c.faction === factionId || c.faction === 'neutral') continue;
+    if (!canAttackFaction(state, factionId, c.faction)) continue;
+    const dx = c.col - origin.col;
+    const dy = c.row - origin.row;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestCity = c;
+    }
+  }
+  return bestCity;
+}
+
+/**
+ * Berechnet deterministisch einen passierbaren Sammelpunkt (~2 Tiles vor der Hauptstadt,
+ * bevorzugt in Richtung des nächsten Gegners/Roms).
+ * @param {any} mapGrid
+ * @param {{ col: number, row: number }} capital
+ * @param {{ col: number, row: number } | null} targetHint
+ * @returns {{ col: number, row: number }}
+ */
+export function computeAiRallyPoint(mapGrid, capital, targetHint = null) {
+  const baseCol = Math.round(capital.col);
+  const baseRow = Math.round(capital.row);
+  if (!mapGrid || typeof mapGrid.isPassable !== 'function') {
+    return { col: baseCol, row: baseRow };
+  }
+
+  let dirX = 0;
+  let dirY = 1;
+  if (targetHint) {
+    const dx = targetHint.col - baseCol;
+    const dy = targetHint.row - baseRow;
+    const len = Math.hypot(dx, dy);
+    if (len > 0.01) {
+      dirX = dx / len;
+      dirY = dy / len;
+    }
+  }
+
+  const idealCol = Math.round(baseCol + dirX * AI_FACTION_CONFIG.RALLY_OFFSET_TILES);
+  const idealRow = Math.round(baseRow + dirY * AI_FACTION_CONFIG.RALLY_OFFSET_TILES);
+  if (mapGrid.isPassable(idealCol, idealRow, 'land')) {
+    return { col: idealCol, row: idealRow };
+  }
+
+  for (let r = 1; r <= 3; r++) {
+    for (let dr = -r; dr <= r; dr++) {
+      for (let dc = -r; dc <= r; dc++) {
+        if (Math.abs(dc) !== r && Math.abs(dr) !== r) continue;
+        const c = idealCol + dc;
+        const row = idealRow + dr;
+        if (mapGrid.isPassable(c, row, 'land')) {
+          return { col: c, row };
+        }
+      }
+    }
+  }
+
+  return { col: baseCol, row: baseRow };
+}
+
+/**
+ * Sammelt freie KI-Truppen am Sammelpunkt (~2 Tiles vor der Hauptstadt) und startet im Krieg
+ * erst ab gesammelter Mindeststärke (`cohortWeight >= 3` oder `>= 2` Einheiten am Sammelpunkt)
+ * einen koordinierten `ATTACK_TARGET` (`mode: 'occupy'`) auf die nächste feindliche Stadt.
+ *
+ * @param {object} params
+ * @param {any} params.gameState
+ * @param {string} params.factionId
+ * @param {Array<any>} params.cities
+ * @param {Array<any>} params.landUnits
+ * @param {any} params.mapGrid
+ * @param {boolean} params.atWar
+ * @param {(cmd: any) => any} params.dispatch
+ */
+function updateAiRallyAndOffensive({ gameState, factionId, cities, landUnits, mapGrid, atWar, dispatch }) {
+  if (cities.length === 0 || landUnits.length === 0) return;
+
+  const factionObj = gameState.factions[factionId];
+  if (!factionObj.ai || typeof factionObj.ai !== 'object') {
+    factionObj.ai = { lastRecruitDay: -100 };
+  }
+
+  const capital = cities[0];
+  const warTarget = atWar ? findNearestWarTargetCity(gameState, factionId, capital, mapGrid) : null;
+  const romeCity = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity('rome') : null;
+  const rallyPoint = computeAiRallyPoint(mapGrid, capital, warTarget || romeCity);
+  factionObj.ai.rallyPoint = rallyPoint;
+
+  const currentBaseTick = gameState?.units?.baseTicksProcessed || 0;
+  /** @type {Array<any>} */
+  const ralliedUnits = [];
+  let ralliedWeight = 0;
+
+  for (let i = 0; i < landUnits.length; i++) {
+    const u = landUnits[i];
+    if (!u || !u.alive) continue;
+    if (u.combatState === 'fighting') continue;
+    if (u.state === 'forming' || (typeof u.formingUntilBaseTick === 'number' && u.formingUntilBaseTick > currentBaseTick)) {
+      continue;
+    }
+
+    // Bereits im aktiven Angriff auf eine noch feindliche Stadt -> nicht zurückrufen
+    if (u.targetId && atWar) {
+      const tgt = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(u.targetId) : null;
+      if (tgt && !tgt.razed && tgt.faction !== factionId && canAttackFaction(gameState, factionId, tgt.faction)) {
+        continue;
+      }
+    }
+
+    const ux = typeof u.currPos?.x === 'number' ? u.currPos.x : u.currentTile?.col ?? 0;
+    const uy = typeof u.currPos?.y === 'number' ? u.currPos.y : u.currentTile?.row ?? 0;
+    const dx = ux - rallyPoint.col;
+    const dy = uy - rallyPoint.row;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq <= AI_FACTION_CONFIG.RALLY_GATHER_RADIUS_SQ) {
+      ralliedUnits.push(u);
+      ralliedWeight += typeof u.cohortWeight === 'number' && u.cohortWeight > 0 ? u.cohortWeight : 1;
+    } else if (u.state === 'idle') {
+      // Noch nicht am Sammelpunkt -> dorthin marschieren statt einzeln anzugreifen
+      dispatch({
+        type: 'MOVE_UNIT',
+        faction: factionId,
+        unitId: u.id,
+        targetCol: rallyPoint.col,
+        targetRow: rallyPoint.row,
+      });
+    }
+  }
+
+  // Koordinierte Offensive erst ab gesammelter Mindeststärke (cohortWeight >= 3 oder >= 2 Einheiten)
+  if (
+    atWar &&
+    warTarget &&
+    (ralliedWeight >= AI_FACTION_CONFIG.OFFENSIVE_MIN_WEIGHT ||
+      ralliedUnits.length >= AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS)
+  ) {
+    for (let i = 0; i < ralliedUnits.length; i++) {
+      dispatch({
+        type: 'ATTACK_TARGET',
+        faction: factionId,
+        unitId: ralliedUnits[i].id,
+        targetId: warTarget.id,
+        mode: 'occupy',
+      });
+    }
   }
 }

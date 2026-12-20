@@ -406,6 +406,15 @@
             <span id="val-borders-label">Grenzen: AN</span>
           </button>
           <button
+            id="btn-toggle-edge-scroll"
+            type="button"
+            class="dev-chip is-active"
+            aria-pressed="true"
+            title="Kamera-Randscrollen (HOI4-Edge-Scroll) ein- oder ausschalten"
+          >
+            <span id="val-edge-scroll-label">Rand-Scrollen: AN</span>
+          </button>
+          <button
             id="btn-dev-fog-top"
             type="button"
             class="dev-chip is-active"
@@ -817,6 +826,24 @@
               </div>
             </section>
 
+            <!-- KI-Protokoll (Bau-, Forschungs- & Rekrutierungsabschlüsse fremder Staaten) -->
+            <section class="card dev-ai-log-card" aria-label="KI-Protokoll">
+              <div class="dev-ai-log-head">
+                <h3 class="card-title">KI-Protokoll</h3>
+                <button
+                  id="btn-clear-dev-ai-log"
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  title="KI-Protokoll leeren"
+                >
+                  Leeren
+                </button>
+              </div>
+              <div id="dev-ai-log-list" class="dev-ai-log-list">
+                <div class="dev-ai-log-empty">Noch keine KI-Ereignisse protokolliert.</div>
+              </div>
+            </section>
+
             <!-- 1. Delta-Zeit-Trennung -->
             <section class="card">
               <h3 class="card-title">Delta-Zeit-Trennung</h3>
@@ -939,6 +966,19 @@
 
     <!-- Host für gestapelte Modals (Dilemmata & Demo-Modals) -->
     <div id="modal-stack-host" class="modal-stack-host" aria-live="polite"></div>
+
+    <!-- Niederlage / Game-Over-Screen bei Verlust von Rom (über realDeltaTime bedienbar) -->
+    <div id="game-over-modal" class="game-over-backdrop" role="dialog" aria-modal="true" aria-labelledby="game-over-title" hidden>
+      <div class="game-over-modal">
+        <div class="game-over-emblem">SPQR</div>
+        <h2 id="game-over-title" class="game-over-title">Roma Victa – Niederlage</h2>
+        <p id="game-over-reason" class="game-over-reason">Rom ist gefallen.</p>
+        <div id="game-over-days" class="game-over-days">Überlebte Spieltage: 0</div>
+        <button id="btn-game-over-restart" type="button" class="btn btn-imperial game-over-restart-btn">
+          Neu starten
+        </button>
+      </div>
+    </div>
 
     <script type="module" src="./src/main.js"></script>
   </body>
