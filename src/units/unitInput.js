@@ -13,8 +13,10 @@ import {
   pickConquestTargetAtCell,
   pickOwnCityAtCell,
 } from '../ui/conquestUiLogic.js';
+import { getMergePreview } from '../gameplay/campaignModule.js';
 
 const CLICK_THRESHOLD_PX = CONQUEST_CLICK_THRESHOLD_PX;
+const MERGE_CHIP_MAX_DIST_SQ = 2.5 * 2.5;
 
 /**
  * Einheiten-Maus- & Tastatur-Steuerung (läuft über realDeltaTime — funktioniert
@@ -662,6 +664,7 @@ export class UnitInput {
    */
   _handleLeftClick(clientX, clientY, additive) {
     this._eventBus.emit('ui:conquestMenuClose');
+    this._closeMergeChip();
 
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
     if (pickedUnitId !== null) {
@@ -843,6 +846,27 @@ export class UnitInput {
     }
 
     this._eventBus.emit('ui:conquestMenuClose');
+    this._closeMergeChip();
+
+    // 1b) Kurzer Rechtsklick auf eigenen nahen Land-Trupp (<= 2,5 Tiles, totalWeight <= 4) -> schwebender Merge-Chip
+    const selectedLandIds = this._getSelectedOwnLandUnitIds();
+    if (selectedLandIds.length === 1) {
+      const sourceUnit = this._unitsModule.getUnitById(selectedLandIds[0]);
+      const pickedOwnId = this._pickSelectableUnitAtScreen(clientX, clientY);
+      if (sourceUnit && pickedOwnId !== null && pickedOwnId !== sourceUnit.id) {
+        const targetUnit = this._unitsModule.getUnitById(pickedOwnId);
+        if (targetUnit && targetUnit.alive && targetUnit.faction === 'rome' && targetUnit.domain === 'land') {
+          const srcWeight = sourceUnit.cohortWeight || 1;
+          const tgtWeight = targetUnit.cohortWeight || 1;
+          const dx = targetUnit.currPos.x - sourceUnit.currPos.x;
+          const dy = targetUnit.currPos.y - sourceUnit.currPos.y;
+          if (srcWeight + tgtWeight <= 4 && dx * dx + dy * dy <= MERGE_CHIP_MAX_DIST_SQ) {
+            this._openMergeChip(targetUnit, sourceUnit, clientX, clientY);
+            return;
+          }
+        }
+      }
+    }
 
     // 2) Sichtbaren Gegner prüfen
     const targetEnemyId = this._findVisibleEnemyForSelectionAtScreen(clientX, clientY);
@@ -981,5 +1005,116 @@ export class UnitInput {
     if (!(target instanceof HTMLElement)) return false;
     const tag = target.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  }
+
+  /**
+   * Öffnet direkt über einer nahen eigenen Land-Einheit den schwebenden Umbra-Gold-Merge-Chip
+   * (funktioniert auch im Pause-Modus).
+   * @param {import('./unitTypes.js').UnitEntity} targetUnit
+   * @param {import('./unitTypes.js').UnitEntity} sourceUnit
+   * @param {number} clientX
+   * @param {number} clientY
+   */
+  _openMergeChip(targetUnit, sourceUnit, clientX, clientY) {
+    if (typeof document === 'undefined') return;
+    this._closeMergeChip();
+
+    const state = this._unitsModule._gameState;
+    const preview = getMergePreview(state, targetUnit.id, [sourceUnit.id], 'rome');
+    const totalWeight = (targetUnit.cohortWeight || 1) + (sourceUnit.cohortWeight || 1);
+    const targetLabel =
+      totalWeight >= 4 ? 'Legion (4/4)' : totalWeight === 3 ? 'Kohorte (3/4)' : 'Kohorte (2/4)';
+
+    const chip = document.createElement('div');
+    chip.id = 'unit-merge-chip';
+    chip.className = 'unit-merge-chip';
+    chip.setAttribute('role', 'dialog');
+    chip.setAttribute('aria-label', 'Truppen verschmelzen');
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'unit-merge-chip-title';
+    titleEl.textContent = `${sourceUnit.name} + ${targetUnit.name} → ${targetLabel}`;
+    chip.appendChild(titleEl);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = preview.requiresPersonalClient
+      ? 'btn btn-imperial btn-xs unit-merge-chip-btn'
+      : 'btn btn-primary btn-xs unit-merge-chip-btn';
+
+    if (preview.valid) {
+      btn.textContent = preview.requiresPersonalClient
+        ? `Verschmelzen · Klientel (+${preview.clientCost} G)`
+        : 'Verschmelzen';
+      btn.title = `HP ${preview.combinedHp}/${preview.newMaxHp} · Formierung ${preview.formationDays.toFixed(1)} T`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        /** @type {any} */
+        const cmd = {
+          type: 'MERGE_UNITS',
+          faction: 'rome',
+          targetUnitId: targetUnit.id,
+          sourceUnitIds: [sourceUnit.id],
+        };
+        if (preview.requiresPersonalClient) {
+          cmd.allegiance = 'personal';
+        }
+        const res = this._dispatcher.dispatch(cmd);
+        this._closeMergeChip();
+        if (res && res.ok) {
+          this.selectUnit(targetUnit.id);
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: res?.reason || 'Verschmelzen nicht möglich',
+          });
+        }
+      });
+    } else {
+      btn.textContent = 'Verschmelzen';
+      btn.disabled = true;
+      btn.title = preview.reason || 'Verschmelzen nicht möglich';
+      const hintEl = document.createElement('div');
+      hintEl.className = 'unit-merge-chip-hint';
+      hintEl.textContent = preview.reason || 'Nicht möglich';
+      chip.appendChild(hintEl);
+    }
+    chip.appendChild(btn);
+
+    const clampedX = Math.max(120, Math.min(window.innerWidth - 120, clientX));
+    const clampedY = Math.max(70, Math.min(window.innerHeight - 40, clientY - 18));
+    chip.style.left = `${clampedX}px`;
+    chip.style.top = `${clampedY}px`;
+    document.body.appendChild(chip);
+
+    this._mergeChipEl = chip;
+    this._mergeChipOutsideHandler = (ev) => {
+      if (this._mergeChipEl && ev.target instanceof Node && this._mergeChipEl.contains(ev.target)) {
+        return;
+      }
+      this._closeMergeChip();
+    };
+    this._mergeChipKeyHandler = (ev) => {
+      if (ev.key === 'Escape') {
+        this._closeMergeChip();
+      }
+    };
+    window.addEventListener('pointerdown', this._mergeChipOutsideHandler, true);
+    window.addEventListener('keydown', this._mergeChipKeyHandler);
+  }
+
+  _closeMergeChip() {
+    if (this._mergeChipOutsideHandler) {
+      window.removeEventListener('pointerdown', this._mergeChipOutsideHandler, true);
+      this._mergeChipOutsideHandler = null;
+    }
+    if (this._mergeChipKeyHandler) {
+      window.removeEventListener('keydown', this._mergeChipKeyHandler);
+      this._mergeChipKeyHandler = null;
+    }
+    if (this._mergeChipEl) {
+      this._mergeChipEl.remove();
+      this._mergeChipEl = null;
+    }
   }
 }

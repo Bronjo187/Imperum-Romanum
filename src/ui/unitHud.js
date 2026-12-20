@@ -5,6 +5,8 @@ import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { estimateEtaDays } from '../units/unitsModule.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 import { HERO_CATALOG, getHeroUsedCommandWeight } from '../gameplay/heroesModule.js';
+import { getMergePreview } from '../gameplay/campaignModule.js';
+import { getResearchLevel } from '../gameplay/researchModule.js';
 
 /**
  * Berechnet die verbleibende geometrische Weglänge in Tiles für das Einheiten-HUD.
@@ -84,13 +86,49 @@ export class UnitHud {
     this._heroBadgeEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hero-badge]'));
     this._heroUnassignBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-hero-unassign]'));
     this._heroAssignBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-hero-assign]'));
+    this._mergeWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-wrap]'));
+    this._mergeBodyEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-body]'));
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
     this._lastGroupRenderKey = '';
+    this._lastMergeRenderKey = '';
     /** @type {number | null} */
     this._pendingDisbandUnitId = null;
     this._pendingDisbandTimer = 0;
+
+    if (this._mergeBodyEl) {
+      this._mergeBodyEl.addEventListener('click', (e) => {
+        const target = /** @type {HTMLElement | null} */ (e.target);
+        const btn = /** @type {HTMLButtonElement | null} */ (target?.closest('[data-uh-merge-source]'));
+        if (!btn || btn.disabled) return;
+        const selectedId = this._unitInput.selectedUnitId;
+        const sourceId = Number(btn.getAttribute('data-uh-merge-source'));
+        const allegianceAttr = btn.getAttribute('data-uh-merge-allegiance');
+        if (selectedId === null || !Number.isFinite(sourceId) || !this._commandDispatcher) return;
+
+        /** @type {any} */
+        const cmd = {
+          type: 'MERGE_UNITS',
+          faction: 'rome',
+          targetUnitId: selectedId,
+          sourceUnitIds: [sourceId],
+        };
+        if (allegianceAttr === 'personal') {
+          cmd.allegiance = 'personal';
+        }
+        const res = this._commandDispatcher.dispatch(cmd);
+        if (!res.ok) {
+          this._eventBus.emit('ui:feedback', {
+            message: res.reason || 'Truppen konnten nicht verschmolzen werden',
+            tone: 'error',
+          });
+        } else {
+          this._lastMergeRenderKey = '';
+        }
+        btn.blur();
+      });
+    }
 
     if (this._heroAssignBtn) {
       this._heroAssignBtn.addEventListener('click', () => {
@@ -322,6 +360,7 @@ export class UnitHud {
     if (!visible) {
       this._clearPendingDisband();
       this._lastGroupRenderKey = '';
+      this._lastMergeRenderKey = '';
       this._zoneRowEl.hidden = true;
       this._patrolBtn.hidden = true;
       if (this._disbandBtn) this._disbandBtn.hidden = true;
@@ -330,6 +369,7 @@ export class UnitHud {
       if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
       if (this._bindWrapEl) this._bindWrapEl.hidden = true;
       if (this._heroWrapEl) this._heroWrapEl.hidden = true;
+      if (this._mergeWrapEl) this._mergeWrapEl.hidden = true;
       if (this._patrolHintEl) {
         this._patrolHintEl.hidden = true;
       }
@@ -339,8 +379,10 @@ export class UnitHud {
     // Gruppen-Ansicht (2+ Einheiten ausgewählt)
     if (selectedUnits.length > 1) {
       this._clearPendingDisband();
+      this._lastMergeRenderKey = '';
       if (this._disbandBtn) this._disbandBtn.hidden = true;
       if (this._heroWrapEl) this._heroWrapEl.hidden = true;
+      if (this._mergeWrapEl) this._mergeWrapEl.hidden = true;
       this._renderGroupView(selectedUnits);
       return;
     }
@@ -398,6 +440,12 @@ export class UnitHud {
     if (unit.combatState === 'fighting') {
       this._statusEl.textContent = 'Im Gefecht';
       this._statusEl.dataset.state = 'fighting';
+    } else if (unit.state === 'forming') {
+      const nowTick = this._gameState?.units?.baseTicksProcessed || 0;
+      const remTicks = Math.max(0, (unit.formingUntilBaseTick || 0) - nowTick);
+      const remDays = (remTicks / 10).toFixed(1);
+      this._statusEl.textContent = `Formiert sich (${remDays} T)`;
+      this._statusEl.dataset.state = 'moving';
     } else if (unit.embarkReadyAtTick > 0) {
       this._statusEl.textContent = unit.embarkingAtPort
         ? 'Einschiffen (Hafen)'
@@ -528,6 +576,142 @@ export class UnitHud {
         }
       }
     }
+
+    this._updateMergeSection(unit);
+  }
+
+  /**
+   * Rendert den Block „Truppen verschmelzen“ für ausgewählte eigene Land-Einheiten (< 4/4)
+   * inkl. Forschungshinweis, Distanzhinweis, Vorschau und Klientel-Option (auch in der Pause).
+   * @param {import('../units/unitTypes.js').UnitEntity} unit
+   */
+  _updateMergeSection(unit) {
+    if (!this._mergeWrapEl || !this._mergeBodyEl) return;
+
+    const unitWeight = typeof unit.cohortWeight === 'number' && unit.cohortWeight > 0 ? unit.cohortWeight : 1;
+    const isMergeCandidate =
+      unit.alive && unit.faction === 'rome' && unit.domain === 'land' && unitWeight < 4;
+
+    if (!isMergeCandidate || !this._gameState) {
+      this._mergeWrapEl.hidden = true;
+      this._lastMergeRenderKey = '';
+      return;
+    }
+
+    this._mergeWrapEl.hidden = false;
+
+    const armyLvl = getResearchLevel(this._gameState, 'army', 'rome');
+    if (armyLvl < 2) {
+      const key = `locked:${unit.id}:${armyLvl}`;
+      if (key !== this._lastMergeRenderKey) {
+        this._lastMergeRenderKey = key;
+        this._mergeBodyEl.innerHTML =
+          '<div class="uh-merge-hint is-locked">Gesperrt · Benötigt Forschung: Heer II (Kohortentaktik)</div>';
+      }
+      return;
+    }
+
+    const allUnits = this._unitsModule.getAllUnits();
+    const ux = typeof unit.currPos?.x === 'number' ? unit.currPos.x : unit.currentTile.col;
+    const uy = typeof unit.currPos?.y === 'number' ? unit.currPos.y : unit.currentTile.row;
+    const rome = this._gameState.factions?.rome || null;
+    const politics = rome ? ensureCuriaPolitics(rome) : null;
+    const treasury = politics ? politics.treasury : 0;
+
+    /** @type {Array<{ other: import('../units/unitTypes.js').UnitEntity, preview: ReturnType<typeof getMergePreview> }>} */
+    const neighbors = [];
+    for (let i = 0; i < allUnits.length; i++) {
+      const other = allUnits[i];
+      if (!other || !other.alive || other.id === unit.id) continue;
+      if (other.faction !== 'rome' || other.domain !== 'land') continue;
+      const otherWeight = typeof other.cohortWeight === 'number' && other.cohortWeight > 0 ? other.cohortWeight : 1;
+      if (unitWeight + otherWeight > 4) continue;
+
+      const ox = typeof other.currPos?.x === 'number' ? other.currPos.x : other.currentTile.col;
+      const oy = typeof other.currPos?.y === 'number' ? other.currPos.y : other.currentTile.row;
+      const distSq = (ox - ux) * (ox - ux) + (oy - uy) * (oy - uy);
+      if (distSq > 2.5 * 2.5) continue;
+
+      const preview = getMergePreview(this._gameState, unit.id, [other.id], 'rome');
+      neighbors.push({ other, preview });
+    }
+
+    if (neighbors.length === 0) {
+      const key = `none:${unit.id}:${Math.round(ux)}:${Math.round(uy)}`;
+      if (key !== this._lastMergeRenderKey) {
+        this._lastMergeRenderKey = key;
+        this._mergeBodyEl.innerHTML =
+          '<div class="uh-merge-hint">Zweiten eigenen Trupp (≤ 2,5 Tiles) heranführen</div>';
+      }
+      return;
+    }
+
+    let renderKey = `ok:${unit.id}:${unit.hp}:${unit.state}:${armyLvl}:${treasury}|`;
+    for (let i = 0; i < neighbors.length; i++) {
+      const { other, preview } = neighbors[i];
+      renderKey += `${other.id}:${other.hp}:${other.state}:${preview.valid ? 1 : 0}:${preview.requiresPersonalClient ? 1 : 0}:${preview.reason || ''}|`;
+    }
+    if (renderKey === this._lastMergeRenderKey) return;
+    this._lastMergeRenderKey = renderKey;
+
+    let html = '';
+    for (let i = 0; i < neighbors.length; i++) {
+      const { other, preview } = neighbors[i];
+      const totalWeight = unitWeight + (other.cohortWeight || 1);
+      const targetLabel =
+        totalWeight >= 4 ? 'Legion (4/4)' : totalWeight === 3 ? 'Kohorte (3/4)' : 'Kohorte (2/4)';
+
+      if (preview.valid) {
+        if (preview.requiresPersonalClient) {
+          const canAfford = treasury >= preview.clientCost;
+          html += `
+            <div class="uh-merge-item">
+              <button
+                type="button"
+                class="btn btn-imperial btn-xs uh-merge-btn"
+                data-uh-merge-source="${other.id}"
+                data-uh-merge-allegiance="personal"
+                ${canAfford ? '' : 'disabled'}
+                title="Senatsmehrheit fehlt – als Klientel-Legion verschmelzen (+${preview.clientCost} Gold, −6 Optimaten)"
+              >
+                Als Klientel verschmelzen (+${preview.clientCost} Gold)
+              </button>
+              <div class="uh-merge-meta">${other.name} → ${targetLabel} · HP ${preview.combinedHp}/${preview.newMaxHp} · ${preview.newUpkeepGold}G/${preview.newUpkeepGrain}Getr. · ${preview.formationDays.toFixed(1)} T</div>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="uh-merge-item">
+              <button
+                type="button"
+                class="btn btn-primary btn-xs uh-merge-btn"
+                data-uh-merge-source="${other.id}"
+                title="Mit ${other.name} zu ${targetLabel} verschmelzen"
+              >
+                Mit ${other.name} verschmelzen → ${targetLabel}
+              </button>
+              <div class="uh-merge-meta">HP ${preview.combinedHp}/${preview.newMaxHp} · ${preview.newUpkeepGold}G/${preview.newUpkeepGrain}Getr. · Formierung ${preview.formationDays.toFixed(1)} T</div>
+            </div>
+          `;
+        }
+      } else {
+        html += `
+          <div class="uh-merge-item">
+            <button
+              type="button"
+              class="btn btn-secondary btn-xs uh-merge-btn"
+              disabled
+              title="${preview.reason || 'Verschmelzen derzeit nicht möglich'}"
+            >
+              Mit ${other.name} verschmelzen → ${targetLabel}
+            </button>
+            <div class="uh-merge-meta is-locked">${preview.reason || 'Nicht möglich'}</div>
+          </div>
+        `;
+      }
+    }
+
+    this._mergeBodyEl.innerHTML = html;
   }
 
   /**

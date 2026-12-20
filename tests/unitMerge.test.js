@@ -535,3 +535,58 @@ test('5) Helden-Schutz: einzelne heroId bleibt erhalten, zwei verschiedene heroI
   assert.equal(preserved.ok, true);
   assert.equal(uNoHero.heroId, 'scipio');
 });
+
+test('8) Forschungsgate Heer II (Kohortentaktik) für MERGE_UNITS & getMergePreview', () => {
+  const { gameState, unitsModule, dispatcher, romePoi } = createMergeEnv({
+    loyalSeatsMajority: true,
+  });
+
+  // Auf Heer I zurücksetzen: Verschmelzen muss gesperrt sein
+  gameState.factions.rome.research.levels.army = 1;
+
+  const c1 = unitsModule.spawnUnit({
+    name: 'Centuria Alpha',
+    faction: 'rome',
+    type: 'legion',
+    landClass: 'centuria',
+    col: romePoi.col,
+    row: romePoi.row,
+  });
+  const c2 = unitsModule.spawnUnit({
+    name: 'Centuria Beta',
+    faction: 'rome',
+    type: 'legion',
+    landClass: 'centuria',
+    col: romePoi.col + 1,
+    row: romePoi.row,
+  });
+
+  const lockedPreview = getMergePreview(gameState, c1.id, [c2.id]);
+  assert.equal(lockedPreview.valid, false);
+  assert.match(lockedPreview.reason || '', /Heer II/i);
+
+  const lockedDispatch = dispatcher.dispatch({
+    type: 'MERGE_UNITS',
+    faction: 'rome',
+    targetUnitId: c1.id,
+    sourceUnitIds: [c2.id],
+  });
+  assert.equal(lockedDispatch.ok, false);
+
+  // Mit Heer II (Kohortentaktik) freigeschaltet: Centuria + Centuria -> Cohors (2/4)
+  gameState.factions.rome.research.levels.army = 2;
+  const unlockedPreview = getMergePreview(gameState, c1.id, [c2.id]);
+  assert.equal(unlockedPreview.valid, true);
+  assert.equal(unlockedPreview.resultingClass, 'cohors');
+  assert.equal(unlockedPreview.totalWeight, 2);
+
+  const okRes = dispatcher.dispatch({
+    type: 'MERGE_UNITS',
+    faction: 'rome',
+    targetUnitId: c1.id,
+    sourceUnitIds: [c2.id],
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(c1.landClass, 'cohors');
+  assert.equal(c1.cohortWeight, 2);
+});

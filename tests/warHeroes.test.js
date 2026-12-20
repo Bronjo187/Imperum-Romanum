@@ -229,6 +229,7 @@ test('3. Merge- & Tod-Sync: assignedUnitIds & Gewicht konsistent, Limit-Schutz b
   const romePoi = h.mapGrid.getPoi('rome');
   assert.ok(romePoi);
 
+  h.gameState.factions.rome.research.levels.army = 2;
   h.dispatcher.dispatch({ type: 'DEV_UNLOCK_HERO', faction: 'rome', heroId: 'scipio_africanus' });
 
   // 3× Legio (12) + 1× Cohors (2) = 14/16

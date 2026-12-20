@@ -1125,11 +1125,9 @@ export class CommandDispatcher {
             totalWeight += typeof src.cohortWeight === 'number' ? src.cohortWeight : 1;
           }
         }
-        if (totalWeight >= 4) {
-          const unlock = checkMergeResearchUnlock(state, totalWeight, factionId);
-          if (!unlock.ok) {
-            return this._reject(cmd, unlock.reason || 'research_locked', unlock);
-          }
+        const unlock = checkMergeResearchUnlock(state, totalWeight, factionId);
+        if (!unlock.ok) {
+          return this._reject(cmd, unlock.reason || 'research_locked', unlock);
         }
       }
     }

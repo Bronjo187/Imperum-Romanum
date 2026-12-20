@@ -593,6 +593,10 @@
             <div class="unit-hud-group-hint">Rechtsklick auf Karte bewegt alle ausgewählten Einheiten gemeinsam</div>
             <div id="unit-hud-group-list" class="unit-hud-group-list" data-uh-group-list></div>
           </div>
+          <div class="uh-merge-wrap" data-uh-merge-wrap hidden>
+            <div class="uh-merge-title">Truppen verschmelzen</div>
+            <div class="uh-merge-body" data-uh-merge-body></div>
+          </div>
           <div class="unit-hud-actions">
             <button type="button" class="btn btn-secondary btn-xs" data-uh-center title="Kamera auf Auswahl zentrieren (C)">
               Zentrieren <kbd>C</kbd>
@@ -774,6 +778,41 @@
                   title="Schaltet Kriegsheld Scipio Africanus sofort zum UI-Testen frei"
                 >
                   DEV · Scipio freischalten
+                </button>
+              </div>
+            </section>
+
+            <!-- DEV · Truppen-Spawn (jederzeit, auch in der Pause) -->
+            <section class="card dev-spawn-card" aria-label="DEV · Truppen-Spawn">
+              <h3 class="card-title">DEV · Truppen-Spawn</h3>
+              <div class="dev-spawn-controls">
+                <label class="dev-spawn-field">
+                  <span>Einheitentyp</span>
+                  <select id="dev-spawn-unit-class" class="dev-spawn-select">
+                    <option value="centuria">Zenturie 1/4</option>
+                    <option value="cohors">Kohorte 2/4</option>
+                    <option value="legio">Legion 4/4</option>
+                    <option value="liburna">Liburne</option>
+                    <option value="trireme">Trireme</option>
+                    <option value="quinquereme">Quinquereme</option>
+                  </select>
+                </label>
+                <label class="dev-spawn-field">
+                  <span>Fraktion</span>
+                  <select id="dev-spawn-faction" class="dev-spawn-select">
+                    <option value="rome">Rom</option>
+                    <option value="etruscans">Etrusker</option>
+                    <option value="samnites">Samniten</option>
+                    <option value="magna_graecia">Magna Graecia</option>
+                  </select>
+                </label>
+                <button
+                  id="btn-dev-spawn-unit"
+                  type="button"
+                  class="btn btn-imperial btn-xs dev-spawn-btn"
+                  title="Spawnt die gewählte Einheit sofort ohne Dilectus, Forschung oder Kosten (auch in der Pause)"
+                >
+                  Sofort spawnen
                 </button>
               </div>
             </section>

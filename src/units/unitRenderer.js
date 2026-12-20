@@ -104,6 +104,12 @@ export class UnitRenderer {
     /** @type {THREE.BufferGeometry | null} */
     this._heroRingGeo = null;
 
+    // Wiederverwendbarer Pool goldener Formierungs-Ringe samt Resttage-Marke (state === 'forming')
+    /** @type {Array<{ group: THREE.Group, ring: THREE.Mesh, badge: THREE.Sprite, canvas: HTMLCanvasElement | null, ctx: CanvasRenderingContext2D | null, texture: THREE.CanvasTexture | null, material: THREE.SpriteMaterial | null, lastText: string }>} */
+    this._formingOverlays = [];
+    /** @type {THREE.BufferGeometry | null} */
+    this._formingRingGeo = null;
+
     this._enemyHoverRing = this._createEnemyHoverRing();
     this._rootGroup.add(this._enemyHoverRing);
 
@@ -116,6 +122,20 @@ export class UnitRenderer {
       // Sofortiges Cleanup (inkl. dispose) auch bei 0-Tick-Sofort-Respawn derselben Einheiten-ID
       this._eventBus.on('units:removed', ({ unitId }) => {
         this._removeUnitVisual(unitId);
+      });
+
+      // Sofortiges 3D-Update bei Truppen-Verschmelzen: Quell-Einheiten entsorgen & Ziel-Modell tauschen (auch in Pause)
+      this._eventBus.on('units:merged', ({ targetUnitId, removedUnitIds }) => {
+        if (Array.isArray(removedUnitIds)) {
+          for (let i = 0; i < removedUnitIds.length; i++) {
+            this._removeUnitVisual(removedUnitIds[i]);
+          }
+        }
+        const targetUnit = this._unitsModule.getUnitById(targetUnitId);
+        const existingVisual = this._unitVisuals.get(targetUnitId);
+        if (targetUnit && targetUnit.alive && existingVisual && existingVisual.landSubModel) {
+          this._swapLandSubModel(existingVisual, targetUnit);
+        }
       });
     }
 
@@ -292,6 +312,13 @@ export class UnitRenderer {
         color: '#ef4444',
         transparent: true,
         opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+      formingRing: new THREE.MeshBasicMaterial({
+        color: '#c9a24b',
+        transparent: true,
+        opacity: 0.92,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -1152,7 +1179,7 @@ export class UnitRenderer {
       let built;
       if (unit.type === 'fleet') {
         built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
-      } else if (unit.type === 'legion') {
+      } else if (unit.type === 'legion' || unit.type === 'italianArmy') {
         built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance);
       } else if (unit.type === 'caravan') {
         built = this._createCaravanVisual();
@@ -1400,6 +1427,7 @@ export class UnitRenderer {
     const ringYaw = this._animTime * 0.5;
     let selectionRingIdx = 0;
     let heroRingIdx = 0;
+    let formingOverlayIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
 
     for (let i = 0; i < units.length; i++) {
@@ -1524,14 +1552,30 @@ export class UnitRenderer {
         heroRing.visible = true;
         heroRing.position.set(visual.worldX, visual.worldY + 0.14, visual.worldZ);
       }
+
+      // 4c) Goldener Formierungs-Ring samt Resttage-Marke während state === 'forming'
+      if (unit.state === 'forming') {
+        const nowTick = this._unitsModule._gameState?.units?.baseTicksProcessed || 0;
+        const remTicks = Math.max(0, (unit.formingUntilBaseTick || 0) - nowTick);
+        const remDays = (remTicks / 10).toFixed(1).replace('.', ',');
+        const overlay = this._getOrCreateFormingOverlay(formingOverlayIdx++);
+        overlay.group.visible = true;
+        overlay.group.position.set(visual.worldX, visual.worldY + 0.17, visual.worldZ);
+        const fPulse = 1 + Math.sin(this._simAnimTime * 5.2 + unit.id) * 0.08;
+        overlay.ring.scale.set(fPulse, 1, fPulse);
+        this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
+      }
     }
 
-    // 5) Alle nicht benötigten Auswahl- & Feldherrn-Ringe im Pool ausblenden
+    // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
       this._selectionRings[r].visible = false;
     }
     for (let h = heroRingIdx; h < this._heroRings.length; h++) {
       this._heroRings[h].visible = false;
+    }
+    for (let f = formingOverlayIdx; f < this._formingOverlays.length; f++) {
+      this._formingOverlays[f].group.visible = false;
     }
 
     // 5b) Rotes Ziel-Highlight unter einem angepeilten sichtbaren Gegner (Hover-Feedback)
@@ -1700,12 +1744,116 @@ export class UnitRenderer {
   }
 
   /**
+   * Liefert oder erzeugt ein wiederverwendbares Formierungs-Overlay (goldener Ring + Resttage-Marke).
+   * @param {number} index
+   */
+  _getOrCreateFormingOverlay(index) {
+    if (index < this._formingOverlays.length) {
+      return this._formingOverlays[index];
+    }
+
+    if (!this._formingRingGeo) {
+      const ringGeo = new THREE.RingGeometry(1.16, 1.46, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      this._formingRingGeo = this._trackGeo(ringGeo);
+    }
+
+    const group = new THREE.Group();
+    group.visible = false;
+
+    const ring = new THREE.Mesh(this._formingRingGeo, this._materials.formingRing);
+    group.add(ring);
+
+    let canvas = null;
+    let ctx = null;
+    let texture = null;
+    let material = null;
+    let badge = null;
+
+    if (typeof document !== 'undefined') {
+      canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 56;
+      ctx = canvas.getContext('2d');
+      texture = new THREE.CanvasTexture(canvas);
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      material = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      badge = new THREE.Sprite(material);
+      badge.position.set(0, 2.85, 0);
+      badge.scale.set(2.9, 0.64, 1);
+      badge.renderOrder = 25;
+      group.add(badge);
+    }
+
+    this._rootGroup.add(group);
+
+    const entry = {
+      group,
+      ring,
+      badge,
+      canvas,
+      ctx,
+      texture,
+      material,
+      lastText: '',
+    };
+    this._formingOverlays.push(entry);
+    return entry;
+  }
+
+  /**
+   * Zeichnet die Resttage-Marke nur bei Textänderung neu (Zero-GC / minimales GPU-Upload).
+   * @param {any} overlay
+   * @param {string} text
+   */
+  _updateFormingBadgeText(overlay, text) {
+    if (!overlay || !overlay.ctx || !overlay.canvas || !overlay.texture) return;
+    if (overlay.lastText === text) return;
+    overlay.lastText = text;
+
+    const ctx = overlay.ctx;
+    const w = overlay.canvas.width;
+    const h = overlay.canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Warmes Umbra-Gold-Schild (#2d1d13 / #c9a24b / #eadcc3)
+    ctx.fillStyle = 'rgba(45, 29, 19, 0.92)';
+    ctx.strokeStyle = '#c9a24b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(6, 6, w - 12, h - 12, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#eadcc3';
+    ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h / 2 + 1);
+
+    overlay.texture.needsUpdate = true;
+  }
+
+  /**
    * Gibt alle GPU-Geometrien, Texturen und Materialien sauber frei.
    */
   dispose() {
     for (const unitId of [...this._unitVisuals.keys()]) {
       this._removeUnitVisual(unitId);
     }
+    for (let i = 0; i < this._formingOverlays.length; i++) {
+      const ov = this._formingOverlays[i];
+      if (ov.texture) ov.texture.dispose();
+      if (ov.material) ov.material.dispose();
+    }
+    this._formingOverlays.length = 0;
+
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();
