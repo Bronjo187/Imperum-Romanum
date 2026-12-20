@@ -88,6 +88,8 @@ export class UnitHud {
     this._heroAssignBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-hero-assign]'));
     this._mergeWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-wrap]'));
     this._mergeBodyEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-body]'));
+    this._groupMergeWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-merge-wrap]'));
+    this._groupMergeBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-group-merge-btn]'));
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
@@ -96,6 +98,45 @@ export class UnitHud {
     /** @type {number | null} */
     this._pendingDisbandUnitId = null;
     this._pendingDisbandTimer = 0;
+
+    if (this._groupMergeBtn) {
+      this._groupMergeBtn.addEventListener('click', () => {
+        if (this._groupMergeBtn?.disabled || !this._commandDispatcher || !this._gameState) return;
+        const selectedIds = this._unitInput.selectedUnitIds || [];
+        /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+        const ownLand = [];
+        for (let i = 0; i < selectedIds.length; i++) {
+          const u = this._unitsModule.getUnitById(selectedIds[i]);
+          if (u && u.alive && u.faction === 'rome' && u.domain === 'land') {
+            ownLand.push(u);
+          }
+        }
+        if (ownLand.length < 2) return;
+        const targetId = ownLand[0].id;
+        const sourceIds = ownLand.slice(1).map((u) => u.id);
+        const preview = getMergePreview(this._gameState, targetId, sourceIds, 'rome');
+        /** @type {any} */
+        const cmd = {
+          type: 'MERGE_UNITS',
+          faction: 'rome',
+          targetUnitId: targetId,
+          sourceUnitIds: sourceIds,
+        };
+        if (preview.requiresPersonalClient) {
+          cmd.allegiance = 'personal';
+        }
+        const res = this._commandDispatcher.dispatch(cmd);
+        if (res && res.ok) {
+          this._unitInput.selectUnit(targetId);
+        } else {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: res?.reason || 'Ausgewählte Truppen konnten nicht verschmolzen werden',
+          });
+        }
+        this._groupMergeBtn?.blur();
+      });
+    }
 
     if (this._mergeBodyEl) {
       this._mergeBodyEl.addEventListener('click', (e) => {
@@ -749,6 +790,46 @@ export class UnitHud {
     this._badgeEl.textContent = parts.join(' · ') || 'Gruppe';
     this._badgeEl.dataset.domain = landCount > 0 && seaCount === 0 ? 'land' : 'sea';
     this._cancelBtn.disabled = !anyHasOrder;
+
+    // Gruppen-Merge-Button (bei >= 2 eigenen Land-Einheiten)
+    if (this._groupMergeWrapEl && this._groupMergeBtn) {
+      const ownLand = [];
+      for (let i = 0; i < selectedUnits.length; i++) {
+        const u = selectedUnits[i];
+        if (u.faction === 'rome' && u.domain === 'land') ownLand.push(u);
+      }
+      if (ownLand.length >= 2 && this._gameState) {
+        this._groupMergeWrapEl.hidden = false;
+        if (seaCount > 0) {
+          this._groupMergeBtn.disabled = true;
+          this._groupMergeBtn.textContent = 'Ausgewählte verschmelzen';
+          this._groupMergeBtn.title = 'Nur Land-Einheiten können verschmolzen werden';
+        } else {
+          const targetId = ownLand[0].id;
+          const sourceIds = ownLand.slice(1).map((u) => u.id);
+          const preview = getMergePreview(this._gameState, targetId, sourceIds, 'rome');
+          if (preview.valid) {
+            const rome = this._gameState.factions?.rome || null;
+            const politics = rome ? ensureCuriaPolitics(rome) : null;
+            const treasury = politics ? politics.treasury : 0;
+            const canAfford = !preview.requiresPersonalClient || treasury >= preview.clientCost;
+            this._groupMergeBtn.disabled = !canAfford;
+            this._groupMergeBtn.textContent = preview.requiresPersonalClient
+              ? `Ausgewählte verschmelzen (+${preview.clientCost} G)`
+              : 'Ausgewählte verschmelzen';
+            this._groupMergeBtn.title = canAfford
+              ? `${ownLand.length} Truppen verschmelzen (HP ${preview.combinedHp}/${preview.newMaxHp}, Formierung ${preview.formationDays.toFixed(1)} T)`
+              : `Nicht genug Gold (${preview.clientCost} Gold für Klientel-Legion benötigt)`;
+          } else {
+            this._groupMergeBtn.disabled = true;
+            this._groupMergeBtn.textContent = 'Ausgewählte verschmelzen';
+            this._groupMergeBtn.title = preview.reason || 'Verschmelzen derzeit nicht möglich';
+          }
+        }
+      } else {
+        this._groupMergeWrapEl.hidden = true;
+      }
+    }
 
     if (!this._groupListEl || renderKey === this._lastGroupRenderKey) {
       return;

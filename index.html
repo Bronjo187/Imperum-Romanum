@@ -601,6 +601,15 @@
           <div id="unit-hud-group" class="unit-hud-group" data-uh-group hidden>
             <div class="unit-hud-group-hint">Rechtsklick auf Karte bewegt alle ausgewählten Einheiten gemeinsam</div>
             <div id="unit-hud-group-list" class="unit-hud-group-list" data-uh-group-list></div>
+            <div class="uh-group-merge-wrap" data-uh-group-merge-wrap hidden>
+              <button
+                type="button"
+                class="btn btn-primary btn-xs uh-group-merge-btn"
+                data-uh-group-merge-btn
+              >
+                Ausgewählte verschmelzen
+              </button>
+            </div>
           </div>
           <div class="uh-merge-wrap" data-uh-merge-wrap hidden>
             <div class="uh-merge-title">Truppen verschmelzen</div>
@@ -823,6 +832,27 @@
                 >
                   Sofort spawnen
                 </button>
+              </div>
+            </section>
+
+            <!-- DEV · Live-Werte (Ressourcen, Politik, Forschung & ausgewählte Einheit) -->
+            <section class="card dev-live-card" aria-label="DEV · Live-Werte">
+              <h3 class="card-title">DEV · Live-Werte</h3>
+              <div class="dev-live-grid">
+                <button id="btn-dev-gold-plus" type="button" class="btn btn-secondary btn-xs">+500 Gold</button>
+                <button id="btn-dev-gold-minus" type="button" class="btn btn-secondary btn-xs">−500 Gold</button>
+                <button id="btn-dev-grain-plus" type="button" class="btn btn-secondary btn-xs">+200 Getreide</button>
+                <button id="btn-dev-senate-30" type="button" class="btn btn-secondary btn-xs">Senat: 30 Sitze loyal</button>
+                <button id="btn-dev-research-all" type="button" class="btn btn-imperial btn-xs dev-live-wide">
+                  Alle Forschungen freischalten
+                </button>
+              </div>
+              <div id="dev-live-unit-wrap" class="dev-live-unit-wrap" hidden>
+                <div class="dev-live-sublabel">Ausgewählte Einheit</div>
+                <div class="dev-live-grid">
+                  <button id="btn-dev-unit-heal" type="button" class="btn btn-primary btn-xs">Voll heilen (Max HP)</button>
+                  <button id="btn-dev-unit-finish-forming" type="button" class="btn btn-secondary btn-xs">Formierung sofort abschließen</button>
+                </div>
               </div>
             </section>
 
