@@ -310,6 +310,16 @@ export class GameState {
     this._nextLogId = 1;
     this._maxLogEntries = 10;
 
+    /** Ringpuffer (max. 40 Einträge) für KI-Bau-/Forschungs-/Rekrutierungs-Ereignisse im Entwickler-UI */
+    /** @type {Array<{ id: number, day: number, faction: string, kind: string, text: string }>} */
+    this.devEventLog = [];
+    this._nextDevLogId = 1;
+    this._maxDevLogEntries = 40;
+
+    /** Niederlage-Zustand (null = Kampagne aktiv, sonst { reason, conquerorFaction, dayCount }) */
+    /** @type {{ reason: 'ROME_LOST', conquerorFaction: string, dayCount: number } | null} */
+    this.gameOver = null;
+
     this._bindTimeEvents();
   }
 
@@ -363,6 +373,40 @@ export class GameState {
     });
     if (this.eventLog.length > this._maxLogEntries) {
       this.eventLog.length = this._maxLogEntries;
+    }
+  }
+
+  /**
+   * Schreibt ein KI-/Entwickler-Ereignis in den Ringpuffer `state.devEventLog` (max. 40 Einträge).
+   * @param {{ faction: string, kind: string, text: string, day?: number }} entry
+   */
+  pushDevEventLog({ faction, kind, text, day }) {
+    const resolvedDay =
+      typeof day === 'number' && Number.isFinite(day)
+        ? Math.floor(day)
+        : Math.floor(this.units?.dayTicksProcessed || 0);
+    this.devEventLog.unshift({
+      id: this._nextDevLogId++,
+      day: resolvedDay,
+      faction: faction || 'unknown',
+      kind: kind || 'ai',
+      text: String(text || ''),
+    });
+    if (this.devEventLog.length > this._maxDevLogEntries) {
+      this.devEventLog.length = this._maxDevLogEntries;
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('dev:eventLogUpdated', { count: this.devEventLog.length });
+    }
+  }
+
+  /**
+   * Leert das Entwickler-KI-Protokoll.
+   */
+  clearDevEventLog() {
+    this.devEventLog.length = 0;
+    if (this._eventBus) {
+      this._eventBus.emit('dev:eventLogUpdated', { count: 0 });
     }
   }
 

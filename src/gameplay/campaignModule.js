@@ -1564,6 +1564,15 @@ export class CampaignModule {
           factionObj.fogOfWar.fogDirty = true;
         }
 
+        if (order.faction !== 'rome' && typeof this._gameState.pushDevEventLog === 'function') {
+          this._gameState.pushDevEventLog({
+            faction: order.faction,
+            kind: 'recruit',
+            text: `${unit.name} in ${order.cityName || order.cityId} ausgehoben`,
+            day: Math.floor(this._gameState?.units?.dayTicksProcessed || tick / 10),
+          });
+        }
+
         this._eventBus.emit('barracks:completed', {
           faction: order.faction,
           order,
@@ -1868,9 +1877,10 @@ export class CampaignModule {
     // 6) Absicherung Meilenstein-Freischaltung Kriegshelden (Zero-GC nach Freischaltung)
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
 
-    // 7) Kampagnen-Fortschritt (Einigung Italiens & Freischaltung Sizilien-Karawane Akt II)
+    // 7) Kampagnen-Fortschritt (Einigung Italiens, Sizilien-Karawane Akt II & Game-Over-Check)
     this._checkItalyUnification(tick);
     this._checkSicilyCaravanUnlock(tick);
+    this._checkRomeLostGameOver();
   }
 
   /**
@@ -1884,6 +1894,7 @@ export class CampaignModule {
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, this._currentBaseTick, this._eventBus);
     this._checkItalyUnification(this._currentBaseTick);
     this._checkSicilyCaravanUnlock(this._currentBaseTick);
+    this._checkRomeLostGameOver();
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
@@ -2581,7 +2592,9 @@ export class CampaignModule {
             if (city.razed || city.garrisonHp <= 0) continue;
             const hostileCity =
               (u.faction === 'rome' && city.faction !== 'rome') ||
-              (areHostile('rome', u.faction) && city.faction === 'rome' && city.occupied);
+              (areHostile('rome', u.faction, this._gameState) &&
+                city.faction === 'rome' &&
+                (city.occupied || city.id === 'rome'));
             if (!hostileCity) continue;
             const dx = u.currPos.x - city.col;
             const dy = u.currPos.y - city.row;
@@ -3068,12 +3081,12 @@ export class CampaignModule {
         continue;
       }
 
-      // Fall B: Schutzpflicht — feindliche Landtrupps greifen unbewachte besetzte römische Stadt an
-      if (city.faction === 'rome' && city.occupied) {
+      // Fall B: Schutzpflicht — feindliche Landtrupps greifen unbewachte besetzte römische Stadt oder Rom selbst an
+      if (city.faction === 'rome' && (city.occupied || city.id === 'rome')) {
         attackers.length = 0;
         for (let i = 0; i < unitCount; i++) {
           const u = units[i];
-          if (!u.alive || u.domain !== 'land' || u.isEmbarked || !areHostile('rome', u.faction)) continue;
+          if (!u.alive || u.domain !== 'land' || u.isEmbarked || !areHostile('rome', u.faction, this._gameState)) continue;
           if (u.combatState === 'fighting') continue;
           const dx = u.currPos.x - city.col;
           const dy = u.currPos.y - city.row;
@@ -3291,7 +3304,10 @@ export class CampaignModule {
       }
     }
 
-    if (attacker.faction === city.initialFaction) {
+    if (
+      attacker.faction === city.initialFaction ||
+      (attacker.faction !== 'barbarians' && attacker.faction !== 'pirates')
+    ) {
       city.occupied = false;
       city.razed = false;
       city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.RECAPTURE_GARRISON_RATIO));
@@ -3303,7 +3319,7 @@ export class CampaignModule {
       this._gameState.pushLog(
         'system',
         `${city.name} verloren`,
-        `Von ${attacker.name} zurückerobert (unbewacht)`
+        `Von ${attacker.name} erobert`
       );
       this._eventBus.emit('campaign:cityRecaptured', {
         targetId: city.id,
@@ -3312,6 +3328,7 @@ export class CampaignModule {
         attackerUnitId: attacker.id,
         tick,
       });
+      this._checkRomeLostGameOver(attacker.faction);
       return;
     }
 
@@ -3344,6 +3361,57 @@ export class CampaignModule {
       plunderedGold,
       tick,
     });
+    this._checkRomeLostGameOver(attacker.faction);
+  }
+
+  /**
+   * Prüft deterministisch, ob Rom (`'rome'`) gefallen ist (`faction !== 'rome'` oder `razed === true`).
+   * Setzt `state.gameOver`, pausiert die Simulation über `modalPauseCount++` und emittiert `campaign:gameOver`.
+   * @param {string | null} [conquerorHint=null]
+   * @returns {boolean}
+   */
+  _checkRomeLostGameOver(conquerorHint = null) {
+    if (!this._gameState || this._gameState.gameOver) return false;
+    const romeCity =
+      this._mapGrid && typeof this._mapGrid.getCity === 'function'
+        ? this._mapGrid.getCity('rome')
+        : null;
+    if (!romeCity) return false;
+    if (romeCity.faction === 'rome' && romeCity.razed !== true) {
+      return false;
+    }
+
+    const dayCount =
+      typeof this._gameState.units?.dayTicksProcessed === 'number' &&
+      this._gameState.units.dayTicksProcessed > 0
+        ? Math.floor(this._gameState.units.dayTicksProcessed)
+        : Math.floor(this._currentBaseTick / 10);
+    const conquerorFaction =
+      conquerorHint ||
+      (romeCity.faction && romeCity.faction !== 'rome' ? romeCity.faction : 'unknown');
+
+    this._gameState.gameOver = {
+      reason: 'ROME_LOST',
+      conquerorFaction,
+      dayCount,
+    };
+
+    const pauseStack = this._gameState._timeSystem?.pauseStack;
+    if (pauseStack && typeof pauseStack.pushModalPause === 'function') {
+      pauseStack.pushModalPause('game_over');
+    }
+
+    if (typeof this._gameState.pushLog === 'function') {
+      this._gameState.pushLog(
+        'system',
+        'Roma Victa – Niederlage',
+        `Rom ist an ${conquerorFaction} gefallen (Tag ${dayCount})`
+      );
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('campaign:gameOver', this._gameState.gameOver);
+    }
+    return true;
   }
 
   /**
