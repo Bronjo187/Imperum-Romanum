@@ -92,8 +92,12 @@ export class CityEnsembleRenderer {
    * @param {object} params
    * @param {THREE.Scene} params.scene
    * @param {import('./mapGrid.js').MapGrid} params.mapGrid
+   * @param {import('./riverTerrain.js').TerrainSurface} params.surface sichtbare Geländeoberfläche
+   * @param {import('./riverTerrain.js').RiverTerrain} params.riverTerrain
    */
-  constructor({ scene, mapGrid }) {
+  constructor({ scene, mapGrid, surface, riverTerrain }) {
+    this._surface = surface;
+    this._rivers = riverTerrain;
     this._scene = scene;
     this._grid = mapGrid;
     this._dummy = new THREE.Object3D();
@@ -113,6 +117,15 @@ export class CityEnsembleRenderer {
     this._meshes = [];
     /** Hafenanlagen (auch für die Baum-Freihaltung). */
     this.harbors = this._findHarbors();
+    /** Stützpunkte der Straße Roma–Hafen (auch für die Vegetations-Freihaltung). */
+    this.road = this._planRomaRoad();
+    if (this.road) {
+      this._geometries.bridge = this._createBridgeGeometry(this.road.bridge, false);
+      this._geometries.parapet = this._createBridgeGeometry(this.road.bridge, true);
+      this._geometries.road = this._createRoadGeometry(this.road);
+    }
+    /** Belegte Kreise im Umland (Felder, Garnisonsplatz) für die Vegetations-Freihaltung. */
+    this._occupied = [];
     this._build();
   }
 
@@ -164,6 +177,7 @@ export class CityEnsembleRenderer {
     this._meshes = [];
     this._parts = Object.fromEntries(Object.keys(this._geometries).map((k) => [k, []]));
 
+    this._occupied.length = 0;
     for (let i = 0; i < this._cities.length; i++) {
       this._signatures[i] = signatureOf(this._cities[i]);
       this._layoutCity(this._cities[i]);
@@ -172,7 +186,226 @@ export class CityEnsembleRenderer {
       if (harbor.cothon) this._layoutCothon(harbor);
       else this._layoutQuay(harbor);
     }
+    if (this.road) this._layoutRomaRoad(this.road);
     this._buildMeshes();
+  }
+
+  /** Abstand eines Punkts zur Straße Roma–Hafen. */
+  roadDistance(x, z) {
+    if (!this.road) return Infinity;
+    const p = this.road.points;
+    let best = Infinity;
+    for (let i = 0; i < p.length - 1; i++) {
+      const dx = p[i + 1].x - p[i].x;
+      const dz = p[i + 1].z - p[i].z;
+      const t = Math.max(0, Math.min(1, ((x - p[i].x) * dx + (z - p[i].z) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - p[i].x - dx * t, z - p[i].z - dz * t));
+    }
+    return best;
+  }
+
+  /** Felder und Garnisonsplätze der Städte. */
+  isOccupied(x, z) {
+    return this._occupied.some((o) => Math.hypot(x - o.x, z - o.z) < o.r);
+  }
+
+  /** Vom Westtor quer über den Tiber zum Kai, als weich geschwungener Linienzug. */
+  _planRomaRoad() {
+    const city = this._cities.find((c) => c.id === 'rome');
+    const harbor = this.harbors.find((h) => h.cityId === 'rome');
+    const samples = this._rivers.profiles.get('tiber')?.samples;
+    if (!city || !harbor || !samples) return null;
+
+    const end = { x: harbor.x - harbor.sx * 0.09, z: harbor.z - harbor.sz * 0.09 };
+    let at = samples[0];
+    let best = Infinity;
+    for (const s of samples) {
+      const d = Math.hypot(s.x - city.x, s.z - city.z) + Math.hypot(s.x - end.x, s.z - end.z);
+      if (d < best) {
+        best = d;
+        at = s;
+      }
+    }
+    // Brückenachse quer zur Strömung, zum Hafen gerichtet
+    let ax = -at.tz;
+    let az = at.tx;
+    if ((end.x - at.x) * ax + (end.z - at.z) * az < 0) {
+      ax = -ax;
+      az = -az;
+    }
+    const half = at.halfW + at.bankW + 0.06;
+    const near = { x: at.x - ax * half, z: at.z - az * half };
+    const far = { x: at.x + ax * half, z: at.z + az * half };
+    const bridge = {
+      x: at.x,
+      z: at.z,
+      half,
+      length: (half + 0.03) * 2,
+      rot: -Math.atan2(az, ax),
+      waterY: at.y,
+      nearY: this._height(near.x, near.z) + 0.02,
+      farY: this._height(far.x, far.z) + 0.02,
+    };
+
+    const turn = (Math.atan2(near.z - city.z, near.x - city.x) / (Math.PI * 2) + 1) % 1;
+    const gateIndex = Math.floor(turn * WALL_SIDES);
+    const ang = ((gateIndex + 0.5) / WALL_SIDES) * Math.PI * 2;
+    // Die Tormitte liegt auf der Mauerkante, also knapp innerhalb des Eckradius
+    const wallR = WALL_RADIUS * Math.cos(Math.PI / WALL_SIDES);
+    const gate = { x: city.x + Math.cos(ang) * wallR, z: city.z + Math.sin(ang) * wallR };
+
+    const points = [];
+    const curve = (p, px, pz, q, qx, qz) => {
+      const k = Math.hypot(q.x - p.x, q.z - p.z) * 0.4;
+      const steps = Math.ceil((k / 0.4) / 0.05);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+        points.push({
+          x: w[0] * p.x + w[1] * (p.x + px * k) + w[2] * (q.x - qx * k) + w[3] * q.x,
+          z: w[0] * p.z + w[1] * (p.z + pz * k) + w[2] * (q.z - qz * k) + w[3] * q.z,
+        });
+      }
+    };
+    curve(gate, Math.cos(ang), Math.sin(ang), near, ax, az);
+    for (let i = 1; i < 20; i++) {
+      const t = i / 20;
+      points.push({ x: near.x + (far.x - near.x) * t, z: near.z + (far.z - near.z) * t, bridgeU: ((t * 2 - 1) * half) / (half + 0.03) });
+    }
+    curve(far, ax, az, end, harbor.sx, harbor.sz);
+    return { points, gateIndex, bridge, quayTop: this._quayTop(harbor) };
+  }
+
+  /** Fahrbahnhöhe der gewölbten Brücke; u läuft von -1 (Stadt) bis +1 (Hafen). */
+  _deckY(bridge, u) {
+    const base = bridge.nearY + (bridge.farY - bridge.nearY) * (u + 1) * 0.5;
+    return base + 0.15 * (1 - u * u);
+  }
+
+  /** Dreibogige Steinbrücke bzw. ihre beiden Brüstungen (lokal: X = Brückenachse, Y absolut). */
+  _createBridgeGeometry(bridge, parapet) {
+    const L = bridge.length / 2;
+    const top = [];
+    for (let i = 0; i <= 20; i++) {
+      const u = (i / 20) * 2 - 1;
+      top.push([u * L, this._deckY(bridge, u)]);
+    }
+    const shape = new THREE.Shape();
+    const extrude = (width, z) => {
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 10 });
+      return geo.translate(0, 0, z);
+    };
+
+    if (parapet) {
+      shape.moveTo(top[0][0], top[0][1] - 0.01);
+      for (const [x, y] of top) shape.lineTo(x, y + 0.035);
+      for (let i = top.length - 1; i > 0; i--) shape.lineTo(top[i][0], top[i][1] - 0.01);
+      const left = extrude(0.02, -0.095);
+      const right = extrude(0.02, 0.075);
+      const geo = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal']) {
+        geo.setAttribute(
+          name,
+          new THREE.Float32BufferAttribute([...left.attributes[name].array, ...right.attributes[name].array], 3)
+        );
+      }
+      left.dispose();
+      right.dispose();
+      return geo;
+    }
+
+    const base = bridge.waterY - 0.4;
+    shape.moveTo(-L, base);
+    for (const [x, y] of top) shape.lineTo(x, y);
+    shape.lineTo(L, base);
+    const water = L * 0.72;
+    const pier = 0.05;
+    const mid = water * 0.42;
+    const side = water - mid / 2 - pier;
+    for (const [cx, w] of [
+      [-(mid / 2 + pier + (side - pier) / 2), side - pier],
+      [0, mid],
+      [mid / 2 + pier + (side - pier) / 2, side - pier],
+    ]) {
+      const crown = this._deckY(bridge, (Math.abs(cx) + w * 0.25) / L) - 0.055;
+      const spring = bridge.waterY + 0.015;
+      const hole = new THREE.Path();
+      hole.moveTo(cx - w / 2, base + 0.05);
+      hole.lineTo(cx + w / 2, base + 0.05);
+      for (let i = 0; i <= 12; i++) {
+        const a = (i / 12) * Math.PI;
+        hole.lineTo(cx + (Math.cos(a) * w) / 2, spring + Math.sin(a) * Math.max(0.03, crown - spring));
+      }
+      shape.holes.push(hole);
+    }
+    return extrude(0.19, -0.095);
+  }
+
+  /** Gelände folgendes Wegband inkl. Brückenfahrbahn (lokal zur Brückenmitte). */
+  _createRoadGeometry(road) {
+    const { points, bridge } = road;
+    const last = points[points.length - 1];
+    const rows = points.map((p, i) => {
+      const a = points[Math.max(0, i - 1)];
+      const b = points[Math.min(points.length - 1, i + 1)];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const nx = -(b.z - a.z) / len;
+      const nz = (b.x - a.x) / len;
+      const wobble = p.bridgeU === undefined ? (rand(i, 3, 41) - 0.5) * 0.012 : 0;
+      return [-1, 0, 1].map((side) => {
+        const x = p.x + nx * side * (0.055 + wobble);
+        const z = p.z + nz * side * (0.055 + wobble);
+        if (p.bridgeU !== undefined) return [x, this._deckY(bridge, p.bridgeU) + 0.012, z];
+        let y = this._height(x, z);
+        for (const [ox, oz] of [[0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]]) y = Math.max(y, this._height(x + ox, z + oz));
+        y += side === 0 ? 0.032 : 0.022;
+        // Rampen: hinauf auf den Kai und auf die Brückenköpfe
+        const toQuay = Math.max(0, 1 - Math.hypot(p.x - last.x, p.z - last.z) / 0.22);
+        return [x, Math.max(y, y + (road.quayTop + 0.014 - y) * toQuay), z];
+      });
+    });
+    const verts = [];
+    for (let i = 0; i < rows.length - 1; i++) {
+      for (let k = 0; k < 2; k++) {
+        const quad = [rows[i][k], rows[i + 1][k + 1], rows[i + 1][k], rows[i][k], rows[i][k + 1], rows[i + 1][k + 1]];
+        for (const [x, y, z] of quad) verts.push(x - bridge.x, y, z - bridge.z);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    // Umlaufsinn hängt von der Wegrichtung ab: Normalen immer nach oben
+    const n = geo.attributes.normal;
+    for (let i = 0; i < n.count; i++) {
+      if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+    }
+    return geo;
+  }
+
+  _layoutRomaRoad({ bridge }) {
+    const id = 'rome';
+    this._add('road', id, bridge.x, 0, bridge.z, 1, 1, 1, '#9d9482');
+    this._add('bridge', id, bridge.x, 0, bridge.z, 1, 1, 1, '#c9bb9d', bridge.rot);
+    this._add('parapet', id, bridge.x, 0, bridge.z, 1, 1, 1, '#e3d9c2', bridge.rot);
+    const cos = Math.cos(-bridge.rot);
+    const sin = Math.sin(-bridge.rot);
+    const put = (along, across) => [bridge.x + cos * along - sin * across, bridge.z + sin * along + cos * across];
+    // Eisbrecher vor den Strompfeilern, Pfosten an den Brückenköpfen
+    const pierX = (bridge.length / 2) * 0.72 * 0.21 + 0.025;
+    for (const along of [-pierX, pierX]) {
+      for (const across of [-0.095, 0.095]) {
+        const [x, z] = put(along, across);
+        this._add('box', id, x, bridge.waterY - 0.3, z, 0.04, 0.36, 0.04, '#b3a585', bridge.rot + Math.PI / 4);
+      }
+    }
+    for (const u of [-1, 1]) {
+      for (const across of [-0.09, 0.09]) {
+        const [x, z] = put(u * bridge.half, across);
+        const y = this._deckY(bridge, u);
+        this._add('box', id, x, y - 0.12, z, 0.036, 0.19, 0.036, '#e3d9c2', bridge.rot);
+        this._add('pyramid', id, x, y + 0.07, z, 0.042, 0.025, 0.042, '#d3c6a8', bridge.rot);
+      }
+    }
   }
 
   /** Quader/Zylinder/Dach mit Unterkante bei y. */
@@ -185,19 +418,9 @@ export class CityEnsembleRenderer {
     this._parts[type].push({ owner, matrix: d.matrix.clone(), color, float });
   }
 
-  /** Bodenhöhe; über Flussläufen mindestens der Flussspiegel, damit Mauern nicht untertauchen. */
+  /** Höhe der sichtbaren Oberfläche. */
   _height(x, z) {
-    let h = this._grid.getTerrainHeight(x, z);
-    for (const river of this._grid.getRivers()) {
-      const pts = river.splinePoints;
-      for (let i = 0; i < pts.length; i++) {
-        const dx = x - pts[i].x;
-        const dz = z - pts[i].z;
-        const r = pts[i].halfW + 0.05;
-        if (dx * dx + dz * dz < r * r && pts[i].y > h) h = pts[i].y;
-      }
-    }
-    return h;
+    return this._surface.heightAt(x, z);
   }
 
   /** Teil mit nach unten verlängertem Steinsockel: Oberkante = Bodenhöhe + h. */
@@ -212,16 +435,8 @@ export class CityEnsembleRenderer {
   }
 
   _nearRiver(x, z, margin) {
-    for (const river of this._grid.getRivers()) {
-      const pts = river.splinePoints;
-      for (let i = 0; i < pts.length; i++) {
-        const r = pts[i].halfW + margin;
-        const dx = x - pts[i].x;
-        const dz = z - pts[i].z;
-        if (dx * dx + dz * dz < r * r) return true;
-      }
-    }
-    return false;
+    const q = this._rivers.query(x, z);
+    return q !== null && q.edge < margin + 0.08;
   }
 
   // ------------------------------------------------------------------ Stadt
@@ -235,6 +450,8 @@ export class CityEnsembleRenderer {
     const cz = city.z;
 
     const gates = this._pickGates(city);
+    // Zusätzliches Tor zur Straße, ohne die Ausrichtung der Stadt (gates[0]) zu ändern
+    if (id === 'rome' && this.road && !gates.includes(this.road.gateIndex)) gates.push(this.road.gateIndex);
     // Winkel des Haupttors bestimmt die Ausrichtung von Tempel, Theater & Co.
     const front = ((gates[0] + 0.5) / WALL_SIDES) * Math.PI * 2;
 
@@ -524,12 +741,23 @@ export class CityEnsembleRenderer {
     const cx = city.x;
     const cz = city.z;
     const angleOf = (k) => ((k + 0.5) / WALL_SIDES) * Math.PI * 2;
-    const free = (x, z) => !this._onWater(x, z) && !this._nearRiver(x, z, 0.04);
+    // Garnisonen stehen südlich vor der Mauer (UnitRenderer: standZ = 0.95)
+    const garrison = { x: cx, z: cz + 0.95, r: 0.46 };
+    this._occupied.push(garrison);
+    const free = (x, z, r = 0) =>
+      !this._onWater(x, z) &&
+      !this._nearRiver(x, z, 0.04 + r) &&
+      this.roadDistance(x, z) > 0.14 + r &&
+      !this.harbors.some((h) => Math.hypot(x - h.x, z - h.z) < 0.6 + r) &&
+      Math.hypot(x - garrison.x, z - garrison.z) > garrison.r + r;
 
     // Paarweise Zypressen an den Haupttoren (2–4 Stück)
     const pairs = city.type === 'capital' ? 2 : 1;
     for (let p = 0; p < pairs; p++) {
-      const a = angleOf(gates[0]);
+      // Haupttor, außer dort steht die Garnison
+      const gate = gates.find((g) => free(cx + Math.cos(angleOf(g)) * 0.7, cz + Math.sin(angleOf(g)) * 0.7, 0.1));
+      if (gate === undefined) break;
+      const a = angleOf(gate);
       const r = 0.63 + p * 0.13;
       for (const side of [-0.085, 0.085]) {
         const x = cx + Math.cos(a) * r - Math.sin(a) * side;
@@ -551,7 +779,8 @@ export class CityEnsembleRenderer {
       if (this._usedAngle(seed, s, a, gates)) continue;
       const x = cx + Math.cos(a) * 0.86;
       const z = cz + Math.sin(a) * 0.86;
-      if (!free(x, z)) continue;
+      if (!free(x, z, 0.12)) continue;
+      this._occupied.push({ x, z, r: 0.3 });
 
       if (placed % 2 === 0) {
         for (let f = -2; f <= 2; f++) {
@@ -680,10 +909,22 @@ export class CityEnsembleRenderer {
   _march(x, z, dx, dz) {
     for (let t = 0; t < 3; t += 0.04) {
       // Erst deutlich über dem wippenden Wasserspiegel gilt der Boden als Ufer
-      const h = this._grid.getTerrainHeight(x + dx * t, z + dz * t);
+      const h = this._height(x + dx * t, z + dz * t);
       if (h > this._grid.waterSurfaceY + 0.09) return { x: x + dx * t, z: z + dz * t };
     }
     return null;
+  }
+
+  /** Kaihöhe: über dem Wasser und nie unter dem dahinterliegenden Strand. */
+  _quayTop(h) {
+    let top = this._grid.waterSurfaceY + 0.16;
+    for (let o = -0.5; o <= 0.5; o += 0.1) {
+      for (const inland of [0, 0.06, 0.12]) {
+        const y = this._height(h.x - h.sz * o - h.sx * inland, h.z + h.sx * o - h.sz * inland);
+        top = Math.max(top, Math.min(y + 0.025, this._grid.waterSurfaceY + 0.3));
+      }
+    }
+    return top;
   }
 
   /** Kaimauer entlang der Uferlinie mit Steg, Pollern, Amphoren, Leuchtfeuer und Schiffen. */
@@ -701,7 +942,7 @@ export class CityEnsembleRenderer {
       const bend = Math.max(-0.14, Math.min(0.14, depth));
       return { x: h.x + tx * o + h.sx * (bend + 0.04), z: h.z + tz * o + h.sz * (bend + 0.04) };
     });
-    const quayTop = waterY + 0.16;
+    const quayTop = this._quayTop(h);
     const low = waterY - SOCKET;
     for (let i = 0; i < 2; i++) {
       const a = points[i];

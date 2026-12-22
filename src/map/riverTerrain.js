@@ -1,0 +1,236 @@
+// @ts-check
+
+/** Übergangsbreite von der Uferböschung ins umliegende Gelände. */
+const BLEND = 0.9;
+const LIP = 0.07;
+const BIN = 1;
+
+export function smoothstep(t) {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Rein optische Flusstäler: leitet aus den 2D-Splines den sichtbaren Wasserspiegel ab und
+ * formt Bett, Böschung und Übergang ins Gelände. Liest MapGrid nur und verändert es nicht.
+ */
+export class RiverTerrain {
+  /** @param {import('./mapGrid.js').MapGrid} grid */
+  constructor(grid) {
+    this._grid = grid;
+    /** @type {Map<string, { river: any, samples: Array<any> }>} */
+    this.profiles = new Map();
+    /** @type {Map<number, Array<{ a: any, b: any }>>} */
+    this._bins = new Map();
+
+    const weight = (r) => {
+      if (r.id === 'po-main' || r.id === 'tiber') return 0;
+      if (r.id === 'po-delta-north' || r.id === 'po-delta-south') return 1;
+      return r.kind === 'delta' ? 2 : 3;
+    };
+    // Elternflüsse zuerst, damit Zuflüsse exakt auf deren Wasserspiegel treffen
+    for (const river of [...grid.getRivers()].sort((a, b) => weight(a) - weight(b))) {
+      const samples = this._buildProfile(river);
+      this.profiles.set(river.id, { river, samples });
+      this._binSegments(samples);
+    }
+  }
+
+  _key(x, z) {
+    return Math.floor(x / BIN + 500) * 1000 + Math.floor(z / BIN + 500);
+  }
+
+  _parentY(junction) {
+    const parent = this.profiles.get(junction.parentId);
+    if (!parent) return junction.y;
+    let best = parent.samples[0];
+    let dist = Infinity;
+    for (const s of parent.samples) {
+      const d = Math.hypot(s.x - junction.x, s.z - junction.z);
+      if (d < dist) {
+        dist = d;
+        best = s;
+      }
+    }
+    return best.y;
+  }
+
+  _buildProfile(river) {
+    const grid = this._grid;
+    const pts = river.splinePoints;
+    const n = pts.length;
+    const sea = grid.waterSurfaceY + 0.004;
+    const floor = river.endJunction ? this._parentY(river.endJunction) : sea;
+    const samples = [];
+    let along = 0;
+
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[Math.min(n - 1, i + 1)];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const tx = (b.x - a.x) / len;
+      const tz = (b.z - a.z) / len;
+      if (i > 0) along += Math.hypot(p.x - a.x, p.z - a.z);
+      const bankW = Math.max(0.16, Math.min(0.28, p.halfW * 0.6));
+      const reach = p.halfW + bankW;
+      // Tiefster Punkt des Querschnitts: so liegt das Wasser nie höher als eines der Ufer
+      const low = Math.min(
+        grid.getTerrainHeight(p.x, p.z),
+        grid.getTerrainHeight(p.x - tz * reach, p.z + tx * reach),
+        grid.getTerrainHeight(p.x + tz * reach, p.z - tx * reach)
+      );
+      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, bankW, tx, tz, along });
+    }
+
+    if (river.startJunction) samples[0].y = Math.max(floor, this._parentY(river.startJunction));
+    if (river.endJunction) samples[n - 1].y = floor;
+    for (let i = 1; i < n; i++) samples[i].y = Math.min(samples[i].y, samples[i - 1].y);
+    // Stufen glätten; der gleitende Mittelwert erhält das monotone Gefälle
+    for (let pass = 0; pass < 6; pass++) {
+      let prev = samples[0].y;
+      for (let i = 1; i < n - 1; i++) {
+        const cur = samples[i].y;
+        samples[i].y = (prev + cur * 2 + samples[i + 1].y) / 4;
+        prev = cur;
+      }
+    }
+    return samples;
+  }
+
+  _binSegments(samples) {
+    for (let i = 0; i < samples.length - 1; i++) {
+      const seg = { a: samples[i], b: samples[i + 1] };
+      const r = Math.max(seg.a.halfW + seg.a.bankW, seg.b.halfW + seg.b.bankW) + BLEND;
+      const x0 = Math.floor((Math.min(seg.a.x, seg.b.x) - r) / BIN);
+      const x1 = Math.floor((Math.max(seg.a.x, seg.b.x) + r) / BIN);
+      const z0 = Math.floor((Math.min(seg.a.z, seg.b.z) - r) / BIN);
+      const z1 = Math.floor((Math.max(seg.a.z, seg.b.z) + r) / BIN);
+      for (let bx = x0; bx <= x1; bx++) {
+        for (let bz = z0; bz <= z1; bz++) {
+          const key = this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN);
+          const list = this._bins.get(key);
+          if (list) list.push(seg);
+          else this._bins.set(key, [seg]);
+        }
+      }
+    }
+  }
+
+  /** Kann das Rechteck von einem Flusstal berührt werden? */
+  touches(minX, minZ, maxX, maxZ) {
+    for (let bx = Math.floor(minX / BIN); bx <= Math.floor(maxX / BIN); bx++) {
+      for (let bz = Math.floor(minZ / BIN); bz <= Math.floor(maxZ / BIN); bz++) {
+        if (this._bins.has(this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN))) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Maßgeblicher Fluss an (x, z). `edge` ist der Abstand zur Wasserkante (negativ = im Wasser).
+   * @returns {{ edge: number, dist: number, y: number, halfW: number, bankW: number, strength: number } | null}
+   */
+  query(x, z) {
+    const list = this._bins.get(this._key(x, z));
+    if (!list) return null;
+    let best = null;
+    for (const { a, b } of list) {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const halfW = a.halfW + (b.halfW - a.halfW) * t;
+      const dist = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+      const edge = dist - halfW;
+      if (best && edge >= best.edge) continue;
+      best = {
+        edge,
+        dist,
+        halfW,
+        y: a.y + (b.y - a.y) * t,
+        bankW: a.bankW + (b.bankW - a.bankW) * t,
+        strength: smoothstep(halfW / 0.09),
+      };
+    }
+    return best && best.edge < best.bankW + BLEND ? best : null;
+  }
+
+  /** Anteil des Flusstals an der Oberfläche; läuft unter dem Meeresspiegel aus. */
+  influence(q, base) {
+    return q.strength * smoothstep((base - this._grid.waterSurfaceY + 0.3) / 0.3);
+  }
+
+  /** Sichtbare Geländehöhe an (x, z) bei ursprünglicher Höhe `base`. */
+  shape(x, z, base) {
+    const q = this.query(x, z);
+    if (!q) return base;
+    let h;
+    if (q.edge < 0) {
+      const t = q.dist / q.halfW;
+      h = q.y - 0.02 - 0.15 * (1 - t * t);
+    } else if (q.edge < q.bankW) {
+      h = q.y - 0.02 + (LIP + 0.02) * (q.edge / q.bankW);
+    } else {
+      h = q.y + LIP + (base - q.y - LIP) * smoothstep((q.edge - q.bankW) / BLEND);
+    }
+    // Im Meer nichts aufschütten, sonst entstünden Dämme vor der Mündung
+    if (h > base) h = base + (h - base) * smoothstep((base - this._grid.waterSurfaceY + 0.02) / 0.16);
+    return base + (h - base) * this.influence(q, base);
+  }
+}
+
+/** Exakte Höhenabfrage auf dem sichtbaren, facettierten Terrain-Mesh (Dreiecke in Kacheln sortiert). */
+export class TerrainSurface {
+  /**
+   * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+   * @param {import('./mapGrid.js').MapGrid} grid
+   */
+  constructor(positions, grid) {
+    this._pos = positions;
+    this._grid = grid;
+    /** @type {Array<number[] | undefined>} */
+    this._bins = new Array(grid.cols * grid.rows);
+    for (let i = 0; i < positions.length; i += 9) {
+      const c0 = this._col(Math.min(positions[i], positions[i + 3], positions[i + 6]));
+      const c1 = this._col(Math.max(positions[i], positions[i + 3], positions[i + 6]));
+      const r0 = this._row(Math.min(positions[i + 2], positions[i + 5], positions[i + 8]));
+      const r1 = this._row(Math.max(positions[i + 2], positions[i + 5], positions[i + 8]));
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          (this._bins[r * grid.cols + c] ||= []).push(i);
+        }
+      }
+    }
+  }
+
+  _col(x) {
+    return Math.max(0, Math.min(this._grid.cols - 1, Math.floor((x + this._grid.halfWidth) / this._grid.cellSize)));
+  }
+
+  _row(z) {
+    return Math.max(0, Math.min(this._grid.rows - 1, Math.floor((z + this._grid.halfHeight) / this._grid.cellSize)));
+  }
+
+  /** Geländehöhe, mindestens der Meeresspiegel. */
+  heightAt(x, z) {
+    const p = this._pos;
+    const list = this._bins[this._row(z) * this._grid.cols + this._col(x)];
+    if (list) {
+      for (const i of list) {
+        const ax = p[i] - p[i + 6];
+        const az = p[i + 2] - p[i + 8];
+        const bx = p[i + 3] - p[i + 6];
+        const bz = p[i + 5] - p[i + 8];
+        const det = ax * bz - bx * az;
+        if (Math.abs(det) < 1e-12) continue;
+        const px = x - p[i + 6];
+        const pz = z - p[i + 8];
+        const u = (px * bz - bx * pz) / det;
+        const v = (ax * pz - px * az) / det;
+        if (u < -1e-5 || v < -1e-5 || u + v > 1 + 1e-5) continue;
+        return Math.max(this._grid.waterSurfaceY, u * p[i + 1] + v * p[i + 4] + (1 - u - v) * p[i + 7]);
+      }
+    }
+    return this._grid.getTerrainHeight(x, z);
+  }
+}

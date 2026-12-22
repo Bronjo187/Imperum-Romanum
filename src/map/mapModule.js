@@ -47,6 +47,7 @@ export class MapModule {
     this.cameraController = new CameraController3D({
       canvas,
       camera: this.renderer3D.camera,
+      getGroundHeight: (x, z) => this.grid.getTerrainHeight(x, z),
       gameState,
       onHoverMove: (clientX, clientY) => this._handleHover(clientX, clientY),
       onHoverLeave: () => this._clearHover(),

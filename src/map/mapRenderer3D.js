@@ -5,6 +5,7 @@ import { TERRAIN_ID } from './terrainTypes.js';
 import { MOUNTAIN_RANGES, MOUNTAIN_PASSES } from './italyGeography.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { RiverRenderer } from './riverRenderer.js';
+import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
@@ -114,7 +115,12 @@ export class MapRenderer3D {
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
-    this._cityEnsembles = new CityEnsembleRenderer({ scene: this.scene, mapGrid: this._mapGrid });
+    this._cityEnsembles = new CityEnsembleRenderer({
+      scene: this.scene,
+      mapGrid: this._mapGrid,
+      surface: this._surface,
+      riverTerrain: this._riverTerrain,
+    });
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
@@ -245,6 +251,7 @@ export class MapRenderer3D {
 
   _buildTerrainMesh() {
     const grid = this._mapGrid;
+    this._riverTerrain = new RiverTerrain(grid);
     const cols = grid.cols;
     const rows = grid.rows;
 
@@ -284,9 +291,6 @@ export class MapRenderer3D {
     const fNorm = faceted.attributes.normal;
     const colors = new Float32Array(fPos.count * 3);
     const color = new THREE.Color();
-    const foamVerts = [];
-    const foamEdge = [];
-
     // Kräftige mediterrane Civ-6-Farbpalette nach Reliefkarte (grüne Tiefländer -> gold-ocker Apennin-Hügel)
     const cDeepSeaBed = new THREE.Color('#174c6e');
     const cShallowSand = new THREE.Color('#2d829e');
@@ -467,11 +471,6 @@ export class MapRenderer3D {
       if (minY <= grid.waterSurfaceY + 0.04 && maxY >= grid.waterSurfaceY - 0.04) {
         color.copy(cWetSand);
       }
-      // Schaumsegment dort, wo die Facette die Wasserlinie kreuzt
-      if (minY < grid.waterSurfaceY && maxY > grid.waterSurfaceY) {
-        this._appendShoreSegment(fPos, fNorm, i, foamVerts, foamEdge);
-      }
-
       color.offsetHSL(0, 0.03, shadeJitter);
 
       for (let k = 0; k < 3; k++) {
@@ -481,7 +480,24 @@ export class MapRenderer3D {
       }
     }
 
-    faceted.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const geometry = this._carveRiverValleys(fPos.array, colors);
+    faceted.dispose();
+    this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
+
+    // Schaum dort, wo eine Facette die Wasserlinie kreuzt (nicht im höher liegenden Flussbett)
+    const foamVerts = [];
+    const foamEdge = [];
+    const gPos = geometry.attributes.position;
+    const level = grid.waterSurfaceY;
+    for (let i = 0; i < gPos.count; i += 3) {
+      const a = gPos.getY(i);
+      const b = gPos.getY(i + 1);
+      const c = gPos.getY(i + 2);
+      if (Math.min(a, b, c) >= level || Math.max(a, b, c) <= level) continue;
+      const q = this._riverTerrain.query(gPos.getX(i), gPos.getZ(i));
+      if (q && q.edge < q.bankW && q.strength > 0.5) continue;
+      this._appendShoreSegment(gPos, geometry.attributes.normal, i, foamVerts, foamEdge);
+    }
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -491,13 +507,99 @@ export class MapRenderer3D {
     });
     this._fogMaterialTargets.push({ material: terrainMat, mode: 'terrain' });
 
-    const mesh = new THREE.Mesh(faceted, terrainMat);
+    const mesh = new THREE.Mesh(geometry, terrainMat);
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     mesh.name = 'MediterraneanTerrain';
     this._terrainMesh = mesh;
     this.scene.add(mesh);
     this._buildShoreFoam(foamVerts, foamEdge);
+  }
+
+  /**
+   * Unterteilt die Facetten entlang der Flüsse fein und formt darin Bett und Böschung.
+   * Facetten außerhalb der Flusstäler bleiben unverändert.
+   */
+  _carveRiverValleys(src, srcColors) {
+    const N = 5;
+    const rivers = this._riverTerrain;
+    const positions = [];
+    const colors = [];
+    const cBed = new THREE.Color('#6f9c93');
+    const cWet = new THREE.Color('#a8996f');
+    const cSand = new THREE.Color('#cdb988');
+    const base = new THREE.Color();
+    const color = new THREE.Color();
+
+    for (let i = 0; i < src.length; i += 9) {
+      const minX = Math.min(src[i], src[i + 3], src[i + 6]);
+      const maxX = Math.max(src[i], src[i + 3], src[i + 6]);
+      const minZ = Math.min(src[i + 2], src[i + 5], src[i + 8]);
+      const maxZ = Math.max(src[i + 2], src[i + 5], src[i + 8]);
+      if (!rivers.touches(minX, minZ, maxX, maxZ)) {
+        for (let k = 0; k < 9; k++) {
+          positions.push(src[i + k]);
+          colors.push(srcColors[i + k]);
+        }
+        continue;
+      }
+
+      base.setRGB(srcColors[i], srcColors[i + 1], srcColors[i + 2]);
+      // Stützpunkte liegen auf gemeinsamen Kanten identisch -> keine Risse zu Nachbarfacetten
+      let affected = false;
+      const grid = [];
+      for (let u = 0; u <= N; u++) {
+        grid.push([]);
+        for (let v = 0; v <= N - u; v++) {
+          const w = N - u - v;
+          const p = [0, 1, 2].map((k) => (src[i + k] * w + src[i + 3 + k] * u + src[i + 6 + k] * v) / N);
+          const q = rivers.query(p[0], p[2]);
+          color.copy(base);
+          if (q) {
+            affected = true;
+            // Weicher Verlauf Bett -> nasser Saum -> Sand -> Wiese
+            const amount = rivers.influence(q, p[1]);
+            const jitter = (seededRand(Math.round(p[0] * 20), Math.round(p[2] * 20), 83) - 0.5) * 0.08;
+            const edge = q.edge + jitter;
+            color.lerp(cSand, amount * Math.max(0, Math.min(0.85, 1 - (edge - q.bankW * 0.5) / 0.3)));
+            color.lerp(cWet, amount * Math.max(0, Math.min(1, 1 - (edge - 0.02) / 0.1)));
+            color.lerp(cBed, amount * Math.max(0, Math.min(1, (-edge - 0.02) / 0.1)));
+            p[1] = rivers.shape(p[0], p[2], p[1]);
+          }
+          grid[u].push([...p, color.r, color.g, color.b]);
+        }
+      }
+      if (!affected) {
+        for (let k = 0; k < 9; k++) {
+          positions.push(src[i + k]);
+          colors.push(srcColors[i + k]);
+        }
+        continue;
+      }
+      const emit = (...tri) => {
+        for (const p of tri) {
+          positions.push(p[0], p[1], p[2]);
+          colors.push(p[3], p[4], p[5]);
+        }
+      };
+      for (let u = 0; u < N; u++) {
+        for (let v = 0; v < N - u; v++) {
+          emit(grid[u][v], grid[u + 1][v], grid[u][v + 1]);
+          if (u + v < N - 1) emit(grid[u + 1][v], grid[u + 1][v + 1], grid[u][v + 1]);
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /** Höhe der sichtbaren Oberfläche (inkl. Flusstäler), mindestens Meeresspiegel. */
+  _surfaceHeight(x, z) {
+    return this._surface.heightAt(x, z);
   }
 
   /**
@@ -876,18 +978,10 @@ export class MapRenderer3D {
     this._riverRenderer = new RiverRenderer({
       scene: this.scene,
       mapGrid: this._mapGrid,
+      riverTerrain: this._riverTerrain,
     });
     if (this._riverRenderer.material) {
-      this._fogMaterialTargets.push({
-        material: this._riverRenderer.material,
-        mode: 'river',
-      });
-    }
-    if (this._riverRenderer.estuaryMaterial) {
-      this._fogMaterialTargets.push({
-        material: this._riverRenderer.estuaryMaterial,
-        mode: 'water',
-      });
+      this._fogMaterialTargets.push({ material: this._riverRenderer.material, mode: 'river' });
     }
   }
 
@@ -1248,7 +1342,7 @@ export class MapRenderer3D {
 
           trees[kind].push({
             x: tx,
-            y: grid.getTerrainHeight(tx, tz) - 0.05,
+            y: this._surfaceHeight(tx, tz) - 0.05,
             z: tz,
             scale: (0.68 + seededRand(gx, gz, 1277 + t) * 0.54) * nearCity * (kind === 'fir' ? 0.82 : 1),
             rot: seededRand(gx, gz, 1283 + t) * Math.PI * 2,
@@ -1351,7 +1445,7 @@ export class MapRenderer3D {
     return this._isNearCity(x, z, CITY_CLEAR_RADIUS) || this._nearHarbor(x, z);
   }
 
-  /** Flüsse sowie die Passwege (einzige befestigte Route der 2D-Karte). */
+  /** Flüsse und Passwege; die Straße Roma–Hafen prüft _canPlaceFlora punktgenau. */
   _isRiverOrRoad(col, row) {
     const grid = this._mapGrid;
     return grid.hasRiverAtTile(col, row) || grid.terrain[grid.index(col, row)] === TERRAIN_ID.MOUNTAIN_PASS;
@@ -1365,8 +1459,11 @@ export class MapRenderer3D {
     return (
       grid.isPassable(col, row, 'land') &&
       !this._isRiverOrRoad(col, row) &&
+      !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
+      !this._cityEnsembles.isOccupied(x, z) &&
+      this._cityEnsembles.roadDistance(x, z) > 0.3 &&
       !this._isCityExclusionZone(x, z) &&
-      grid.getTerrainHeight(x, z) > grid.waterSurfaceY + 0.06
+      this._surfaceHeight(x, z) > grid.waterSurfaceY + 0.06
     );
   }
 
@@ -1424,7 +1521,7 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
-          const y = grid.getTerrainHeight(x, z);
+          const y = this._surfaceHeight(x, z);
           const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
           const tall = kind === 'poplar';
           plants.push({
@@ -1534,7 +1631,7 @@ export class MapRenderer3D {
           const scaleBase = 0.42 + seededRand(gx, gz, 1663 + k) * 0.34;
           tufts.push({
             x: tx,
-            y: grid.getTerrainHeight(tx, tz) - 0.02,
+            y: this._surfaceHeight(tx, tz) - 0.02,
             z: tz,
             sx: scaleBase * (0.9 + seededRand(gx, gz, 1669 + k) * 0.35),
             sy: scaleBase * (tid === TERRAIN_ID.HILLS ? 0.78 : 0.95),
@@ -1637,7 +1734,7 @@ export class MapRenderer3D {
           const px = wx + ox;
           const pz = wz + oz;
           if (!this._canPlaceFlora(px, pz)) continue;
-          const py = grid.getTerrainHeight(px, pz);
+          const py = this._surfaceHeight(px, pz);
 
           const pick = seededRand(gx, gz, 2153 + t * 23);
           const col = new THREE.Color(pick < 0.33 ? cPalm1 : pick < 0.7 ? cPalm2 : cPalm3);
@@ -1708,7 +1805,7 @@ export class MapRenderer3D {
     const stones = [];
     const caps = [];
     const addStone = (x, z, width, height) => {
-      const y = grid.getTerrainHeight(x, z) - 0.08;
+      const y = this._surfaceHeight(x, z) - 0.08;
       stones.push({ x, y, z, width, height });
       caps.push({ x, y: y + height, z, width, height: width });
     };
@@ -1815,6 +1912,13 @@ export class MapRenderer3D {
       transparent: true,
       depthTest: false,
     });
+    // Beim Nahzoom schrumpfen die Ortsschilder mit, statt die Stadt zu verdecken
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        'vec2 alignedPosition',
+        'scale *= clamp( - mvPosition.z / 20.0, 0.2, 1.0 );\n\tvec2 alignedPosition'
+      );
+    };
     const sprite = new THREE.Sprite(mat);
     sprite.renderOrder = 12;
     return sprite;
@@ -1827,7 +1931,7 @@ export class MapRenderer3D {
 
     const group = new THREE.Group();
     group.name = 'PoiMarkerRoma';
-    group.position.set(rome.x, this._mapGrid.getTerrainHeight(rome.x, rome.z), rome.z);
+    group.position.set(rome.x, this._surfaceHeight(rome.x, rome.z), rome.z);
 
     // Label "Roma"
     const label = this._createLabelSprite('Roma', {
@@ -1870,7 +1974,7 @@ export class MapRenderer3D {
 
       const g = new THREE.Group();
       g.name = `CityLandmark_${city.id}`;
-      const baseY = grid.getTerrainHeight(city.x, city.z);
+      const baseY = this._surfaceHeight(city.x, city.z);
       g.position.set(city.x, baseY, city.z);
 
       if (city.type === 'capital' || city.type === 'city') {
@@ -2001,7 +2105,7 @@ export class MapRenderer3D {
     const camp = grid.getPoi('barbarianCamp');
     if (camp) {
       const g = new THREE.Group();
-      const baseY = grid.getTerrainHeight(camp.x, camp.z);
+      const baseY = this._surfaceHeight(camp.x, camp.z);
       g.position.set(camp.x, baseY, camp.z);
 
       const tent = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.15, 6), tentMat);
@@ -2096,7 +2200,7 @@ export class MapRenderer3D {
     for (let i = 0; i < cities.length; i++) {
       const city = cities[i];
       if (!city || city.id === 'rome') continue;
-      const baseY = grid.getTerrainHeight(city.x, city.z);
+      const baseY = this._surfaceHeight(city.x, city.z);
 
       // 1) Römisch-Rot/Gold-Banner für besetzte Städte/Lager
       const romanBannerGroup = new THREE.Group();
@@ -2566,6 +2670,7 @@ export class MapRenderer3D {
       const target = this._fogMaterialTargets[i];
       fogRenderer.applyToMaterial(target.material, target.mode);
     }
+    this._riverRenderer?.injectFlow(this._foamTime);
     if (this._foamMesh) {
       fogRenderer.applyToMaterial(this._foamMesh.material, 'water');
       this._injectFoamShader(this._foamMesh.material);

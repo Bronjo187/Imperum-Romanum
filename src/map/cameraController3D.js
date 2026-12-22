@@ -7,11 +7,13 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_X: 50,
   MIN_Z: -54,
   MAX_Z: 60,
-  MIN_DISTANCE: 9,
+  MIN_DISTANCE: 3.5,
+  /** Unterhalb dieses Abstands folgt der Blickpunkt weich der Geländehöhe. */
+  CLOSE_DISTANCE: 9,
   MAX_DISTANCE: 145,
   MIN_PITCH: 0.42, // ~24° flacher Diorama-Winkel (niemals unter Wasser)
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
-  MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 4.5,
+  MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 1.8,
   DAMPING: 10.5,
   EDGE_SCROLL_MARGIN_PX: 168,
   EDGE_SCROLL_SPEED_MULT: 1.05,
@@ -42,8 +44,10 @@ export class CameraController3D {
    * @param {import('../state/gameState.js').GameState} params.gameState
    * @param {(clientX: number, clientY: number) => void} [params.onHoverMove]
    * @param {() => void} [params.onHoverLeave]
+   * @param {(x: number, z: number) => number} [params.getGroundHeight]
    */
-  constructor({ canvas, camera, gameState, onHoverMove = null, onHoverLeave = null }) {
+  constructor({ canvas, camera, gameState, onHoverMove = null, onHoverLeave = null, getGroundHeight = null }) {
+    this._getGroundHeight = getGroundHeight;
     this._canvas = canvas;
     this._camera = camera;
     this._gameState = gameState;
@@ -438,12 +442,22 @@ export class CameraController3D {
 
     const horizDist = Math.cos(pitch) * distance;
     // Sicherheits-Clamp: Kamera-Auge bleibt garantiert über der Wasseroberfläche
-    const camY = Math.max(CAMERA_LIMITS.MIN_CAMERA_Y, Math.sin(pitch) * distance);
     const camX = x + Math.sin(yaw) * horizDist;
     const camZ = z + Math.cos(yaw) * horizDist;
 
+    let lookY = 0.5;
+    let floorY = CAMERA_LIMITS.MIN_CAMERA_Y;
+    const close = clamp((CAMERA_LIMITS.CLOSE_DISTANCE - distance) / 4, 0, 1);
+    if (close > 0 && this._getGroundHeight) {
+      lookY += (this._getGroundHeight(x, z) - lookY) * close;
+      // Nicht in Berge eintauchen; aufgesetzte Alpenkämme brauchen mehr Abstand
+      const ground = this._getGroundHeight(camX, camZ);
+      floorY = Math.max(floorY, ground + (ground > 3 ? 3 : 1));
+    }
+    const camY = Math.max(floorY, lookY - 0.5 + Math.sin(pitch) * distance);
+
     this._camera.position.set(camX, camY, camZ);
-    this._camera.lookAt(x, 0.5, z);
+    this._camera.lookAt(x, lookY, z);
   }
 
   _syncState() {

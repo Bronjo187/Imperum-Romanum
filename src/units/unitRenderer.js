@@ -1521,7 +1521,8 @@ export class UnitRenderer {
         visual.bodyGroup.rotation.z = Math.cos(this._simAnimTime * 2.1 + unit.id) * 0.06;
         visual.bodyGroup.rotation.x = Math.sin(this._simAnimTime * 1.7 + unit.id * 1.3) * 0.038;
       } else {
-        visual.bodyGroup.position.y = 0;
+        // Garnison vor der Mauer auf die dortige Geländehöhe setzen
+        visual.bodyGroup.position.y = standZ ? grid.getTerrainHeight(wx, wz + standZ) - wy : 0;
         visual.bodyGroup.rotation.z = 0;
         visual.bodyGroup.rotation.x = 0;
       }
