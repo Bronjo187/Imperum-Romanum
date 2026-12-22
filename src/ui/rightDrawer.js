@@ -119,6 +119,11 @@ const TAB_HEADER_META = Object.freeze({
 /**
  * @param {string} str
  */
+/** Kleines ⓘ mit verzögerungsfreiem Hover-Tooltip */
+function infoMark(text) {
+  return `<span class="info-mark" tabindex="0" data-tip="${esc(text)}">ⓘ</span>`;
+}
+
 function esc(str) {
   return String(str)
     .replaceAll('&', '&amp;')
@@ -1937,20 +1942,17 @@ export class RightDrawer {
       : `
         <div class="senate-card ${excessUpkeep > 0 ? 'is-over-budget' : ''}">
           <div class="senate-card-head">
-            <span class="senate-card-title">Militär-Unterhaltsrahmen</span>
+            <span class="senate-card-title">Militär-Unterhaltsrahmen${
+              politics.stance === 'militarists' ? infoMark('Militaristen-Ausrichtung aktiv: −15 % Truppen-Unterhalt eingerechnet.') : ''
+            }</span>
             <span class="mono senate-budget-val ${excessUpkeep > 0 ? 'is-warn' : ''}">${militaryUpkeep} / ${budgetCap} Gold/Tag</span>
           </div>
           <div class="senate-meter-track">
             <div class="senate-meter-fill ${excessUpkeep > 0 ? 'is-danger' : 'is-gold'}" style="width:${budgetPct}%"></div>
           </div>
           ${
-            politics.stance === 'militarists'
-              ? '<div class="senate-micro-note">Militaristen-Ausrichtung aktiv: −15 % Truppen-Unterhalt eingerechnet.</div>'
-              : ''
-          }
-          ${
             excessUpkeep > 0
-              ? `<div class="senate-budget-alert">Budget überzogen (+${excessUpkeep}): Straf-Sold aktiv (${effectiveDailyCost} Gold/Tag) · Senat unruhig (Loyalisten unbeeindruckt).</div>`
+              ? `<div class="senate-budget-alert" data-tip="Straf-Sold aktiv (${effectiveDailyCost} Gold/Tag). Der Senat ist unruhig, Loyalisten bleiben unbeeindruckt.">Budget überzogen (+${excessUpkeep}) ⓘ</div>`
               : ''
           }
         </div>
@@ -2057,8 +2059,7 @@ export class RightDrawer {
     const veteranHtml = veteranDemand
       ? `
         <div class="senate-card is-over-budget">
-          <span class="senate-card-title">Veteranen-Forderung</span>
-          <span class="senate-living-note">Die Veteranen fordern Land &amp; Sold. Ohne Ausgleich leidet der Ruf beim Volk.</span>
+          <span class="senate-card-title">Veteranen-Forderung${infoMark('Die Veteranen fordern Land & Sold. Ohne Ausgleich leidet der Ruf beim Volk.')}</span>
           <div class="senate-living-actions">
             <button type="button" class="senate-inline-cta" data-drawer-veterans="gold" ${politics.treasury >= veteranDemand.goldCost ? '' : 'disabled'}>
               ${veteranDemand.goldCost} Gold zahlen
@@ -2076,30 +2077,28 @@ export class RightDrawer {
     const intrigueHtml = `
       <div class="senate-card ${corruptionHigh ? 'is-over-budget' : ''}">
         <div class="senate-card-head">
-          <span class="senate-card-title">Korruption &amp; Unmut</span>
+          <span class="senate-card-title">Korruption &amp; Unmut${infoMark(
+            corruptionHigh
+              ? 'Volksgunst gedämpft, Optimaten blockieren stärker.'
+              : `Ab ${CURIA_CONFIG.CORRUPTION_THRESHOLD} leidet die Volksgunst und die Optimaten blockieren.`
+          )}</span>
           <span class="mono senate-budget-val ${corruptionHigh ? 'is-warn' : ''}">${corruption} / 100</span>
         </div>
         ${meter(corruption, corruptionHigh ? 'is-danger' : 'is-gold')}
-        <span class="senate-living-note">${
-          corruptionHigh
-            ? 'Volksgunst gedämpft, Optimaten blockieren stärker.'
-            : `Ab ${CURIA_CONFIG.CORRUPTION_THRESHOLD} leidet die Volksgunst und die Optimaten blockieren.`
-        }</span>
       </div>
       ${
         hasScipio
           ? `
             <div class="senate-card ${scipioHigh ? 'is-over-budget' : ''}">
               <div class="senate-card-head">
-                <span class="senate-card-title">Einfluss: Scipio Africanus</span>
+                <span class="senate-card-title">Einfluss: Scipio Africanus${infoMark(
+                  scipioHigh
+                    ? 'Die Optimaten sind eifersüchtig und verlieren an Rückhalt für dich.'
+                    : `Ab ${CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD} regt sich die Eifersucht der Optimaten.`
+                )}</span>
                 <span class="mono senate-budget-val ${scipioHigh ? 'is-warn' : ''}">${scipioInfluence} / 100</span>
               </div>
               ${meter(scipioInfluence, scipioHigh ? 'is-danger' : 'is-gold')}
-              <span class="senate-living-note">${
-                scipioHigh
-                  ? 'Die Optimaten sind eifersüchtig und verlieren an Rückhalt für dich.'
-                  : `Ab ${CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD} regt sich die Eifersucht der Optimaten.`
-              }</span>
             </div>
           `
           : ''
@@ -2224,31 +2223,28 @@ export class RightDrawer {
           </button>
         </div>
 
-        <button type="button" class="drawer-action-card is-gold-cta" data-drawer-vote ${canVote ? '' : 'disabled'}>
+        <button type="button" class="drawer-action-card is-gold-cta" data-drawer-vote ${canVote ? '' : 'disabled'} data-tip="Erhöht den Militär-Unterhaltsrahmen bei Erfolg; Ablehnung kostet −4 Senatszustimmung.">
           <div class="drawer-action-head">
             <strong>Abstimmung einberufen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)</strong>
             <span class="drawer-cost-pill">${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `${voteEval.chance}% Chance`}</span>
           </div>
-          <span class="drawer-action-desc">Erhöht den Militär-Unterhaltsrahmen bei Erfolg; Ablehnung kostet −4 Senatszustimmung.</span>
-        </button>
+                  </button>
 
         <div class="senate-power-group">
           <div class="senate-group-label">Machtausbau im Senat · Trade-off</div>
-          <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'}>
+          <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'} data-tip="Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).">
             <div class="drawer-action-head">
               <strong>Senatssitz unterwandern</strong>
               <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
             </div>
-            <span class="drawer-action-desc">Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).</span>
-          </button>
+                      </button>
 
-          <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'}>
+          <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'} data-tip="Sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.">
             <div class="drawer-action-head">
               <strong>Senat erweitern (Adlectio · +3 Sitze)</strong>
               <span class="drawer-cost-pill">${adlectioAtCap ? 'Max. 45 Sitze' : adlectioCdDays > 0 ? `Cooldown ${adlectioCdDays}T` : `${adlectioCost} Gold`}</span>
             </div>
-            <span class="drawer-action-desc">Sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.</span>
-          </button>
+                      </button>
         </div>
       `;
 
@@ -2297,13 +2293,12 @@ export class RightDrawer {
         <div class="drawer-senate-actions">
           ${senateOnlyActionsHtml}
 
-          <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'}>
+          <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'} data-tip="Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.">
             <div class="drawer-action-head">
               <strong>Senat entmachten</strong>
               <span class="drawer-cost-pill">${abolishReq}</span>
             </div>
-            <span class="drawer-action-desc">Ruft das Prinzipat aus — schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.</span>
-          </button>
+                      </button>
         </div>
       </div>
     `;
@@ -2501,7 +2496,7 @@ export class RightDrawer {
                         data-build-maxed="0"
                         data-build-locked="1"
                         disabled
-                        title="${esc(btnTitle)}"
+                        data-tip="${esc(btnTitle)}"
                       >
                         ${LOCK_ICON_SVG}<span>${esc(lockHint)}</span>
                       </button>`
@@ -2513,7 +2508,7 @@ export class RightDrawer {
                         data-build-maxed="${isMaxed ? '1' : '0'}"
                         data-build-locked="0"
                         ${canAfford ? '' : 'disabled'}
-                        title="${esc(btnTitle)}"
+                        data-tip="${esc(btnTitle)}"
                       >
                         ${btnLabel}
                       </button>`
@@ -2898,7 +2893,7 @@ export class RightDrawer {
 
           const cbBadgeHtml =
             status !== 'war' && hasCb
-              ? `<span class="dip-cb-badge" title="Kriegsgrund liegt vor: Gerechter Krieg ohne Volks-/Senatsabzug">Casus Belli</span>`
+              ? `<span class="dip-cb-badge" data-tip="Kriegsgrund liegt vor: Gerechter Krieg ohne Volks-/Senatsabzug">Casus Belli</span>`
               : '';
 
           let actionsHtml = '';
@@ -2914,10 +2909,6 @@ export class RightDrawer {
               : fabDays > 0
                 ? `Fingierung läuft (${fabDays} T)`
                 : `Kriegsgrund fingieren (${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold · 10 T.)`;
-            const warPreviewHtml = hasCb
-              ? `<div class="dip-war-preview is-just-war">Gerechter Krieg: 0 Volk / 0 Senat</div>`
-              : `<div class="dip-war-preview is-no-cb">Ohne Kriegsgrund: −6 Volk · −5 Optimaten</div>`;
-
             actionsHtml = `
               <div class="dip-prep-actions">
                 <button
@@ -2925,7 +2916,7 @@ export class RightDrawer {
                   class="btn btn-secondary btn-xs dip-prep-btn"
                   data-dip-provoke="${esc(realm.id)}"
                   ${provokeDisabled ? 'disabled' : ''}
-                  title="Senkt Beziehung um −25, erhöht Spannung um +8 (20 Gold, 10 Tage Cooldown)"
+                  data-tip="Senkt Beziehung um −25, erhöht Spannung um +8 (20 Gold, 10 Tage Cooldown)"
                 >
                   <span data-dip-prov-label="${esc(realm.id)}">${esc(provokeLabel)}</span>
                 </button>
@@ -2934,7 +2925,7 @@ export class RightDrawer {
                   class="btn btn-secondary btn-xs dip-prep-btn"
                   data-dip-fabricate-cb="${esc(realm.id)}"
                   ${fabDisabled ? 'disabled' : ''}
-                  title="Fingiert in 10 Spieltagen (oder sofort ab −50 Beziehung) einen Kriegsgrund (30 Gold)"
+                  data-tip="Fingiert in 10 Spieltagen (oder sofort ab −50 Beziehung) einen Kriegsgrund (30 Gold)"
                 >
                   <span data-dip-fab-label="${esc(realm.id)}">${esc(fabLabel)}</span>
                 </button>
@@ -2944,16 +2935,15 @@ export class RightDrawer {
                   type="button"
                   class="btn btn-secondary btn-xs dip-war-btn ${hasCb ? 'is-just-war' : ''}"
                   data-dip-declare-war="${esc(realm.id)}"
-                  title="${
+                  data-tip="${
                     hasCb
                       ? `Gerechter Krieg gegen ${esc(realm.name)} (0 Abzug bei Volk & Senat)`
                       : `Krieg gegen ${esc(realm.name)} ohne Kriegsgrund (−6 Volk, −5 Optimaten, −12 Nachbar-Beziehung)`
                   }"
                 >
-                  Krieg erklären
+                  Krieg erklären${hasCb ? '' : ' ⚠'}
                 </button>
               </div>
-              ${warPreviewHtml}
             `;
           } else if (status === 'war') {
             actionsHtml = `
@@ -2963,7 +2953,7 @@ export class RightDrawer {
                   class="btn btn-secondary btn-xs"
                   data-dip-offer-peace="${esc(realm.id)}"
                   data-peace-terms="white_peace"
-                  title="Weißer Frieden (30 Tage Waffenstillstand)"
+                  data-tip="Weißer Frieden (30 Tage Waffenstillstand)"
                 >
                   Weißer Frieden
                 </button>
@@ -2973,7 +2963,7 @@ export class RightDrawer {
                   data-dip-offer-peace="${esc(realm.id)}"
                   data-peace-terms="tribute"
                   ${canTribute ? '' : 'disabled'}
-                  title="Tribut fordern (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag, benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE})"
+                  data-tip="Tribut fordern (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag, benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE})"
                 >
                   Tribut (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} G/T)
                 </button>
@@ -2983,7 +2973,7 @@ export class RightDrawer {
                   data-dip-offer-peace="${esc(realm.id)}"
                   data-peace-terms="subjugate"
                   ${canSubjugate ? '' : 'disabled'}
-                  title="Zum Klientelstaat unterwerfen (benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt)"
+                  data-tip="Zum Klientelstaat unterwerfen (benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt)"
                 >
                   Klientelstaat
                 </button>
@@ -3055,7 +3045,7 @@ export class RightDrawer {
       this._bodyEl.innerHTML = `
         <div class="dip-fixed-top">
           <div class="dip-top-row">
-            <span class="dip-intro-note">Verträge, Kriegsgründe &amp; Kriegserklärungen</span>
+            <span class="dip-intro-note">Verträge${infoMark('Verträge, Kriegsgründe & Kriegserklärungen')}</span>
             <span class="dip-tension-pill mono" data-dip-tension>Spannung: ${worldTension} %</span>
           </div>
         </div>

@@ -10,6 +10,8 @@ import { RecruitmentModal } from './recruitmentModal.js';
 import { TopbarTooltips } from './topbarTooltips.js';
 import { RightDrawer } from './rightDrawer.js';
 import { ResearchTreeModal } from './researchTreeModal.js';
+import { initInstantTooltips } from './instantTooltip.js';
+import { getAllResearchNodeStatuses } from '../gameplay/researchModule.js';
 import { DiplomacyModal } from './diplomacyModal.js';
 import { TopFrameSvg } from './topFrameSvg.js';
 import { ConquestOverlay } from './conquestOverlay.js';
@@ -251,8 +253,8 @@ export class UIManager {
     // Top-Icon „Forschung“: öffnet das zentrierte 2-Spalten-Forschungsfenster + Fortschritts-Indikator
     this._researchTabBtn = document.getElementById('btn-submenu-research');
     this._researchIndEl = document.getElementById('research-tab-indicator');
-    this._researchIndFillEl = document.getElementById('research-tab-indicator-fill');
-    this._lastResearchIndKey = '';
+    this._nextResearchIndCheck = 0;
+    initInstantTooltips();
     if (this._researchTabBtn) {
       this._researchTabBtn.addEventListener('click', () => {
         this.researchTreeModal?.toggle();
@@ -1277,7 +1279,7 @@ export class UIManager {
     if (this.researchTreeModal) {
       this.researchTreeModal.update(realDeltaTime);
     }
-    this._updateResearchTabIndicator(ticks);
+    this._updateResearchTabIndicator();
 
     // Ereignis-Protokoll nur bei Änderung neu rendern
     const headId = this._gameState.eventLog[0]?.id ?? -1;
@@ -1288,30 +1290,27 @@ export class UIManager {
   }
 
   /**
-   * Fortschritts-Indikator am Top-Icon „Forschung“ (flackerfreies In-Place-Update, nur bei Änderung).
-   * @param {{ base: number }} ticks
+   * Goldener Punkt am Top-Icon „Forschung“: ruhig bei freiem Platz und startbereiter Reform,
+   * pulsierend bei laufender Forschung. Auf 2 Prüfungen/s gedrosselt (auch in der Pause).
    */
-  _updateResearchTabIndicator(ticks) {
-    const ind = this._researchIndEl;
-    const fill = this._researchIndFillEl;
-    if (!ind || !fill) return;
-    const rome = this._gameState?.factions?.rome;
-    const active = rome?.research?.active || null;
-    let key = 'free';
-    let pct = 0;
-    if (active) {
-      const total = Math.max(1, active.durationTicks || 10);
-      pct = Math.min(100, Math.max(0, Math.round(((ticks.base - active.startedAtBaseTick) / total) * 100)));
-      key = `run:${pct}`;
+  _updateResearchTabIndicator() {
+    const dot = this._researchIndEl;
+    if (!dot) return;
+    const now = performance.now();
+    if (now < this._nextResearchIndCheck) return;
+    this._nextResearchIndCheck = now + 500;
+
+    let state = 'none';
+    if (this._gameState?.factions?.rome?.research?.active) {
+      state = 'running';
+    } else {
+      const statuses = getAllResearchNodeStatuses(this._gameState, { factionId: 'rome', mapGrid: this._mapModule?.grid || null });
+      if (Object.values(statuses).some((nodes) => nodes.some((n) => n.status === 'available'))) state = 'ready';
     }
-    if (key === this._lastResearchIndKey) return;
-    this._lastResearchIndKey = key;
-    ind.classList.toggle('is-free', !active);
-    ind.classList.toggle('is-running', Boolean(active));
-    fill.style.width = active ? `${pct}%` : '0%';
-    if (this._researchTabBtn) {
-      this._researchTabBtn.title = active ? `Forschung läuft (${pct} %)` : 'Forschungsplatz frei – 0 Gold';
-    }
+    if (dot.dataset.state === state) return;
+    dot.dataset.state = state;
+    dot.hidden = state === 'none';
+    dot.classList.toggle('is-running', state === 'running');
   }
 
   /**
@@ -1340,7 +1339,7 @@ export class UIManager {
         const effect = /** @type {HTMLElement | null} */ (card.querySelector('.build-card-effect'));
         if (effect) {
           const full = (effect.textContent || '').trim();
-          effect.title = full;
+          effect.dataset.tip = full;
           effect.textContent = full.replace(/^Stufe \d+:\s*/, '').replace(/\s*\(Gesamt[^)]*\)$/, '');
         }
         if (card.classList.contains('is-maxed')) {
