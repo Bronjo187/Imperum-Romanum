@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { findPathAStar } from '../units/pathfinding.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
 export const CITY_CLEAR_RADIUS = 1.15;
@@ -60,7 +61,7 @@ function cultureOf(city) {
   if (city.id === 'veii') return 'etruscan';
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
-  // Samniten & sonstige: italische Hangstadt aus Tuffstein
+  if (city.id === 'bovianum') return 'samnite';
   return 'etruscan';
 }
 
@@ -69,6 +70,16 @@ const CULTURES = Object.freeze({
   etruscan: { wall: '#cbb799', tower: '#b8a27f', house: ['#e6d3ae', '#d9c196'] },
   greek: { wall: '#e9e2cf', tower: '#ddd3bb', house: ['#f7f3e8', '#ece3cc'] },
   punic: { wall: '#d2ac74', tower: '#c59a62', house: ['#d8be8e', '#e4ce9f'] },
+  // Bergvolk: grauer Polygonalkalk, dunkle Holzdächer
+  samnite: { wall: '#b4b0a2', tower: '#9d998c', house: ['#d3cbb6', '#bfb7a1'] },
+});
+
+const SAMNITE_ROOFS = ['#6e4a35', '#5c5140', '#80573a'];
+
+const CAMPS = Object.freeze({
+  barbarianCamp: { tents: ['#4f6b3a', '#7a5c3a', '#66502f'], chief: '#395936', banner: '#3f6b35', stake: '#6b4a2c' },
+  capBonCamp: { tents: ['#e4ce9f', '#d2ac74', '#c9bb9d'], chief: '#7e2262', banner: '#7e2262', stake: '#7a5230' },
+  numidianCamp: { tents: ['#c99a5b', '#a8703c', '#e0c48c'], chief: '#8c3b26', banner: '#c27c1f', stake: '#8a6a42' },
 });
 
 function densityOf(city) {
@@ -112,11 +123,16 @@ export class CityEnsembleRenderer {
     /** @type {Set<string>} */
     this._visible = new Set(['rome', 'portusOstiae']);
     this._cities = mapGrid.getAllCities().filter((c) => c.type !== 'camp');
+    this._camps = mapGrid.getAllCities().filter((c) => c.type === 'camp');
     this._signatures = new Int32Array(this._cities.length);
     /** @type {THREE.InstancedMesh[]} */
     this._meshes = [];
     /** Hafenanlagen (auch für die Baum-Freihaltung). */
     this.harbors = this._findHarbors();
+    /** Landwege zu den Nachbarstädten: danach richten sich Tore und Feldwege. */
+    this._routes = this._planRoutes();
+    /** Gezeichnete Feldwege (für die Vegetations-Freihaltung). */
+    this._trails = [];
     /** Stützpunkte der Straße Roma–Hafen (auch für die Vegetations-Freihaltung). */
     this.road = this._planRomaRoad();
     if (this.road) {
@@ -178,10 +194,12 @@ export class CityEnsembleRenderer {
     this._parts = Object.fromEntries(Object.keys(this._geometries).map((k) => [k, []]));
 
     this._occupied.length = 0;
+    this._trails.length = 0;
     for (let i = 0; i < this._cities.length; i++) {
       this._signatures[i] = signatureOf(this._cities[i]);
       this._layoutCity(this._cities[i]);
     }
+    for (const camp of this._camps) this._layoutCamp(camp);
     for (const harbor of this.harbors) {
       if (harbor.cothon) this._layoutCothon(harbor);
       else this._layoutQuay(harbor);
@@ -190,11 +208,12 @@ export class CityEnsembleRenderer {
     this._buildMeshes();
   }
 
-  /** Abstand eines Punkts zur Straße Roma–Hafen. */
+  /** Abstand eines Punkts zur Straße Roma–Hafen oder zu einem Feldweg. */
   roadDistance(x, z) {
-    if (!this.road) return Infinity;
-    const p = this.road.points;
     let best = Infinity;
+    for (const t of this._trails) best = Math.min(best, Math.hypot(x - t.x, z - t.z));
+    if (!this.road) return best;
+    const p = this.road.points;
     for (let i = 0; i < p.length - 1; i++) {
       const dx = p[i + 1].x - p[i].x;
       const dz = p[i + 1].z - p[i].z;
@@ -456,6 +475,7 @@ export class CityEnsembleRenderer {
     const front = ((gates[0] + 0.5) / WALL_SIDES) * Math.PI * 2;
 
     this._layoutWall(id, cx, cz, culture, style, gates);
+    this._layoutTrails(city, gates);
 
     // Zone A: leicht erhöhte Travertin-Terrasse
     let high = -Infinity;
@@ -489,7 +509,8 @@ export class CityEnsembleRenderer {
       if (culture === 'punic') {
         put('box', s, -0.02, top + 0.1, 0.075, 0.015, 0.16, '#6e2c4a');
       } else {
-        put('gable', s, -0.02, top + 0.1, 0.17, 0.05, 0.085, ROOFS[i + 1], Math.PI / 2);
+        const roof = culture === 'samnite' ? SAMNITE_ROOFS[i + 1] : ROOFS[i + 1];
+        put('gable', s, -0.02, top + 0.1, 0.17, 0.05, 0.085, roof, Math.PI / 2);
       }
       for (let k = -1; k <= 1; k++) {
         put('cyl', s - Math.sign(s) * 0.045, -0.02 + k * 0.05, top, 0.014, 0.095, 0.014, '#fffaf0');
@@ -509,7 +530,31 @@ export class CityEnsembleRenderer {
     this._layoutCountryside(city, seed, gates);
   }
 
-  /** 2–3 Tore, bevorzugt zu passierbaren Land-Tiles und mit Abstand zueinander. */
+  /** Wegpunkte zu den nächsten per Land erreichbaren Städten & Lagern. */
+  _planRoutes() {
+    const grid = this._grid;
+    const all = [...this._cities, ...this._camps];
+    const routes = new Map();
+    for (const city of this._cities) {
+      const near = all
+        .filter((o) => o !== city)
+        .sort((a, b) => Math.hypot(a.col - city.col, a.row - city.row) - Math.hypot(b.col - city.col, b.row - city.row))
+        .slice(0, 4);
+      const list = [];
+      for (const other of near) {
+        const found = findPathAStar(grid, city.col, city.row, other.col, other.row, 'land');
+        if (!found.ok || found.path.length < 2) continue;
+        const points = found.path.slice(0, 3).map((p) => grid.gridToWorld(p.col, p.row));
+        const aim = points[points.length - 1];
+        const angle = (Math.atan2(aim.z - city.z, aim.x - city.x) + Math.PI * 2) % (Math.PI * 2);
+        list.push({ points, gate: Math.floor((angle / (Math.PI * 2)) * WALL_SIDES) % WALL_SIDES });
+      }
+      routes.set(city.id, list);
+    }
+    return routes;
+  }
+
+  /** 2–3 Tore: zuerst an den Wegen zu Nachbarstädten, sonst zu passierbaren Land-Tiles. */
   _pickGates(city) {
     const grid = this._grid;
     const scored = [];
@@ -527,8 +572,9 @@ export class CityEnsembleRenderer {
     scored.sort((a, b) => b.score - a.score || a.k - b.k);
     const gates = [];
     const wanted = city.type === 'capital' ? 3 : 2;
-    for (let i = 0; i < scored.length && gates.length < wanted; i++) {
-      const k = scored[i].k;
+    const candidates = [...this._routes.get(city.id).map((r) => r.gate), ...scored.map((s) => s.k)];
+    for (let i = 0; i < candidates.length && gates.length < wanted; i++) {
+      const k = candidates[i];
       const tooClose = gates.some((g) => {
         const d = Math.abs(g - k);
         return Math.min(d, WALL_SIDES - d) < 3;
@@ -536,6 +582,87 @@ export class CityEnsembleRenderer {
       if (!tooClose) gates.push(k);
     }
     return gates;
+  }
+
+  /** Feldweg von jedem Tor in Richtung Nachbarstadt (endet vor Wasser und Flüssen). */
+  _layoutTrails(city, gates) {
+    const routes = this._routes.get(city.id);
+    for (const k of gates) {
+      if (city.id === 'rome' && this.road && k === this.road.gateIndex) continue;
+      const a = ((k + 0.5) / WALL_SIDES) * Math.PI * 2;
+      const points = [
+        { x: city.x + Math.cos(a) * 0.5, z: city.z + Math.sin(a) * 0.5 },
+        { x: city.x + Math.cos(a) * 0.82, z: city.z + Math.sin(a) * 0.82 },
+      ];
+      const route = routes.find((r) => r.gate === k);
+      if (route) {
+        for (const p of route.points) {
+          if (Math.hypot(p.x - city.x, p.z - city.z) > 1.2) points.push({ x: p.x, z: p.z });
+        }
+      }
+      if (points.length === 2) points.push({ x: city.x + Math.cos(a) * 1.35, z: city.z + Math.sin(a) * 1.35 });
+      this._ribbon(city.id, points);
+    }
+  }
+
+  _ribbon(owner, points) {
+    for (let i = 0; i < points.length - 1; i++) {
+      const p = points[i];
+      const q = points[i + 1];
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      if (len < 1e-3) continue;
+      const rot = -Math.atan2(q.z - p.z, q.x - p.x);
+      const steps = Math.ceil(len / 0.09);
+      for (let s = 0; s < steps; s++) {
+        const t = (s + 0.5) / steps;
+        const x = p.x + (q.x - p.x) * t;
+        const z = p.z + (q.z - p.z) * t;
+        if (this._onWater(x, z) || this._nearRiver(x, z, 0.02)) return;
+        const half = len / steps / 2;
+        const ux = ((q.x - p.x) / len) * half;
+        const uz = ((q.z - p.z) / len) * half;
+        const y = Math.max(this._height(x - ux, z - uz), this._height(x, z), this._height(x + ux, z + uz));
+        this._add('box', owner, x, y - 0.04, z, len / steps + 0.02, 0.052, 0.085, s % 2 ? '#bda47a' : '#b39a72', rot);
+        this._trails.push({ x, z });
+      }
+    }
+  }
+
+  /** Feldlager: Palisade mit einem Tor, Zelte, Feuerstelle und Standarte. */
+  _layoutCamp(camp) {
+    const id = camp.id;
+    const style = CAMPS[id] || CAMPS.numidianCamp;
+    const seed = hashId(id);
+    const cx = camp.x;
+    const cz = camp.z;
+    for (let i = 0; i < 40; i++) {
+      // Tor nach Süden
+      if (i >= 8 && i <= 11) continue;
+      const a = (i / 40) * Math.PI * 2;
+      const x = cx + Math.cos(a) * 0.42;
+      const z = cz + Math.sin(a) * 0.42;
+      if (this._onWater(x, z)) continue;
+      const top = this._footed('cyl', id, x, z, 0.036, 0.085, 0.036, style.stake);
+      this._add('cone', id, x, top, z, 0.036, 0.03, 0.036, style.stake);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25;
+      const x = cx + Math.cos(a) * 0.26;
+      const z = cz + Math.sin(a) * 0.26;
+      if (this._onWater(x, z)) continue;
+      const size = 0.12 + rand(seed, i, 3) * 0.03;
+      this._add('pyramid', id, x, this._height(x, z) - 0.01, z, size, size * 0.75, size, style.tents[i % 3], -a);
+    }
+    const y = this._height(cx, cz - 0.07);
+    this._add('cyl', id, cx, y - 0.02, cz - 0.07, 0.15, 0.085, 0.15, style.tents[0]);
+    this._add('cone', id, cx, y + 0.065, cz - 0.07, 0.2, 0.11, 0.2, style.chief);
+    const fy = this._height(cx, cz + 0.11);
+    this._add('cyl', id, cx, fy - 0.02, cz + 0.11, 0.07, 0.032, 0.07, '#4a4038');
+    this._add('cone', id, cx, fy + 0.012, cz + 0.11, 0.035, 0.055, 0.035, '#ff9b2f');
+    const px = cx + 0.11;
+    const py = this._height(px, cz + 0.05);
+    this._add('cyl', id, px, py, cz + 0.05, 0.012, 0.3, 0.012, '#5d4129');
+    this._add('box', id, px + 0.048, py + 0.21, cz + 0.05, 0.085, 0.07, 0.008, style.banner);
   }
 
   /** Zone B: geschlossenes 10-Eck mit Zinnenkranz, Ecktürmen und überdachten Toren. */
@@ -562,6 +689,14 @@ export class CityEnsembleRenderer {
         const top = Math.max(h0, h1) + 0.07;
         const w = len * (t1 - t0);
         this._add('box', id, mx, low, mz, w + 0.008, top - low, 0.036, style.wall, rot);
+        if (culture === 'samnite') {
+          // Polygonalmauerwerk: versetzte, vorspringende Großquader
+          for (let m = 0; m < 3; m++) {
+            const [x, z] = lerp(t0 + (t1 - t0) * (0.2 + m * 0.3));
+            const color = m % 2 ? '#a5a193' : '#c3bfb2';
+            this._add('box', id, x, top - 0.065 + (m % 2) * 0.022, z, w * 0.27, 0.03, 0.05, color, rot);
+          }
+        }
         for (let m = 0; m < 2; m++) {
           const [x, z] = lerp(t0 + (t1 - t0) * (0.28 + m * 0.44));
           this._add('box', id, x, top, z, w * 0.22, 0.02, 0.036, style.wall, rot);
@@ -581,7 +716,8 @@ export class CityEnsembleRenderer {
         if (culture === 'punic') {
           this._add('box', id, mx, base + 0.115, mz, len * 0.4 + 0.06, 0.012, 0.075, '#6e2c4a', rot);
         } else {
-          this._add('gable', id, mx, base + 0.115, mz, len * 0.4 + 0.07, 0.035, 0.085, ROOFS[0], rot);
+          const roof = culture === 'samnite' ? SAMNITE_ROOFS[0] : ROOFS[0];
+          this._add('gable', id, mx, base + 0.115, mz, len * 0.4 + 0.07, 0.035, 0.085, roof, rot);
         }
       } else {
         stretch(0, 0.5);
@@ -596,6 +732,9 @@ export class CityEnsembleRenderer {
           const oz = (m & 2 ? 0.028 : -0.028);
           this._add('box', id, ax + ox, top, az + oz, 0.022, 0.022, 0.022, style.wall);
         }
+      } else if (culture === 'samnite') {
+        this._add('box', id, ax, top, az, 0.105, 0.028, 0.105, '#7a5a3c', rot);
+        this._add('pyramid', id, ax, top + 0.028, az, 0.112, 0.028, 0.112, SAMNITE_ROOFS[k % 3], rot);
       } else {
         this._add('pyramid', id, ax, top, az, 0.1, 0.045, 0.1, ROOFS[k % 3], rot);
       }
@@ -627,6 +766,17 @@ export class CityEnsembleRenderer {
       columns(0.045, top + 0.045, 0.075, '#e8dcc0', 4, 0.13);
       put('box', 0, 0, top + 0.12, 0.165, 0.012, 0.22, '#8a6a48');
       roof(top + 0.132, 0.19, 0.078, 0.235, '#8c4a27');
+    } else if (culture === 'samnite') {
+      // Italischer Höhentempel auf hohem Profilpodium mit zwei Altären
+      put('box', 0, 0, top, 0.18, 0.018, 0.22, '#8f8b7e');
+      put('box', 0, 0, top + 0.018, 0.155, 0.03, 0.2, '#b4b0a2');
+      put('box', 0, 0, top + 0.048, 0.175, 0.016, 0.215, '#c3bfb2');
+      for (let i = 0; i < 3; i++) put('box', 0, 0.12 + i * 0.018, top, 0.06, 0.05 - i * 0.017, 0.018, '#c3bfb2');
+      put('box', 0, -0.04, top + 0.064, 0.13, 0.07, 0.11, '#d3cbb6');
+      columns(0.082, top + 0.064, 0.07, '#e2dccb', 4, 0.13);
+      put('box', 0, 0, top + 0.134, 0.165, 0.016, 0.215, '#b07a2e');
+      roof(top + 0.15, 0.19, 0.048, 0.235, '#6e4a35');
+      for (const side of [-0.075, 0.075]) put('box', side, 0.145, top, 0.028, 0.03, 0.028, '#a5a193');
     } else if (culture === 'greek') {
       put('box', 0, 0, top, 0.17, 0.018, 0.24, '#f2ede2');
       put('box', 0, 0, top + 0.018, 0.15, 0.018, 0.22, '#f2ede2');
@@ -727,7 +877,8 @@ export class CityEnsembleRenderer {
         this._add('box', id, x, y, z, w + 0.008, 0.012, d + 0.008, '#c59a62', rot);
         this._add('box', id, x, y + 0.012, z, w * 0.45, 0.028, d * 0.55, style.house[(i + 1) % 2], rot);
       } else {
-        const roof = culture === 'greek' && i % 6 === 0 ? '#3d6b8e' : ROOFS[i % 3];
+        const palette = culture === 'samnite' ? SAMNITE_ROOFS : ROOFS;
+        const roof = culture === 'greek' && i % 6 === 0 ? '#3d6b8e' : palette[i % 3];
         this._add('gable', id, x, y, z, w + 0.014, 0.036 + rand(seed, i, 19) * 0.012, d + 0.018, roof, rot);
       }
     }
@@ -747,7 +898,7 @@ export class CityEnsembleRenderer {
     const free = (x, z, r = 0) =>
       !this._onWater(x, z) &&
       !this._nearRiver(x, z, 0.04 + r) &&
-      this.roadDistance(x, z) > 0.14 + r &&
+      this.roadDistance(x, z) > 0.07 + r &&
       !this.harbors.some((h) => Math.hypot(x - h.x, z - h.z) < 0.6 + r) &&
       Math.hypot(x - garrison.x, z - garrison.z) > garrison.r + r;
 
@@ -759,7 +910,7 @@ export class CityEnsembleRenderer {
       if (gate === undefined) break;
       const a = angleOf(gate);
       const r = 0.63 + p * 0.13;
-      for (const side of [-0.085, 0.085]) {
+      for (const side of [-0.13, 0.13]) {
         const x = cx + Math.cos(a) * r - Math.sin(a) * side;
         const z = cz + Math.sin(a) * r + Math.cos(a) * side;
         if (!free(x, z)) continue;
@@ -889,8 +1040,9 @@ export class CityEnsembleRenderer {
       lz /= len;
 
       const s = grid.gridToWorld(sea.col, sea.row);
-      const shore = this._march(s.x, s.z, lx, lz);
+      let shore = this._march(s.x, s.z, lx, lz);
       if (!shore) continue;
+      if (port?.harborStyle === 'cothon') shore = this._besidePort(shore, port, -lx, -lz);
       harbors.push({
         cityId: city.id,
         owner: port ? port.id : city.id,
@@ -904,6 +1056,27 @@ export class CityEnsembleRenderer {
       });
     }
     return harbors;
+  }
+
+  /** Versetzt den Kothon entlang der Küste, damit die angelegte Flotte frei daneben liegt. */
+  _besidePort(shore, port, sx, sz) {
+    for (let d = 1.2; d <= 2.6; d += 0.2) {
+      for (const sign of [1, -1]) {
+        const x = shore.x - sz * d * sign + sx * 0.8;
+        const z = shore.z + sx * d * sign + sz * 0.8;
+        const hit = this._march(x, z, -sx, -sz);
+        if (!hit) continue;
+        const cx = hit.x + sx * 0.94;
+        const cz = hit.z + sz * 0.94;
+        const clear =
+          this._onWater(cx, cz) &&
+          Math.hypot(cx - port.x, cz - port.z) > 1.35 &&
+          Math.hypot(hit.x + sx * 0.26 - port.x, hit.z + sz * 0.26 - port.z) > 1.1 &&
+          this._cities.every((c) => Math.hypot(cx - c.x, cz - c.z) > 1.3);
+        if (clear) return hit;
+      }
+    }
+    return shore;
   }
 
   _march(x, z, dx, dz) {

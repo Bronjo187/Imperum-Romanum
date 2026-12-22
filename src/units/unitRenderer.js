@@ -808,6 +808,7 @@ export class UnitRenderer {
     body.add(sp1, sp2);
 
     const flag = new THREE.Mesh(g.barbFlag, m.barbBanner);
+    flag.userData.standard = true;
     flag.position.set(0.84, 1.92, -0.18);
     flag.castShadow = true;
     body.add(flag);
@@ -869,6 +870,7 @@ export class UnitRenderer {
     body.add(sp1, sp2);
 
     const flag = new THREE.Mesh(g.barbFlag, m.carthagePurple);
+    flag.userData.standard = true;
     flag.position.set(0.84, 1.94, -0.18);
     flag.castShadow = true;
     body.add(flag);
@@ -1396,9 +1398,18 @@ export class UnitRenderer {
     return typeof unitId === 'number' ? unitId : null;
   }
 
-  _isNear(places, x, z, radius, skipCamps = false) {
+  /** Verkleinert Banner & Feldzeichen zum Sockel hin (in Städten sonst höher als der Tempel). */
+  _scaleStandards(body, factor) {
+    body.traverse((part) => {
+      if (!part.userData.standard) return;
+      part.userData.home ??= part.position.clone();
+      part.position.copy(part.userData.home).multiplyScalar(factor);
+      part.scale.setScalar(factor);
+    });
+  }
+
+  _isNear(places, x, z, radius) {
     for (let i = 0; i < places.length; i++) {
-      if (skipCamps && places[i].type === 'camp') continue;
       const dx = x - places[i].x;
       const dz = z - places[i].z;
       if (dx * dx + dz * dz < radius * radius) return true;
@@ -1486,9 +1497,15 @@ export class UnitRenderer {
       let standZ = 0;
       if (visual.bodyGroup) {
         const docked = unit.domain === 'sea' && this._isNear(this._mapGrid.getAllPorts(), wx, wz, 1.2);
-        const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7, true);
-        visual.bodyGroup.scale.setScalar(docked || garrisoned ? 0.35 : 1);
-        standZ = garrisoned ? 0.95 : 0;
+        const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7);
+        visual.bodyGroup.scale.setScalar(docked ? 0.35 : garrisoned ? 0.25 : 1);
+        standZ = garrisoned ? 0.9 : 0;
+        // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
+        if (visual.standardsSmall !== garrisoned || visual.standardsModel !== visual.landSubModel) {
+          visual.standardsSmall = garrisoned;
+          visual.standardsModel = visual.landSubModel;
+          this._scaleStandards(visual.bodyGroup, garrisoned ? 0.6 : 1);
+        }
       }
 
       // 3) Weiche Drehung in Bewegungsrichtung (ohne Zittern in Pause)
