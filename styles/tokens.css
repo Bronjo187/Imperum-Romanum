@@ -26,9 +26,9 @@
   --border-gold-strong: rgba(223, 184, 98, 0.85);
 
   /* Sandstein (Schrift & Icons) */
-  --text-primary: #eadcc3;
-  --text-secondary: #cbb898;
-  --text-muted: #9f8a6b;
+  --text-primary: #f3e8d0;
+  --text-secondary: #dccaa9;
+  --text-muted: #bca687;
 
   /* Semantische Statusfarben (warm auf Umbra-Pergament abgestimmt) */
   --accent-real: #7eb6d4;

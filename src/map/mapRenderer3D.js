@@ -3,6 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { CityEnsembleRenderer } from './cityEnsembleRenderer.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 
@@ -117,6 +118,8 @@ export class MapRenderer3D {
     this._buildNorthAfricaPalms();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
+    this._cityEnsembles = new CityEnsembleRenderer({ scene: this.scene, mapGrid: this._mapGrid });
+    this._buildRegionalFlora();
     this._buildSecondaryPoiMarkers();
     this._buildCityConquestStatusMarkers();
     this._territoryBorderRenderer = new TerritoryBorderRenderer({
@@ -131,16 +134,17 @@ export class MapRenderer3D {
 
   _setupLighting() {
     // Mediterraner Himmel + warmer Terrakotta-Boden-Bounce (Civ-6-Look)
-    const hemi = new THREE.HemisphereLight('#a6e3ff', '#9c7248', 1.05);
+    const hemi = new THREE.HemisphereLight('#bfe4ff', '#a0744a', 0.9);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
     // Kräftige warme Mittelmeer-Nachmittagssonne mit weichen Diorama-Schatten
-    const sun = new THREE.DirectionalLight('#fff2d1', 2.25);
-    sun.position.set(62, 88, 52);
+    const sun = new THREE.DirectionalLight('#ffe7bd', 2.55);
+    sun.position.set(68, 72, 46);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
+    // 3072 statt 2048: scharfe Schatten der kleinen Häuser, ohne Draw-Call-Kosten
+    sun.shadow.mapSize.width = 3072;
+    sun.shadow.mapSize.height = 3072;
     sun.shadow.camera.near = 15;
     sun.shadow.camera.far = 260;
     const d = 88;
@@ -153,7 +157,7 @@ export class MapRenderer3D {
     this.scene.add(sun);
 
     // Kühles Nordost-Streiflicht für plastische Gebirgskanten
-    const rim = new THREE.DirectionalLight('#8fd3f4', 0.48);
+    const rim = new THREE.DirectionalLight('#9cccf2', 0.42);
     rim.position.set(-58, 45, -52);
     this.scene.add(rim);
   }
@@ -282,6 +286,7 @@ export class MapRenderer3D {
     const cDeepSeaBed = new THREE.Color('#0c456e');
     const cShallowSand = new THREE.Color('#34b7b0');
     const cBeach = new THREE.Color('#e8d193');
+    const cWetSand = new THREE.Color('#d9c690');
     const cPlainsFertile = new THREE.Color('#5ca63b');
     const cPlainsLush = new THREE.Color('#70b543');
     const cPlainsSun = new THREE.Color('#9bc555');
@@ -441,6 +446,11 @@ export class MapRenderer3D {
       } else if (!isNorthAfricaTile && ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
         const cliffT = Math.min(0.65, (0.74 - ny) * 1.9);
         color.lerp(cRockWarm, cliffT);
+      }
+
+      // Weicher Uferübergang: heller, feuchter Sandsaum knapp über der Wasserlinie
+      if (cy >= 0.08 && cy < 0.42 && coastDist < 1.15) {
+        color.lerp(cWetSand, Math.min(0.6, (0.42 - cy) * 2.2));
       }
 
       color.offsetHSL(0, 0.03, shadeJitter);
@@ -688,32 +698,44 @@ export class MapRenderer3D {
     const cFoam = new THREE.Color('#7ee8e2');
     const tmp = new THREE.Color();
 
-    for (let i = 0; i < fPos.count; i += 3) {
-      const cx = (fPos.getX(i) + fPos.getX(i + 1) + fPos.getX(i + 2)) / 3;
-      const cz = (fPos.getZ(i) + fPos.getZ(i + 1) + fPos.getZ(i + 2)) / 3;
-      const cell = grid.getCellAtWorld(cx, cz);
-      const coast = cell ? cell.coastDistance : -10;
+    const coastAt = (col, row) => {
+      const c = Math.max(0, Math.min(grid.cols - 1, col));
+      const r = Math.max(0, Math.min(grid.rows - 1, row));
+      return grid.coastDistance[grid.index(c, r)];
+    };
+    const sampleCoast = (x, z) => {
+      const u = (x + grid.halfWidth) / grid.cellSize - 0.5;
+      const v = (z + grid.halfHeight) / grid.cellSize - 0.5;
+      const c = Math.floor(u);
+      const r = Math.floor(v);
+      const fx = u - c;
+      const fz = v - r;
+      const top = coastAt(c, r) * (1 - fx) + coastAt(c + 1, r) * fx;
+      const bottom = coastAt(c, r + 1) * (1 - fx) + coastAt(c + 1, r + 1) * fx;
+      return top * (1 - fz) + bottom * fz;
+    };
 
-      if (coast > -1.4) {
-        tmp.copy(cTurquoise).lerp(cFoam, 0.35);
+    for (let i = 0; i < fPos.count; i++) {
+      const x = fPos.getX(i);
+      const z = fPos.getZ(i);
+      const coast = sampleCoast(x, z);
+
+      if (coast > -1.6) {
+        const foam = Math.max(0, Math.min(1, (coast + 1.6) / 1.4));
+        tmp.copy(cTurquoise).lerp(cFoam, foam * 0.75);
       } else if (coast > -5.5) {
-        const t = Math.max(0, Math.min(1, (-coast - 1.4) / 4.1));
-        tmp.copy(cTurquoise).lerp(cMid, t);
+        tmp.copy(cTurquoise).lerp(cMid, (-coast - 1.6) / 3.9);
       } else {
-        const t = Math.max(0, Math.min(1, (-coast - 5.5) / 14));
-        tmp.copy(cMid).lerp(cDeep, t);
+        tmp.copy(cMid).lerp(cDeep, Math.min(1, (-coast - 5.5) / 14));
       }
-
-      const glint = (seededRand(Math.round(cx), Math.round(cz), 503) - 0.5) * 0.04;
+      const glint = (seededRand(Math.round(x), Math.round(z), 503) - 0.5) * 0.03;
       tmp.offsetHSL(0, 0.02, glint);
 
       // Alle Vertices bleiben zueinander perfekt eben (y = 0 im lokalen Mesh-Raum) -> keine wandernden Sechsecke!
-      for (let k = 0; k < 3; k++) {
-        fPos.setY(i + k, 0);
-        colors[(i + k) * 3] = tmp.r;
-        colors[(i + k) * 3 + 1] = tmp.g;
-        colors[(i + k) * 3 + 2] = tmp.b;
-      }
+      fPos.setY(i, 0);
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
     }
 
     faceted.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -1087,6 +1109,7 @@ export class MapRenderer3D {
         if (grid.hasRiverAtTile(gx, gz)) continue;
         if (romePoi && Math.hypot(wx - romePoi.x, wz - romePoi.z) < 2.5) continue;
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 2.0) continue;
+        if (this._isNearCity(wx, wz, 3.1)) continue;
 
         // Natürliche Hain-Cluster statt gleichmäßiger Rasterpunkte
         const cluster =
@@ -1222,6 +1245,98 @@ export class MapRenderer3D {
     }
   }
 
+  _isNearCity(x, z, radius) {
+    const cities = this._mapGrid.getAllCities();
+    for (let i = 0; i < cities.length; i++) {
+      if (Math.hypot(x - cities[i].x, z - cities[i].z) < radius) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Standortabhängige Flora-Cluster als 1 InstancedMesh (+1 Draw-Call):
+   * Pappelreihen an Flussufern, Macchia an der Küste, dunkles Buschwerk am Gebirgsfuß.
+   */
+  _buildRegionalFlora() {
+    const grid = this._mapGrid;
+    const plants = [];
+    const cPoplar = new THREE.Color('#5f9440');
+    const cMacchia = new THREE.Color('#586f33');
+    const cBloom = new THREE.Color('#9a8f3c');
+    const cFoothill = new THREE.Color('#3c6436');
+
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        const idx = grid.index(gx, gz);
+        const tid = grid.terrain[idx];
+        if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS) continue;
+        if (grid.hasRiverAtTile(gx, gz)) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        if (this._isNearCity(wx, wz, 3.0)) continue;
+
+        const coast = grid.coastDistance[idx];
+        const riverside =
+          grid.hasRiverAtTile(gx - 1, gz) ||
+          grid.hasRiverAtTile(gx + 1, gz) ||
+          grid.hasRiverAtTile(gx, gz - 1) ||
+          grid.hasRiverAtTile(gx, gz + 1);
+        const foothill =
+          grid.terrain[grid.index(gx - 1, gz)] === TERRAIN_ID.MOUNTAIN ||
+          grid.terrain[grid.index(gx + 1, gz)] === TERRAIN_ID.MOUNTAIN ||
+          grid.terrain[grid.index(gx, gz - 1)] === TERRAIN_ID.MOUNTAIN ||
+          grid.terrain[grid.index(gx, gz + 1)] === TERRAIN_ID.MOUNTAIN;
+        const patch = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 2401);
+
+        let kind = null;
+        if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
+        else if (coast >= 0.8 && coast < 2.4 && patch > 0.55 && seededRand(gx, gz, 2417) < 0.5) kind = 'macchia';
+        else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
+        if (!kind) continue;
+
+        const count = kind === 'poplar' ? 2 : 3;
+        for (let k = 0; k < count; k++) {
+          const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
+          const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
+          const y = grid.getTerrainHeight(x, z);
+          if (y <= grid.waterSurfaceY + 0.14) continue;
+          const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
+          const tall = kind === 'poplar';
+          plants.push({
+            x,
+            z,
+            y: y + (tall ? 0.34 : 0.07) * size,
+            sx: (tall ? 0.13 : 0.19) * size,
+            sy: (tall ? 0.42 : 0.12) * size,
+            rot: seededRand(gx, gz, 2459 + k) * Math.PI * 2,
+            color: tall ? cPoplar : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia,
+          });
+        }
+      }
+    }
+
+    if (plants.length === 0) return;
+
+    const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.86 });
+    this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat, plants.length);
+    mesh.name = 'RegionalFlora';
+    mesh.castShadow = true;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < plants.length; i++) {
+      const p = plants[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.scale.set(p.sx, p.sy, p.sx);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, p.color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.scene.add(mesh);
+  }
+
   /**
    * Feine Low-Poly-Grasbüschel & mediterrane Macchia als 1 einziges InstancedMesh (+1 Draw-Call).
    * Verteilt frische Wiesengräser in den Tiefländern (Po, Latium, Kampanien, Apulien) sowie
@@ -1253,6 +1368,7 @@ export class MapRenderer3D {
         if (grid.hasRiverAtTile(gx, gz)) continue;
         if (romePoi && Math.hypot(wx - romePoi.x, wz - romePoi.z) < 2.2) continue;
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 1.8) continue;
+        if (this._isNearCity(wx, wz, 2.3)) continue;
 
         // Sanfte Wiesen-/Macchia-Cluster (organische Grasfelder statt Rauschen)
         const patch =
@@ -1389,7 +1505,7 @@ export class MapRenderer3D {
         const { wx, wz } = grid.gridToWorld(gx, gz);
         let nearSettlement = false;
         for (let c = 0; c < cities.length; c++) {
-          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < 2.2) {
+          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < 2.9) {
             nearSettlement = true;
             break;
           }
@@ -1472,16 +1588,17 @@ export class MapRenderer3D {
 
   _createLabelSprite(text, { borderColor = '#e5a93c', textColor = '#fff8e7', fontSize = 30 } = {}) {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 76;
+    canvas.width = 512;
+    canvas.height = 152;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(2, 2);
+      ctx.clearRect(0, 0, 256, 76);
 
       // Abgerundete Obsidian-Plakette mit Goldrahmen
       const pad = 10;
-      const w = canvas.width - pad * 2;
-      const h = canvas.height - pad * 2;
+      const w = 256 - pad * 2;
+      const h = 76 - pad * 2;
       const r = 16;
 
       ctx.beginPath();
@@ -1502,15 +1619,16 @@ export class MapRenderer3D {
       ctx.strokeStyle = borderColor;
       ctx.stroke();
 
-      ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+      ctx.font = `700 ${fontSize}px "Palatino Linotype", Palatino, Georgia, serif`;
       ctx.fillStyle = textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+      ctx.fillText(text, 128, 39, w - 16);
     }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
     const mat = new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
@@ -1619,7 +1737,6 @@ export class MapRenderer3D {
     const sandstoneMat = new THREE.MeshStandardMaterial({ color: '#e6d3ad', flatShading: true, roughness: 0.74 });
     const sandstoneDarkMat = new THREE.MeshStandardMaterial({ color: '#c5a574', flatShading: true, roughness: 0.8 });
     const marbleMat = new THREE.MeshStandardMaterial({ color: '#f2ece0', flatShading: true, roughness: 0.6 });
-    const terracottaMat = new THREE.MeshStandardMaterial({ color: '#b85334', flatShading: true, roughness: 0.72 });
     const punicPurpleMat = new THREE.MeshStandardMaterial({
       color: '#73265d',
       flatShading: true,
@@ -1733,37 +1850,8 @@ export class MapRenderer3D {
           renderedFaction: city.faction,
         });
       } else if (city.type === 'capital' || city.type === 'city') {
-        const isCarthage = city.faction === 'carthage';
         const isCapital = city.type === 'capital';
-        const baseMat = isCarthage ? sandstoneMat : marbleMat;
-        const roofMat = isCarthage ? sandstoneDarkMat : terracottaMat;
         const style = this._getCityFactionPalette(city.faction);
-
-        const scaleXZ = isCapital ? 1.15 : 1.0;
-        const base = new THREE.Mesh(
-          new THREE.BoxGeometry(1.55 * scaleXZ, 0.45, 1.4 * scaleXZ),
-          isCarthage ? sandstoneDarkMat : stonePierMat
-        );
-        base.position.y = 0.08;
-        base.castShadow = true;
-        base.receiveShadow = true;
-        g.add(base);
-
-        const keep = new THREE.Mesh(new THREE.BoxGeometry(0.85 * scaleXZ, isCapital ? 0.92 : 0.78, 0.82 * scaleXZ), baseMat);
-        keep.position.set(-0.22, isCapital ? 0.68 : 0.62, -0.1);
-        keep.castShadow = true;
-        g.add(keep);
-
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68 * scaleXZ, 0.44, 4), roofMat);
-        roof.rotation.y = Math.PI / 4;
-        roof.position.set(-0.22, isCapital ? 1.32 : 1.2, -0.1);
-        roof.castShadow = true;
-        g.add(roof);
-
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.44, isCapital ? 1.22 : 1.05, 0.44), baseMat);
-        tower.position.set(0.48, isCapital ? 0.82 : 0.74, 0.32);
-        tower.castShadow = true;
-        g.add(tower);
 
         // Fraktions-Banner auf dem Wachturm (auch im abgedunkelten Italien FOG_EXPLORED=1 klar erkennbar)
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.96, 5), woodMat);
@@ -2219,6 +2307,7 @@ export class MapRenderer3D {
       } else {
         poi.group.visible = revealed;
       }
+      this._cityEnsembles.setVisible(poi.id, poi.group.visible);
 
       if (poi.group.visible && poi.isSea) {
         poi.group.position.y = poi.baseY + this._waterOffset;
