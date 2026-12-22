@@ -93,7 +93,9 @@ export class CityEnsembleRenderer {
    * @param {THREE.Scene} params.scene
    * @param {import('./mapGrid.js').MapGrid} params.mapGrid
    */
-  constructor({ scene, mapGrid }) {
+  constructor({ scene, mapGrid, terrainMesh = null }) {
+    this._terrain = terrainMesh;
+    this._ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
     this._scene = scene;
     this._grid = mapGrid;
     this._dummy = new THREE.Object3D();
@@ -113,6 +115,8 @@ export class CityEnsembleRenderer {
     this._meshes = [];
     /** Hafenanlagen (auch für die Baum-Freihaltung). */
     this.harbors = this._findHarbors();
+    /** Stützpunkte der Straße Roma–Hafen (auch für die Vegetations-Freihaltung). */
+    this.road = this._planRomaRoad();
     this._build();
   }
 
@@ -172,7 +176,117 @@ export class CityEnsembleRenderer {
       if (harbor.cothon) this._layoutCothon(harbor);
       else this._layoutQuay(harbor);
     }
+    if (this.road) this._layoutRomaRoad(this.road);
     this._buildMeshes();
+  }
+
+  /** Abstand eines Punkts zur Straße Roma–Hafen. */
+  roadDistance(x, z) {
+    if (!this.road) return Infinity;
+    const p = this.road.points;
+    let best = Infinity;
+    for (let i = 0; i < p.length - 1; i++) {
+      const dx = p[i + 1].x - p[i].x;
+      const dz = p[i + 1].z - p[i].z;
+      const t = Math.max(0, Math.min(1, ((x - p[i].x) * dx + (z - p[i].z) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - p[i].x - dx * t, z - p[i].z - dz * t));
+    }
+    return best;
+  }
+
+  /** Sichtbare Oberfläche für die Straße: facettiertes Terrain-Mesh bzw. Uferböschung. */
+  _roadHeight(x, z) {
+    let h = this._height(x, z);
+    if (this._terrain) {
+      this._ray.ray.origin.set(x, 50, z);
+      const hit = this._ray.intersectObject(this._terrain, false)[0];
+      if (hit) h = Math.max(this._grid.waterSurfaceY, hit.point.y);
+    }
+    for (const river of this._grid.getRivers()) {
+      for (const p of river.splinePoints) {
+        const r = p.halfW + Math.max(0.2, Math.min(0.36, p.halfW * 0.62));
+        if ((x - p.x) ** 2 + (z - p.z) ** 2 < r * r && p.y > h) h = p.y;
+      }
+    }
+    return h;
+  }
+
+  /** Vom Stadttor über eine Tiberbrücke zum Kai: [Tor, Brückenkopf Stadt, Brückenkopf Hafen, Kai]. */
+  _planRomaRoad() {
+    const city = this._cities.find((c) => c.id === 'rome');
+    const harbor = this.harbors.find((h) => h.cityId === 'rome');
+    const river = this._grid.getRiverById('tiber');
+    if (!city || !harbor || !river) return null;
+
+    const end = { x: harbor.x - harbor.sx * 0.16, z: harbor.z - harbor.sz * 0.16 };
+    const mx = (city.x + end.x) / 2;
+    const mz = (city.z + end.z) / 2;
+    const pts = river.splinePoints;
+    let at = 1;
+    for (let i = 2; i < pts.length - 1; i++) {
+      if (Math.hypot(pts[i].x - mx, pts[i].z - mz) < Math.hypot(pts[at].x - mx, pts[at].z - mz)) at = i;
+    }
+    // Brücke quer zur Strömung; Normale zeigt zum Stadtufer
+    const tx = pts[at + 1].x - pts[at - 1].x;
+    const tz = pts[at + 1].z - pts[at - 1].z;
+    const len = Math.hypot(tx, tz);
+    let nx = -tz / len;
+    let nz = tx / len;
+    if ((city.x - pts[at].x) * nx + (city.z - pts[at].z) * nz < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    const reach = pts[at].halfW + 0.3;
+    const near = { x: pts[at].x + nx * reach, z: pts[at].z + nz * reach };
+    const far = { x: pts[at].x - nx * reach, z: pts[at].z - nz * reach };
+
+    const k = Math.floor((((Math.atan2(near.z - city.z, near.x - city.x) / (Math.PI * 2)) + 1) % 1) * WALL_SIDES);
+    const ang = ((k + 0.5) / WALL_SIDES) * Math.PI * 2;
+    const gate = { x: city.x + Math.cos(ang) * WALL_RADIUS, z: city.z + Math.sin(ang) * WALL_RADIUS };
+    return { points: [gate, near, far, end], gateIndex: k, waterY: pts[at].y };
+  }
+
+  _layoutRomaRoad(road) {
+    const id = 'rome';
+    const [gate, near, far, end] = road.points;
+    const deckY = Math.max(road.waterY, this._roadHeight(near.x, near.z), this._roadHeight(far.x, far.z)) + 0.03;
+
+    for (const [a, b] of [[gate, near], [far, end]]) {
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const rot = -Math.atan2(b.z - a.z, b.x - a.x);
+      const steps = Math.max(1, Math.ceil(len / 0.07));
+      for (let i = 0; i < steps; i++) {
+        const t = (i + 0.5) / steps;
+        const x = a.x + (b.x - a.x) * t;
+        const z = a.z + (b.z - a.z) * t;
+        // Oberkante knapp über dem Gelände, Unterbau gleicht die Facetten aus
+        // Höchster Punkt unter der Platte, damit keine Facettenkante durchsticht
+        const half = len / steps / 2;
+        const ux = ((b.x - a.x) / len) * half;
+        const uz = ((b.z - a.z) / len) * half;
+        const y = Math.max(this._roadHeight(x, z), this._roadHeight(x - ux, z - uz), this._roadHeight(x + ux, z + uz));
+        this._add('box', id, x, y - 0.16, z, len / steps + 0.03, 0.19, 0.13, i % 2 ? '#d8cbb0' : '#cdbf9f', rot);
+      }
+    }
+
+    const dx = far.x - near.x;
+    const dz = far.z - near.z;
+    const span = Math.hypot(dx, dz);
+    const rot = -Math.atan2(dz, dx);
+    const side = { x: -dz / span, z: dx / span };
+    const mx = (near.x + far.x) / 2;
+    const mz = (near.z + far.z) / 2;
+    this._add('box', id, mx, deckY, mz, span + 0.1, 0.045, 0.19, '#d9cfbb', rot);
+    for (const s of [-0.09, 0.09]) {
+      this._add('box', id, mx + side.x * s, deckY + 0.045, mz + side.z * s, span + 0.1, 0.045, 0.022, '#b8ac94', rot);
+    }
+    // Zwei Strompfeiler und je ein Widerlager an den Ufern
+    for (const t of [0.04, 0.36, 0.64, 0.96]) {
+      const x = near.x + dx * t;
+      const z = near.z + dz * t;
+      const low = this._grid.getTerrainHeight(x, z) - SOCKET;
+      this._add('box', id, x, low, z, 0.09, deckY - low, 0.22, '#a89b84', rot);
+    }
   }
 
   /** Quader/Zylinder/Dach mit Unterkante bei y. */
@@ -235,6 +349,8 @@ export class CityEnsembleRenderer {
     const cz = city.z;
 
     const gates = this._pickGates(city);
+    // Zusätzliches Tor zur Straße, ohne die Ausrichtung der Stadt (gates[0]) zu ändern
+    if (id === 'rome' && this.road && !gates.includes(this.road.gateIndex)) gates.push(this.road.gateIndex);
     // Winkel des Haupttors bestimmt die Ausrichtung von Tempel, Theater & Co.
     const front = ((gates[0] + 0.5) / WALL_SIDES) * Math.PI * 2;
 
@@ -524,7 +640,7 @@ export class CityEnsembleRenderer {
     const cx = city.x;
     const cz = city.z;
     const angleOf = (k) => ((k + 0.5) / WALL_SIDES) * Math.PI * 2;
-    const free = (x, z) => !this._onWater(x, z) && !this._nearRiver(x, z, 0.04);
+    const free = (x, z) => !this._onWater(x, z) && !this._nearRiver(x, z, 0.04) && this.roadDistance(x, z) > 0.14;
 
     // Paarweise Zypressen an den Haupttoren (2–4 Stück)
     const pairs = city.type === 'capital' ? 2 : 1;

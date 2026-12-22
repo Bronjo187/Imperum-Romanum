@@ -114,7 +114,11 @@ export class MapRenderer3D {
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
-    this._cityEnsembles = new CityEnsembleRenderer({ scene: this.scene, mapGrid: this._mapGrid });
+    this._cityEnsembles = new CityEnsembleRenderer({
+      scene: this.scene,
+      mapGrid: this._mapGrid,
+      terrainMesh: this._terrainMesh,
+    });
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
@@ -1351,7 +1355,7 @@ export class MapRenderer3D {
     return this._isNearCity(x, z, CITY_CLEAR_RADIUS) || this._nearHarbor(x, z);
   }
 
-  /** Flüsse sowie die Passwege (einzige befestigte Route der 2D-Karte). */
+  /** Flüsse und Passwege; die Straße Roma–Hafen prüft _canPlaceFlora punktgenau. */
   _isRiverOrRoad(col, row) {
     const grid = this._mapGrid;
     return grid.hasRiverAtTile(col, row) || grid.terrain[grid.index(col, row)] === TERRAIN_ID.MOUNTAIN_PASS;
@@ -1365,6 +1369,7 @@ export class MapRenderer3D {
     return (
       grid.isPassable(col, row, 'land') &&
       !this._isRiverOrRoad(col, row) &&
+      this._cityEnsembles.roadDistance(x, z) > 0.3 &&
       !this._isCityExclusionZone(x, z) &&
       grid.getTerrainHeight(x, z) > grid.waterSurfaceY + 0.06
     );
@@ -1815,6 +1820,13 @@ export class MapRenderer3D {
       transparent: true,
       depthTest: false,
     });
+    // Beim Nahzoom schrumpfen die Ortsschilder mit, statt die Stadt zu verdecken
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        'vec2 alignedPosition',
+        'scale *= clamp( - mvPosition.z / 20.0, 0.2, 1.0 );\n\tvec2 alignedPosition'
+      );
+    };
     const sprite = new THREE.Sprite(mat);
     sprite.renderOrder = 12;
     return sprite;
