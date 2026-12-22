@@ -347,6 +347,10 @@ export class UIManager {
     this._lastBarracksRenderKey = '';
     this._lastCampaignRenderKey = '';
     this._lastFogVersion = -1;
+    /** @type {Element | null} Zuletzt aufbereitetes Kachel-Raster des Bauen-Tabs */
+    this._buildTilesList = null;
+    /** @type {Array<{ card: Element, buildingId: string, cityId: string, wrap: HTMLElement | null, label: HTMLElement | null, days: HTMLElement | null, fill: HTMLElement | null, key: string }>} */
+    this._buildTiles = [];
     this._feedbackTimer = 0;
     /** @type {Array<{ el: HTMLElement, ttl: number }>} */
     this._eventToasts = [];
@@ -568,6 +572,7 @@ export class UIManager {
       }
     });
 
+    this._bindRerenderSafeClicks([unitHudEl, rightDrawerEl]);
     this._bindInspectorButtons();
     this._bindFleetTestControls();
     this._bindFogControls();
@@ -575,6 +580,37 @@ export class UIManager {
     this._renderUnitsInspector();
     this._renderFogStats();
     this._renderCampaignInspector();
+  }
+
+  /**
+   * Rettet Klicks auf Knöpfe, die zwischen Drücken und Loslassen neu gerendert wurden (z. B. die
+   * Verschmelz-Optionen bei 4×-Tempo): Der Browser löst dann kein `click` aus. Liegt beim Loslassen
+   * ein Knopf mit identischen data-Attributen unter dem Zeiger, wird dessen Klick nachgeholt.
+   * @param {Array<HTMLElement | null>} roots
+   */
+  _bindRerenderSafeClicks(roots) {
+    /** @type {{ btn: HTMLButtonElement, signature: string } | null} */
+    let pressed = null;
+    const signatureOf = (btn) => JSON.stringify(btn.dataset);
+
+    for (const root of roots) {
+      root?.addEventListener('pointerdown', (e) => {
+        const btn = e.button === 0 && e.target instanceof Element ? e.target.closest('button') : null;
+        pressed = btn ? { btn, signature: signatureOf(btn) } : null;
+      });
+      root?.addEventListener('pointerup', (e) => {
+        const press = pressed;
+        pressed = null;
+        if (!press || press.btn.isConnected || press.signature === '{}') return;
+        const btn = e.target instanceof Element ? e.target.closest('button') : null;
+        if (btn && signatureOf(btn) === press.signature) btn.click();
+      });
+    }
+    const reset = () => {
+      pressed = null;
+    };
+    window.addEventListener('pointerup', reset);
+    window.addEventListener('pointercancel', reset);
   }
 
   _bindFogControls() {
@@ -1224,6 +1260,7 @@ export class UIManager {
     }
     if (this.rightDrawer) {
       this.rightDrawer.update(realDeltaTime);
+      this._syncBuildTiles(ticks);
     }
     if (this.researchTreeModal) {
       this.researchTreeModal.update(realDeltaTime);
@@ -1234,6 +1271,92 @@ export class UIManager {
     if (headId !== this._lastLogHeadId) {
       this._lastLogHeadId = headId;
       this._renderEventLog();
+    }
+  }
+
+  /**
+   * Verdichtet die Gebäudekarten des Bauen-Tabs zu Kacheln und führt deren Fortschrittsbalken nach.
+   * Texte werden nur einmal je Neuaufbau des Rasters gekürzt; danach nur In-Place-Updates
+   * (kein innerHTML pro Frame), damit bei 4×-Tempo nichts flackert.
+   * @param {{ base: number, baseProgress: number }} ticks
+   */
+  _syncBuildTiles(ticks) {
+    const drawer = this.rightDrawer;
+    if (!drawer || !drawer.isOpen || drawer.activeTab !== 'build') return;
+
+    if (!this._buildTilesList || !this._buildTilesList.isConnected) {
+      this._buildTilesList = document.querySelector('#right-drawer-body .build-cards-list');
+      this._buildTiles = [];
+      if (!this._buildTilesList) return;
+      const citySelect = /** @type {HTMLSelectElement | null} */ (
+        document.getElementById('build-city-select')
+      );
+      const cityId = citySelect?.value || 'rome';
+      for (const card of this._buildTilesList.querySelectorAll('.build-card')) {
+        const level = card.querySelector('.build-level-pill');
+        if (level) {
+          level.textContent = (level.textContent || '').replace(/Stufe\s*(\d+)\s*\/\s*(\d+)/, 'St. $1/$2');
+        }
+        const effect = /** @type {HTMLElement | null} */ (card.querySelector('.build-card-effect'));
+        if (effect) {
+          const full = (effect.textContent || '').trim();
+          effect.title = full;
+          effect.textContent = full.replace(/^Stufe \d+:\s*/, '').replace(/\s*\(Gesamt[^)]*\)$/, '');
+        }
+        if (card.classList.contains('is-maxed')) {
+          if (effect) effect.textContent = 'Voll ausgebaut';
+          const maxBtn = card.querySelector("[data-build-maxed='1']");
+          if (maxBtn) maxBtn.textContent = 'Max';
+        }
+        const buildingId =
+          card.querySelector('[data-build-construct]')?.getAttribute('data-build-construct') ||
+          card.querySelector('[data-build-cost]')?.getAttribute('data-build-cost') ||
+          '';
+        this._buildTiles.push({
+          card, buildingId, cityId, wrap: null, label: null, days: null, fill: null, key: '',
+        });
+      }
+    }
+
+    const queue = this._gameState.factions?.rome?.constructionQueue || [];
+    for (const tile of this._buildTiles) {
+      const order = queue.find((o) => o.buildingId === tile.buildingId && o.cityId === tile.cityId);
+      tile.card.classList.toggle('has-progress', Boolean(order));
+      if (tile.wrap) tile.wrap.hidden = !order;
+      if (!order) continue;
+
+      if (!tile.wrap) {
+        const wrap = document.createElement('div');
+        wrap.className = 'build-tile-progress';
+        wrap.innerHTML = `
+          <div class="build-tile-progress-label"><span></span><span></span></div>
+          <div class="drawer-progress-track"><div class="drawer-progress-fill"></div></div>
+        `;
+        const [label, days] = wrap.querySelectorAll('span');
+        tile.wrap = wrap;
+        tile.label = label;
+        tile.days = days;
+        tile.fill = wrap.querySelector('.drawer-progress-fill');
+        tile.card.querySelector('.build-card-info')?.after(wrap);
+      }
+
+      // Aufträge laufen nacheinander: der echte Baubeginn ergibt sich aus Fertigstellung − Bauzeit
+      const now = ticks.base + ticks.baseProgress;
+      const buildTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
+      const startTick = order.readyAtBaseTick - buildTicks;
+      const isWaiting = ticks.base < startTick;
+      const progress = Math.min(1, Math.max(0, (now - startTick) / buildTicks));
+      const daysLeft = Math.max(
+        1,
+        Math.ceil((order.readyAtBaseTick - ticks.base) / TIME_CONFIG.BASE_TICKS_PER_DAY)
+      );
+      if (tile.fill) tile.fill.style.width = `${(progress * 100).toFixed(1)}%`;
+      const key = `${order.id}:${isWaiting}:${daysLeft}`;
+      if (key !== tile.key && tile.label && tile.days) {
+        tile.key = key;
+        tile.label.textContent = `St. ${order.targetLevel} ${isWaiting ? 'wartet' : 'im Bau'}`;
+        tile.days.textContent = `${daysLeft} T`;
+      }
     }
   }
 

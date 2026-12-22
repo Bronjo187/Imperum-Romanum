@@ -291,7 +291,7 @@
 
               <span class="wing-divider" aria-hidden="true"></span>
 
-              <!-- 4 Submenü-Piktogramm-Buttons (Armee & Rekrutierung, Bauen, Senat, Forschung) -->
+              <!-- 5 Submenü-Piktogramme (einheitliche Antike-SVGs; Akzentpfade färben sich bei Hover/Aktiv gold) -->
               <nav class="wing-submenu-icons" aria-label="Reichsverwaltung">
                 <button
                   type="button"
@@ -299,15 +299,15 @@
                   id="btn-submenu-army"
                   data-drawer-tab="army"
                   aria-pressed="false"
-                  title="Armee & Rekrutierung"
+                  aria-label="Armee &amp; Rekrutierung"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 13a7 7 0 0 1 14 0v4l-2.5 2h-9L5 17v-4z" />
-                    <path d="M8 6c1.5-2.2 6.5-2.2 8 0" />
-                    <path d="M12 3v3" />
-                    <path d="M9 13h6M12 13v4" />
+                  <!-- Römischer Legionärshelm (Galea) -->
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5.5 13.5v-.5a6.5 6.5 0 0 1 13 0v.5z" />
+                    <path d="M5.5 13.5v4l3.5 3.5v-7.5M18.5 13.5v4L15 21v-7.5" />
+                    <path class="submenu-icon-accent" d="M12 6.5V4.8M5.2 7.6a8.4 8.4 0 0 1 13.6 0l-2 1.2a6.4 6.4 0 0 0-9.6 0z" />
                   </svg>
-                  <span class="submenu-icon-tip">Armee</span>
+                  <span class="submenu-icon-tip" aria-hidden="true">Armee &amp; Rekrutierung</span>
                 </button>
 
                 <button
@@ -316,14 +316,17 @@
                   id="btn-submenu-build"
                   data-drawer-tab="build"
                   aria-pressed="false"
-                  title="Bauen & Provinzen"
+                  aria-label="Bauen"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M14.5 5.5l4 4-8.5 8.5-4-4 8.5-8.5z" />
-                    <path d="M13 4l2.5-1.5 5 5L19 10" />
-                    <path d="M6 18l-2 2" />
+                  <!-- Steinmetz-Schlägel -->
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <g transform="rotate(45 12 12)">
+                      <rect x="5" y="2.5" width="14" height="7" rx="1.2" />
+                      <path d="M10.6 9.5v11a1 1 0 0 0 1 1h.8a1 1 0 0 0 1-1v-11" />
+                      <path class="submenu-icon-accent" d="M8.2 2.5v7M15.8 2.5v7" />
+                    </g>
                   </svg>
-                  <span class="submenu-icon-tip">Bauen</span>
+                  <span class="submenu-icon-tip" aria-hidden="true">Bauen</span>
                 </button>
 
                 <button
@@ -332,14 +335,15 @@
                   id="btn-submenu-senate"
                   data-drawer-tab="senate"
                   aria-pressed="false"
-                  title="Senat — Curia Iulia"
+                  aria-label="Senat"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3 10h18L12 4 3 10z" />
-                    <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
-                    <path d="M3 18h18M2 20.5h20" />
+                  <!-- Halbkreis-Sitzreihen der Curia (Cavea) -->
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.8 15.5a9.2 9.2 0 0 1 18.4 0M6 15.5a6 6 0 0 1 12 0M9.2 15.5a2.8 2.8 0 0 1 5.6 0" />
+                    <path d="M2.8 15.5h3.2M18 15.5h3.2" />
+                    <path class="submenu-icon-accent" d="M12 9.5V6.3M7.8 11.3L5.5 9M16.2 11.3L18.5 9M6 19h12" />
                   </svg>
-                  <span class="submenu-icon-tip">Senat</span>
+                  <span class="submenu-icon-tip" aria-hidden="true">Senat</span>
                 </button>
 
                 <button
@@ -348,14 +352,16 @@
                   id="btn-submenu-research"
                   data-drawer-tab="research"
                   aria-pressed="false"
-                  title="Forschung & Doktrinen"
+                  aria-label="Forschung"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M6 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
-                    <path d="M8 8h6M8 12h6M8 16h4" />
-                    <path d="M18 7h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-2" />
+                  <!-- Antike Schriftrolle (Volumen) -->
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3.5" y="3" width="3.4" height="18" rx="1.7" />
+                    <rect x="17.1" y="3" width="3.4" height="18" rx="1.7" />
+                    <path d="M6.9 5.8h10.2M6.9 18.2h10.2" />
+                    <path class="submenu-icon-accent" d="M9.6 9.4h4.8M9.6 12h4.8M9.6 14.6h2.8" />
                   </svg>
-                  <span class="submenu-icon-tip">Forschung</span>
+                  <span class="submenu-icon-tip" aria-hidden="true">Forschung</span>
                 </button>
 
                 <button
@@ -364,16 +370,16 @@
                   id="btn-submenu-diplomacy"
                   data-drawer-tab="diplomacy"
                   aria-pressed="false"
-                  title="Diplomatie & Verträge"
+                  aria-label="Diplomatie"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 19L19 5" />
-                    <path d="M15 5h4v4" />
-                    <path d="M19 19L5 5" />
-                    <path d="M9 5H5v4" />
-                    <path d="M4 16l4 4M20 16l-4 4" />
+                  <!-- Besiegelte Urkunde -->
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M11.5 20H6.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 6.2 3h9.1A1.7 1.7 0 0 1 17 4.7v5" />
+                    <path d="M7.8 7h5.9M7.8 10.4h3.6" />
+                    <circle class="submenu-icon-accent" cx="16.4" cy="14.4" r="3.2" />
+                    <path class="submenu-icon-accent" d="M14.6 17.2v4.3l1.8-1.3 1.8 1.3v-4.3" />
                   </svg>
-                  <span class="submenu-icon-tip">Diplomatie</span>
+                  <span class="submenu-icon-tip" aria-hidden="true">Diplomatie</span>
                 </button>
               </nav>
             </div>
