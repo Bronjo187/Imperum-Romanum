@@ -248,6 +248,18 @@ export class UIManager {
         })
       : null;
 
+    // Top-Icon „Forschung“: öffnet das zentrierte 2-Spalten-Forschungsfenster + Fortschritts-Indikator
+    this._researchTabBtn = document.getElementById('btn-submenu-research');
+    this._researchIndEl = document.getElementById('research-tab-indicator');
+    this._researchIndFillEl = document.getElementById('research-tab-indicator-fill');
+    this._lastResearchIndKey = '';
+    if (this._researchTabBtn) {
+      this._researchTabBtn.addEventListener('click', () => {
+        this.researchTreeModal?.toggle();
+        this._researchTabBtn?.blur();
+      });
+    }
+
     const heroDockEl = document.getElementById('hero-command-dock');
     /** @type {HeroUI | null} */
     this.heroUi =
@@ -1265,12 +1277,40 @@ export class UIManager {
     if (this.researchTreeModal) {
       this.researchTreeModal.update(realDeltaTime);
     }
+    this._updateResearchTabIndicator(ticks);
 
     // Ereignis-Protokoll nur bei Änderung neu rendern
     const headId = this._gameState.eventLog[0]?.id ?? -1;
     if (headId !== this._lastLogHeadId) {
       this._lastLogHeadId = headId;
       this._renderEventLog();
+    }
+  }
+
+  /**
+   * Fortschritts-Indikator am Top-Icon „Forschung“ (flackerfreies In-Place-Update, nur bei Änderung).
+   * @param {{ base: number }} ticks
+   */
+  _updateResearchTabIndicator(ticks) {
+    const ind = this._researchIndEl;
+    const fill = this._researchIndFillEl;
+    if (!ind || !fill) return;
+    const rome = this._gameState?.factions?.rome;
+    const active = rome?.research?.active || null;
+    let key = 'free';
+    let pct = 0;
+    if (active) {
+      const total = Math.max(1, active.durationTicks || 10);
+      pct = Math.min(100, Math.max(0, Math.round(((ticks.base - active.startedAtBaseTick) / total) * 100)));
+      key = `run:${pct}`;
+    }
+    if (key === this._lastResearchIndKey) return;
+    this._lastResearchIndKey = key;
+    ind.classList.toggle('is-free', !active);
+    ind.classList.toggle('is-running', Boolean(active));
+    fill.style.width = active ? `${pct}%` : '0%';
+    if (this._researchTabBtn) {
+      this._researchTabBtn.title = active ? `Forschung läuft (${pct} %)` : 'Forschungsplatz frei – 0 Gold';
     }
   }
 

@@ -14,6 +14,22 @@ import {
   isArmyUnlocked,
 } from '../gameplay/researchModule.js';
 
+/** Historische Kurzbeschreibungen der 12 Reformen (reine UI-Texte). */
+const NODE_HISTORY = Object.freeze({
+  economy_1: 'Rom lebt von den Bauernhöfen des Latium: Kleine Güter und der Markt am Forum tragen die junge Republik.',
+  economy_2: 'Die Neuordnung von Pacht und Fruchtfolge steigert die Ernten – Vorbild sind die Reformen der frühen Republik.',
+  economy_3: 'Steuerpächter und Statthalter ziehen Abgaben aus den Provinzen ein und füllen die Staatskasse.',
+  economy_4: 'Die Annona sichert die Getreideversorgung der Hauptstadt – Brot und Ruhe für das Volk.',
+  army_1: 'Der Bürger-Soldat: Landbesitzende Männer werden im Kriegsfall aufgeboten und stellen sich selbst.',
+  army_2: 'Die Manipel- und Kohortengliederung macht das Heer beweglicher und im Kampf flexibler.',
+  army_3: 'Mit der Legionsreform entsteht der große, einheitlich ausgerüstete Verband.',
+  army_4: 'Berufssoldaten und feste Versorgungslinien machen das Heer dauerhaft einsatzbereit.',
+  navy_1: 'Küstenwachen und leichte Liburnen schützen Häfen und Handelswege vor Piraten.',
+  navy_2: 'Die Trireme bringt Rom erstmals eine echte Kriegsflotte für das Tyrrhenische Meer.',
+  navy_3: 'Der Corvus verwandelt Seeschlachten in Enterkämpfe – ideal für Roms Fußtruppen.',
+  navy_4: 'Serienbau in staatlichen Werften sichert die Seeherrschaft im westlichen Mittelmeer.',
+});
+
 const ROMAN_LEVELS = Object.freeze(['', 'I', 'II', 'III', 'IV']);
 
 const LOCK_SVG =
@@ -184,6 +200,18 @@ export class ResearchTreeModal {
     this._render(true);
   }
 
+  /**
+   * Öffnet das Forschungsfenster (Top-Icon): bevorzugt den Zweig mit laufender Reform, sonst den zuletzt gewählten.
+   */
+  toggle() {
+    if (this._isOpen) {
+      this.close();
+      return;
+    }
+    const research = ensureResearchState(this._gameState?.factions?.rome);
+    this.open(research.active ? research.active.branch : this._activeBranch);
+  }
+
   close() {
     if (!this._isOpen) return;
     this._isOpen = false;
@@ -335,7 +363,7 @@ export class ResearchTreeModal {
     const reqMask = branchNodes
       .map((n) => `${n.level}:${n.status}:${n.requirementsMet ? 1 : 0}`)
       .join(',');
-    const structureKey = `rt-v2|b:${this._activeBranch}|sel:${this._selectedLevel}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
+    const structureKey = `rt-v3|b:${this._activeBranch}|sel:${this._selectedLevel}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
       active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
     }|akad:${durInfo.highestAcademyLevel}:${Math.round(durInfo.totalMultiplier * 100)}|${reqMask}`;
 
@@ -366,10 +394,38 @@ export class ResearchTreeModal {
     const reductionPct = Math.round((1 - durInfo.totalMultiplier) * 100);
     const akadBadgeLabel =
       akadLvl > 0
-        ? `${academyTierNames[akadLvl - 1] || 'Akademie'} ${ROMAN_LEVELS[akadLvl]} · −${reductionPct} %`
-        : 'Keine Akademie · ±0 %';
+        ? `Akademie: ${academyTierNames[akadLvl - 1] || 'Akademie'} (−${reductionPct} % Forschungszeit)`
+        : 'Akademie: keine (±0 % Forschungszeit)';
 
-    const tabsHtml = RESEARCH_BRANCH_IDS.map((bId) => {
+    // Oberer Bereich: aktiver Forschungsplatz
+    let slotHtml;
+    if (active) {
+      const activeSpec = RESEARCH_CATALOG[active.branch]?.levels?.[active.targetLevel - 1];
+      const totalTicks = Math.max(1, active.durationTicks || 10);
+      const elapsed = Math.max(0, currentTick - active.startedAtBaseTick);
+      const pct = Math.min(100, Math.max(0, Math.round((elapsed / totalTicks) * 100)));
+      const remDays = Math.max(
+        0,
+        Math.ceil(Math.max(0, active.readyAtBaseTick - currentTick) / TIME_CONFIG.BASE_TICKS_PER_DAY)
+      );
+      slotHtml = `
+        <div class="rt2-slot is-running rt2-accent-${esc(active.branch)}">
+          <div class="rt2-slot-head">
+            <span class="rt2-slot-label">Forschungsplatz belegt</span>
+            <strong class="rt2-slot-name">${esc(RESEARCH_CATALOG[active.branch]?.label || '')} ${ROMAN_LEVELS[active.targetLevel] || ''} · ${esc(activeSpec?.name || '')}</strong>
+            <span class="rt2-slot-rem mono" data-rt-top-rem>${remDays} T</span>
+          </div>
+          <div class="rt2-bar-track"><div class="rt2-bar-fill" data-rt-top-progress style="width:${pct}%"></div></div>
+        </div>`;
+    } else {
+      slotHtml = `
+        <div class="rt2-slot is-free">
+          <span class="rt2-slot-dot" aria-hidden="true"></span>
+          <strong class="rt2-slot-name">Forschungsplatz frei – 0 Gold</strong>
+        </div>`;
+    }
+
+    const branchBtnsHtml = RESEARCH_BRANCH_IDS.map((bId) => {
       const spec = RESEARCH_CATALOG[bId];
       const curLvl = research.levels[bId] || 1;
       const isSelected = bId === this._activeBranch;
@@ -378,106 +434,56 @@ export class ResearchTreeModal {
         <button
           type="button"
           role="tab"
-          class="rt-branch-tab ${isSelected ? 'is-active' : ''} ${isRunningHere ? 'is-running' : ''}"
+          class="rt2-branch-btn rt2-accent-${esc(bId)} ${isSelected ? 'is-active' : ''} ${isRunningHere ? 'is-running' : ''}"
           data-rt-branch="${esc(bId)}"
           aria-selected="${isSelected}"
         >
-          <span class="rt-branch-emblem">${RESEARCH_BRANCH_SVGS[bId]}</span>
-          <span class="rt-branch-label">${esc(spec.label)}</span>
-          <span class="rt-branch-lvl mono">${ROMAN_LEVELS[curLvl]} / IV</span>
-        </button>
-      `;
+          <span class="rt2-branch-emblem">${RESEARCH_BRANCH_SVGS[bId]}</span>
+          <span class="rt2-branch-label">${esc(spec.label)}</span>
+          <span class="rt2-branch-lvl mono">${ROMAN_LEVELS[curLvl]}/IV</span>
+        </button>`;
     }).join('');
 
-    // SVG-Verbindungslinien zwischen den 4 Spalten (I -> II -> III -> IV)
-    const curBranchLvl = research.levels[this._activeBranch] || 1;
-    const connectorsHtml = [1, 2, 3]
-      .map((fromLvl) => {
-        const toLvl = fromLvl + 1;
-        const x1 = (fromLvl - 0.5) * 25;
-        const x2 = (toLvl - 0.5) * 25;
-        const isDoneEdge = toLvl <= curBranchLvl;
-        const isActiveEdge = Boolean(
-          active && active.branch === this._activeBranch && active.targetLevel === toLvl
-        );
-        const isReadyEdge = !isDoneEdge && !isActiveEdge && toLvl === curBranchLvl + 1;
-        const edgeClass = isDoneEdge
-          ? 'is-done'
-          : isActiveEdge
-            ? 'is-active'
-            : isReadyEdge
-              ? 'is-ready'
-              : 'is-locked';
-        return `<line class="rt-edge ${edgeClass}" x1="${x1}%" y1="50%" x2="${x2}%" y2="50%" />`;
-      })
-      .join('');
-
+    const STATUS_LABELS = { done: 'Abgeschlossen', active: 'Läuft', available: 'Bereit', locked: 'Gesperrt' };
     const nodesHtml = branchNodes
       .map((node) => {
         const roman = ROMAN_LEVELS[node.level] || String(node.level);
         const isSelected = selectedNode && selectedNode.level === node.level;
-        const iconSvg = NODE_ICONS[/** @type {keyof typeof NODE_ICONS} */ (node.id)] || RESEARCH_BRANCH_SVGS[node.branch];
+        const iconSvg =
+          NODE_ICONS[/** @type {keyof typeof NODE_ICONS} */ (node.id)] || RESEARCH_BRANCH_SVGS[node.branch];
         const badges = NODE_UNLOCK_BADGES[/** @type {keyof typeof NODE_UNLOCK_BADGES} */ (node.id)] || [];
-
-        let statePillHtml = '';
-        let progressHtml = '';
-
-        if (node.status === 'done') {
-          statePillHtml = `<span class="rt-node-pill is-done">${CHECK_SVG}<span>Erledigt</span></span>`;
-        } else if (node.status === 'active' && active) {
-          const totalTicks = Math.max(1, active.durationTicks || 10);
-          const elapsed = Math.max(0, currentTick - active.startedAtBaseTick);
-          const pct = Math.min(100, Math.max(0, Math.round((elapsed / totalTicks) * 100)));
+        const badgesHtml = badges.map((b) => `<span class="rt-unlock-chip">${esc(b)}</span>`).join('');
+        let remHtml = '';
+        if (node.status === 'active' && active) {
           const remDays = Math.max(
             0,
             Math.ceil(Math.max(0, active.readyAtBaseTick - currentTick) / TIME_CONFIG.BASE_TICKS_PER_DAY)
           );
-          statePillHtml = `<span class="rt-node-pill is-active mono" data-rt-node-rem="${esc(node.id)}">${remDays} T</span>`;
-          progressHtml = `
-            <div class="rt-node-progress-track">
-              <div class="rt-node-progress-fill" data-rt-node-progress="${esc(node.id)}" style="width:${pct}%"></div>
-            </div>
-          `;
-        } else if (node.status === 'available') {
-          statePillHtml = `<span class="rt-node-pill is-available">Bereit</span>`;
-        } else {
-          statePillHtml = `<span class="rt-node-pill is-locked">${LOCK_SVG}<span>Gesperrt</span></span>`;
+          remHtml = `<span class="rt2-node-rem mono" data-rt-node-rem="${esc(node.id)}">${remDays} T</span>`;
         }
-
-        const badgesHtml = badges
-          .map((b) => `<span class="rt-unlock-chip">${esc(b)}</span>`)
-          .join('');
-        const isDilectusLockedNode =
-          node.branch === 'army' && node.level === 1 && !isArmyUnlocked(this._gameState, 'rome');
-        const dilectusHintHtml = isDilectusLockedNode
-          ? '<div class="rt-node-dilectus-hint">Voraussetzung: Senatsbeschluss Dilectus</div>'
-          : '';
-
+        const statusIcon = node.status === 'done' ? CHECK_SVG : node.status === 'locked' ? LOCK_SVG : '';
         return `
           <button
             type="button"
-            class="rt-node is-${node.status} ${isSelected ? 'is-selected' : ''}"
+            class="rt2-node is-${node.status} ${isSelected ? 'is-selected' : ''}"
             data-rt-select-level="${node.level}"
             aria-pressed="${Boolean(isSelected)}"
           >
-            <div class="rt-node-top">
-              <span class="rt-node-icon">${iconSvg}</span>
-              ${statePillHtml}
-            </div>
-            <div class="rt-node-title-row">
-              <span class="rt-node-roman mono">${roman}</span>
-              <strong class="rt-node-name">${esc(node.name)}</strong>
-            </div>
-            <div class="rt-node-chips">${badgesHtml}</div>
-            ${dilectusHintHtml}
-            ${progressHtml}
-          </button>
-        `;
+            <span class="rt2-node-icon">${iconSvg}</span>
+            <span class="rt2-node-main">
+              <span class="rt2-node-title"><span class="rt2-node-roman mono">${roman}</span><strong>${esc(node.name)}</strong></span>
+              <span class="rt2-node-chips">${badgesHtml}</span>
+            </span>
+            <span class="rt2-node-state">
+              <span class="rt2-badge is-${node.status}">${statusIcon}${STATUS_LABELS[node.status]}</span>
+              ${remHtml}
+            </span>
+          </button>`;
       })
       .join('');
 
-    // Detail- & Checklisten-Leiste unten
-    let detailHtml = '';
+    // Rechte Spalte: Details & Meilenstein-Checkliste
+    let detailHtml = '<div class="rt2-empty">Wähle eine Stufe.</div>';
     if (selectedNode) {
       const roman = ROMAN_LEVELS[selectedNode.level] || String(selectedNode.level);
       const isActiveSelected = selectedNode.status === 'active';
@@ -490,25 +496,25 @@ export class ResearchTreeModal {
       const needsPrevTier = !isDoneSelected && !isActiveSelected && !selectedNode.isNext;
       const canStart = selectedNode.status === 'available';
 
-      let actionLabel = 'Erforschen';
-      let actionTitle = `${selectedNode.branchLabel} ${roman} (${selectedNode.name}) erforschen`;
+      let actionLabel = 'Reform starten (0 Gold)';
+      let actionTitle = `${selectedNode.branchLabel} ${roman} (${selectedNode.name}) erforschen – kostenlos`;
       if (isDoneSelected) {
-        actionLabel = 'Erforscht';
+        actionLabel = 'Abgeschlossen';
         actionTitle = 'Diese Forschungsstufe ist bereits abgeschlossen';
       } else if (isDilectusLockedSelected) {
         actionLabel = 'Dilectus erforderlich';
         actionTitle = 'Voraussetzung: Senatsbeschluss Dilectus (Heer-Tab oder Curia Iulia)';
       } else if (isActiveSelected) {
-        actionLabel = 'In Arbeit';
+        actionLabel = 'Reform läuft';
         actionTitle = 'Diese Forschung läuft aktuell';
       } else if (needsPrevTier) {
         actionLabel = `Benötigt Stufe ${ROMAN_LEVELS[selectedNode.level - 1]}`;
         actionTitle = `Zuerst ${selectedNode.branchLabel} Stufe ${ROMAN_LEVELS[selectedNode.level - 1]} abschließen`;
       } else if (busyElsewhere) {
-        actionLabel = 'Läuft bereits';
+        actionLabel = 'Forschungsplatz belegt';
         actionTitle = 'Es läuft bereits ein anderer Forschungsauftrag';
       } else if (!selectedNode.requirementsMet) {
-        actionLabel = 'Voraussetzungen offen';
+        actionLabel = 'Meilensteine offen';
         actionTitle = selectedNode.missingSummary || 'Voraussetzungen noch nicht erfüllt';
       }
 
@@ -517,7 +523,7 @@ export class ResearchTreeModal {
         : selectedNode.level === 1
           ? 'Sofort freigeschaltet'
           : akadLvl > 0
-            ? `${formatDays(selectedNode.effectiveDurationDays)} (Basis ${formatDays(selectedNode.baseDurationDays)} · −${reductionPct} %)`
+            ? `${formatDays(selectedNode.effectiveDurationDays)} (Basis ${formatDays(selectedNode.baseDurationDays)} · Akademie −${reductionPct} %)`
             : `${formatDays(selectedNode.effectiveDurationDays)}`;
 
       const checklistHtml =
@@ -530,79 +536,54 @@ export class ResearchTreeModal {
                     ${req.met ? CHECK_SVG : CIRCLE_SVG}
                     <span class="rt-check-label">${esc(req.label)}</span>
                     <span class="rt-check-count mono" data-rt-req-progress="${esc(req.id)}">${esc(req.progressText)}</span>
-                  </li>
-                `
+                  </li>`
               )
               .join('');
 
+      const history = NODE_HISTORY[/** @type {keyof typeof NODE_HISTORY} */ (selectedNode.id)] || '';
       detailHtml = `
-        <div class="rt-detail-bar">
-          <div class="rt-detail-summary">
-            <div class="rt-detail-head">
-              <span class="rt-detail-tag mono">${esc(selectedNode.branchLabel)} ${roman}</span>
-              <h4>${esc(selectedNode.name)}</h4>
-            </div>
-            <p class="rt-detail-effect">${esc(selectedNode.effectText)}</p>
-            <div class="rt-detail-meta mono">
-              <span>Dauer: <strong>${esc(durationText)}</strong></span>
-              <span class="rt-detail-free">0 Gold</span>
-            </div>
+        <div class="rt2-detail rt2-accent-${esc(selectedNode.branch)}">
+          <div class="rt-detail-head">
+            <span class="rt-detail-tag mono">${esc(selectedNode.branchLabel)} ${roman}</span>
+            <h4>${esc(selectedNode.name)}</h4>
           </div>
-
-          <div class="rt-detail-checklist">
-            <div class="rt-detail-subhead">Voraussetzungen</div>
-            <ul class="rt-check-list">${checklistHtml}</ul>
+          ${history ? `<p class="rt2-history">${esc(history)}</p>` : ''}
+          <div class="rt2-subhead">Boni &amp; Freischaltungen</div>
+          <p class="rt-detail-effect">${esc(selectedNode.effectText)}</p>
+          <div class="rt-detail-meta mono">
+            <span>Dauer: <strong>${esc(durationText)}</strong></span>
+            <span class="rt-detail-free">0 Gold</span>
           </div>
-
-          <div class="rt-detail-action">
-            <button
-              type="button"
-              class="btn ${canStart ? 'btn-primary' : 'btn-secondary'} rt-start-btn"
-              data-rt-start="${esc(selectedNode.id)}"
-              data-rt-start-branch="${esc(selectedNode.branch)}"
-              ${canStart ? '' : 'disabled'}
-              title="${esc(actionTitle)}"
-            >
-              ${esc(actionLabel)}
-            </button>
-          </div>
-        </div>
-      `;
+          <div class="rt2-subhead">Meilensteine</div>
+          <ul class="rt-check-list">${checklistHtml}</ul>
+          <button
+            type="button"
+            class="btn ${canStart ? 'btn-primary' : 'btn-secondary'} rt-start-btn rt2-start-btn"
+            data-rt-start="${esc(selectedNode.id)}"
+            data-rt-start-branch="${esc(selectedNode.branch)}"
+            ${canStart ? '' : 'disabled'}
+            title="${esc(actionTitle)}"
+          >
+            ${esc(actionLabel)}
+          </button>
+        </div>`;
     }
 
     this._backdropEl.innerHTML = `
-      <div class="rt-modal">
-        <header class="rt-header">
-          <div class="rt-header-tabs" role="tablist" aria-label="Forschungsbäume">
-            ${tabsHtml}
-          </div>
-          <div class="rt-header-right">
-            <span class="rt-academy-badge mono" title="Höchste ausgebaute Akademie im Reich und aktuelle Forschungszeit-Reduktion">
-              ${esc(akadBadgeLabel)}
-            </span>
-            <button type="button" class="rt-close-btn" data-rt-close aria-label="Schließen" title="Schließen (Esc)">×</button>
-          </div>
+      <div class="rt-modal rt2-modal">
+        <header class="rt2-header">
+          <h3 class="rt2-title">Forschung</h3>
+          <span class="rt-academy-badge mono" title="Höchste ausgebaute Akademie im Reich und aktuelle Forschungszeit-Reduktion">${esc(akadBadgeLabel)}</span>
+          <button type="button" class="rt-close-btn" data-rt-close aria-label="Schließen" title="Schließen (Esc)">✕</button>
         </header>
-
-        <div class="rt-canvas">
-          <div class="rt-tier-ruler" aria-hidden="true">
-            <span class="mono">I</span>
-            <span class="mono">II</span>
-            <span class="mono">III</span>
-            <span class="mono">IV</span>
+        <div class="rt2-top">${slotHtml}</div>
+        <div class="rt2-body">
+          <div class="rt2-left">
+            <div class="rt2-branches" role="tablist" aria-label="Forschungszweige">${branchBtnsHtml}</div>
+            <div class="rt2-path">${nodesHtml}</div>
           </div>
-
-          <div class="rt-tree-stage">
-            <svg class="rt-connectors" preserveAspectRatio="none" aria-hidden="true">
-              ${connectorsHtml}
-            </svg>
-            <div class="rt-nodes-grid">
-              ${nodesHtml}
-            </div>
-          </div>
+          <div class="rt2-right">${detailHtml}</div>
         </div>
-
-        ${detailHtml}
       </div>
     `;
   }
@@ -623,6 +604,11 @@ export class ResearchTreeModal {
         0,
         Math.ceil(Math.max(0, active.readyAtBaseTick - currentTick) / TIME_CONFIG.BASE_TICKS_PER_DAY)
       );
+
+      const topRem = this._backdropEl.querySelector('[data-rt-top-rem]');
+      if (topRem && topRem.textContent !== `${remDays} T`) topRem.textContent = `${remDays} T`;
+      const topBar = /** @type {HTMLElement | null} */ (this._backdropEl.querySelector('[data-rt-top-progress]'));
+      if (topBar && topBar.style.width !== `${pct}%`) topBar.style.width = `${pct}%`;
 
       const remEl = this._backdropEl.querySelector(`[data-rt-node-rem="${active.id}"]`);
       const remText = `${remDays} T`;
