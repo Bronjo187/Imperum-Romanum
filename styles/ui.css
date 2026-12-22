@@ -5481,14 +5481,14 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 }
 
 .rf-modal {
-  width: min(860px, 92vw);
-  max-height: 90vh;
+  width: min(1060px, 95vw);
+  max-height: 94vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1.5px solid rgba(201, 162, 75, 0.62);
   border-radius: 12px;
-  background: var(--grain), linear-gradient(180deg, #2e1e14 0%, #1c120c 100%);
+  background: var(--grain), #24160e;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 var(--edge-glint);
   color: #eadcc3;
 }
@@ -5541,7 +5541,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 36px;
+  height: 34px;
   flex-shrink: 0;
   padding: 0 16px;
   font-size: 12.5px;
@@ -5574,166 +5574,249 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 
 .rf-band-rem { color: #f6dc93; font-variant-numeric: tabular-nums; }
 
+/* Baum-Fläche: antikes Pergament/Sandstein, spürbar heller als der Holzrahmen */
 .rf-body {
   display: flex;
+  flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
+  margin: 8px;
+  border: 1px solid rgba(201, 162, 75, 0.45);
+  border-radius: 8px;
+  background: var(--grain), radial-gradient(circle at 50% 45%, #4a3423 0%, #362417 100%);
+  box-shadow: inset 0 0 28px rgba(12, 7, 3, 0.45);
 }
 
-.rf-left {
-  width: 370px;
+.rt-board {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
+  gap: 10px;
   padding: 12px;
-  border-right: 1px solid rgba(201, 162, 75, 0.25);
+  min-width: 960px;
 }
 
-.rf-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.rf-tab {
+.rt-lane {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 42px;
-  border-radius: 7px;
-  border: 1px solid rgba(201, 162, 75, 0.25);
-  border-bottom: 3px solid var(--rf-accent);
-  background: rgba(45, 29, 19, 0.8);
-  color: #eadcc3;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
-.rf-tab:hover { border-color: var(--rf-accent); }
-
-.rf-tab.is-active {
-  border-color: var(--rf-accent);
-  background: color-mix(in srgb, var(--rf-accent) 32%, #2d1d13);
-  box-shadow: inset 0 1px 0 var(--edge-glint);
+.rt-banner {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-content: center;
+  column-gap: 5px;
+  width: 120px;
+  height: 74px;
+  flex-shrink: 0;
+  margin-right: 12px;
+  padding: 0 4px 0 6px;
+  border: 1px solid rgba(201, 162, 75, 0.45);
+  border-left: 5px solid var(--rf-accent);
+  border-radius: 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rf-accent) 45%, #261810), #261810);
+  box-shadow: inset 0 1px 0 var(--edge-glint), 0 3px 8px rgba(0, 0, 0, 0.35);
 }
 
-.rf-tab-count {
-  font-size: 11px;
-  color: rgba(234, 220, 195, 0.75);
+.rt-banner svg {
+  grid-row: span 2;
+  align-self: center;
+  width: 20px;
+  height: 20px;
+  color: #f3e2b4;
+}
+
+.rt-banner strong {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  text-transform: uppercase;
+}
+
+.rt-banner span {
+  font-size: 12px;
+  color: #f6dc93;
   font-variant-numeric: tabular-nums;
 }
 
-.rf-path {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.rf-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 58px;
+.rt-arrow {
+  width: 24px;
   flex-shrink: 0;
-  padding: 0 9px;
-  text-align: left;
-  border-radius: 8px;
-  border: 1px solid rgba(201, 162, 75, 0.18);
-  background: rgba(45, 29, 19, 0.6);
-  color: #eadcc3;
-  cursor: pointer;
+  line-height: 0;
+  color: rgba(201, 162, 75, 0.28);
 }
 
-/* Verbindungslinie durch die Medaillon-Zentren (bis zur nächsten Zeile) */
-.rf-row:not(:last-child)::after {
+.rt-arrow svg { width: 24px; height: 12px; }
+.rt-arrow.is-lit { color: #d4a84b; filter: drop-shadow(0 0 3px rgba(212, 168, 75, 0.7)); }
+
+/* Plakette: Schein außen (drop-shadow), 45°-Ecken auf Rahmen und Fläche */
+.rt-card {
+  --rt-frame: rgba(201, 162, 75, 0.42);
+  --rt-clip: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  flex: 1 1 0;
+  min-width: 0;
+  height: 74px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f3e8d0;
+  text-align: left;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+}
+
+.rt-plate,
+.rt-face {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  clip-path: var(--rt-clip);
+}
+
+.rt-plate { padding: 2px; background: var(--rt-frame); }
+
+.rt-face {
+  position: relative;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  background: var(--grain), linear-gradient(180deg, #332115 0%, #261810 100%);
+}
+
+/* feiner goldener Innenrahmen */
+.rt-face::after {
   content: '';
   position: absolute;
-  z-index: 1;
-  left: 25px; /* 9px Innenabstand + halbes Medaillon (17px) − halbe Linie (1px) */
-  top: 45px;
-  height: 36px;
-  width: 2px;
-  background: rgba(201, 162, 75, 0.25);
+  inset: 3px;
+  border: 1px solid rgba(201, 162, 75, 0.22);
+  pointer-events: none;
 }
 
-.rf-row.is-linked::after { background: #c9a24b; }
-.rf-row:hover { border-color: rgba(201, 162, 75, 0.65); }
-
-.rf-row.is-selected {
-  border-color: #c9a24b;
-  background: rgba(93, 64, 44, 0.72);
-  box-shadow: inset 0 1px 0 var(--edge-glint);
-}
-
-.rf-medal {
+.rt-medal {
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: 1.5px solid #8a6a35;
-  background: radial-gradient(circle at 35% 30%, #5a3f28 0%, #2c1c12 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.22);
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-  color: #e6c980;
+  border: 1.5px solid var(--rf-accent);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--rf-accent) 55%, #5a3f28) 0%, #24160e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.3), inset 0 -2px 3px rgba(0, 0, 0, 0.5);
+  color: #f6e2ab;
 }
 
-.rf-row.is-done .rf-medal { border-color: #c9a24b; }
-.rf-row.is-locked .rf-medal { color: rgba(230, 201, 128, 0.5); }
+.rt-medal svg { width: 22px; height: 22px; }
 
-.rf-row-main {
-  flex: 1;
-  min-width: 0;
+.rt-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.rf-row-main strong { line-height: 1.15; }
-
-.rf-row-main span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.rf-row-main strong { font-size: 12.5px; }
-.rf-row-main span { font-size: 11px; color: rgba(234, 220, 195, 0.66); }
-.rf-row.is-locked .rf-row-main strong { color: rgba(234, 220, 195, 0.68); }
-
-.rf-badge {
-  flex-shrink: 0;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(201, 162, 75, 0.3);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-.rf-badge.is-done { color: #9ccf86; border-color: rgba(156, 207, 134, 0.55); }
-.rf-badge.is-active { color: #f6dc93; border-color: #c9a24b; background: rgba(201, 162, 75, 0.22); animation: research-pulse 1.6s ease-in-out infinite; }
-.rf-badge.is-available { color: #1c120b; background: #c9a24b; border-color: #e3c26e; }
-.rf-badge.is-locked { color: rgba(234, 220, 195, 0.55); }
-
-.rf-detail {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 12px 16px;
+}
+
+.rt-level {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: #c9a24b;
+}
+
+.rt-text strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.rt-mark {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.rt-mark svg { width: 12px; height: 12px; }
+
+.rt-card.is-done { --rt-frame: #8a6a35; }
+.rt-card.is-done .rt-mark { color: #9ccf86; }
+
+.rt-card.is-available {
+  --rt-frame: linear-gradient(135deg, #fff0bd 0%, #c9a24b 35%, #8a6a35 60%, #f0d48a 100%);
+  filter: drop-shadow(0 0 6px rgba(240, 212, 138, 0.65));
+}
+
+.rt-card.is-active { --rt-frame: #d4a84b; }
+
+.rt-ring {
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid #f0d48a;
+  box-shadow: 0 0 6px #f0d48a;
+  animation: research-pulse 1.4s ease-in-out infinite;
+}
+
+.rt-card.is-locked .rt-mark { color: rgba(234, 220, 195, 0.5); }
+.rt-card.is-locked .rt-medal { filter: saturate(0.4) brightness(0.8); }
+.rt-card.is-locked .rt-text strong { color: rgba(234, 220, 195, 0.66); }
+
+.rt-card:hover .rt-face { filter: brightness(1.15); }
+.rt-card.is-selected { --rt-frame: #f0d48a; filter: drop-shadow(0 0 5px rgba(240, 212, 138, 0.75)); }
+.rt-card.is-selected .rt-plate { padding: 3px; }
+.rt-card:focus-visible { outline: 2px solid #f0d48a; outline-offset: 2px; }
+
+/* Gravierte Goldlinie mit Mittel-Diamant */
+.rt-divider {
+  position: relative;
+  flex-shrink: 0;
+  height: 2px;
+  margin: 0 12px;
+  background: linear-gradient(90deg, transparent, #c9a24b 15%, #c9a24b 85%, transparent);
+  box-shadow: 0 1px 0 rgba(10, 5, 2, 0.6);
+}
+
+.rt-divider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #2b1b12;
+  border: 1.5px solid #dfb862;
+}
+
+.rf-detail {
+  display: grid;
+  grid-template-columns: 34fr 36fr 30fr;
+  flex-shrink: 0;
+  height: 132px;
   font-variant-numeric: tabular-nums;
 }
 
-.rf-detail > section { padding: 8px 0; }
-.rf-detail > section + section { border-top: 1px solid rgba(201, 162, 75, 0.25); }
-.rf-detail > section:first-child { padding-top: 0; }
-.rf-detail > section:last-child { padding-bottom: 0; }
+.rf-detail > section {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 14px;
+}
+
+.rf-detail > section + section { border-left: 1px solid rgba(201, 162, 75, 0.25); }
+.rf-col-story { justify-content: flex-start !important; }
 
 .rf-kicker,
 .rf-subhead {
@@ -5741,60 +5824,55 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #c9a24b;
+  color: #dfb862;
 }
 
 .rf-detail h4 {
   margin: 3px 0 4px;
   font-family: var(--font-display);
-  font-size: 19px;
+  font-size: 18px;
+  line-height: 1.15;
   color: #f8eed8;
 }
 
 .rf-history {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   font-style: italic;
-  line-height: 1.45;
+  line-height: 1.4;
   color: #eadcc3;
 }
 
 .rf-bonus,
 .rf-checks {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 0;
   padding: 0;
   font-size: 12px;
 }
 
-.rf-bonus {
-  padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(201, 162, 75, 0.3);
-  background: var(--grain), rgba(20, 12, 8, 0.6);
-  box-shadow: inset 0 1px 0 var(--edge-glint);
-}
-
-.rf-bonus li { padding: 2px 0; }
-.rf-bonus li::before { content: '◆'; margin-right: 7px; font-size: 8px; color: #c9a24b; }
+.rf-bonus li { padding: 1px 0; }
+.rf-bonus li::before { content: '•'; margin-right: 7px; color: #c9a24b; }
 .rf-bonus b { color: #e6c980; }
 
-.rf-duration { margin-top: 5px; font-size: 12.5px; }
-.rf-duration strong { color: #f6dc93; }
-.rf-duration-sub { font-size: 11px; color: rgba(234, 220, 195, 0.6); }
+.rf-duration { font-size: 11px; color: rgba(234, 220, 195, 0.75); }
+.rf-duration strong { color: #9ccf86; }
+
+.rf-checks { font-size: 11px; line-height: 1.25; }
 
 .rf-check {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 2px 0;
+  gap: 6px;
+  padding: 1px 0;
 }
 
 .rf-check > span:nth-child(2) { flex: 1; min-width: 0; }
 .rf-check.is-met { color: #9ccf86; }
+.rf-count { flex-shrink: 0; white-space: nowrap; }
 
 .rf-mini {
-  width: 70px;
+  width: 36px;
   height: 4px;
   flex-shrink: 0;
   border-radius: 2px;
@@ -5803,15 +5881,17 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 }
 
 .rf-mini span { display: block; height: 100%; background: #c9a24b; }
+.rf-check.is-met .rf-mini span { background: #9ccf86; }
 
 .rf-start,
 .rf-status {
   width: 100%;
-  min-height: 40px;
+  min-height: 34px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 12px;
+  padding: 4px 10px;
   border-radius: 8px;
   text-align: center;
   font-weight: 700;
@@ -5838,11 +5918,16 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 .rf-status.is-done { color: #9ccf86; }
 .rf-status.is-active { color: #f6dc93; }
 
-@media (max-width: 760px) {
-  .rf-body { flex-direction: column; }
-  .rf-left { width: auto; border-right: 0; }
-  .rf-detail { flex: none; }
+/* Schmale Fenster: Baum scrollt horizontal, Konsole stapelt sich */
+@media (max-width: 900px) {
   .rf-header { flex-wrap: wrap; }
+  .rf-detail {
+    grid-template-columns: 1fr;
+    height: auto;
+    position: sticky;
+    left: 0;
+  }
+  .rf-detail > section + section { border-left: 0; border-top: 1px solid rgba(201, 162, 75, 0.25); gap: 6px; }
 }
 
 /* Top-Icon „Forschung“: goldener Punkt = Platz frei & Reform startbereit, pulsiert bei laufender Forschung */
