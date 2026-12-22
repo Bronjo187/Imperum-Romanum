@@ -6382,3 +6382,34 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
     left: calc((100vw - 420px) / 2);
   }
 }
+
+/* Genug Platz zwischen den Flügel-Leisten: Plakette hängt bündig am oberen Rahmen */
+@media (min-width: 1280px) {
+  .pause-banner {
+    top: var(--frame-thickness);
+  }
+
+  .pause-plaque {
+    padding: 0 4px 4px;
+  }
+
+  .pause-plaque::before {
+    inset: 0 1px 1px;
+  }
+
+  .pause-plaque::after {
+    inset: 0 3px 3px;
+  }
+}
+
+/* Mittlere Breiten: Lücke reicht nur für den Titel, sonst würde er von den Flügeln verdeckt */
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .pause-plaque-body {
+    padding: 8px 16px;
+  }
+
+  .pause-plaque-sep,
+  .pause-plaque-hint {
+    display: none;
+  }
+}
