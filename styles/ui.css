@@ -1723,8 +1723,11 @@
   --plaque-chamfer: 16px;
   --plaque-bronze: linear-gradient(180deg, #4a3222 0%, #2b1b11 100%);
   position: fixed;
-  top: var(--frame-thickness);
+  /* Eigene Zeile unter Topbar + DEV-Streifen: nie von den Flügel-Leisten verdeckt, in jedem Format gleich */
+  top: calc(var(--topbar-height) + 44px);
   left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--frame-thickness) - 8px);
   transform: translateX(-50%) translateY(-8px);
   z-index: 39;
   filter: drop-shadow(0 6px 10px rgba(8, 4, 2, 0.6));
@@ -1742,7 +1745,7 @@
 
 .pause-plaque {
   position: relative;
-  padding: 0 4px 4px;
+  padding: 4px;
   background: #c9a24b;
   clip-path: polygon(
     0 0,
@@ -1760,7 +1763,7 @@
 }
 
 .pause-plaque::before {
-  inset: 0 1px 1px;
+  inset: 1px;
   background: var(--plaque-bronze);
   clip-path: polygon(
     0 0,
@@ -1771,7 +1774,7 @@
 }
 
 .pause-plaque::after {
-  inset: 0 3px 3px;
+  inset: 3px;
   background: rgba(201, 162, 75, 0.3);
   clip-path: polygon(
     0 0,
@@ -1850,7 +1853,7 @@
 
 .patrol-mode-banner {
   position: fixed;
-  top: 84px;
+  top: calc(var(--topbar-height) + 92px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 44;
@@ -2711,17 +2714,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 
   .res-badge-val {
     font-size: 12px;
-  }
-
-  .pause-plaque-body {
-    padding: 8px 16px;
-    gap: 10px;
-  }
-
-  /* Zwischen den Flügeln ist kein Platz für den Hinweis: ausblenden statt abschneiden */
-  .pause-plaque-sep,
-  .pause-plaque-hint {
-    display: none;
   }
 
   .wing-date-main {
@@ -6366,4 +6358,27 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 @keyframes research-ind-pulse {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
+}
+
+/* Schmale Formate: DEV-Streifen bricht um, Plakette rückt darunter (bleibt vollständig sichtbar) */
+@media (max-width: 860px) {
+  .pause-banner {
+    top: calc(var(--topbar-height) + 80px);
+  }
+
+  .patrol-mode-banner {
+    top: calc(var(--topbar-height) + 128px);
+  }
+
+  .pause-plaque-body {
+    padding: 8px 16px;
+    gap: 10px;
+  }
+}
+
+/* Offenes Seitenfenster (392px + Rand): Plakette mittig in die freie Restfläche rücken */
+@media (min-width: 861px) and (max-width: 1200px) {
+  body:has(#right-drawer:not([hidden])) .pause-banner {
+    left: calc((100vw - 420px) / 2);
+  }
 }
