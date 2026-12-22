@@ -7,6 +7,10 @@ import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.
 import { RiverRenderer } from './riverRenderer.js';
 import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
+import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
+import { applySurfaceShading } from './surfaceShading.js';
+import { createSkyEnvironment } from './skyEnvironment.js';
+import { TabletopPost } from './tabletopPost.js';
 
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
@@ -63,8 +67,24 @@ export class MapRenderer3D {
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.05;
+    this._renderer.toneMappingExposure = 1.06;
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Zähler umfassen den ganzen Frame (Schatten, Szene, Post-Processing)
+    this._renderer.info.autoReset = false;
+    this._post = new TabletopPost(this._renderer);
+    this._pbr = {
+      soil: createPbrSet('soil', this._renderer),
+      rock: createPbrSet('rock', this._renderer),
+      travertine: createPbrSet('travertine', this._renderer),
+      terracotta: createPbrSet('terracotta', this._renderer),
+      walnut: createPbrSet('walnut', this._renderer),
+      brass: createPbrSet('brass', this._renderer),
+    };
+    /** Wolkenschatten; der Versatz wächst ausschließlich über gameDeltaTime. */
+    this._clouds = {
+      uCloudMap: { value: createCloudTexture() },
+      uCloudOffset: { value: new THREE.Vector2() },
+    };
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7ec2e4');
@@ -137,39 +157,61 @@ export class MapRenderer3D {
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
+    this._shadeCities();
 
     this.resize();
   }
 
   _setupLighting() {
-    // Mediterraner Himmel + warmer Boden-Bounce, damit Berghänge nicht schwarz absaufen
-    const hemi = new THREE.HemisphereLight('#9ec5e8', '#8c7352', 0.65);
+    // IBL: Schattenseiten erhalten Himmelsblau von oben und warmen Bounce von unten
+    this.scene.environment = createSkyEnvironment(this._renderer);
+    this.scene.environmentIntensity = 0.3;
+
+    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.55);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
-    // Kräftige warme Mittelmeer-Nachmittagssonne mit weichen Diorama-Schatten
-    const sun = new THREE.DirectionalLight('#fff1d6', 1.45);
-    // Aus Südwesten (-X, +Z) mit ca. 38° Elevation
-    sun.position.set(-62, 68.5, 62);
+    // Warme Mittelmeer-Nachmittagssonne aus Südwesten (-X, +Z), 36° Elevation
+    const sun = new THREE.DirectionalLight('#fff0d4', 1.65);
+    const elevation = THREE.MathUtils.degToRad(36);
+    const horizontal = (Math.cos(elevation) * 110) / Math.SQRT2;
+    sun.position.set(-horizontal, Math.sin(elevation) * 110, horizontal);
     sun.castShadow = true;
-    // 3072 statt 2048: scharfe Schatten der kleinen Häuser, ohne Draw-Call-Kosten
-    sun.shadow.mapSize.width = 3072;
-    sun.shadow.mapSize.height = 3072;
-    sun.shadow.camera.near = 15;
-    sun.shadow.camera.far = 260;
-    const d = 88;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.022;
+    this._fitShadowFrustum(sun);
     this.scene.add(sun);
 
     // Kühles Nordost-Streiflicht für plastische Gebirgskanten
-    const rim = new THREE.DirectionalLight('#9cccf2', 0.42);
+    const rim = new THREE.DirectionalLight('#9cccf2', 0.3);
     rim.position.set(-58, 45, -52);
     this.scene.add(rim);
+  }
+
+  /** Legt das Schatten-Frustum eng um das Diorama (gemessen im Lichtraum). */
+  _fitShadowFrustum(sun) {
+    const halfX = this._mapGrid.worldWidth * 0.5 + 1.8;
+    const halfZ = this._mapGrid.worldHeight * 0.5 + 1.8;
+    const toLight = new THREE.Matrix4()
+      .lookAt(sun.position, sun.target.position, sun.up)
+      .setPosition(sun.position)
+      .invert();
+    const box = new THREE.Box3();
+    const corner = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? halfX : -halfX, i & 2 ? 8 : -3.1, i & 4 ? halfZ : -halfZ);
+      box.expandByPoint(corner.applyMatrix4(toLight));
+    }
+    const cam = sun.shadow.camera;
+    cam.left = box.min.x;
+    cam.right = box.max.x;
+    cam.bottom = box.min.y;
+    cam.top = box.max.y;
+    cam.near = Math.max(0.5, -box.max.z - 2);
+    cam.far = -box.min.z + 2;
+    cam.updateProjectionMatrix();
   }
 
   _buildDioramaPlinth() {
@@ -181,8 +223,8 @@ export class MapRenderer3D {
     const baseGeo = new THREE.BoxGeometry(w + 3.6, 4.2, h + 3.6);
     const baseMat = new THREE.MeshStandardMaterial({
       color: '#2c221b',
-      roughness: 0.78,
-      metalness: 0.08,
+      roughness: 0.48,
+      metalness: 0.0,
     });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.set(0, -4.6, 0);
@@ -192,14 +234,18 @@ export class MapRenderer3D {
     // Gestufter Kalkstein- & Bronze-Dioramarahmen an den 4 Außenkanten
     const rimMat = new THREE.MeshStandardMaterial({
       color: '#46372b',
-      roughness: 0.65,
-      metalness: 0.14,
+      roughness: 0.48,
+      metalness: 0.0,
     });
     const trimMat = new THREE.MeshStandardMaterial({
       color: '#c79b4b',
-      roughness: 0.38,
-      metalness: 0.52,
+      roughness: 0.32,
+      metalness: 0.85,
     });
+    const wood = { set: this._pbr.walnut, scale: 0.22, normalStrength: 0.5 };
+    applySurfaceShading(baseMat, wood);
+    applySurfaceShading(rimMat, wood);
+    applySurfaceShading(trimMat, { set: this._pbr.brass, scale: 0.5, normalStrength: 0.35 });
 
     const thickness = 1.8;
     const rimHeight = 3.2;
@@ -503,8 +549,8 @@ export class MapRenderer3D {
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
-      roughness: 0.86,
-      metalness: 0.02,
+      roughness: 0.88,
+      metalness: 0.0,
     });
     this._fogMaterialTargets.push({ material: terrainMat, mode: 'terrain' });
 
@@ -867,6 +913,7 @@ export class MapRenderer3D {
       metalness: 0.04,
     });
     this._fogMaterialTargets.push({ material: skirtMat, mode: 'terrain' });
+    this._skirtMaterial = skirtMat;
 
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
     skirtMesh.receiveShadow = true;
@@ -1249,9 +1296,10 @@ export class MapRenderer3D {
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
-      roughness: 0.88,
-      metalness: 0.03,
+      roughness: 0.78,
+      metalness: 0.0,
     });
+    this._peakMaterial = mat;
     this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
 
     const mesh = new THREE.InstancedMesh(geo, mat, snowRidges.length);
@@ -2610,6 +2658,7 @@ export class MapRenderer3D {
     this._waterOffset = Math.sin(this._waterSimTime * 1.45) * 0.055;
     this._waterMesh.position.y = this._mapGrid.waterSurfaceY + this._waterOffset;
     this._foamTime.value = this._waterSimTime;
+    this._clouds.uCloudOffset.value.set((this._waterSimTime * 0.0065) % 1, (this._waterSimTime * -0.0028) % 1);
     if (this._foamMesh) this._foamMesh.position.y = this._waterMesh.position.y + FOAM_LIFT;
 
     // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
@@ -2635,10 +2684,34 @@ export class MapRenderer3D {
       fogRenderer.applyToMaterial(target.material, target.mode);
     }
     this._riverRenderer?.injectFlow(this._foamTime);
+    this._shadeLandscape();
     if (this._foamMesh) {
       fogRenderer.applyToMaterial(this._foamMesh.material, 'water');
       this._injectFoamShader(this._foamMesh.material);
     }
+  }
+
+  /**
+   * PBR-Detail und Wolkenschatten für Gelände, Meer, Flüsse und Gebirge.
+   * Muss nach Kriegsnebel- und Strömungs-Injektion laufen (verkettet deren Shader).
+   */
+  _shadeLandscape() {
+    const clouds = this._clouds;
+    const { soil, rock } = this._pbr;
+    applySurfaceShading(this._terrainMesh.material, { set: soil, rock, scale: 0.32, normalStrength: 0.55, clouds });
+    applySurfaceShading(this._skirtMaterial, { set: rock, scale: 0.4, clouds });
+    applySurfaceShading(this._waterMesh.material, { clouds });
+    if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
+    if (this._peakMaterial) applySurfaceShading(this._peakMaterial, { set: rock, scale: 0.4, clouds });
+  }
+
+  /** Travertin für Mauern, Marmor für Säulen, Terrakotta für Dächer. */
+  _shadeCities() {
+    const { stone, marble, roof } = this._cityEnsembles.materials;
+    const { travertine, terracotta } = this._pbr;
+    applySurfaceShading(stone, { set: travertine, scale: 2.2, normalStrength: 0.5 });
+    applySurfaceShading(marble, { set: travertine, scale: 1.4, normalStrength: 0.2, albedoStrength: 0.5 });
+    applySurfaceShading(roof, { set: terracotta, scale: 5.0, normalStrength: 0.6 });
   }
 
   /**
@@ -2650,7 +2723,9 @@ export class MapRenderer3D {
 
   render() {
     this._scaleMapLabels();
+    this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);
+    this._post.render();
     this._lastRenderStats.drawCalls = this._renderer.info.render.calls;
     this._lastRenderStats.triangles = this._renderer.info.render.triangles;
   }

@@ -117,7 +117,20 @@ export class CityEnsembleRenderer {
     this._geometries = createGeometries();
     this._material = new THREE.MeshStandardMaterial({
       flatShading: true,
-      roughness: 0.78,
+      roughness: 0.62,
+      side: THREE.DoubleSide,
+    });
+    // Eigene Materialien für Säulen (Marmor) und Dächer; Draw-Calls bleiben gleich (ein Mesh je Form)
+    this._marbleMaterial = new THREE.MeshPhysicalMaterial({
+      flatShading: true,
+      roughness: 0.62,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.35,
+      side: THREE.DoubleSide,
+    });
+    this._roofMaterial = new THREE.MeshStandardMaterial({
+      flatShading: true,
+      roughness: 0.75,
       side: THREE.DoubleSide,
     });
     /** @type {Set<string>} */
@@ -143,6 +156,11 @@ export class CityEnsembleRenderer {
     /** Belegte Kreise im Umland (Felder, Garnisonsplatz) für die Vegetations-Freihaltung. */
     this._occupied = [];
     this._build();
+  }
+
+  /** Materialien für PBR-Detail (werden bei Neuaufbau der Städte wiederverwendet). */
+  get materials() {
+    return { stone: this._material, marble: this._marbleMaterial, roof: this._roofMaterial };
   }
 
   /**
@@ -1254,7 +1272,11 @@ export class CityEnsembleRenderer {
     for (const type of Object.keys(this._geometries)) {
       const list = this._parts[type];
       if (list.length === 0) continue;
-      const mesh = new THREE.InstancedMesh(this._geometries[type], this._material, list.length);
+      const mesh = new THREE.InstancedMesh(
+        this._geometries[type],
+        type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
+        list.length
+      );
       mesh.name = `CityEnsemble_${type}`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
