@@ -25,6 +25,9 @@ function valueNoise(x, z, seed) {
   return top * (1 - tz) + bottom * tz;
 }
 
+/** Gleicht Grasbüschel an die gedämpften Bodentöne an. */
+const GRASS_TINT = Object.freeze(new THREE.Color(1.02, 0.9, 0.82));
+
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
   rome: Object.freeze({ banner: '#b91c1c', border: '#e5a93c' }),
@@ -154,6 +157,7 @@ export class MapRenderer3D {
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
+    this._buildDesertStones();
     this._buildAlpinePassMarkers();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
@@ -175,13 +179,13 @@ export class MapRenderer3D {
     this.scene.environment = createSkyEnvironment(this._renderer);
     this.scene.environmentIntensity = 0.3;
 
-    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.55);
+    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.48);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
-    // Warme Mittelmeer-Nachmittagssonne aus Südwesten (-X, +Z), 36° Elevation
-    const sun = new THREE.DirectionalLight('#fff0d4', 1.65);
-    const elevation = THREE.MathUtils.degToRad(36);
+    // Warme, tiefer stehende Nachmittagssonne aus Südwesten (-X, +Z), 32° Elevation
+    const sun = new THREE.DirectionalLight('#ffe6bd', 1.9);
+    const elevation = THREE.MathUtils.degToRad(32);
     const horizontal = (Math.cos(elevation) * 110) / Math.SQRT2;
     sun.position.set(-horizontal, Math.sin(elevation) * 110, horizontal);
     sun.castShadow = true;
@@ -1450,6 +1454,8 @@ export class MapRenderer3D {
   _getFloraMaterial() {
     if (!this._floraMaterial) {
       this._floraMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 });
+      // Gedämpftes, dunkleres Laubgrün (wirkt auf alle Pflanzen)
+      this._floraMaterial.color.setRGB(0.82, 0.76, 0.76);
       this._fogMaterialTargets.push({ material: this._floraMaterial, mode: 'prop' });
     }
     return this._floraMaterial;
@@ -1598,14 +1604,15 @@ export class MapRenderer3D {
         for (let k = 0; k < 4; k++) {
           const tx = wx + (seededRand(gx, gz, 1627 + k * 13) - 0.5) * 0.9;
           const tz = wz + (seededRand(gx, gz, 1637 + k * 17) - 0.5) * 0.9;
-          if (!this._canPlaceFlora(tx, tz)) continue;
+          if (!this._canPlaceFlora(tx, tz) || this._cityDistance(tx, tz) < 4.6) continue;
           tufts.push({
             x: tx,
             y: this._surfaceHeight(tx, tz) - 0.015,
             z: tz,
             scale: 0.7 + seededRand(gx, gz, 1663 + k) * 0.5,
             rot: seededRand(gx, gz, 1693 + k) * Math.PI * 2,
-            color: this._groundColors(tx, tz, new THREE.Color()),
+            // Wie der Boden leicht gedämpft; im Feldergürtel der Städte wächst kein Büschel
+            color: this._groundColors(tx, tz, new THREE.Color()).multiply(GRASS_TINT),
           });
         }
       }
@@ -1670,6 +1677,41 @@ export class MapRenderer3D {
     if (palms.length === 0) return;
 
     addFlora(this.scene, 'palm', this._getFloraMaterial(), palms);
+  }
+
+  /** Dunkle Geröllfelder und einzelne Felsgruppen in der nordafrikanischen Wüste. */
+  _buildDesertStones() {
+    const grid = this._mapGrid;
+    const stones = [];
+    const rocks = [];
+    const cStone = new THREE.Color('#75625a');
+    const cRock = new THREE.Color('#a4785a');
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        const tid = grid.terrain[grid.index(gx, gz)];
+        if (tid !== TERRAIN_ID.DESERT_PLAINS && tid !== TERRAIN_ID.DUNES) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        const add = (list, seed, color, min, range) => {
+          const x = wx + (seededRand(gx, gz, seed) - 0.5) * 0.95;
+          const z = wz + (seededRand(gx, gz, seed + 1) - 0.5) * 0.95;
+          if (!this._canPlaceFlora(x, z)) return;
+          list.push({
+            x,
+            z,
+            y: this._surfaceHeight(x, z) - 0.015,
+            scale: min + seededRand(gx, gz, seed + 2) * range,
+            rot: seededRand(gx, gz, seed + 3) * Math.PI * 2,
+            color: color.clone().multiplyScalar(0.8 + seededRand(gx, gz, seed + 4) * 0.45),
+          });
+        };
+        const gravel = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 3101) > 0.6;
+        if (gravel) for (let k = 0; k < 6; k++) add(stones, 3111 + k * 11, cStone, 0.3, 0.65);
+        if (seededRand(gx, gz, 3201) < 0.045) add(rocks, 3211, cRock, 0.6, 0.9);
+      }
+    }
+    const material = this._getFloraMaterial();
+    addFlora(this.scene, 'stone', material, stones, { castShadow: false });
+    addFlora(this.scene, 'rock', material, rocks);
   }
 
   /**
@@ -2528,13 +2570,13 @@ export class MapRenderer3D {
   _shadeLandscape() {
     const clouds = this._clouds;
     applySurfaceShading(this._terrainMesh.material, { clouds });
-    applyPaintedGround(this._terrainMesh.material);
+    applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
     if (this._peakMaterial) {
       applySurfaceShading(this._peakMaterial, { clouds });
-      applyPaintedGround(this._peakMaterial);
+      applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
     }
   }
 

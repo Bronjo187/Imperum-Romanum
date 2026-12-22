@@ -346,7 +346,29 @@ function grassTuft(seed) {
   return b.geometry();
 }
 
-const BUILDERS = { cypress, pine: umbrellaPine, olive, oak: broadleaf, fir, palm, poplar, bush, grass: grassTuft };
+/** Einzelner dunkler Wüstenstein. */
+function stone(seed) {
+  const random = rng(seed);
+  const b = new Builder();
+  blob(b, random, V(0, 0.02, 0), 0.075, 0.048, 0.06, new THREE.Color('#ffffff'), { jitter: 0.8, detail: 0 });
+  return b.geometry();
+}
+
+/** Verwitterte Felsgruppe. */
+function rock(seed) {
+  const random = rng(seed);
+  const b = new Builder();
+  const white = new THREE.Color('#ffffff');
+  blob(b, random, V(0, 0.1, 0), 0.36, 0.24, 0.27, white, { jitter: 0.85 });
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + random() * 1.4;
+    const s = 0.1 + random() * 0.09;
+    blob(b, random, V(Math.cos(a) * 0.36, s * 0.3, Math.sin(a) * 0.28), s, s * 0.7, s, white, { jitter: 0.8, detail: 0 });
+  }
+  return b.geometry();
+}
+
+const BUILDERS = { stone, rock, cypress, pine: umbrellaPine, olive, oak: broadleaf, fir, palm, poplar, bush, grass: grassTuft };
 
 /** @typedef {keyof typeof BUILDERS} FloraKind */
 
