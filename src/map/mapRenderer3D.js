@@ -3,7 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { MOUNTAIN_RANGES } from './italyGeography.js';
-import { CityEnsembleRenderer } from './cityEnsembleRenderer.js';
+import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 
@@ -96,11 +96,6 @@ export class MapRenderer3D {
     this._cityBannerMaterials = new Map();
     /** Wiederverwendbarer Projektionsvektor (Zero-GC) */
     this._scratchProj = new THREE.Vector3();
-    /**
-     * Animierte Hafenschiffe (strikt über gameDeltaTime animiert -> frieren bei Pause sofort ein).
-     * @type {Array<{ mesh: THREE.Object3D, orbitRadius: number, baseAngle: number, speed: number, baseY: number, phase: number, mode: 'orbit' | 'bob' }>}
-     */
-    this._animatedHarborBoats = [];
     /** @type {RiverRenderer | null} */
     this._riverRenderer = null;
     /** @type {TerritoryBorderRenderer | null} */
@@ -113,12 +108,12 @@ export class MapRenderer3D {
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
+    this._cityEnsembles = new CityEnsembleRenderer({ scene: this.scene, mapGrid: this._mapGrid });
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
-    this._cityEnsembles = new CityEnsembleRenderer({ scene: this.scene, mapGrid: this._mapGrid });
     this._buildRegionalFlora();
     this._buildSecondaryPoiMarkers();
     this._buildCityConquestStatusMarkers();
@@ -1075,7 +1070,6 @@ export class MapRenderer3D {
    */
   _buildMediterraneanTrees() {
     const grid = this._mapGrid;
-    const romePoi = grid.getPoi('rome');
     const campPoi = grid.getPoi('barbarianCamp');
     /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, isCypress: boolean, color: THREE.Color }>} */
     const trees = [];
@@ -1105,11 +1099,9 @@ export class MapRenderer3D {
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
 
-        // POI-Wahrzeichen (Rom-Tempel & Barbarenlager) sowie Flussläufe frei von Bäumen halten
+        // Barbarenlager sowie Flussläufe frei von Bäumen halten (Städte: Prüfung je Baum unten)
         if (grid.hasRiverAtTile(gx, gz)) continue;
-        if (romePoi && Math.hypot(wx - romePoi.x, wz - romePoi.z) < 2.5) continue;
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 2.0) continue;
-        if (this._isNearCity(wx, wz, 3.1)) continue;
 
         // Natürliche Hain-Cluster statt gleichmäßiger Rasterpunkte
         const cluster =
@@ -1167,12 +1159,16 @@ export class MapRenderer3D {
 
           const tx = wx + jx;
           const tz = wz + jz;
+          const cityDist = this._cityDistance(tx, tz);
+          if (cityDist < CITY_CLEAR_RADIUS || this._nearHarbor(tx, tz)) continue;
+          // Zur Stadt hin kleiner, damit keine Krone das Miniatur-Diorama überragt
+          const nearCity = Math.min(1, 0.3 + ((cityDist - CITY_CLEAR_RADIUS) / 1.8) * 0.7);
 
           trees.push({
             x: tx,
             y: grid.getTerrainHeight(tx, tz) - 0.05,
             z: tz,
-            scale: 0.68 + seededRand(gx, gz, 1277 + t) * 0.54,
+            scale: (0.68 + seededRand(gx, gz, 1277 + t) * 0.54) * nearCity,
             rot: seededRand(gx, gz, 1283 + t) * Math.PI * 2,
             isCypress,
             color: baseColor,
@@ -1246,11 +1242,20 @@ export class MapRenderer3D {
   }
 
   _isNearCity(x, z, radius) {
+    return this._cityDistance(x, z) < radius;
+  }
+
+  _cityDistance(x, z) {
     const cities = this._mapGrid.getAllCities();
+    let best = Infinity;
     for (let i = 0; i < cities.length; i++) {
-      if (Math.hypot(x - cities[i].x, z - cities[i].z) < radius) return true;
+      best = Math.min(best, Math.hypot(x - cities[i].x, z - cities[i].z));
     }
-    return false;
+    return best;
+  }
+
+  _nearHarbor(x, z) {
+    return this._cityEnsembles.harbors.some((h) => Math.hypot(x - h.x, z - h.z) < 0.9);
   }
 
   /**
@@ -1272,7 +1277,7 @@ export class MapRenderer3D {
         if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS) continue;
         if (grid.hasRiverAtTile(gx, gz)) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        if (this._isNearCity(wx, wz, 3.0)) continue;
+        if (this._isNearCity(wx, wz, CITY_CLEAR_RADIUS)) continue;
 
         const coast = grid.coastDistance[idx];
         const riverside =
@@ -1344,7 +1349,6 @@ export class MapRenderer3D {
    */
   _buildMediterraneanGrasses() {
     const grid = this._mapGrid;
-    const romePoi = grid.getPoi('rome');
     const campPoi = grid.getPoi('barbarianCamp');
     /** @type {Array<{ x: number, y: number, z: number, sx: number, sy: number, rot: number, color: THREE.Color }>} */
     const tufts = [];
@@ -1366,9 +1370,8 @@ export class MapRenderer3D {
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
         if (grid.hasRiverAtTile(gx, gz)) continue;
-        if (romePoi && Math.hypot(wx - romePoi.x, wz - romePoi.z) < 2.2) continue;
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 1.8) continue;
-        if (this._isNearCity(wx, wz, 2.3)) continue;
+        if (this._isNearCity(wx, wz, CITY_CLEAR_RADIUS)) continue;
 
         // Sanfte Wiesen-/Macchia-Cluster (organische Grasfelder statt Rauschen)
         const patch =
@@ -1505,7 +1508,7 @@ export class MapRenderer3D {
         const { wx, wz } = grid.gridToWorld(gx, gz);
         let nearSettlement = false;
         for (let c = 0; c < cities.length; c++) {
-          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < 2.9) {
+          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < CITY_CLEAR_RADIUS) {
             nearSettlement = true;
             break;
           }
@@ -1639,77 +1642,14 @@ export class MapRenderer3D {
     return sprite;
   }
 
-  /**
-   * Schlichter, gut lesbarer Low-Poly-Marker für Rom (weiß-goldener Tempel-Säulensockel
-   * + Label "Roma"), exakt auf getTerrainHeight(x, z) platziert.
-   */
+  /** Ortsname "Roma" (das Stadtbild selbst stammt aus dem CityEnsembleRenderer). */
   _buildRomaMarker() {
     const rome = this._mapGrid.getPoi('rome');
     if (!rome) return;
 
-    const surfaceY = this._mapGrid.getTerrainHeight(rome.x, rome.z);
     const group = new THREE.Group();
     group.name = 'PoiMarkerRoma';
-    group.position.set(rome.x, surfaceY, rome.z);
-
-    const marbleMat = new THREE.MeshStandardMaterial({
-      color: '#f3ede0',
-      flatShading: true,
-      roughness: 0.55,
-      metalness: 0.05,
-    });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: '#e0ad48',
-      flatShading: true,
-      roughness: 0.35,
-      metalness: 0.45,
-    });
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: '#b84a32',
-      flatShading: true,
-      roughness: 0.72,
-      metalness: 0.04,
-    });
-
-    // Stufensockel mit leichtem Fundament-Ansatz nach unten (-0.2), damit bei Hanglage kein Spalt entsteht
-    const podium = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.62, 1.85), marbleMat);
-    podium.position.y = 0.11;
-    podium.castShadow = true;
-    podium.receiveShadow = true;
-    group.add(podium);
-
-    // 4 schlanke Tempelsäulen als 1 InstancedMesh
-    const colGeo = new THREE.CylinderGeometry(0.14, 0.17, 1.05, 6);
-    const columns = new THREE.InstancedMesh(colGeo, marbleMat, 4);
-    columns.castShadow = true;
-    const colOffsets = [
-      [-0.65, 0.92, -0.55],
-      [0.65, 0.92, -0.55],
-      [-0.65, 0.92, 0.55],
-      [0.65, 0.92, 0.55],
-    ];
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < colOffsets.length; i++) {
-      dummy.position.set(colOffsets[i][0], colOffsets[i][1], colOffsets[i][2]);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      columns.setMatrixAt(i, dummy.matrix);
-    }
-    columns.instanceMatrix.needsUpdate = true;
-    group.add(columns);
-
-    // Goldener Architrav + flaches römisches Giebeldach
-    const frieze = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.65), goldMat);
-    frieze.position.y = 1.54;
-    frieze.castShadow = true;
-    group.add(frieze);
-
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.68, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.98;
-    roof.castShadow = true;
-    group.add(roof);
+    group.position.set(rome.x, this._mapGrid.getTerrainHeight(rome.x, rome.z), rome.z);
 
     // Label "Roma"
     const label = this._createLabelSprite('Roma', {
@@ -1717,8 +1657,8 @@ export class MapRenderer3D {
       textColor: '#fff9eb',
       fontSize: 34,
     });
-    label.position.set(0, 3.6, 0);
-    label.scale.set(5.4, 1.6, 1);
+    label.position.set(0, 1.7, 0);
+    label.scale.set(4.4, 1.3, 1);
     group.add(label);
 
     this.scene.add(group);
@@ -1733,10 +1673,7 @@ export class MapRenderer3D {
     const grid = this._mapGrid;
     if (typeof grid.getAllCities !== 'function' || typeof grid.getAllPorts !== 'function') return;
 
-    // Gemeinsame Materialien (niedrige Draw-Calls, warmer mediterraner & punischer Stil)
-    const sandstoneMat = new THREE.MeshStandardMaterial({ color: '#e6d3ad', flatShading: true, roughness: 0.74 });
-    const sandstoneDarkMat = new THREE.MeshStandardMaterial({ color: '#c5a574', flatShading: true, roughness: 0.8 });
-    const marbleMat = new THREE.MeshStandardMaterial({ color: '#f2ece0', flatShading: true, roughness: 0.6 });
+    // Materialien für Banner & Feldlager
     const punicPurpleMat = new THREE.MeshStandardMaterial({
       color: '#73265d',
       flatShading: true,
@@ -1745,31 +1682,7 @@ export class MapRenderer3D {
     });
     const goldMat = new THREE.MeshStandardMaterial({ color: '#e2b24a', flatShading: true, roughness: 0.36, metalness: 0.45 });
     const woodMat = new THREE.MeshStandardMaterial({ color: '#7a5230', flatShading: true, roughness: 0.84 });
-    const stonePierMat = new THREE.MeshStandardMaterial({ color: '#b7aa94', flatShading: true, roughness: 0.85 });
-    const sailCreamMat = new THREE.MeshStandardMaterial({
-      color: '#f7efd9',
-      flatShading: true,
-      roughness: 0.78,
-      side: THREE.DoubleSide,
-    });
-    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffd166' });
-
-    // Gemeinsame Hafenboot-Geometrien (Zero-Overhead für alle Seehäfen)
-    const boatHullGeo = new THREE.BoxGeometry(0.18, 0.1, 0.44);
-    const boatSailGeo = new THREE.PlaneGeometry(0.24, 0.24);
     const stakeGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.58, 5);
-    const colGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.92, 6);
-
-    const makeHarborBoat = (sailMat) => {
-      const boat = new THREE.Group();
-      const hull = new THREE.Mesh(boatHullGeo, woodMat);
-      hull.position.y = 0.05;
-      hull.castShadow = true;
-      const sail = new THREE.Mesh(boatSailGeo, sailMat);
-      sail.position.set(0, 0.23, 0.03);
-      boat.add(hull, sail);
-      return boat;
-    };
 
     // 1) Städte & Feldlager (domain: 'land')
     const cities = grid.getAllCities();
@@ -1782,86 +1695,19 @@ export class MapRenderer3D {
       const baseY = grid.getTerrainHeight(city.x, city.z);
       g.position.set(city.x, baseY, city.z);
 
-      if (city.id === 'carthage') {
-        // Karthago: mächtige punische Byrsa-Zitadelle mit Säulenhalle, Baal-Tempel & Purpur-Banner
-        const terrace = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.62, 2.15), sandstoneDarkMat);
-        terrace.position.y = 0.12;
-        terrace.castShadow = true;
-        terrace.receiveShadow = true;
-        g.add(terrace);
-
-        const citadel = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.85, 1.35), sandstoneMat);
-        citadel.position.set(-0.15, 0.78, -0.08);
-        citadel.castShadow = true;
-        g.add(citadel);
-
-        const templeRoof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.2, 1.48), goldMat);
-        templeRoof.position.set(-0.15, 1.28, -0.08);
-        templeRoof.castShadow = true;
-        g.add(templeRoof);
-
-        // 4 punische Ecksäulen als 1 InstancedMesh
-        const cols = new THREE.InstancedMesh(colGeo, sandstoneMat, 4);
-        const dummy = new THREE.Object3D();
-        const offsets = [
-          [-0.95, 0.72, -0.82],
-          [0.95, 0.72, -0.82],
-          [-0.95, 0.72, 0.82],
-          [0.95, 0.72, 0.82],
-        ];
-        for (let k = 0; k < offsets.length; k++) {
-          dummy.position.set(offsets[k][0], offsets[k][1], offsets[k][2]);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          cols.setMatrixAt(k, dummy.matrix);
-        }
-        cols.instanceMatrix.needsUpdate = true;
-        cols.castShadow = true;
-        g.add(cols);
-
-        // Wachturm + Fraktions-Banner
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.42, 0.55), sandstoneMat);
-        tower.position.set(0.76, 0.88, 0.52);
-        tower.castShadow = true;
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.15, 5), woodMat);
-        pole.position.set(0.76, 2.02, 0.52);
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.36), this._getCityBannerMaterial(city.faction));
-        banner.position.set(1.08, 2.34, 0.52);
-        g.add(tower, pole, banner);
-
-        const carthageStyle = this._getCityFactionPalette(city.faction);
-        const label = this._createLabelSprite('Karthago', {
-          borderColor: carthageStyle.border,
-          textColor: '#fff6ea',
-          fontSize: 33,
-        });
-        label.position.set(0, 3.65, 0);
-        label.scale.set(5.4, 1.55, 1);
-        g.add(label);
-
-        this._cityVisuals.set(city.id, {
-          group: g,
-          bannerMesh: banner,
-          labelSprite: label,
-          labelY: 3.65,
-          labelScale: [5.4, 1.55],
-          fontSize: 33,
-          renderedFaction: city.faction,
-        });
-      } else if (city.type === 'capital' || city.type === 'city') {
+      if (city.type === 'capital' || city.type === 'city') {
         const isCapital = city.type === 'capital';
         const style = this._getCityFactionPalette(city.faction);
 
-        // Fraktions-Banner auf dem Wachturm (auch im abgedunkelten Italien FOG_EXPLORED=1 klar erkennbar)
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.96, 5), woodMat);
-        pole.position.set(0.48, isCapital ? 1.76 : 1.58, 0.32);
-        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.32), this._getCityBannerMaterial(city.faction));
-        flag.position.set(0.76, isCapital ? 2.04 : 1.84, 0.32);
+        // Kleines Fraktions-Banner neben dem Forum
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.46, 5), woodMat);
+        pole.position.set(0.13, 0.26, 0.04);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.09), this._getCityBannerMaterial(city.faction));
+        flag.position.set(0.21, 0.44, 0.04);
         g.add(pole, flag);
 
-        const labelY = isCapital ? 3.05 : 2.75;
-        const labelScale = /** @type {[number, number]} */ (isCapital ? [4.6, 1.32] : [4.2, 1.25]);
+        const labelY = isCapital ? 1.55 : 1.4;
+        const labelScale = /** @type {[number, number]} */ (isCapital ? [3.8, 1.09] : [3.4, 1.0]);
         const fontSize = isCapital ? 30 : 28;
         const label = this._createLabelSprite(city.name, {
           borderColor: style.border,
@@ -1919,92 +1765,15 @@ export class MapRenderer3D {
       const baseY = grid.waterSurfaceY + 0.04;
       g.position.set(port.x, baseY, port.z);
 
-      const isCarthage = port.faction === 'carthage';
-      const boatSailMat = isCarthage ? punicPurpleMat : sailCreamMat;
-
       if (port.harborStyle === 'cothon') {
-        // Kothon von Karthago: ikonischer ringförmiger punischer Kriegshafen mit zentraler Admiralsinsel
-        const outerRingGeo = new THREE.TorusGeometry(0.92, 0.17, 6, 14, Math.PI * 1.72);
-        outerRingGeo.rotateX(Math.PI / 2);
-        outerRingGeo.rotateY(0.45);
-        const outerRing = new THREE.Mesh(outerRingGeo, sandstoneMat);
-        outerRing.position.y = 0.14;
-        outerRing.castShadow = true;
-        outerRing.receiveShadow = true;
-        g.add(outerRing);
-
-        // Zentrale Admiralsinsel im Kothon-Becken
-        const island = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.24, 8), sandstoneDarkMat);
-        island.position.y = 0.12;
-        island.castShadow = true;
-        const pavilion = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.32, 6), sandstoneMat);
-        pavilion.position.y = 0.36;
-        const dome = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.24, 6), goldMat);
-        dome.position.y = 0.62;
-        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), beaconMat);
-        flame.position.y = 0.82;
-        g.add(island, pavilion, dome, flame);
-
-        // 2 animierte punische Hafen-Trieren im Kothon-Ringbecken (laufen strikt auf gameDeltaTime)
-        for (let b = 0; b < 2; b++) {
-          const boat = makeHarborBoat(boatSailMat);
-          const baseAngle = b * Math.PI + 0.5;
-          boat.position.set(Math.cos(baseAngle) * 0.58, 0.04, Math.sin(baseAngle) * 0.58);
-          g.add(boat);
-          this._animatedHarborBoats.push({
-            mesh: boat,
-            orbitRadius: 0.58,
-            baseAngle,
-            speed: 0.55,
-            baseY: 0.04,
-            phase: i * 1.7 + b * 2.4,
-            mode: 'orbit',
-          });
-        }
-
         const label = this._createLabelSprite('Kothon', {
           borderColor: '#e5a93c',
           textColor: '#fff6e4',
           fontSize: 25,
         });
-        label.position.set(0, 1.85, 0);
-        label.scale.set(3.4, 1.0, 1);
+        label.position.set(0, 1.05, 0);
+        label.scale.set(2.6, 0.76, 1);
         g.add(label);
-      } else {
-        // Standard-Seehafen (Portus Ostiae, Portus Syracusae, Hafen von Utica): Mole, Holzsteg, Leuchtturm & Boot
-        const mole = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.2, 0.42), stonePierMat);
-        mole.position.set(0, 0.09, -0.22);
-        mole.castShadow = true;
-        mole.receiveShadow = true;
-
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.92), woodMat);
-        pier.position.set(-0.34, 0.08, 0.26);
-        pier.castShadow = true;
-
-        const lighthouse = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.11, 0.17, 0.72, 6),
-          isCarthage ? sandstoneMat : marbleMat
-        );
-        lighthouse.position.set(0.56, 0.44, -0.22);
-        lighthouse.castShadow = true;
-
-        const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), beaconMat);
-        fire.position.set(0.56, 0.88, -0.22);
-        g.add(mole, pier, lighthouse, fire);
-
-        const boat = makeHarborBoat(boatSailMat);
-        boat.position.set(0.18, 0.04, 0.34);
-        boat.rotation.y = 0.55;
-        g.add(boat);
-        this._animatedHarborBoats.push({
-          mesh: boat,
-          orbitRadius: 0.14,
-          baseAngle: 0.55,
-          speed: 1.4,
-          baseY: 0.04,
-          phase: i * 1.9,
-          mode: 'bob',
-        });
       }
 
       g.visible = false;
@@ -2154,7 +1923,8 @@ export class MapRenderer3D {
       // 1) Römisch-Rot/Gold-Banner für besetzte Städte/Lager
       const romanBannerGroup = new THREE.Group();
       romanBannerGroup.name = `RomanOccupationBanner_${city.id}`;
-      romanBannerGroup.position.set(city.x + 0.55, baseY + 0.25, city.z + 0.45);
+      romanBannerGroup.position.set(city.x + 0.25, baseY + 0.11, city.z + 0.2);
+      romanBannerGroup.scale.setScalar(0.45);
 
       const pole = new THREE.Mesh(poleGeo, goldMat);
       pole.position.y = 1.18;
@@ -2181,6 +1951,7 @@ export class MapRenderer3D {
       const razedGroup = new THREE.Group();
       razedGroup.name = `RazedMarker_${city.id}`;
       razedGroup.position.set(city.x, baseY, city.z);
+      razedGroup.scale.setScalar(0.55);
 
       const scorch = new THREE.Mesh(scorchGeo, scorchMat);
       scorch.rotation.x = -Math.PI / 2;
@@ -2287,6 +2058,7 @@ export class MapRenderer3D {
    * @param {boolean} devFogDisabled
    */
   updatePoiLandmarks(fogOfWar, devFogDisabled) {
+    this._cityEnsembles.sync();
     if (this._territoryBorderRenderer) {
       this._territoryBorderRenderer.update(this._gameState, fogOfWar, devFogDisabled);
     }
@@ -2592,23 +2364,8 @@ export class MapRenderer3D {
     this._waterOffset = Math.sin(this._waterSimTime * 1.45) * 0.055;
     this._waterMesh.position.y = this._mapGrid.waterSurfaceY + this._waterOffset;
 
-    // Animierte Hafenschiffe (strikt über gameDeltaTime -> frieren bei Pause sofort ein)
-    const t = this._waterSimTime;
-    for (let i = 0; i < this._animatedHarborBoats.length; i++) {
-      const b = this._animatedHarborBoats[i];
-      if (b.mode === 'orbit') {
-        const ang = b.baseAngle + t * b.speed;
-        b.mesh.position.x = Math.cos(ang) * b.orbitRadius;
-        b.mesh.position.z = Math.sin(ang) * b.orbitRadius;
-        b.mesh.position.y = b.baseY + Math.sin(t * 2.5 + b.phase) * 0.03;
-        b.mesh.rotation.y = -ang;
-        b.mesh.rotation.z = Math.cos(t * 2.1 + b.phase) * 0.06;
-      } else {
-        b.mesh.position.y = b.baseY + Math.sin(t * 2.4 + b.phase) * 0.035;
-        b.mesh.rotation.y = b.baseAngle + Math.sin(t * 0.8 + b.phase) * 0.14;
-        b.mesh.rotation.z = Math.cos(t * 2.0 + b.phase) * 0.065;
-      }
-    }
+    // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
+    this._cityEnsembles.updateBoats(this._waterSimTime, this._waterOffset);
   }
 
   resize() {

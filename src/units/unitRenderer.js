@@ -1396,6 +1396,16 @@ export class UnitRenderer {
     return typeof unitId === 'number' ? unitId : null;
   }
 
+  _isNear(places, x, z, radius, skipCamps = false) {
+    for (let i = 0; i < places.length; i++) {
+      if (skipCamps && places[i].type === 'camp') continue;
+      const dx = x - places[i].x;
+      const dz = z - places[i].z;
+      if (dx * dx + dz * dz < radius * radius) return true;
+    }
+    return false;
+  }
+
   /**
    * Aktualisiert alle 3D-Einheiten per Alpha-Interpolation, Auswahlring,
    * 3D-Marschpfeile und Ablehnungs-Feedback (läuft über realDeltaTime, auch bei Pause!).
@@ -1471,6 +1481,16 @@ export class UnitRenderer {
       visual.worldZ = wz;
       visual.group.position.set(wx, wy, wz);
 
+      // Miniatur-Maßstab: Im Hafen liegende Schiffe und in Städten stehende Truppen auf 0.35×
+      // verkleinern; Garnisonen treten zusätzlich vor die Mauer (Klickfläche & Logik bleiben).
+      let standZ = 0;
+      if (visual.bodyGroup) {
+        const docked = unit.domain === 'sea' && this._isNear(this._mapGrid.getAllPorts(), wx, wz, 1.2);
+        const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7, true);
+        visual.bodyGroup.scale.setScalar(docked || garrisoned ? 0.35 : 1);
+        standZ = garrisoned ? 0.95 : 0;
+      }
+
       // 3) Weiche Drehung in Bewegungsrichtung (ohne Zittern in Pause)
       const moveDx = unit.currPos.x - unit.prevPos.x;
       const moveDz = unit.currPos.y - unit.prevPos.y;
@@ -1511,13 +1531,13 @@ export class UnitRenderer {
       if (isFighting) {
         const clash = Math.sin(this._simAnimTime * 16.0 + unit.id * 2.1);
         visual.bodyGroup.position.x = clash * 0.1;
-        visual.bodyGroup.position.z = Math.cos(this._simAnimTime * 14.0 + unit.id) * 0.08;
+        visual.bodyGroup.position.z = standZ + Math.cos(this._simAnimTime * 14.0 + unit.id) * 0.08;
         visual.combatRing.visible = true;
         const ringPulse = 1 + Math.sin(this._simAnimTime * 7.5 + unit.id) * 0.12;
         visual.combatRing.scale.set(ringPulse, 1, ringPulse);
       } else {
         visual.bodyGroup.position.x = 0;
-        visual.bodyGroup.position.z = 0;
+        visual.bodyGroup.position.z = standZ;
         visual.combatRing.visible = false;
       }
 
