@@ -7,7 +7,7 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_X: 50,
   MIN_Z: -54,
   MAX_Z: 60,
-  MIN_DISTANCE: 22,
+  MIN_DISTANCE: 9,
   MAX_DISTANCE: 145,
   MIN_PITCH: 0.42, // ~24° flacher Diorama-Winkel (niemals unter Wasser)
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
