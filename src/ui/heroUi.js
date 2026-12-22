@@ -1,6 +1,7 @@
 // @ts-check
 
 import { HERO_CATALOG, getHeroUsedCommandWeight } from '../gameplay/heroesModule.js';
+import { createChronicleCanvas } from './chronicleIllustrations.js';
 
 /**
  * Antikes SVG-Emblem: Lorbeerkranz + römischer Feldherrn-Helm & Adler in Gold & Purpur.
@@ -214,6 +215,10 @@ export class HeroUI {
         </button>
       </div>
     `;
+
+    if (heroDef.id === 'scipio_africanus') {
+      card.querySelector('.hero-card-emblem-wrap')?.replaceWith(createChronicleCanvas('scipio'));
+    }
 
     const confirmBtn = /** @type {HTMLButtonElement | null} */ (card.querySelector('[data-hero-ack]'));
     if (confirmBtn) {

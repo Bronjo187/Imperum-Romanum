@@ -19,6 +19,8 @@ import { PatrolRenderer } from './units/patrolRenderer.js';
 import { UnitInput } from './units/unitInput.js';
 import { HotkeyController } from './ui/hotkeyController.js';
 import { UIManager } from './ui/uiManager.js';
+import { ChronicleModal } from './ui/chronicleModal.js';
+import { UiAudio } from './ui/uiAudio.js';
 
 /**
  * Bootstrap für Schritt 1:
@@ -161,6 +163,14 @@ function bootstrap() {
     onFocusPreset: (preset) => mapModule.focusPreset(preset),
     onToggleLogicOverlay: (visible) => mapModule.setLogicOverlayVisible(visible),
   });
+
+  // Chronik-Modals & UI-Audio (reine Präsentation, hören nur auf den EventBus)
+  new ChronicleModal({
+    timeSystem,
+    eventBus,
+    host: document.getElementById('modal-stack-host') || document.body,
+  });
+  new UiAudio({ eventBus });
 
   const hotkeys = new HotkeyController({
     timeSystem,
