@@ -11,6 +11,7 @@ import {
   computePeopleDailyDrift,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
+  processLivingSenateDaily,
   round2,
   syncSenateFromCuria,
 } from './politicsModule.js';
@@ -1961,6 +1962,9 @@ export class CampaignModule {
         curiaChanged = true;
       }
     }
+
+    // Etappe 3: Lebendiger Senat (Mandate, Unmut-Abbau, Veteranen-Forderung)
+    processLivingSenateDaily(this._gameState, { currentTick: this._currentBaseTick, eventBus: this._eventBus });
 
     // HOI4-Stil Volkszufriedenheits-Tages-Drift (0..100, 2 Nachkommastellen) + Breakdown für HUD
     const peopleDrift = computePeopleDailyDrift(this._gameState, 'rome');
