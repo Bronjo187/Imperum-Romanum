@@ -12,7 +12,7 @@ import { applySurfaceShading } from './surfaceShading.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
-import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, blendVertexColors, roughenPeaks, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -676,7 +676,6 @@ export class MapRenderer3D {
 
   /** 0 an Gebirgspässen (Einheiten ziehen dort durch), mit Abstand weich auf 1. */
   _peakRoughness(x, z) {
-    if (isDesertAt(x, z)) return 0;
     const grid = this._mapGrid;
     const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
     const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
@@ -1541,7 +1540,7 @@ export class MapRenderer3D {
         let kind = null;
         if (isDesert) {
           // Trockene Macchia im nordafrikanischen Hinterland
-          if (coast >= 1.6 && patch > 0.45 && seededRand(gx, gz, 2427) < (tid === TERRAIN_ID.DUNES ? 0.05 : 0.14)) {
+          if (coast >= 1.6 && patch > 0.45 && seededRand(gx, gz, 2427) < (tid === TERRAIN_ID.DUNES ? 0.1 : 0.3)) {
             kind = 'scrub';
           }
         } else if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
@@ -1705,9 +1704,9 @@ export class MapRenderer3D {
             color: color.clone().multiplyScalar(0.8 + seededRand(gx, gz, seed + 4) * 0.45),
           });
         };
-        const gravel = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 3101) > 0.72;
-        if (gravel) for (let k = 0; k < 3; k++) add(stones, 3111 + k * 11, cStone, 0.3, 0.65);
-        if (seededRand(gx, gz, 3201) < 0.025) add(rocks, 3211, cRock, 0.6, 0.9);
+        const gravel = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 3101) > 0.6;
+        if (gravel) for (let k = 0; k < 6; k++) add(stones, 3111 + k * 11, cStone, 0.3, 0.65);
+        if (seededRand(gx, gz, 3201) < 0.045) add(rocks, 3211, cRock, 0.6, 0.9);
       }
     }
     const material = this._getFloraMaterial();

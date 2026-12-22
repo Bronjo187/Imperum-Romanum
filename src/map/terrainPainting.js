@@ -7,9 +7,6 @@ import { Vector2 } from '../../vendor/three/three.module.min.js';
  * Farbwolken direkt in Weltkoordinaten (keine Textur, keine sichtbare Wiederholung).
  */
 
-/** Nordafrika liegt geschlossen im Südwesten der Karte; dort gibt es nur Sand statt Grün. */
-export const isDesertAt = (x, z) => x < -8 && z > 43.5;
-
 /**
  * Verteilt die Facettenfarben auf gemeinsame Eckpunkte und liefert zugleich
  * weiche Normalen mit nur noch leichter Facettenwirkung.
@@ -95,8 +92,7 @@ export function softenNormals(geometry, facet = 0.28) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    // Sand kennt keine Kanten: Dünen bleiben vollkommen weich
-    const f = isDesertAt(pos[i], pos[i + 2]) ? 0.04 : facet + (0.9 - facet) * highness(pos[i + 1]);
+    const f = facet + (0.9 - facet) * highness(pos[i + 1]);
     for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
   }
   geometry.attributes.normal.needsUpdate = true;
@@ -180,7 +176,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v11`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v9`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -260,33 +256,17 @@ export function applyPaintedGround(material, towns) {
           if (desert > 0.0) {
             float oasis = smoothstep(1.0, 1.25, diffuseColor.g / max(diffuseColor.r, 0.001));
             float sandy = desert * land * (1.0 - oasis);
-            // Große weiche Flecken: helles Beige über warmem Gelb bis zu rötlichem Ocker
-            float hue = paintNoise(p * 0.11 + warp * 0.5 + 9.0);
-            vec3 sand = mix(vec3(0.62, 0.25, 0.075), vec3(0.78, 0.47, 0.17), smoothstep(0.25, 0.5, hue));
-            sand = mix(sand, vec3(0.86, 0.64, 0.33), smoothstep(0.52, 0.76, hue));
-            diffuseColor.rgb = mix(diffuseColor.rgb, sand, sandy * 0.94);
-
-            // Geschwungene Dünen: flacher Anstieg, kurzer steiler Leehang (nur Licht, keine Höhen)
-            vec2 wind = vec2(0.5, 0.866);
-            float phase = fract(dot(p, wind) * 0.34 + paintNoise(p * 0.19) * 3.2 + paintNoise(p * 0.5 + 3.0) * 0.8);
-            float lee = smoothstep(0.66, 0.74, phase) * (1.0 - smoothstep(0.84, 1.0, phase));
-            float luv = smoothstep(0.0, 0.3, phase) * (1.0 - smoothstep(0.6, 0.72, phase));
-            float dunes = sandy * smoothstep(0.34, 0.6, paintNoise(p * 0.13 + 27.0)) * smoothstep(0.75, 0.92, up);
-            vec3 dn = inverseTransformDirection(normal, viewMatrix);
-            dn.xz += wind * (lee * 0.75 - luv * 0.22) * dunes;
-            normal = normalize((viewMatrix * vec4(normalize(dn), 0.0)).xyz);
-            float crest = smoothstep(0.56, 0.68, phase) * (1.0 - smoothstep(0.68, 0.72, phase));
-            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.8, 0.74), lee * dunes);
-            diffuseColor.rgb *= 1.0 + 0.16 * crest * dunes;
-
-            // Feine Windrippel nur im Nahzoom; blenden aus, lange bevor sie flimmern
-            float fine = 1.0 - smoothstep(0.012, 0.045, length(fwidth(p)));
-            float ripple = sin(dot(p, wind) * 21.0 + paintNoise(p * 1.1) * 8.0);
-            float drift = smoothstep(0.3, 0.6, paintNoise(p * 0.45 + 63.0));
-            diffuseColor.rgb *= 1.0 + 0.075 * ripple * drift * fine * sandy;
+            vec3 sand = mix(vec3(0.68, 0.25, 0.05), vec3(0.82, 0.45, 0.13), smoothstep(0.3, 0.72, wide));
+            sand *= 0.93 + 0.14 * dab;
+            diffuseColor.rgb = mix(diffuseColor.rgb, sand, sandy * 0.82);
+            // Windrippen; verschwinden in der Ferne, bevor sie flimmern
+            float fine = 1.0 - smoothstep(0.025, 0.07, length(fwidth(p)));
+            float ripple = sin(dot(p, vec2(5.0, 12.0)) + paintNoise(p * 0.9) * 9.0);
+            float drift = smoothstep(0.35, 0.65, paintNoise(p * 0.45 + 63.0));
+            diffuseColor.rgb *= 1.0 + 0.08 * ripple * drift * fine * sandy;
             // Verwitterter brauner Fels an den Steilhängen
-            vec3 cliff = mix(vec3(0.2, 0.09, 0.04), vec3(0.42, 0.2, 0.08), strata);
-            diffuseColor.rgb = mix(diffuseColor.rgb, cliff, desert * smoothstep(0.82, 0.55, up) * smoothstep(0.6, 1.2, vSurfPos.y) * 0.85);
+            vec3 cliff = mix(vec3(0.12, 0.062, 0.035), vec3(0.34, 0.17, 0.075), strata) * (0.8 + 0.4 * paintRidge(p * 2.4));
+            diffuseColor.rgb = mix(diffuseColor.rgb, cliff, desert * smoothstep(0.9, 0.62, up) * smoothstep(0.6, 1.2, vSurfPos.y));
           }
 
           // Hochgebirge: Grate, Rinnen und unregelmäßige Schneegrenze je Pixel statt je Dreieck
