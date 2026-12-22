@@ -178,8 +178,8 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
   assert.equal(k1.hp, 180);
   assert.equal(k1.maxHp, 180);
   assert.equal(k1.attack, 24);
-  assert.equal(k1.upkeepPerDay, 4);
-  assert.equal(k1.upkeepGrainPerDay, 4);
+  assert.equal(k1.upkeepPerDay, 5);
+  assert.equal(k1.upkeepGrainPerDay, 5);
   assert.equal(k1.speedTilesPerDay, 4.0);
   assert.equal(k1.visionRadius, 6);
   assert.match(k1.name, /^Legio /);

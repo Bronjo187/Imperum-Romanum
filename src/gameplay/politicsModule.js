@@ -3,7 +3,7 @@
 import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
 import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
-import { LAND_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
 import { DIPLOMACY_CONFIG, getWorldTension, hasActiveWar } from './diplomacyModule.js';
 
@@ -43,7 +43,9 @@ export const CURIA_CONFIG = Object.freeze({
 
   // Militär-Unterhaltsbudget & Ausrichtung (Phase 2)
   DEFAULT_MILITARY_BUDGET_CAP: 12,
-  BUDGET_EXCEEDED_SENATE_PENALTY: 5,
+  BUDGET_EXCEEDED_SENATE_PENALTY: 7,
+  /** Straf-Sold: Überschuss über `militaryBudgetCap` kostet zusätzlich `Überschuss × Mult` Gold/Tag (Senat aktiv). */
+  BUDGET_EXCESS_PENALTY_MULT: 2,
   STANCE_COOLDOWN_TICKS: 140,
   OPTIMATES_TAX_BONUS_MULT: 1.15,
   POPULARES_POLITICAL_TICK_PEOPLE_GAIN: 2,
@@ -392,7 +394,17 @@ export function applyBattleVictoryPeopleImpulse(
 export function getUnitBaseUpkeep(unit) {
   if (!unit || !unit.alive) return 0;
   if (typeof unit.upkeepPerDay === 'number' && Number.isFinite(unit.upkeepPerDay) && unit.upkeepPerDay > 0) {
-    return unit.upkeepPerDay;
+    // Alt-State-Kompatibilität: gespeicherte Alt-Werte werden auf die aktuelle Klassentabelle angehoben
+    let classUpkeep = 0;
+    if (unit.startUnit === true) {
+      return unit.upkeepPerDay;
+    }
+    if (unit.domain === 'sea' && unit.shipClass && SHIP_CLASSES[unit.shipClass]) {
+      classUpkeep = SHIP_CLASSES[unit.shipClass].upkeepPerDay || 0;
+    } else if (unit.domain === 'land' && unit.landClass && LAND_CLASSES[unit.landClass]) {
+      classUpkeep = unit.landClass === 'legio' ? LAND_CLASSES.legio.upkeepPerDay : 0;
+    }
+    return unit.upkeepPerDay >= classUpkeep ? unit.upkeepPerDay : classUpkeep;
   }
   if (unit.type === 'legion') {
     if (unit.landClass && LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (unit.landClass)]) {
@@ -402,8 +414,8 @@ export function getUnitBaseUpkeep(unit) {
   }
   if (unit.type === 'fleet') {
     if (unit.shipClass === 'liburna') return 1;
-    if (unit.shipClass === 'quinquereme') return 4;
-    return 2;
+    if (unit.shipClass === 'quinquereme') return SHIP_CLASSES.quinquereme.upkeepPerDay;
+    return SHIP_CLASSES.trireme.upkeepPerDay;
   }
   return 0;
 }

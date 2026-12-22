@@ -1980,6 +1980,8 @@ export class CampaignModule {
 
       if (senateActive) {
         excess = Math.max(0, militaryUpkeep - politics.militaryBudgetCap);
+        // Verschärfter Straf-Sold: Überschuss kostet zusätzlich ×BUDGET_EXCESS_PENALTY_MULT Gold/Tag
+        excess = excess * CURIA_CONFIG.BUDGET_EXCESS_PENALTY_MULT;
         totalUpkeepCost = militaryUpkeep + excess;
         politics.budgetExceeded = excess > 0;
       } else {

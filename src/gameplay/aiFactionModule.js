@@ -16,7 +16,7 @@ import {
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
 import { canAttackFaction, hasActiveWar } from './diplomacyModule.js';
-import { LAND_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 
 /**
  * Verbindliche Balance-Konstanten für den symmetrischen KI-Controller (reine 2D-Logik, deterministisch).
@@ -46,7 +46,92 @@ export const AI_FACTION_CONFIG = Object.freeze({
   /** Mindeststärke für koordinierte KI-Offensive im Krieg */
   OFFENSIVE_MIN_WEIGHT: 3,
   OFFENSIVE_MIN_UNITS: 2,
+  /** Römischer Druck: Stufe 1 ab Gesamtgewicht / Stufe 2 ab Gesamtgewicht oder Verhältnis zur eigenen Stärke */
+  PRESSURE_ROME_WEIGHT_L1: 8,
+  PRESSURE_ROME_WEIGHT_L2: 16,
+  PRESSURE_RATIO_L1: 1.25,
+  PRESSURE_RATIO_L2: 2,
+  /** Rekrutierungs-Cooldown-Abzug (Tage) je Druckstufe, Mindest-Cooldown */
+  PRESSURE_COOLDOWN_REDUCTION_PER_LEVEL: 5,
+  MIN_RECRUIT_COOLDOWN_DAYS: 6,
+  /** Zusätzliche Truppen-/Gewichts-Kapazität pro Stadt je Druckstufe */
+  PRESSURE_EXTRA_UNITS_PER_CITY: 1,
+  PRESSURE_EXTRA_WEIGHT_PER_CITY: 2,
+  /** Zusätzlicher Gold-Puffer-Verzicht je Druckstufe (Nettogold darf bis dahin negativ sein) */
+  PRESSURE_GOLD_BUFFER_RELAXATION: 3,
+  /** Max. Verschmelzungen pro KI-Tick (Normal / unter Druck) */
+  MAX_MERGES_PER_TICK: 1,
+  MAX_MERGES_PER_TICK_PRESSURE: 3,
+  /** Römische Landtruppen innerhalb dieses Radius (Tiles²) um eine KI-Stadt lösen Verteidigungs-Sammlung aus */
+  DEFENSE_ALERT_RADIUS_SQ: 16 * 16,
+  /** Gesammelte Verbände greifen Eindringlinge innerhalb dieses Radius (Tiles²) um eine eigene Stadt an */
+  DEFENSE_ENGAGE_RADIUS_SQ: 9 * 9,
+  /** Flotten-Verteidigung: Mindest-Cooldown (Tage) zwischen Schiffsbauten, Schiffs-Cap je Hafen / Druckstufe */
+  FLEET_BUILD_COOLDOWN_DAYS: 14,
+  FLEET_BASE_CAP_PER_PORT: 1,
+  FLEET_EXTRA_CAP_PER_LEVEL: 1,
+  FLEET_GOLD_RESERVE: 60,
+  FLEET_ALERT_RADIUS_SQ: 18 * 18,
 });
+
+/**
+ * Bewertet den römischen Druck auf eine KI-Fraktion (0 = ruhig, 1 = erhöht, 2 = akut)
+ * anhand des römischen Landtruppen-Gesamtgewichts relativ zur eigenen Stärke.
+ * @param {Array<any>} allUnits
+ * @param {string} factionId
+ * @returns {{ level: 0 | 1 | 2, romeWeight: number, ownWeight: number }}
+ */
+export function computeRomanPressure(allUnits, factionId) {
+  let romeWeight = 0;
+  let ownWeight = 0;
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (!u || !u.alive || u.domain !== 'land') continue;
+    const w = typeof u.cohortWeight === 'number' && u.cohortWeight > 0 ? u.cohortWeight : 1;
+    if (u.faction === 'rome') romeWeight += w;
+    else if (u.faction === factionId) ownWeight += w;
+  }
+  const ratio = romeWeight / Math.max(1, ownWeight);
+  /** @type {0 | 1 | 2} */
+  let level = 0;
+  if (romeWeight >= AI_FACTION_CONFIG.PRESSURE_ROME_WEIGHT_L2 || (romeWeight >= 6 && ratio >= AI_FACTION_CONFIG.PRESSURE_RATIO_L2)) {
+    level = 2;
+  } else if (
+    romeWeight >= AI_FACTION_CONFIG.PRESSURE_ROME_WEIGHT_L1 ||
+    (romeWeight >= 4 && ratio >= AI_FACTION_CONFIG.PRESSURE_RATIO_L1)
+  ) {
+    level = 1;
+  }
+  return { level, romeWeight, ownWeight };
+}
+
+/**
+ * Findet die der KI-Stadtgruppe nächste römische Landeinheit innerhalb des Alarm-Radius.
+ * @param {Array<any>} allUnits
+ * @param {Array<any>} cities
+ * @param {number} radiusSq
+ * @returns {{ unit: any, city: any, distSq: number } | null}
+ */
+function findNearestRomanIntruder(allUnits, cities, radiusSq) {
+  let best = null;
+  let bestDistSq = radiusSq;
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (!u || !u.alive || u.faction !== 'rome' || u.domain !== 'land') continue;
+    const ux = typeof u.currPos?.x === 'number' ? u.currPos.x : u.currentTile?.col ?? 0;
+    const uy = typeof u.currPos?.y === 'number' ? u.currPos.y : u.currentTile?.row ?? 0;
+    for (let c = 0; c < cities.length; c++) {
+      const dx = ux - cities[c].col;
+      const dy = uy - cities[c].row;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = { unit: u, city: cities[c], distSq: dSq };
+      }
+    }
+  }
+  return best;
+}
 
 /**
  * Liefert alle kontrollierten, unzerstörten regulären Städte (keine Lager) einer Fraktion.
@@ -160,7 +245,7 @@ function hasCityBarracksOrder(factionObj, cityId) {
  * @param {(cmd: any) => any} dispatch
  * @returns {boolean}
  */
-function tryAiConstructBuilding(state, factionId, cities, grainEconomy, netGoldPerDay, dispatch) {
+function tryAiConstructBuilding(state, factionId, cities, grainEconomy, netGoldPerDay, dispatch, pressureLevel = 0) {
   const factionObj = state?.factions?.[factionId];
   if (!factionObj || cities.length === 0) return false;
 
@@ -200,6 +285,15 @@ function tryAiConstructBuilding(state, factionId, cities, grainEconomy, netGoldP
       }
     }
 
+    // Unter römischem Druck zuerst Kasernen (castra) bis Stufe 3 priorisieren
+    if (pressureLevel > 0 && castraLvl < 2 + pressureLevel) {
+      const ci = candidates.indexOf('castra');
+      if (ci > 0) {
+        candidates.splice(ci, 1);
+        candidates.unshift('castra');
+      }
+    }
+
     for (let i = 0; i < candidates.length; i++) {
       const buildingId = candidates[i];
       const spec = BUILDINGS_CATALOG[buildingId];
@@ -227,7 +321,7 @@ function tryAiConstructBuilding(state, factionId, cities, grainEconomy, netGoldP
       if (!unlock.ok) continue;
 
       const cost = spec.costs[nextLvl - 1];
-      if (treasury < cost + AI_FACTION_CONFIG.BUILDING_GOLD_RESERVE) {
+      if (treasury < cost + Math.max(15, AI_FACTION_CONFIG.BUILDING_GOLD_RESERVE - 15 * pressureLevel)) {
         continue;
       }
 
@@ -345,7 +439,7 @@ function tryAiMergeUnits(state, factionId, landUnits, dispatch) {
  * @param {(cmd: any) => any} dispatch
  * @returns {boolean}
  */
-function tryAiRecruitUnit(state, factionId, day, cities, landUnits, grainEconomy, netGoldPerDay, atWar, dispatch) {
+function tryAiRecruitUnit(state, factionId, day, cities, landUnits, grainEconomy, netGoldPerDay, atWar, dispatch, pressureLevel = 0) {
   const factionObj = state?.factions?.[factionId];
   if (!factionObj || cities.length === 0) return false;
 
@@ -354,15 +448,23 @@ function tryAiRecruitUnit(state, factionId, day, cities, landUnits, grainEconomy
   }
   const lastRecruitDay =
     typeof factionObj.ai.lastRecruitDay === 'number' ? factionObj.ai.lastRecruitDay : -100;
-  if (day - lastRecruitDay < AI_FACTION_CONFIG.RECRUIT_COOLDOWN_DAYS) {
+  const cooldown = Math.max(
+    AI_FACTION_CONFIG.MIN_RECRUIT_COOLDOWN_DAYS,
+    AI_FACTION_CONFIG.RECRUIT_COOLDOWN_DAYS - AI_FACTION_CONFIG.PRESSURE_COOLDOWN_REDUCTION_PER_LEVEL * pressureLevel
+  );
+  if (day - lastRecruitDay < cooldown) {
     return false;
   }
 
   const cityCount = cities.length;
   const maxUnits =
-    cityCount * (atWar ? AI_FACTION_CONFIG.MAX_UNITS_PER_CITY_WAR : AI_FACTION_CONFIG.MAX_UNITS_PER_CITY_PEACE);
+    cityCount *
+    ((atWar ? AI_FACTION_CONFIG.MAX_UNITS_PER_CITY_WAR : AI_FACTION_CONFIG.MAX_UNITS_PER_CITY_PEACE) +
+      AI_FACTION_CONFIG.PRESSURE_EXTRA_UNITS_PER_CITY * pressureLevel);
   const maxWeight =
-    cityCount * (atWar ? AI_FACTION_CONFIG.MAX_WEIGHT_PER_CITY_WAR : AI_FACTION_CONFIG.MAX_WEIGHT_PER_CITY_PEACE);
+    cityCount *
+    ((atWar ? AI_FACTION_CONFIG.MAX_WEIGHT_PER_CITY_WAR : AI_FACTION_CONFIG.MAX_WEIGHT_PER_CITY_PEACE) +
+      AI_FACTION_CONFIG.PRESSURE_EXTRA_WEIGHT_PER_CITY * pressureLevel);
 
   let currentUnits = landUnits.length;
   let currentWeight = 0;
@@ -421,7 +523,7 @@ function tryAiRecruitUnit(state, factionId, day, cities, landUnits, grainEconomy
     }
 
     // Positiver Gold- & Getreide-Puffer erforderlich (im Frieden >= +1 Gold/Tag gegen Stagnation)
-    const minGoldBuffer = atWar ? 0 : 1;
+    const minGoldBuffer = (atWar ? 0 : 1) - AI_FACTION_CONFIG.PRESSURE_GOLD_BUFFER_RELAXATION * pressureLevel;
     if (netGoldPerDay - spec.upkeepPerDay < minGoldBuffer) {
       continue;
     }
@@ -499,14 +601,32 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       }
     }
 
+    // Römischer Druck skaliert Rekrutierung, Ausbau, Verschmelzung und Verteidigung (Mid-/Late-Game-Gegenwehr)
+    const pressure = computeRomanPressure(allUnits, factionId);
+    const pressureLevel = pressure.level;
+    if (!factionObj.ai || typeof factionObj.ai !== 'object') {
+      factionObj.ai = { lastRecruitDay: -100 };
+    }
+    factionObj.ai.pressureLevel = pressureLevel;
+
     // 1) Forschung (0 Gold)
     tryAiStartResearch(gameState, factionId, mapGrid, dispatch, atWar);
 
-    // 2) Verschmelzen (2 nahe Centurien -> Kohorte, sobald erforscht)
-    tryAiMergeUnits(gameState, factionId, landUnits, dispatch);
+    // 2) Verschmelzen (Centurien -> Kohorte -> Legion); unter Druck mehrere Merges pro Tick
+    const maxMerges =
+      pressureLevel > 0 ? AI_FACTION_CONFIG.MAX_MERGES_PER_TICK_PRESSURE : AI_FACTION_CONFIG.MAX_MERGES_PER_TICK;
+    for (let m = 0; m < maxMerges; m++) {
+      if (!tryAiMergeUnits(gameState, factionId, landUnits, dispatch)) break;
+      // Verschmolzene Quellen aus der Arbeitsliste entfernen (in-place, zero-GC)
+      let w = 0;
+      for (let r = 0; r < landUnits.length; r++) {
+        if (landUnits[r] && landUnits[r].alive) landUnits[w++] = landUnits[r];
+      }
+      landUnits.length = w;
+    }
 
-    // 3) Wirtschaft & Ausbau (mit +45 Gold Reserve)
-    tryAiConstructBuilding(gameState, factionId, cities, grainEconomy, netGoldPerDay, dispatch);
+    // 3) Wirtschaft & Ausbau (mit Gold-Reserve, unter Druck Kasernen-Priorität)
+    tryAiConstructBuilding(gameState, factionId, cities, grainEconomy, netGoldPerDay, dispatch, pressureLevel);
 
     // 4) Ausgewogene Truppenproduktion (mit Cooldown, Reserve, Puffer & Stadt-Cap)
     tryAiRecruitUnit(
@@ -518,10 +638,11 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       grainEconomy,
       netGoldPerDay,
       atWar,
-      dispatch
+      dispatch,
+      pressureLevel
     );
 
-    // 5) Truppensammlung am Sammelpunkt (~2 Tiles vor Hauptstadt) & koordinierte Offensive im Krieg
+    // 5) Truppensammlung am Sammelpunkt (bzw. bedrohter Stadt) & Gegenwehr / koordinierte Offensive
     updateAiRallyAndOffensive({
       gameState,
       factionId,
@@ -530,7 +651,124 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       mapGrid,
       atWar,
       dispatch,
+      allUnits,
+      pressureLevel,
     });
+
+    // 6) Küsten-/Hauptstadt-Verteidigung mit echten Flottillen (nur Fraktionen mit Häfen, z. B. Karthago)
+    tryAiBuildAndDeployFleet({
+      gameState,
+      factionId,
+      mapGrid,
+      unitsModule,
+      allUnits,
+      day: currentDay,
+      pressureLevel,
+      atWar,
+      dispatch,
+    });
+  }
+}
+
+/**
+ * Baut unter römischem Druck (oder im Krieg) Verteidigungsflottillen in eigenen Häfen
+ * und verlegt diese idle zum bedrohten Hafen. Spawn deterministisch direkt im Hafen
+ * (Gold aus der Fraktions-Kriegskasse), Cooldown als Integer-Tag.
+ *
+ * @param {object} params
+ * @param {any} params.gameState
+ * @param {string} params.factionId
+ * @param {any} params.mapGrid
+ * @param {any} params.unitsModule
+ * @param {Array<any>} params.allUnits
+ * @param {number} params.day
+ * @param {number} params.pressureLevel
+ * @param {boolean} params.atWar
+ * @param {(cmd: any) => any} params.dispatch
+ */
+function tryAiBuildAndDeployFleet({ gameState, factionId, mapGrid, unitsModule, allUnits, day, pressureLevel, atWar, dispatch }) {
+  if (!mapGrid || typeof mapGrid.getPortsByFaction !== 'function' || !unitsModule) return;
+  const ports = mapGrid.getPortsByFaction(factionId);
+  if (!Array.isArray(ports) || ports.length === 0) return;
+  const factionObj = gameState.factions[factionId];
+  if (!factionObj || !factionObj.ai) return;
+
+  /** @type {Array<any>} */
+  const ownShips = [];
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (u && u.alive && u.faction === factionId && u.domain === 'sea') ownShips.push(u);
+  }
+
+  // Bedrohung: nächster römischer Verband (Land oder See) in Hafennähe
+  let threatPort = null;
+  let threatDistSq = AI_FACTION_CONFIG.FLEET_ALERT_RADIUS_SQ;
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (!u || !u.alive || u.faction !== 'rome') continue;
+    const ux = typeof u.currPos?.x === 'number' ? u.currPos.x : u.currentTile?.col ?? 0;
+    const uy = typeof u.currPos?.y === 'number' ? u.currPos.y : u.currentTile?.row ?? 0;
+    for (let p = 0; p < ports.length; p++) {
+      const dx = ux - ports[p].col;
+      const dy = uy - ports[p].row;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= threatDistSq) {
+        threatDistSq = dSq;
+        threatPort = ports[p];
+      }
+    }
+  }
+
+  // Bau: nur unter Druck oder im Krieg, mit Cap, Cooldown und Goldreserve
+  if (pressureLevel > 0 || atWar || threatPort) {
+    const cap =
+      ports.length * (AI_FACTION_CONFIG.FLEET_BASE_CAP_PER_PORT + AI_FACTION_CONFIG.FLEET_EXTRA_CAP_PER_LEVEL * pressureLevel);
+    const lastFleetDay = typeof factionObj.ai.lastFleetDay === 'number' ? factionObj.ai.lastFleetDay : -100;
+    if (ownShips.length < cap && day - lastFleetDay >= AI_FACTION_CONFIG.FLEET_BUILD_COOLDOWN_DAYS) {
+      const politics = ensureCuriaPolitics(factionObj);
+      const treasury = politics ? politics.treasury : 0;
+      const port = threatPort || ports[ownShips.length % ports.length];
+      const heavy = pressureLevel >= 2 ? SHIP_CLASSES.quinquereme : SHIP_CLASSES.trireme;
+      const light = SHIP_CLASSES.trireme;
+      const pick =
+        treasury >= heavy.buildCost + AI_FACTION_CONFIG.FLEET_GOLD_RESERVE
+          ? heavy
+          : treasury >= light.buildCost + AI_FACTION_CONFIG.FLEET_GOLD_RESERVE
+            ? light
+            : null;
+      if (pick && politics && mapGrid.isPassable(port.col, port.row, 'sea')) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury - pick.buildCost));
+        const ship = unitsModule.spawnUnit({
+          name: `${factionObj.name || factionId}-Flotte ${ownShips.length + 1} (${pick.label})`,
+          faction: factionId,
+          allegiance: 'senate',
+          type: 'fleet',
+          shipClass: pick.key,
+          shipCount: 1,
+          col: port.col,
+          row: port.row,
+        });
+        if (ship) {
+          ship.aiDefenseFleet = true;
+          ship.state = 'idle';
+          factionObj.ai.lastFleetDay = day;
+          ownShips.push(ship);
+        }
+      }
+    }
+  }
+
+  // Einsatz: idle Verteidigungsflotten laufen zum bedrohten Hafen (sonst zum Haupthafen)
+  const anchor = threatPort || ports[0];
+  for (let i = 0; i < ownShips.length; i++) {
+    const s = ownShips[i];
+    if (!s.aiDefenseFleet || s.state !== 'idle' || s.combatState === 'fighting') continue;
+    const sx = typeof s.currPos?.x === 'number' ? s.currPos.x : s.currentTile?.col ?? 0;
+    const sy = typeof s.currPos?.y === 'number' ? s.currPos.y : s.currentTile?.row ?? 0;
+    const dx = sx - anchor.col;
+    const dy = sy - anchor.row;
+    if (dx * dx + dy * dy <= 4) continue;
+    dispatch({ type: 'MOVE_UNIT', faction: factionId, unitId: s.id, targetCol: anchor.col, targetRow: anchor.row });
   }
 }
 
@@ -632,7 +870,17 @@ export function computeAiRallyPoint(mapGrid, capital, targetHint = null) {
  * @param {boolean} params.atWar
  * @param {(cmd: any) => any} params.dispatch
  */
-function updateAiRallyAndOffensive({ gameState, factionId, cities, landUnits, mapGrid, atWar, dispatch }) {
+function updateAiRallyAndOffensive({
+  gameState,
+  factionId,
+  cities,
+  landUnits,
+  mapGrid,
+  atWar,
+  dispatch,
+  allUnits = [],
+  pressureLevel = 0,
+}) {
   if (cities.length === 0 || landUnits.length === 0) return;
 
   const factionObj = gameState.factions[factionId];
@@ -643,8 +891,20 @@ function updateAiRallyAndOffensive({ gameState, factionId, cities, landUnits, ma
   const capital = cities[0];
   const warTarget = atWar ? findNearestWarTargetCity(gameState, factionId, capital, mapGrid) : null;
   const romeCity = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity('rome') : null;
-  const rallyPoint = computeAiRallyPoint(mapGrid, capital, warTarget || romeCity);
+
+  // Gegenwehr: Römische Landtruppen nahe einer eigenen Stadt -> Sammelpunkt vor die bedrohte Stadt verlegen
+  const intruder = pressureLevel > 0 ? findNearestRomanIntruder(allUnits, cities, AI_FACTION_CONFIG.DEFENSE_ALERT_RADIUS_SQ) : null;
+  const intruderPos = intruder
+    ? {
+        col: typeof intruder.unit.currPos?.x === 'number' ? intruder.unit.currPos.x : intruder.unit.currentTile?.col ?? 0,
+        row: typeof intruder.unit.currPos?.y === 'number' ? intruder.unit.currPos.y : intruder.unit.currentTile?.row ?? 0,
+      }
+    : null;
+  const rallyPoint = intruder
+    ? computeAiRallyPoint(mapGrid, intruder.city, intruderPos)
+    : computeAiRallyPoint(mapGrid, capital, warTarget || romeCity);
   factionObj.ai.rallyPoint = rallyPoint;
+  factionObj.ai.defending = intruder !== null;
 
   const currentBaseTick = gameState?.units?.baseTicksProcessed || 0;
   /** @type {Array<any>} */
@@ -686,6 +946,24 @@ function updateAiRallyAndOffensive({ gameState, factionId, cities, landUnits, ma
         targetRow: rallyPoint.row,
       });
     }
+  }
+
+  // Verteidigung: Gesammelter Verband stellt Eindringlinge in Reichweite der bedrohten Stadt
+  if (
+    intruder &&
+    intruder.distSq <= AI_FACTION_CONFIG.DEFENSE_ENGAGE_RADIUS_SQ &&
+    canAttackFaction(gameState, factionId, 'rome') &&
+    (ralliedWeight >= AI_FACTION_CONFIG.OFFENSIVE_MIN_WEIGHT || ralliedUnits.length >= AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS)
+  ) {
+    for (let i = 0; i < ralliedUnits.length; i++) {
+      dispatch({
+        type: 'ATTACK_UNIT',
+        faction: factionId,
+        unitId: ralliedUnits[i].id,
+        targetUnitId: intruder.unit.id,
+      });
+    }
+    return;
   }
 
   // Koordinierte Offensive erst ab gesammelter Mindeststärke (cohortWeight >= 3 oder >= 2 Einheiten)
