@@ -3206,6 +3206,43 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   color: #f6c49e;
 }
 
+/* Lebendiger Senat: Mandat, Veteranen, Korruption & Heldeneinfluss */
+.senate-mandate-card {
+  border-color: rgba(223, 184, 98, 0.6);
+}
+
+.senate-living-headline {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.senate-living-note {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.senate-living-row,
+.senate-living-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.senate-living-row .is-reward {
+  color: #9ad17f;
+}
+
+.senate-living-row .is-penalty {
+  color: #f19688;
+}
+
+.senate-living-actions .senate-inline-cta {
+  flex: 1;
+}
+
 /* Freier Goldtopf Plakette (Prinzipat / Autocracy) */
 .senate-free-treasury-plaque {
   padding: 10px 12px;

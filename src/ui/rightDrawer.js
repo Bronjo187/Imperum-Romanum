@@ -10,7 +10,9 @@ import {
   computeBudgetVoteChance,
   ensureCuriaPolitics,
   isSenateSupplyBlockaded,
+  getMandateProgress,
 } from '../gameplay/politicsModule.js';
+import { getHeroPoliticalInfluence } from '../gameplay/heroesModule.js';
 import {
   BUILDINGS_CATALOG,
   ensureCityBuildings,
@@ -833,6 +835,25 @@ export class RightDrawer {
         this._eventBus.emit('ui:feedback', {
           tone: 'info',
           message: `Adlectio beschlossen: +${res.addedSeats} loyale Sitze (${res.totalSeats} gesamt, −${res.cost} Gold)`,
+        });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 14a) Senat: Veteranen-Forderung ausgleichen
+    const veteranBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-drawer-veterans]'));
+    if (veteranBtn) {
+      if (veteranBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({
+        type: 'RESOLVE_VETERAN_DEMAND',
+        faction: 'rome',
+        choice: veteranBtn.getAttribute('data-drawer-veterans'),
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: this._reasonToGerman(res.reason),
         });
       }
       this._render(false);
@@ -1829,8 +1850,22 @@ export class RightDrawer {
     const militaryUpkeep = computeMilitaryUpkeep(this._gameState, 'rome');
     const voteEval = computeBudgetVoteChance(this._gameState, 'rome');
 
+    const mandate = politics.activeMandate;
+    const mandateProgress = getMandateProgress(this._gameState, currentTick, 'rome');
+    const mandateDays = mandate
+      ? Math.max(0, Math.ceil((mandate.expiresAtBaseTick - currentTick) / ticksPerDay))
+      : 0;
+    const corruption = Math.round(politics.corruption || 0);
+    const veteranDemand = politics.veteranDemand;
+    const hasScipio = Boolean(rome.heroes?.scipio_africanus);
+    const scipioInfluence = Math.round(getHeroPoliticalInfluence(this._gameState, 'scipio_africanus', 'rome'));
+
     const key = [
-      'senate-v4',
+      'senate-v5',
+      mandate ? `${mandate.id}:${mandate.issuedAtBaseTick}:${mandateDays}:${mandateProgress?.pct}:${mandate.violations || 0}` : '-',
+      corruption,
+      veteranDemand ? veteranDemand.issuedAtBaseTick : '-',
+      hasScipio ? scipioInfluence : '-',
       armyUnlocked ? 1 : 0,
       dilectusEval.eligible ? 1 : 0,
       dilectusEval.chance,
@@ -1969,6 +2004,107 @@ export class RightDrawer {
           </div>
         </div>
       `;
+
+    // 3b) Lebendiger Senat: Mandat, Veteranen, Korruption & Scipios Einfluss
+    const meter = (pct, tone) => `
+      <div class="senate-meter-track">
+        <div class="senate-meter-fill ${tone}" style="width:${pct}%"></div>
+      </div>`;
+    const rewardText = (r) =>
+      r.kind === 'seats'
+        ? `+${Math.round(r.amount / 10)} Senatssitz`
+        : r.kind === 'people'
+          ? `+${r.amount} Ruf beim Volk`
+          : `+${r.amount} Gold`;
+    const penaltyText = (p) =>
+      p.kind === 'seats'
+        ? `−${Math.round(p.amount / 10)} Sitze an die Optimaten`
+        : p.kind === 'people'
+          ? `−${p.amount} Ruf beim Volk`
+          : `+${CURIA_CONFIG.MANDATE_SURCHARGE_PERCENT - 100} % Sold für ${Math.round(p.amount / ticksPerDay)} Tage`;
+
+    const mandateHtml = isAutocracy
+      ? ''
+      : mandate && mandateProgress
+        ? `
+          <div class="senate-card senate-mandate-card">
+            <div class="senate-card-head">
+              <span class="senate-card-title">Senats-Mandat</span>
+              <span class="mono senate-cd-tag">noch ${mandateDays}T</span>
+            </div>
+            <strong class="senate-living-headline">${mandate.title}</strong>
+            ${meter(mandateProgress.pct, mandate.violations ? 'is-danger' : 'is-gold')}
+            <span class="senate-living-note">${
+              mandate.type === 'keep_budget'
+                ? mandate.violations
+                  ? `Budget bereits überschritten (${mandate.violations}×): Mandat wird scheitern.`
+                  : 'Bisher eingehalten · Abrechnung bei Fristablauf.'
+                : `Stand: ${mandateProgress.current} / ${mandateProgress.target}`
+            }</span>
+            <div class="senate-living-row">
+              <span class="is-reward">Belohnung: ${rewardText(mandate.reward)}</span>
+              <span class="is-penalty">Strafe: ${penaltyText(mandate.penalty)}</span>
+            </div>
+          </div>
+        `
+        : `
+          <div class="senate-card senate-mandate-card">
+            <span class="senate-card-title">Senats-Mandat</span>
+            <span class="senate-living-note">Zurzeit kein Auftrag des Senats.</span>
+          </div>
+        `;
+
+    const veteranHtml = veteranDemand
+      ? `
+        <div class="senate-card is-over-budget">
+          <span class="senate-card-title">Veteranen-Forderung</span>
+          <span class="senate-living-note">Die Veteranen fordern Land &amp; Sold. Ohne Ausgleich leidet der Ruf beim Volk.</span>
+          <div class="senate-living-actions">
+            <button type="button" class="senate-inline-cta" data-drawer-veterans="gold" ${politics.treasury >= veteranDemand.goldCost ? '' : 'disabled'}>
+              ${veteranDemand.goldCost} Gold zahlen
+            </button>
+            <button type="button" class="senate-inline-cta" data-drawer-veterans="grain" ${rome.grain >= veteranDemand.grainCost ? '' : 'disabled'}>
+              ${veteranDemand.grainCost} Getreide geben
+            </button>
+          </div>
+        </div>
+      `
+      : '';
+
+    const corruptionHigh = corruption >= CURIA_CONFIG.CORRUPTION_THRESHOLD;
+    const scipioHigh = scipioInfluence >= CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD;
+    const intrigueHtml = `
+      <div class="senate-card ${corruptionHigh ? 'is-over-budget' : ''}">
+        <div class="senate-card-head">
+          <span class="senate-card-title">Korruption &amp; Unmut</span>
+          <span class="mono senate-budget-val ${corruptionHigh ? 'is-warn' : ''}">${corruption} / 100</span>
+        </div>
+        ${meter(corruption, corruptionHigh ? 'is-danger' : 'is-gold')}
+        <span class="senate-living-note">${
+          corruptionHigh
+            ? 'Volksgunst gedämpft, Optimaten blockieren stärker.'
+            : `Ab ${CURIA_CONFIG.CORRUPTION_THRESHOLD} leidet die Volksgunst und die Optimaten blockieren.`
+        }</span>
+      </div>
+      ${
+        hasScipio
+          ? `
+            <div class="senate-card ${scipioHigh ? 'is-over-budget' : ''}">
+              <div class="senate-card-head">
+                <span class="senate-card-title">Einfluss: Scipio Africanus</span>
+                <span class="mono senate-budget-val ${scipioHigh ? 'is-warn' : ''}">${scipioInfluence} / 100</span>
+              </div>
+              ${meter(scipioInfluence, scipioHigh ? 'is-danger' : 'is-gold')}
+              <span class="senate-living-note">${
+                scipioHigh
+                  ? 'Die Optimaten sind eifersüchtig und verlieren an Rückhalt für dich.'
+                  : `Ab ${CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD} regt sich die Eifersucht der Optimaten.`
+              }</span>
+            </div>
+          `
+          : ''
+      }
+    `;
 
     // 4) Bestehende Fraktionsbalken
     const factionsHtml = FACTION_META.map((meta) => {
@@ -2140,6 +2276,8 @@ export class RightDrawer {
       </div>
 
       <div class="senate-scroll-body">
+        ${veteranHtml}
+        ${mandateHtml}
         ${budgetBlockHtml}
 
         <div class="senate-card">
@@ -2151,6 +2289,8 @@ export class RightDrawer {
         </div>
 
         ${voteMeterHtml}
+
+        ${intrigueHtml}
 
         <div class="drawer-factions-stack">${factionsHtml}</div>
 
@@ -3012,6 +3152,7 @@ export class RightDrawer {
   /** @param {string | undefined} reason */
   _reasonToGerman(reason) {
     if (reason === 'insufficient_treasury') return 'Nicht genug Gold in der Kriegskasse';
+    if (reason === 'insufficient_grain') return 'Nicht genug Getreide';
     if (reason === 'max_seat_bonus') return 'Maximale Patronage-Sitze (15) erreicht';
     if (reason === 'max_senate_seats') return 'Maximale Senatsgröße (45 Sitze) erreicht';
     if (reason === 'cooldown_active') return 'Abklingzeit noch aktiv';

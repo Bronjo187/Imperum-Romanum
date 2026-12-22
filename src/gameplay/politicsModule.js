@@ -620,6 +620,37 @@ function isMandateFulfilled(state, mandate, factionId) {
 }
 
 /**
+ * Lesender Fortschritt des aktiven Mandats für die UI (verändert keinen State).
+ * Beim Budget-Mandat zählt die verstrichene Frist, da erst am Ende abgerechnet wird.
+ * @param {any} state
+ * @param {number} currentTick
+ * @param {string} [factionId='rome']
+ * @returns {{ current: number, target: number, pct: number } | null}
+ */
+export function getMandateProgress(state, currentTick, factionId = 'rome') {
+  const faction = state?.factions?.[factionId];
+  const mandate = faction?.politics?.activeMandate;
+  if (!mandate) return null;
+  let current = 0;
+  let target = mandate.targetValue || 1;
+  let base = 0;
+  if (mandate.type === 'conquer_italic_city') {
+    current = countRomanItalicConquests(state, factionId);
+    base = target - 1;
+  } else if (mandate.type === 'secure_grain') {
+    current = Math.floor(Number.isFinite(faction.grain) ? faction.grain : 0);
+  } else if (mandate.type === 'build_fleet_vs_carthage') {
+    current = countFactionShips(state, factionId);
+    base = target - 2;
+  } else {
+    target = mandate.expiresAtBaseTick - mandate.issuedAtBaseTick;
+    current = clamp(currentTick - mandate.issuedAtBaseTick, 0, target);
+  }
+  const pct = clamp(Math.round(((current - base) / Math.max(1, target - base)) * 100), 0, 100);
+  return { current, target, pct };
+}
+
+/**
  * Tages-Auswertung des Senats-Mandats: Erfüllung -> Belohnung, Fristablauf -> Konsequenz.
  * @param {any} state
  * @param {{ currentTick?: number | null, factionId?: string, eventBus?: any }} [options]
