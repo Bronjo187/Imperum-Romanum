@@ -7,6 +7,9 @@ import { Vector2 } from '../../vendor/three/three.module.min.js';
  * Farbwolken direkt in Weltkoordinaten (keine Textur, keine sichtbare Wiederholung).
  */
 
+/** Nordafrika liegt geschlossen im Südwesten der Karte; dort wird alles weich gerundet. */
+export const isDesertAt = (x, z) => x < -8 && z > 43.5;
+
 /**
  * Verteilt die Facettenfarben auf gemeinsame Eckpunkte und liefert zugleich
  * weiche Normalen mit nur noch leichter Facettenwirkung.
@@ -39,7 +42,8 @@ export function blendVertexColors(positions, colors, waterY, passes = 2) {
 
   const sum = new Float32Array(lookup.size * 8);
   const original = colors.slice();
-  for (let pass = 0; pass < passes; pass++) {
+  // Sand wird öfter verwischt, damit keine Farbkacheln stehen bleiben
+  for (let pass = 0; pass < passes + 4; pass++) {
     sum.fill(0);
     for (let f = 0; f < land.length; f++) {
       const o = f * 9;
@@ -56,6 +60,7 @@ export function blendVertexColors(positions, colors, waterY, passes = 2) {
     }
     for (let i = 0; i < count; i++) {
       const s = ids[i] * 8 + land[(i / 3) | 0] * 4;
+      if (pass >= passes && !isDesertAt(positions[i * 3], positions[i * 3 + 2])) continue;
       for (let c = 0; c < 3; c++) colors[i * 3 + c] = sum[s + c] / sum[s + 3];
     }
   }
@@ -92,7 +97,7 @@ export function softenNormals(geometry, facet = 0.28) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    const f = facet + (0.9 - facet) * highness(pos[i + 1]);
+    const f = isDesertAt(pos[i], pos[i + 2]) ? 0 : facet + (0.9 - facet) * highness(pos[i + 1]);
     for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
   }
   geometry.attributes.normal.needsUpdate = true;
@@ -128,7 +133,8 @@ export function roughenPeaks(positions, colors, weight) {
   const outPos = [];
   const outCol = [];
   for (let i = 0; i < positions.length; i += 9) {
-    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5) {
+    // Wüste nie hier unterteilen (rundet roundDunes): sonst passen die Kanten nicht zusammen
+    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5 || isDesertAt(positions[i], positions[i + 2])) {
       for (let k = 0; k < 9; k++) {
         outPos.push(positions[i + k]);
         outCol.push(colors[i + k]);
@@ -165,6 +171,84 @@ export function roughenPeaks(positions, colors, weight) {
 }
 
 /**
+ * Rundet die Dünen (reine Optik): unterteilt die Wüstenfacetten und hebt die neuen Punkte
+ * auf eine gewölbte Fläche (Phong-Tessellation, nur in y). Am Wasser und am Kartenrand
+ * bleibt alles exakt, damit weder Risse noch Spalten zum Sockel entstehen.
+ *
+ * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+ * @param {ArrayLike<number>} colors
+ * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 am Kartenrand
+ */
+export function roundDunes(positions, colors, weight) {
+  const N = 4;
+  const key = (i) => `${positions[i].toFixed(3)},${positions[i + 2].toFixed(3)}`;
+  const normals = new Map();
+  for (let i = 0; i < positions.length; i += 9) {
+    const ax = positions[i + 3] - positions[i];
+    const ay = positions[i + 4] - positions[i + 1];
+    const az = positions[i + 5] - positions[i + 2];
+    const bx = positions[i + 6] - positions[i];
+    const by = positions[i + 7] - positions[i + 1];
+    const bz = positions[i + 8] - positions[i + 2];
+    const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    for (let k = 0; k < 9; k += 3) {
+      const id = key(i + k);
+      let s = normals.get(id);
+      if (!s) normals.set(id, (s = [0, 0, 0]));
+      s[0] += n[0];
+      s[1] += n[1];
+      s[2] += n[2];
+    }
+  }
+
+  const outPos = [];
+  const outCol = [];
+  for (let i = 0; i < positions.length; i += 9) {
+    const top = Math.max(positions[i + 1], positions[i + 4], positions[i + 7]);
+    if (top <= 0.3 || !isDesertAt(positions[i], positions[i + 2])) {
+      for (let k = 0; k < 9; k++) {
+        outPos.push(positions[i + k]);
+        outCol.push(colors[i + k]);
+      }
+      continue;
+    }
+    const corner = [0, 3, 6].map((k) => normals.get(key(i + k)));
+    const point = (u, v) => {
+      const w = [(N - u - v) / N, u / N, v / N];
+      const mix = (a, c) => a[i + c] * w[0] + a[i + 3 + c] * w[1] + a[i + 6 + c] * w[2];
+      const x = mix(positions, 0);
+      let y = mix(positions, 1);
+      const z = mix(positions, 2);
+      let lift = 0;
+      for (let k = 0; k < 3; k++) {
+        const n = corner[k];
+        if (Math.abs(n[1]) < 1e-6) continue;
+        // Abstand zur Tangentialebene der Ecke, in y-Richtung gemessen
+        const o = i + k * 3;
+        const plane = positions[o + 1] - (n[0] * (x - positions[o]) + n[2] * (z - positions[o + 2])) / n[1];
+        lift += w[k] * (plane - y);
+      }
+      const amount = Math.max(0, Math.min(1, (y - 0.3) / 0.5)) * weight(x, z);
+      y += Math.max(-0.3, Math.min(0.3, lift * 0.75)) * amount;
+      return [x, y, z, mix(colors, 0), mix(colors, 1), mix(colors, 2)];
+    };
+    const emit = (...tri) => {
+      for (const p of tri) {
+        outPos.push(p[0], p[1], p[2]);
+        outCol.push(p[3], p[4], p[5]);
+      }
+    };
+    for (let u = 0; u < N; u++) {
+      for (let v = 0; v < N - u; v++) {
+        emit(point(u, v), point(u + 1, v), point(u, v + 1));
+        if (u + v < N - 1) emit(point(u + 1, v), point(u + 1, v + 1), point(u, v + 1));
+      }
+    }
+  }
+  return { positions: outPos, colors: outCol };
+}
+
+/**
  * Ergänzt das Gelände-Material um Farbwolken, Hang- und Höhentönung.
  * Verkettet vorhandene Injektionen (Kriegsnebel); braucht `vSurfPos` aus applySurfaceShading
  * und muss daher DANACH aufgerufen werden.
@@ -176,7 +260,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v9`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v12`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;

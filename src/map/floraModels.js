@@ -114,6 +114,46 @@ function blob(b, random, center, rx, ry, rz, color, { jitter = 0.42, detail = 1 
   ico.dispose();
 }
 
+/**
+ * Abgerundeter, verwitterter Stein: sanfte Beulen statt Zacken, durchgehend weich schattiert.
+ */
+function boulder(b, random, center, rx, ry, rz, color, detail) {
+  const ico = new THREE.IcosahedronGeometry(1, detail);
+  const pos = ico.attributes.position;
+  const a = random() * 6;
+  const c = random() * 6;
+  const points = [];
+  const sums = new Map();
+  const keys = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const k = 1 + 0.16 * Math.sin(2.3 * x + a) * Math.sin(2.7 * z + c) + 0.1 * Math.sin(3.1 * y + a + c);
+    points.push(V(x * rx * k, y * ry * k, z * rz * k));
+    keys.push(`${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`);
+  }
+  for (let i = 0; i < points.length; i += 3) {
+    const face = points[i + 1].clone().sub(points[i]).cross(points[i + 2].clone().sub(points[i]));
+    for (let k = i; k < i + 3; k++) {
+      if (!sums.has(keys[k])) sums.set(keys[k], V(0, 0, 0));
+      sums.get(keys[k]).add(face);
+    }
+  }
+  const low = color.clone().multiplyScalar(0.68);
+  const shade = (v) => low.clone().lerp(color, Math.max(0, Math.min(1, v.y / ry / 1.4 + 0.6)));
+  const normal = (k) => sums.get(keys[k]).clone().normalize();
+  for (let i = 0; i < points.length; i += 3) {
+    const [p, q, r] = [points[i], points[i + 1], points[i + 2]];
+    b.tri(
+      p.clone().add(center), q.clone().add(center), r.clone().add(center),
+      normal(i), normal(i + 1), normal(i + 2),
+      shade(p), shade(q), shade(r)
+    );
+  }
+  ico.dispose();
+}
+
 const BARK = new THREE.Color('#5e4430');
 
 /** Säulenzypresse: geschlossene, leicht zerzauste Flammenform auf kurzem Stamm. */
@@ -350,7 +390,7 @@ function grassTuft(seed) {
 function stone(seed) {
   const random = rng(seed);
   const b = new Builder();
-  blob(b, random, V(0, 0.02, 0), 0.075, 0.048, 0.06, new THREE.Color('#ffffff'), { jitter: 0.8, detail: 0 });
+  boulder(b, random, V(0, 0.018, 0), 0.075, 0.046, 0.062, new THREE.Color('#ffffff'), 1);
   return b.geometry();
 }
 
@@ -359,11 +399,11 @@ function rock(seed) {
   const random = rng(seed);
   const b = new Builder();
   const white = new THREE.Color('#ffffff');
-  blob(b, random, V(0, 0.1, 0), 0.36, 0.24, 0.27, white, { jitter: 0.85 });
+  boulder(b, random, V(0, 0.08, 0), 0.36, 0.22, 0.27, white, 3);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + random() * 1.4;
     const s = 0.1 + random() * 0.09;
-    blob(b, random, V(Math.cos(a) * 0.36, s * 0.3, Math.sin(a) * 0.28), s, s * 0.7, s, white, { jitter: 0.8, detail: 0 });
+    boulder(b, random, V(Math.cos(a) * 0.36, s * 0.3, Math.sin(a) * 0.28), s, s * 0.7, s, white, 2);
   }
   return b.geometry();
 }

@@ -12,7 +12,7 @@ import { applySurfaceShading } from './surfaceShading.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
-import { applyPaintedGround, blendVertexColors, roughenPeaks, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -666,7 +666,12 @@ export class MapRenderer3D {
       }
     }
 
-    const rough = roughenPeaks(positions, colors, (x, z) => this._peakRoughness(x, z));
+    const map = this._mapGrid;
+    const peaks = roughenPeaks(positions, colors, (x, z) => this._peakRoughness(x, z));
+    // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
+    const rough = roundDunes(peaks.positions, peaks.colors, (x, z) =>
+      Math.max(0, Math.min(1, Math.min(map.halfWidth - Math.abs(x), map.halfHeight - Math.abs(z)) - 1))
+    );
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(rough.positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(rough.colors, 3));
@@ -676,6 +681,7 @@ export class MapRenderer3D {
 
   /** 0 an Gebirgspässen (Einheiten ziehen dort durch), mit Abstand weich auf 1. */
   _peakRoughness(x, z) {
+    if (isDesertAt(x, z)) return 0;
     const grid = this._mapGrid;
     const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
     const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
