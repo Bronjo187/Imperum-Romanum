@@ -109,6 +109,23 @@ const FACTION_META = Object.freeze([
   { key: /** @type {const} */ ('militarists'), name: 'Militaristen', subtitle: 'Siege & Armee' },
 ]);
 
+/** Icons der diplomatischen Aktions-Buttons (nur `currentColor`). */
+const DIPLOMACY_ACTION_ICONS = Object.freeze(
+  Object.fromEntries(
+    Object.entries({
+      spears: '<path d="M4 20 18 6M20 20 6 6"/><path d="M15 3h6v6zM9 3H3v6z"/>',
+      seal: '<circle cx="12" cy="9" r="6"/><circle cx="12" cy="9" r="2"/><path d="M9 14l-2 8 5-3 5 3-2-8"/>',
+      sword: '<path d="M14.5 3H21v6.500L10 20.500 3.500 14z"/><path d="M3 21l3.500-3.500M2.500 13l8.500 8.500"/>',
+      laurel: '<path d="M9 21C3 17 3 8 8 3M15 21c6-4 6-13 1-18M5 8l4 1M4.500 13l4.500 1M19 8l-4 1M19.500 13 15 14M9 21h6"/>',
+      coins: '<circle cx="9" cy="9" r="6"/><path d="M14 9.500a6 6 0 1 1-4.500 5"/>',
+      crown: '<path d="M4 18 2.500 6l5.500 5 4-7 4 7 5.500-5L20 18z"/><path d="M4 21h16"/>',
+    }).map(([key, body]) => [
+      key,
+      `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`,
+    ])
+  )
+);
+
 const TAB_HEADER_META = Object.freeze({
   army: { title: 'Armee & Rekrutierung' },
   build: { title: 'Bauwesen & Provinzen' },
@@ -1876,7 +1893,7 @@ export class RightDrawer {
     const scipioInfluence = Math.round(getHeroPoliticalInfluence(this._gameState, 'scipio_africanus', 'rome'));
 
     const key = [
-      'senate-v6',
+      'senate-v7',
       mandate ? `${mandate.id}:${mandate.issuedAtBaseTick}:${mandateDays}:${mandateProgress?.pct}:${mandate.violations || 0}` : '-',
       corruption,
       veteranDemand ? veteranDemand.issuedAtBaseTick : '-',
@@ -2238,26 +2255,61 @@ export class RightDrawer {
         </div>
       `;
 
+    // Effekt-Tags zeigen die echten Werte aus CURIA_CONFIG
+    const signed = (n) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
+    const adlectioAdd = Math.max(
+      0,
+      Math.min(CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION, CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS - curia.totalSeats)
+    );
+    const powerRow = ({ attr, cls = '', disabled, tip, title, tag, badge }) => `
+      <button type="button" class="drawer-action-card senate-power-row ${cls}" ${attr} ${disabled ? 'disabled' : ''} data-tip="${esc(tip)}">
+        <span class="senate-power-text">
+          <strong>${title}</strong>
+          <span class="senate-power-tag">${tag}</span>
+        </span>
+        <span class="drawer-cost-pill">${badge}</span>
+      </button>
+    `;
     const powerHtml = `
       <div class="senate-power-group">
+        <div class="senate-power-head"><span>Machtausbau &amp; Staatsstreich</span></div>
         ${
           isAutocracy
             ? ''
-            : `
-              <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'} data-tip="Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).">
-                <strong>Sitz unterwandern</strong>
-                <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
-              </button>
-              <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'} data-tip="Adlectio: sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.">
-                <strong>Senat erweitern (+3)</strong>
-                <span class="drawer-cost-pill">${adlectioAtCap ? 'Max. 45 Sitze' : adlectioCdDays > 0 ? `Cooldown ${adlectioCdDays}T` : `${adlectioCost} Gold`}</span>
-              </button>
-            `
+            : powerRow({
+                attr: 'data-drawer-subvert',
+                disabled: !canSubvert,
+                tip: 'Günstig pro Sitz: +1 Gefolgsmann, ohne Cooldown.',
+                title: 'Sitz unterwandern',
+                tag: `+1 Sitz · ${signed(CURIA_CONFIG.SUBVERT_SENATE_OPTIMATES_DELTA)} Opt. · +${CURIA_CONFIG.CORRUPTION_SUBVERT} Korruption`,
+                badge:
+                  politics.seatBonus >= CURIA_CONFIG.MAX_SEAT_BONUS
+                    ? `Max. +${CURIA_CONFIG.MAX_SEAT_BONUS}`
+                    : `${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold`,
+              }) +
+              powerRow({
+                attr: 'data-drawer-adlectio',
+                cls: 'is-adlectio',
+                disabled: !canAdlectio,
+                tip: `Adlectio: sofort loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant und mit steigenden Kosten.`,
+                title: `Senat erweitern (+${CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION})`,
+                tag: `+${adlectioAdd} Sitze · ${signed(CURIA_CONFIG.ADLECTIO_OPTIMATES_DELTA)} Opt. · +${CURIA_CONFIG.CORRUPTION_ADLECTIO} Korruption`,
+                badge: adlectioAtCap
+                  ? `Max. ${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS} Sitze`
+                  : adlectioCdDays > 0
+                    ? `Cooldown ${adlectioCdDays}T`
+                    : `${adlectioCost} Gold`,
+              })
         }
-        <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'} data-tip="Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.">
-          <strong>Senat entmachten</strong>
-          <span class="drawer-cost-pill">${abolishReq}</span>
-        </button>
+        ${powerRow({
+          attr: 'data-drawer-abolish',
+          cls: 'is-imperial',
+          disabled: !canAbolish,
+          tip: `Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus. Benötigt eine Klientel-Armee sowie ${CURIA_CONFIG.ABOLISH_MIN_TREASURY} Gold oder ${CURIA_CONFIG.ABOLISH_MIN_MILITARISTS} % Militaristen.`,
+          title: 'Senat entmachten',
+          tag: `Prinzipat · Optimaten auf ${CURIA_CONFIG.ABOLISH_OPTIMATES_TARGET} %`,
+          badge: abolishReq,
+        })}
       </div>
     `;
 
@@ -2280,12 +2332,7 @@ export class RightDrawer {
           </div>
 
           <div class="drawer-factions-stack">${factionsHtml}</div>
-          ${scipioHtml}
-
-          <div class="drawer-senate-pills">
-            <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
-            <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
-          </div>
+          ${powerHtml}
         </div>
 
         <div class="senate-col senate-col-right">
@@ -2306,11 +2353,15 @@ export class RightDrawer {
             ${corruptionHtml}
           </div>
 
+          ${scipioHtml}
           ${dilectusHtml}
           ${speechHtml}
         </div>
 
-        ${powerHtml}
+        <div class="drawer-senate-pills">
+          <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
+          <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
+        </div>
       </div>
     `;
 
@@ -2886,7 +2937,7 @@ export class RightDrawer {
     }
 
     const structureKey =
-      `dip-v3|sel:${this._selectedRealmId}|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
+      `dip-v4|sel:${this._selectedRealmId}|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
       entries
         .map(
           ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays }) =>
@@ -2956,93 +3007,102 @@ export class RightDrawer {
             warScoreVal >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE || capitalOccupiedByRome;
 
           const cbBadgeHtml =
-            status !== 'war' && hasCb
-              ? `<span class="dip-cb-badge" data-tip="Kriegsgrund liegt vor: Gerechter Krieg ohne Volks-/Senatsabzug">Casus Belli</span>`
-              : '';
+            status !== 'neutral'
+              ? ''
+              : hasCb
+                ? '<span class="dip-cb-badge is-ok">✓ Gerechter Kriegsgrund vorhanden</span>'
+                : '<span class="dip-cb-badge is-warn">⚠ Kein Kriegsgrund (Abzug bei Kriegserklärung)</span>';
+
+          // Effekt-Pills zeigen ausschließlich die echten Werte aus DIPLOMACY_CONFIG
+          const actionBtn = ({ cls, attrs, disabled, tip, icon, title, pill, pillAttr = '', extra = '' }) => `
+            <button type="button" class="dip-act ${cls}" ${attrs} ${disabled ? 'disabled' : ''} data-tip="${esc(tip)}">
+              <span class="dip-act-face">
+                <span class="dip-act-icon" aria-hidden="true">${DIPLOMACY_ACTION_ICONS[icon]}</span>
+                ${title}
+                <span class="dip-act-pill" ${pillAttr}>${pill}</span>
+                ${extra}
+              </span>
+            </button>
+          `;
+          const titleHtml = (text, attr = '') => `<strong class="dip-act-title" ${attr}>${esc(text)}</strong>`;
+          const days = (ticks) => Math.round(ticks / ticksPerDay);
 
           let actionsHtml = '';
           if (status === 'neutral') {
-            const provokeDisabled = !canAffordProvoke || provCdDays > 0;
-            const fabDisabled = hasCb || fabDays > 0 || !canAffordFab;
-            const provokeLabel =
-              provCdDays > 0
-                ? `Grenzstreit (${provCdDays} T Cooldown)`
-                : `Grenzstreit provozieren (${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold · −25 Bez.)`;
-            const fabLabel = hasCb
-              ? 'Kriegsgrund bereit'
-              : fabDays > 0
-                ? `Fingierung läuft (${fabDays} T)`
-                : `Kriegsgrund fingieren (${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold · 10 T.)`;
-            actionsHtml = `
-              <div class="dip-prep-actions">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs dip-prep-btn"
-                  data-dip-provoke="${esc(realm.id)}"
-                  ${provokeDisabled ? 'disabled' : ''}
-                  data-tip="Senkt Beziehung um −25, erhöht Spannung um +8 (20 Gold, 10 Tage Cooldown)"
-                >
-                  <span data-dip-prov-label="${esc(realm.id)}">${esc(provokeLabel)}</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs dip-prep-btn"
-                  data-dip-fabricate-cb="${esc(realm.id)}"
-                  ${fabDisabled ? 'disabled' : ''}
-                  data-tip="Fingiert in 10 Spieltagen (oder sofort ab −50 Beziehung) einen Kriegsgrund (30 Gold)"
-                >
-                  <span data-dip-fab-label="${esc(realm.id)}">${esc(fabLabel)}</span>
-                </button>
-              </div>
-              <div class="dip-actions">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs dip-war-btn ${hasCb ? 'is-just-war' : ''}"
-                  data-dip-declare-war="${esc(realm.id)}"
-                  data-tip="${
-                    hasCb
-                      ? `Gerechter Krieg gegen ${esc(realm.name)} (0 Abzug bei Volk & Senat)`
-                      : `Krieg gegen ${esc(realm.name)} ohne Kriegsgrund (−6 Volk, −5 Optimaten, −12 Nachbar-Beziehung)`
-                  }"
-                >
-                  Krieg erklären${hasCb ? '' : ' ⚠'}
-                </button>
-              </div>
-            `;
+            const fabInstant = rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD;
+            const warPill = hasCb
+              ? '0 Abzug (Casus Belli)'
+              : `${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_PEOPLE_PENALTY} Volk · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY} Opt. · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY} Nachbarn`.replaceAll('-', '−');
+            actionsHtml =
+              actionBtn({
+                cls: 'is-provoke',
+                attrs: `data-dip-provoke="${esc(realm.id)}"`,
+                disabled: !canAffordProvoke || provCdDays > 0,
+                tip: `Beziehung ${DIPLOMACY_CONFIG.PROVOKE_RELATION_DELTA}, Spannung +${DIPLOMACY_CONFIG.PROVOKE_TENSION_DELTA}, ${days(DIPLOMACY_CONFIG.PROVOKE_COOLDOWN_TICKS)} Tage Cooldown`,
+                icon: 'spears',
+                title: titleHtml(
+                  provCdDays > 0 ? `Grenzstreit (${provCdDays} T Cooldown)` : 'Grenzstreit provozieren',
+                  `data-dip-prov-label="${esc(realm.id)}"`
+                ),
+                pill: `${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold · −${Math.abs(DIPLOMACY_CONFIG.PROVOKE_RELATION_DELTA)} Beziehung`,
+              }) +
+              actionBtn({
+                cls: `is-fabricate ${fabDays > 0 ? 'is-running' : ''}`,
+                attrs: `data-dip-fabricate-cb="${esc(realm.id)}"`,
+                disabled: hasCb || fabDays > 0 || !canAffordFab,
+                tip: `Fingiert in ${days(DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS)} Spieltagen einen Kriegsgrund (ab Beziehung ${DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD} sofort)`,
+                icon: 'seal',
+                title: titleHtml(
+                  hasCb ? 'Kriegsgrund bereit' : fabDays > 0 ? `Fingierung läuft (${fabDays} T)` : 'Kriegsgrund fingieren',
+                  `data-dip-fab-label="${esc(realm.id)}"`
+                ),
+                pill: `${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold · ${fabInstant ? 'sofort' : `${days(DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS)} Tage`}`,
+                extra:
+                  fabDays > 0
+                    ? `<span class="dip-act-progress"><span data-dip-fab-progress="${esc(realm.id)}"></span></span>`
+                    : '',
+              }) +
+              actionBtn({
+                cls: `is-war-declare ${hasCb ? 'is-just-war' : ''}`,
+                attrs: `data-dip-declare-war="${esc(realm.id)}"`,
+                disabled: false,
+                tip: hasCb
+                  ? `Gerechter Krieg gegen ${realm.name} (0 Abzug bei Volk, Senat und Nachbarn)`
+                  : `Krieg gegen ${realm.name} ohne Kriegsgrund`,
+                icon: 'sword',
+                title: titleHtml('Krieg erklären'),
+                pill: warPill,
+              });
           } else if (status === 'war') {
-            actionsHtml = `
-              <div class="dip-actions is-war-grid">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs"
-                  data-dip-offer-peace="${esc(realm.id)}"
-                  data-peace-terms="white_peace"
-                  data-tip="Weißer Frieden (30 Tage Waffenstillstand)"
-                >
-                  Weißer Frieden
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs"
-                  data-dip-offer-peace="${esc(realm.id)}"
-                  data-peace-terms="tribute"
-                  ${canTribute ? '' : 'disabled'}
-                  data-tip="Tribut fordern (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag, benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE})"
-                >
-                  Tribut (+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} G/T)
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-primary btn-xs"
-                  data-dip-offer-peace="${esc(realm.id)}"
-                  data-peace-terms="subjugate"
-                  ${canSubjugate ? '' : 'disabled'}
-                  data-tip="Zum Klientelstaat unterwerfen (benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt)"
-                >
-                  Klientelstaat
-                </button>
-              </div>
-            `;
+            const peaceAttrs = (terms) => `data-dip-offer-peace="${esc(realm.id)}" data-peace-terms="${terms}"`;
+            actionsHtml =
+              actionBtn({
+                cls: 'is-provoke',
+                attrs: peaceAttrs('white_peace'),
+                disabled: false,
+                tip: `Weißer Frieden (${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenstillstand)`,
+                icon: 'laurel',
+                title: titleHtml('Weißer Frieden'),
+                pill: `${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenruhe`,
+              }) +
+              actionBtn({
+                cls: 'is-fabricate',
+                attrs: peaceAttrs('tribute'),
+                disabled: !canTribute,
+                tip: `Benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE}`,
+                icon: 'coins',
+                title: titleHtml('Tribut fordern'),
+                pill: `+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE}`,
+              }) +
+              actionBtn({
+                cls: 'is-war-declare',
+                attrs: peaceAttrs('subjugate'),
+                disabled: !canSubjugate,
+                tip: `Benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt`,
+                icon: 'crown',
+                title: titleHtml('Zum Klientelstaat unterwerfen'),
+                pill: `+${DIPLOMACY_CONFIG.SUBJUGATE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE}`,
+              });
           } else if (status === 'truce') {
             actionsHtml = `
               <div class="dip-truce-note mono" data-dip-truce="${esc(realm.id)}">
@@ -3052,52 +3112,56 @@ export class RightDrawer {
               </div>
             `;
           } else if (status === 'alliance' || status === 'client') {
-            actionsHtml = `
-              <div class="dip-actions">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs"
-                  data-dip-break-pact="${esc(realm.id)}"
-                >
-                  Vertrag auflösen
-                </button>
-              </div>
-            `;
+            actionsHtml = actionBtn({
+              cls: 'is-provoke',
+              attrs: `data-dip-break-pact="${esc(realm.id)}"`,
+              disabled: false,
+              tip: 'Beendet den bestehenden Vertrag',
+              icon: 'seal',
+              title: titleHtml('Vertrag auflösen'),
+              pill: status === 'client' ? 'Klientel endet' : 'Bündnis endet',
+            });
           }
 
           return `
             <div class="dip-card is-${esc(status)}" data-dip-card="${esc(realm.id)}" style="--realm:${meta.color}">
-              <div class="dip-card-head">
-                <span class="dip-emblem is-large">${meta.emblem}</span>
-                <div class="dip-card-title">
-                  <strong>${esc(realm.name)}</strong>
-                  <span class="dip-capital-sub">${esc(meta.culture)} · Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
-                  <span class="dip-situation">${esc(situation)}${rel.tributePerDay > 0 ? ` Tribut +${rel.tributePerDay} Gold/Tag.` : ''}</span>
+              <div class="dip-info-zone">
+                <div class="dip-card-head">
+                  <span class="dip-emblem is-large">${meta.emblem}</span>
+                  <div class="dip-card-title">
+                    <strong>${esc(realm.name)}</strong>
+                    <span class="dip-capital-sub">${esc(meta.culture)} · Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
+                    <span class="dip-situation">${esc(situation)}${rel.tributePerDay > 0 ? ` Tribut +${rel.tributePerDay} Gold/Tag.` : ''}</span>
+                    <span class="dip-badge-group">
+                      <span class="dip-status-badge ${badge.cls}" data-dip-badge="${esc(realm.id)}">${esc(badge.label)}</span>
+                      ${cbBadgeHtml}
+                    </span>
+                  </div>
                 </div>
-                <div class="dip-badge-group">
-                  ${cbBadgeHtml}
-                  <span class="dip-status-badge ${badge.cls}" data-dip-badge="${esc(realm.id)}">${esc(badge.label)}</span>
+
+                <div class="dip-metrics">
+                  <div class="dip-metric-row">
+                    <span>Beziehung</span>
+                    <strong class="mono" data-dip-rel="${esc(realm.id)}">${info.sign}</strong>
+                  </div>
+                  <div class="dip-rel-track is-centered">
+                    <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${info.pct}%"></div>
+                  </div>
+                  <div class="dip-scale mono" aria-hidden="true"><span>−100</span><span>0</span><span>+100</span></div>
+                  <div class="dip-metric-row is-warscore">
+                    <span>Kriegsstand</span>
+                    <strong class="mono" data-dip-warscore="${esc(realm.id)}">${status === 'war' ? `${warScoreVal} %` : '—'}</strong>
+                  </div>
+                  <div class="dip-rel-track">
+                    <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${status === 'war' ? Math.max(0, Math.min(100, warScoreVal)) : 0}%"></div>
+                  </div>
                 </div>
               </div>
 
-              <div class="dip-metrics">
-                <div class="dip-metric-row">
-                  <span>Beziehung</span>
-                  <strong class="mono" data-dip-rel="${esc(realm.id)}">${info.sign}</strong>
-                </div>
-                <div class="dip-rel-track">
-                  <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${info.pct}%"></div>
-                </div>
-                <div class="dip-metric-row is-warscore">
-                  <span>Kriegsstand</span>
-                  <strong class="mono" data-dip-warscore="${esc(realm.id)}">${status === 'war' ? `${warScoreVal} %` : '—'}</strong>
-                </div>
-                <div class="dip-rel-track">
-                  <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${status === 'war' ? Math.max(0, Math.min(100, warScoreVal)) : 0}%"></div>
-                </div>
+              <div class="dip-action-zone">
+                <div class="dip-action-head">Diplomatische Maßnahmen</div>
+                ${actionsHtml}
               </div>
-
-              ${actionsHtml}
             </div>
           `;
         })
@@ -3144,6 +3208,15 @@ export class RightDrawer {
       }
 
       if (fabDays > 0) {
+        const fabBar = /** @type {HTMLElement | null} */ (
+          this._bodyEl.querySelector(`[data-dip-fab-progress="${realm.id}"]`)
+        );
+        if (fabBar) {
+          const left = rel.fabricatingUntilBaseTick - this._gameState.getTimeSnapshot().ticks.base;
+          const done = 1 - left / DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS;
+          const w = `${Math.round(Math.max(0, Math.min(1, done)) * 100)}%`;
+          if (fabBar.style.width !== w) fabBar.style.width = w;
+        }
         const fabEl = this._bodyEl.querySelector(`[data-dip-fab-label="${realm.id}"]`);
         const fabText = `Fingierung läuft (${fabDays} T)`;
         if (fabEl && fabEl.textContent !== fabText) fabEl.textContent = fabText;

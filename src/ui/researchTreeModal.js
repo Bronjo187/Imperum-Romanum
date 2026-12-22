@@ -489,7 +489,7 @@ export class ResearchTreeModal {
           ? '<span class="rt-ring"></span>'
           : status === 'locked'
             ? LOCK_SVG
-            : '';
+            : '<span class="rt-ready-dot"></span>';
     return `
       <button type="button" class="rt-card is-${status} ${isSelected ? 'is-selected' : ''}"
         data-rt-branch="${esc(node.branch)}" data-rt-select-level="${node.level}" aria-pressed="${isSelected}"
@@ -503,6 +503,7 @@ export class ResearchTreeModal {
               <span class="rt-pill">${esc(NODE_PILLS[/** @type {keyof typeof NODE_PILLS} */ (node.id)] || '')}</span>
             </span>
             <span class="rt-mark" aria-hidden="true">${mark}</span>
+            ${status === 'active' ? '<span class="rt-card-progress" aria-hidden="true"><span data-rt-card-progress></span></span>' : ''}
           </span>
         </span>
       </button>`;
@@ -605,6 +606,8 @@ export class ResearchTreeModal {
     const width = `${Math.min(100, (elapsed / total) * 100).toFixed(1)}%`;
     const bar = /** @type {HTMLElement | null} */ (this._backdropEl.querySelector('[data-rt-progress]'));
     if (bar && bar.style.width !== width) bar.style.width = width;
+    const cardBar = /** @type {HTMLElement | null} */ (this._backdropEl.querySelector('[data-rt-card-progress]'));
+    if (cardBar && cardBar.style.width !== width) cardBar.style.width = width;
 
     const remEl = this._backdropEl.querySelector('[data-rt-rem]');
     const remText = formatRemaining(active.readyAtBaseTick - currentTick);
