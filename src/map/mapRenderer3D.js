@@ -2,7 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
-import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { MOUNTAIN_RANGES, MOUNTAIN_PASSES } from './italyGeography.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
@@ -21,6 +21,9 @@ const CITY_FACTION_PALETTE = Object.freeze({
 /**
  * Deterministischer Pseudo-Zufallswert [0..1] für reproduzierbare Low-Poly-Details.
  */
+const FOAM_WIDTH = 0.55;
+const FOAM_LIFT = 0.012;
+
 function seededRand(a, b, seed = 1) {
   let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) >>> 0;
@@ -59,7 +62,7 @@ export class MapRenderer3D {
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.08;
+    this._renderer.toneMappingExposure = 1.05;
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -72,6 +75,9 @@ export class MapRenderer3D {
     this._pointerNdc = new THREE.Vector2();
     this._waterSimTime = 0;
     this._waterOffset = 0;
+    this._foamTime = { value: 0 };
+    /** @type {THREE.Mesh | null} */
+    this._foamMesh = null;
 
     /** @type {THREE.Mesh | null} */
     this._terrainMesh = null;
@@ -112,6 +118,7 @@ export class MapRenderer3D {
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
+    this._buildAlpinePassMarkers();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
     this._buildRegionalFlora();
@@ -128,14 +135,15 @@ export class MapRenderer3D {
   }
 
   _setupLighting() {
-    // Mediterraner Himmel + warmer Terrakotta-Boden-Bounce (Civ-6-Look)
-    const hemi = new THREE.HemisphereLight('#bfe4ff', '#a0744a', 0.9);
+    // Mediterraner Himmel + warmer Boden-Bounce, damit Berghänge nicht schwarz absaufen
+    const hemi = new THREE.HemisphereLight('#9ec5e8', '#8c7352', 0.65);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
     // Kräftige warme Mittelmeer-Nachmittagssonne mit weichen Diorama-Schatten
-    const sun = new THREE.DirectionalLight('#ffe7bd', 2.55);
-    sun.position.set(68, 72, 46);
+    const sun = new THREE.DirectionalLight('#fff1d6', 1.45);
+    // Aus Südwesten (-X, +Z) mit ca. 38° Elevation
+    sun.position.set(-62, 68.5, 62);
     sun.castShadow = true;
     // 3072 statt 2048: scharfe Schatten der kleinen Häuser, ohne Draw-Call-Kosten
     sun.shadow.mapSize.width = 3072;
@@ -147,8 +155,8 @@ export class MapRenderer3D {
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.00045;
-    sun.shadow.normalBias = 0.04;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
 
     // Kühles Nordost-Streiflicht für plastische Gebirgskanten
@@ -276,28 +284,31 @@ export class MapRenderer3D {
     const fNorm = faceted.attributes.normal;
     const colors = new Float32Array(fPos.count * 3);
     const color = new THREE.Color();
+    const foamVerts = [];
+    const foamEdge = [];
 
     // Kräftige mediterrane Civ-6-Farbpalette nach Reliefkarte (grüne Tiefländer -> gold-ocker Apennin-Hügel)
-    const cDeepSeaBed = new THREE.Color('#0c456e');
-    const cShallowSand = new THREE.Color('#34b7b0');
-    const cBeach = new THREE.Color('#e8d193');
-    const cWetSand = new THREE.Color('#d9c690');
+    const cDeepSeaBed = new THREE.Color('#174c6e');
+    const cShallowSand = new THREE.Color('#2d829e');
+    const cBeach = new THREE.Color('#d9c496');
+    const cCoastGrass = new THREE.Color('#6f9948');
+    const cWetSand = new THREE.Color('#d9c496');
     const cPlainsFertile = new THREE.Color('#5ca63b');
     const cPlainsLush = new THREE.Color('#70b543');
     const cPlainsSun = new THREE.Color('#9bc555');
     const cHillsFoothill = new THREE.Color('#8db84d');
     const cHillsOlive = new THREE.Color('#c2b557');
-    const cHillsCrest = new THREE.Color('#d3a250');
+    const cHillsCrest = new THREE.Color('#b59b5c');
     const cHillsLimestone = new THREE.Color('#bc9f68');
     const cForest = new THREE.Color('#437f3b');
     const cPassRoad = new THREE.Color('#dbb56b');
     const cAlpValley = new THREE.Color('#4f7e3d');
-    const cRockWarm = new THREE.Color('#837b70');
+    const cRockWarm = new THREE.Color('#7c7a76');
     const cRockSlate = new THREE.Color('#5b6472');
     const cEtnaBasalt = new THREE.Color('#4f4846');
     const cEtnaAsh = new THREE.Color('#6c6460');
     const cSardiniaRock = new THREE.Color('#86816f');
-    const cSnow = new THREE.Color('#f4f7fb');
+    const cSnow = new THREE.Color('#f4f6f8');
     // Nordafrika / Karthago Palette (gemäß Referenzbildern: warme Terrakotta-Ebene, helle Dünen, Sandsteinklippen, Oasen)
     const cDesertCoast = new THREE.Color('#e6cc93');
     const cDesertPlainWarm = new THREE.Color('#cc8452');
@@ -365,9 +376,9 @@ export class MapRenderer3D {
 
         if (isEtnaZone) {
           // Geschlossenes, proportionales Ätna-Vulkanrelief direkt im DEM-Terrain (dunkler Basalt -> Asche/Schnee)
+          // Schnee bleibt der Alpen-Hochlage vorbehalten: Ätna-Gipfel aus heller Asche
           if (cy > 3.85 && ny > 0.52) {
-            const capT = Math.min(1, (cy - 3.85) / 0.85);
-            color.copy(cEtnaAsh).lerp(cSnow, 0.35 + capT * 0.55);
+            color.copy(cEtnaAsh);
           } else {
             const slopeT = Math.max(0, Math.min(1, (cy - 1.7) / 2.2));
             color.copy(cHillsOlive).lerp(cEtnaBasalt, 0.45 + slopeT * 0.55);
@@ -380,7 +391,7 @@ export class MapRenderer3D {
           // Grüne Alpentäler & bewaldete Vorberge zwischen den Hauptkämmen
           const vT = Math.max(0, Math.min(1, (cy - 1.6) / 1.05));
           color.copy(cAlpValley).lerp(cRockWarm, vT * 0.62);
-        } else if (cy > 4.75 && ny > 0.54) {
+        } else if (cz < -28 && cy > 4.75 && ny > 0.54) {
           // Schneebedeckte Hochalpen-Kämme (steile Felswände bleiben felsig!)
           const snowT = Math.min(1, (cy - 4.75) / 1.15);
           color.copy(cRockSlate).lerp(cSnow, 0.42 + snowT * 0.58);
@@ -388,7 +399,7 @@ export class MapRenderer3D {
           // Übergangszone: kühler Alpenschiefer mit ersten Schneerinnen
           const highT = Math.min(1, (cy - 3.7) / 1.15);
           color.copy(cRockWarm).lerp(cRockSlate, 0.5 + highT * 0.45);
-          if (ny > 0.72) {
+          if (cz < -28 && ny > 0.72) {
             color.lerp(cSnow, highT * 0.38);
           }
         } else {
@@ -398,7 +409,7 @@ export class MapRenderer3D {
         }
       } else if (coastDist < 1.15 && cy < 0.62) {
         // Sonnige mediterrane Sand- und Kalksteinküste
-        color.copy(cBeach).lerp(cPlainsSun, Math.max(0, (cy - 0.28) / 0.4));
+        color.copy(cBeach).lerp(cCoastGrass, Math.max(0, Math.min(1, (cy - 0.2) / 0.16)));
       } else if (tid === TERRAIN_ID.FOREST) {
         color.copy(cForest).lerp(cPlainsLush, 0.18 + moisture * 0.28);
       } else if (tid === TERRAIN_ID.HILLS) {
@@ -420,6 +431,10 @@ export class MapRenderer3D {
         color.copy(cPlainsLush).lerp(cPlainsSun, 0.22 + southWarmth * 0.42);
         if (northFertility > 0) {
           color.lerp(cPlainsFertile, northFertility * 0.48);
+        }
+        // Küstengras-Saum zwischen Sandstrand und Binnenland
+        if (coastDist < 2.6) {
+          color.lerp(cCoastGrass, Math.min(0.85, (2.6 - coastDist) / 1.4));
         }
         if (cy > 1.05) {
           const apronBlend = Math.min(0.45, (cy - 1.05) * 0.72);
@@ -443,9 +458,18 @@ export class MapRenderer3D {
         color.lerp(cRockWarm, cliffT);
       }
 
-      // Weicher Uferübergang: heller, feuchter Sandsaum knapp über der Wasserlinie
-      if (cy >= 0.08 && cy < 0.42 && coastDist < 1.15) {
-        color.lerp(cWetSand, Math.min(0.6, (0.42 - cy) * 2.2));
+      // Feuchter Sandsaum: jede Facette, die das Band Wasserlinie ±0.04 schneidet
+      const y0 = fPos.getY(i);
+      const y1 = fPos.getY(i + 1);
+      const y2 = fPos.getY(i + 2);
+      const minY = Math.min(y0, y1, y2);
+      const maxY = Math.max(y0, y1, y2);
+      if (minY <= grid.waterSurfaceY + 0.04 && maxY >= grid.waterSurfaceY - 0.04) {
+        color.copy(cWetSand);
+      }
+      // Schaumsegment dort, wo die Facette die Wasserlinie kreuzt
+      if (minY < grid.waterSurfaceY && maxY > grid.waterSurfaceY) {
+        this._appendShoreSegment(fPos, fNorm, i, foamVerts, foamEdge);
       }
 
       color.offsetHSL(0, 0.03, shadeJitter);
@@ -473,6 +497,91 @@ export class MapRenderer3D {
     mesh.name = 'MediterraneanTerrain';
     this._terrainMesh = mesh;
     this.scene.add(mesh);
+    this._buildShoreFoam(foamVerts, foamEdge);
+  }
+
+  /**
+   * Schneidet eine Terrain-Facette mit der Wasserlinie und legt seewärts einen schmalen Streifen an.
+   * Die horizontale Facettennormale zeigt bei einem Höhenfeld bergab, also aufs Wasser hinaus.
+   */
+  _appendShoreSegment(fPos, fNorm, i, verts, edge) {
+    const level = this._mapGrid.waterSurfaceY;
+    const pts = [];
+    for (let k = 0; k < 3; k++) {
+      const a = i + k;
+      const b = i + ((k + 1) % 3);
+      const ya = fPos.getY(a) - level;
+      const yb = fPos.getY(b) - level;
+      if (ya < 0 === yb < 0) continue;
+      const t = ya / (ya - yb);
+      pts.push([
+        fPos.getX(a) + (fPos.getX(b) - fPos.getX(a)) * t,
+        fPos.getZ(a) + (fPos.getZ(b) - fPos.getZ(a)) * t,
+      ]);
+    }
+    const len = Math.hypot(fNorm.getX(i), fNorm.getZ(i));
+    if (pts.length !== 2 || len < 1e-4) return;
+    const ox = (fNorm.getX(i) / len) * FOAM_WIDTH;
+    const oz = (fNorm.getZ(i) / len) * FOAM_WIDTH;
+    const [p, q] = pts;
+    const quad = [
+      [p[0], p[1], 0], [q[0], q[1], 0], [q[0] + ox, q[1] + oz, 1],
+      [p[0], p[1], 0], [q[0] + ox, q[1] + oz, 1], [p[0] + ox, p[1] + oz, 1],
+    ];
+    for (const [x, z, e] of quad) {
+      verts.push(x, 0, z);
+      edge.push(e);
+    }
+  }
+
+  /** Animierte Uferschaum-Linie (1 Draw-Call); uTime läuft ausschließlich über updateWater. */
+  _buildShoreFoam(verts, edge) {
+    if (verts.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1));
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#e4f3f0',
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ShoreFoam';
+    mesh.position.y = this._mapGrid.waterSurfaceY + FOAM_LIFT;
+    mesh.renderOrder = 4;
+    this._foamMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Ergänzt den Schaum-Shader, ohne die zuvor injizierte Kriegsnebel-Logik zu ersetzen. */
+  _injectFoamShader(material) {
+    const fogCompile = material.onBeforeCompile;
+    material.customProgramCacheKey = () => 'chronicle-foam-v1';
+    material.onBeforeCompile = (shader, renderer) => {
+      fogCompile.call(material, shader, renderer);
+      shader.uniforms.uTime = this._foamTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+        attribute float aEdge;
+        varying float vEdge;
+        varying vec2 vFoamXZ;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vEdge = aEdge;
+        vFoamXZ = position.xz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+        uniform float uTime;
+        varying float vEdge;
+        varying vec2 vFoamXZ;`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float wobble = sin(vFoamXZ.x * 2.3 + uTime * 1.1) * sin(vFoamXZ.y * 2.9 - uTime * 0.8);
+        float line = 1.0 - smoothstep(0.08, 0.34, vEdge + wobble * 0.1);
+        float wave = fract(vEdge * 1.1 - uTime * 0.32 + wobble * 0.18);
+        float surf = smoothstep(0.0, 0.14, wave) * (1.0 - smoothstep(0.14, 0.34, wave)) * (1.0 - vEdge);
+        diffuseColor.a *= clamp(line * (0.6 + 0.2 * wobble) + surf * 0.55, 0.0, 0.85);`);
+    };
+    material.needsUpdate = true;
   }
 
   /**
@@ -502,8 +611,8 @@ export class MapRenderer3D {
     const cEuMidRock = new THREE.Color('#5a4b3d');
     const cDeepBaseRock = new THREE.Color('#37271c');
 
-    const cSeaEdgeShallow = new THREE.Color('#1c8ab5');
-    const cSeaEdgeDeep = new THREE.Color('#0c4870');
+    const cSeaEdgeShallow = new THREE.Color('#2d829e');
+    const cSeaEdgeDeep = new THREE.Color('#174c6e');
     const cSeaBedRock = new THREE.Color('#2a3a45');
     const cSeaBaseDark = new THREE.Color('#292019');
 
@@ -685,12 +794,12 @@ export class MapRenderer3D {
     geo.dispose();
 
     const fPos = faceted.attributes.position;
-    const colors = new Float32Array(fPos.count * 3);
+    const colors = new Float32Array(fPos.count * 4);
 
-    const cDeep = new THREE.Color('#0e578c');
-    const cMid = new THREE.Color('#177eb3');
-    const cTurquoise = new THREE.Color('#24c2c4');
-    const cFoam = new THREE.Color('#7ee8e2');
+    const cDeep = new THREE.Color('#174c6e');
+    const cMid = new THREE.Color('#206789');
+    const cTurquoise = new THREE.Color('#2d829e');
+    const cShallow = new THREE.Color('#4a9fae');
     const tmp = new THREE.Color();
 
     const coastAt = (col, row) => {
@@ -715,11 +824,16 @@ export class MapRenderer3D {
       const z = fPos.getZ(i);
       const coast = sampleCoast(x, z);
 
+      // Flachwasser transluzent, Tiefsee nahezu deckend
+      let alpha = 0.92;
       if (coast > -1.6) {
-        const foam = Math.max(0, Math.min(1, (coast + 1.6) / 1.4));
-        tmp.copy(cTurquoise).lerp(cFoam, foam * 0.75);
+        const shallow = Math.max(0, Math.min(1, (coast + 1.6) / 1.4));
+        tmp.copy(cTurquoise).lerp(cShallow, shallow);
+        alpha = 0.78 - shallow * 0.22;
       } else if (coast > -5.5) {
-        tmp.copy(cTurquoise).lerp(cMid, (-coast - 1.6) / 3.9);
+        const t = (-coast - 1.6) / 3.9;
+        tmp.copy(cTurquoise).lerp(cMid, t);
+        alpha = 0.78 + t * 0.14;
       } else {
         tmp.copy(cMid).lerp(cDeep, Math.min(1, (-coast - 5.5) / 14));
       }
@@ -728,19 +842,19 @@ export class MapRenderer3D {
 
       // Alle Vertices bleiben zueinander perfekt eben (y = 0 im lokalen Mesh-Raum) -> keine wandernden Sechsecke!
       fPos.setY(i, 0);
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+      colors[i * 4] = tmp.r;
+      colors[i * 4 + 1] = tmp.g;
+      colors[i * 4 + 2] = tmp.b;
+      colors[i * 4 + 3] = alpha;
     }
 
-    faceted.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    faceted.setAttribute('color', new THREE.BufferAttribute(colors, 4));
     faceted.computeVertexNormals();
 
     const waterMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
       transparent: true,
-      opacity: 0.84,
       roughness: 0.22,
       metalness: 0.12,
     });
@@ -872,7 +986,7 @@ export class MapRenderer3D {
     const cRockLight = new THREE.Color(volcanic ? '#615853' : withSnow ? '#8a857d' : '#8c8678');
     const cRockDark = new THREE.Color(volcanic ? '#423c3a' : withSnow ? '#5c6574' : '#6c6a63');
     const cCrestStone = new THREE.Color(volcanic ? '#746c67' : '#a39c8e');
-    const cSnow = new THREE.Color('#f4f8fd');
+    const cSnow = new THREE.Color('#f4f6f8');
     const cSnowShadow = new THREE.Color('#cddbf0');
     const tmp = new THREE.Color();
 
@@ -1065,42 +1179,29 @@ export class MapRenderer3D {
   }
 
   /**
-   * Stilisiertes mediterranes Grün (regionale Haine aus Alpen-Koniferen, toskanischen
-   * Zypressen sowie südlichen Schirmpinien & Olivenbäumen) per InstancedMesh.
+   * Standortabhängige Bäume per InstancedMesh: Fichten (Alpen & hoher Apennin), Zypressen (Hügel),
+   * Schirmpinien und silbrig-grüne Olivenhaine (Ebenen Mittel- & Süditaliens).
    */
   _buildMediterraneanTrees() {
     const grid = this._mapGrid;
     const campPoi = grid.getPoi('barbarianCamp');
-    /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, isCypress: boolean, color: THREE.Color }>} */
-    const trees = [];
-
-    const cAlpConifer = new THREE.Color('#224d2b');
-    const cCypress1 = new THREE.Color('#285c32');
-    const cCypress2 = new THREE.Color('#35703c');
-    const cPine1 = new THREE.Color('#47873c');
-    const cPine2 = new THREE.Color('#5f9c44');
-    const cOlive1 = new THREE.Color('#649446');
-    const cOlive2 = new THREE.Color('#7ca352');
+    /** @type {Record<'fir' | 'cypress' | 'pine' | 'olive', Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>>} */
+    const trees = { fir: [], cypress: [], pine: [], olive: [] };
+    const baseColors = {
+      fir: new THREE.Color('#2d5233'),
+      cypress: new THREE.Color('#2f5f34'),
+      pine: new THREE.Color('#4a7f38'),
+      olive: new THREE.Color('#93a982'),
+    };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
         const tid = grid.terrain[idx];
-        const elev = grid.elevation[idx];
-        const isAlpineValley = tid === TERRAIN_ID.MOUNTAIN && elev < 2.85;
-        if (
-          tid !== TERRAIN_ID.FOREST &&
-          tid !== TERRAIN_ID.HILLS &&
-          tid !== TERRAIN_ID.PLAINS &&
-          !isAlpineValley
-        ) {
-          continue;
-        }
+        if (tid !== TERRAIN_ID.FOREST && tid !== TERRAIN_ID.HILLS && tid !== TERRAIN_ID.PLAINS) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
-
-        // Barbarenlager sowie Flussläufe frei von Bäumen halten (Städte: Prüfung je Baum unten)
-        if (grid.hasRiverAtTile(gx, gz)) continue;
+        const elev = grid.elevation[idx];
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 2.0) continue;
 
         // Natürliche Hain-Cluster statt gleichmäßiger Rasterpunkte
@@ -1108,137 +1209,129 @@ export class MapRenderer3D {
           (seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 1301) +
             seededRand(Math.floor((gx + 1) / 3), Math.floor((gz + 1) / 3), 1307)) *
           0.5;
-        const coastDist = grid.coastDistance[idx];
+        const isNorth = wz < -28;
+        const isPlain = tid === TERRAIN_ID.PLAINS;
+        // Olivenhaine: zusammenhängende Flecken in den Ebenen südlich der Po-Ebene
+        const isGrove = isPlain && !isNorth && seededRand(Math.floor(gx / 4), Math.floor(gz / 4), 1319) > 0.8;
 
         let chance = 0;
-        if (isAlpineValley) {
-          // Dunkle Nadelwälder in den grünen Alpentälern zwischen den Hauptmassiven
-          chance = cluster > 0.32 ? 0.34 : 0.12;
-        } else if (tid === TERRAIN_ID.FOREST) {
+        if (tid === TERRAIN_ID.FOREST) {
           chance = 0.42 + cluster * 0.34;
         } else if (tid === TERRAIN_ID.HILLS) {
-          // Hänge gut begrünt in Clustern, sonnige höchste Kuppen luftiger/offener
-          if (elev < 2.08) {
-            chance = cluster > 0.42 ? 0.22 + (cluster - 0.42) * 0.25 : 0.05;
-          } else {
-            chance = cluster > 0.62 ? 0.09 : 0.02;
-          }
-        } else {
-          // Vereinzelte kleine Oliven-/Zypressenhaine in fruchtbaren Ebenen (Po, Latium, Apulien)
-          if (coastDist > 1.7 && cluster > 0.72) {
-            chance = 0.09;
-          }
+          if (isNorth) chance = cluster > 0.36 ? 0.4 : 0.12;
+          else if (elev < 2.08) chance = cluster > 0.42 ? 0.22 + (cluster - 0.42) * 0.25 : 0.05;
+          else chance = cluster > 0.5 ? 0.18 : 0.04;
+        } else if (grid.coastDistance[idx] > 1.7) {
+          chance = isGrove ? 0.5 : cluster > 0.72 ? 0.09 : 0;
         }
-
         if (chance <= 0 || seededRand(gx, gz, 1201) > chance) continue;
 
-        const count = tid === TERRAIN_ID.FOREST ? (cluster > 0.58 ? 2 : 1) : 1;
-
-        // Regionale Baumarten-Verteilung: Norden (Koniferen/Zypressen), Mitte (Toskana-Mix), Süden (Pinien/Oliven)
-        const cypressChance = wz < -28 ? 0.76 : wz < 12 ? 0.52 : 0.28;
+        const count = isGrove || (tid === TERRAIN_ID.FOREST && cluster > 0.58) ? 2 : 1;
 
         for (let t = 0; t < count; t++) {
-          const jx = (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 0.82;
-          const jz = (seededRand(gx, gz, 1229 + t * 19) - 0.5) * 0.82;
-          const isCypress = seededRand(gx, gz, 1237 + t * 23) < cypressChance;
+          const tx = wx + (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 0.82;
+          const tz = wz + (seededRand(gx, gz, 1229 + t * 19) - 0.5) * 0.82;
+          if (!this._canPlaceFlora(tx, tz)) continue;
 
-          let baseColor;
-          if (isCypress) {
-            if (wz < -28) {
-              baseColor = (seededRand(gx, gz, 1249 + t) > 0.4 ? cAlpConifer : cCypress1).clone();
-            } else {
-              baseColor = (seededRand(gx, gz, 1249 + t) > 0.5 ? cCypress1 : cCypress2).clone();
-            }
-          } else if (wz > 10 || tid === TERRAIN_ID.HILLS) {
-            // Süditalien, Apulien, Sizilien & Hügelhänge: sonnige Oliven- & Schirmpinien-Töne
-            baseColor = (seededRand(gx, gz, 1259 + t) > 0.48 ? cOlive1 : cOlive2).clone();
-          } else {
-            baseColor = (seededRand(gx, gz, 1259 + t) > 0.5 ? cPine1 : cPine2).clone();
-          }
-          baseColor.offsetHSL(0, 0, (seededRand(gx, gz, 1267 + t) - 0.5) * 0.05);
+          const pick = seededRand(gx, gz, 1237 + t * 23);
+          let kind;
+          if (isGrove) kind = 'olive';
+          else if (isNorth) kind = tid === TERRAIN_ID.PLAINS ? (pick < 0.5 ? 'cypress' : 'pine') : 'fir';
+          else if (tid === TERRAIN_ID.HILLS && elev >= 2.08) kind = 'fir';
+          else if (tid === TERRAIN_ID.PLAINS) kind = pick < 0.6 ? 'pine' : 'olive';
+          else kind = pick < 0.6 ? 'cypress' : 'pine';
 
-          const tx = wx + jx;
-          const tz = wz + jz;
-          const cityDist = this._cityDistance(tx, tz);
-          if (cityDist < CITY_CLEAR_RADIUS || this._nearHarbor(tx, tz)) continue;
+          const color = baseColors[kind].clone();
+          color.offsetHSL(0, 0, (seededRand(gx, gz, 1267 + t) - 0.5) * 0.06);
           // Zur Stadt hin kleiner, damit keine Krone das Miniatur-Diorama überragt
-          const nearCity = Math.min(1, 0.3 + ((cityDist - CITY_CLEAR_RADIUS) / 1.8) * 0.7);
+          const nearCity = Math.min(1, 0.3 + ((this._cityDistance(tx, tz) - CITY_CLEAR_RADIUS) / 1.8) * 0.7);
 
-          trees.push({
+          trees[kind].push({
             x: tx,
             y: grid.getTerrainHeight(tx, tz) - 0.05,
             z: tz,
-            scale: (0.68 + seededRand(gx, gz, 1277 + t) * 0.54) * nearCity,
+            scale: (0.68 + seededRand(gx, gz, 1277 + t) * 0.54) * nearCity * (kind === 'fir' ? 0.82 : 1),
             rot: seededRand(gx, gz, 1283 + t) * Math.PI * 2,
-            isCypress,
-            color: baseColor,
+            color,
           });
         }
       }
     }
 
-    if (trees.length === 0) return;
-
-    const cypressList = trees.filter((t) => t.isCypress);
-    const pineList = trees.filter((t) => !t.isCypress);
-
-    const dummy = new THREE.Object3D();
-
-    // 1) Schlanke toskanische Zypressen
-    if (cypressList.length > 0) {
-      const geo = new THREE.ConeGeometry(0.24, 1.35, 5);
-      geo.translate(0, 0.72, 0);
-      const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85 });
+    const material = (params) => {
+      const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...params });
       this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
-      const mesh = new THREE.InstancedMesh(geo, mat, cypressList.length);
-      mesh.castShadow = true;
+      return mat;
+    };
 
-      for (let i = 0; i < cypressList.length; i++) {
-        const t = cypressList[i];
-        dummy.position.set(t.x, t.y, t.z);
-        dummy.rotation.set(0, t.rot, 0);
-        dummy.scale.setScalar(t.scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-        mesh.setColorAt(i, t.color);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      this.scene.add(mesh);
+    // Fichte: zwei gestufte Nadelkegel
+    const firLow = new THREE.ConeGeometry(0.42, 0.7, 6).translate(0, 0.55, 0).toNonIndexed();
+    const firTop = new THREE.ConeGeometry(0.3, 0.68, 6).translate(0, 0.98, 0).toNonIndexed();
+    const firGeo = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal']) {
+      const merged = [...firLow.attributes[name].array, ...firTop.attributes[name].array];
+      firGeo.setAttribute(name, new THREE.Float32BufferAttribute(merged, 3));
     }
+    firLow.dispose();
+    firTop.dispose();
 
-    // 2) Mediterrane Schirmpinien / Olivenbäume (Krone + Stamm)
-    if (pineList.length > 0) {
-      const crownGeo = new THREE.DodecahedronGeometry(0.46, 0);
-      crownGeo.scale(1.15, 0.55, 1.15);
-      crownGeo.translate(0, 0.82, 0);
-      const crownMat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.82 });
-      this._fogMaterialTargets.push({ material: crownMat, mode: 'prop' });
-      const crownMesh = new THREE.InstancedMesh(crownGeo, crownMat, pineList.length);
-      crownMesh.castShadow = true;
+    this._addTreeInstances('AlpineFirs', firGeo, material(), trees.fir);
+    this._addTreeInstances(
+      'Cypresses',
+      new THREE.ConeGeometry(0.19, 1.5, 6).translate(0, 0.8, 0),
+      material(),
+      trees.cypress
+    );
+    this._addTreeInstances(
+      'UmbrellaPines',
+      new THREE.DodecahedronGeometry(0.5, 0).scale(1.3, 0.42, 1.3).translate(0, 1.02, 0),
+      material(),
+      trees.pine
+    );
+    this._addTreeInstances(
+      'OliveTrees',
+      new THREE.IcosahedronGeometry(0.32, 0).scale(1.15, 0.8, 1.15).translate(0, 0.48, 0),
+      material(),
+      trees.olive
+    );
+    const trunkMat = material({ color: '#6b4d36', roughness: 0.9 });
+    this._addTreeInstances(
+      'PineTrunks',
+      new THREE.CylinderGeometry(0.05, 0.08, 1.0, 5).translate(0, 0.5, 0),
+      trunkMat,
+      trees.pine,
+      false
+    );
+    this._addTreeInstances(
+      'OliveTrunks',
+      new THREE.CylinderGeometry(0.06, 0.1, 0.36, 5).translate(0, 0.18, 0),
+      trunkMat,
+      trees.olive,
+      false
+    );
+  }
 
-      const trunkGeo = new THREE.CylinderGeometry(0.06, 0.09, 0.7, 5);
-      trunkGeo.translate(0, 0.35, 0);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: '#6b4d36', flatShading: true, roughness: 0.9 });
-      this._fogMaterialTargets.push({ material: trunkMat, mode: 'prop' });
-      const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, pineList.length);
-
-      for (let i = 0; i < pineList.length; i++) {
-        const t = pineList[i];
-        dummy.position.set(t.x, t.y, t.z);
-        dummy.rotation.set(0, t.rot, 0);
-        dummy.scale.setScalar(t.scale);
-        dummy.updateMatrix();
-        crownMesh.setMatrixAt(i, dummy.matrix);
-        crownMesh.setColorAt(i, t.color);
-        trunkMesh.setMatrixAt(i, dummy.matrix);
-      }
-      crownMesh.instanceMatrix.needsUpdate = true;
-      if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
-      trunkMesh.instanceMatrix.needsUpdate = true;
-
-      this.scene.add(trunkMesh, crownMesh);
+  _addTreeInstances(name, geo, mat, list, tinted = true) {
+    if (list.length === 0) {
+      geo.dispose();
+      return;
     }
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.name = name;
+    mesh.castShadow = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.rot, 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (tinted) mesh.setColorAt(i, t.color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.scene.add(mesh);
   }
 
   _isNearCity(x, z, radius) {
@@ -1252,6 +1345,29 @@ export class MapRenderer3D {
       best = Math.min(best, Math.hypot(x - cities[i].x, z - cities[i].z));
     }
     return best;
+  }
+
+  _isCityExclusionZone(x, z) {
+    return this._isNearCity(x, z, CITY_CLEAR_RADIUS) || this._nearHarbor(x, z);
+  }
+
+  /** Flüsse sowie die Passwege (einzige befestigte Route der 2D-Karte). */
+  _isRiverOrRoad(col, row) {
+    const grid = this._mapGrid;
+    return grid.hasRiverAtTile(col, row) || grid.terrain[grid.index(col, row)] === TERRAIN_ID.MOUNTAIN_PASS;
+  }
+
+  /** Verbindliche Prüfung für jede Vegetations-Instanz an ihrer endgültigen Position. */
+  _canPlaceFlora(x, z) {
+    const grid = this._mapGrid;
+    const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
+    const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    return (
+      grid.isPassable(col, row, 'land') &&
+      !this._isRiverOrRoad(col, row) &&
+      !this._isCityExclusionZone(x, z) &&
+      grid.getTerrainHeight(x, z) > grid.waterSurfaceY + 0.06
+    );
   }
 
   _nearHarbor(x, z) {
@@ -1269,15 +1385,15 @@ export class MapRenderer3D {
     const cMacchia = new THREE.Color('#586f33');
     const cBloom = new THREE.Color('#9a8f3c');
     const cFoothill = new THREE.Color('#3c6436');
+    const cDryScrub = new THREE.Color('#7d7a45');
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
         const tid = grid.terrain[idx];
-        if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS) continue;
-        if (grid.hasRiverAtTile(gx, gz)) continue;
+        const isDesert = tid === TERRAIN_ID.DESERT_PLAINS || tid === TERRAIN_ID.DUNES;
+        if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS && !isDesert) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        if (this._isNearCity(wx, wz, CITY_CLEAR_RADIUS)) continue;
 
         const coast = grid.coastDistance[idx];
         const riverside =
@@ -1293,7 +1409,12 @@ export class MapRenderer3D {
         const patch = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 2401);
 
         let kind = null;
-        if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
+        if (isDesert) {
+          // Trockene Macchia im nordafrikanischen Hinterland
+          if (coast >= 1.6 && patch > 0.45 && seededRand(gx, gz, 2427) < (tid === TERRAIN_ID.DUNES ? 0.1 : 0.3)) {
+            kind = 'scrub';
+          }
+        } else if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
         else if (coast >= 0.8 && coast < 2.4 && patch > 0.55 && seededRand(gx, gz, 2417) < 0.5) kind = 'macchia';
         else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
         if (!kind) continue;
@@ -1302,8 +1423,8 @@ export class MapRenderer3D {
         for (let k = 0; k < count; k++) {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
+          if (!this._canPlaceFlora(x, z)) continue;
           const y = grid.getTerrainHeight(x, z);
-          if (y <= grid.waterSurfaceY + 0.14) continue;
           const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
           const tall = kind === 'poplar';
           plants.push({
@@ -1313,7 +1434,7 @@ export class MapRenderer3D {
             sx: (tall ? 0.13 : 0.19) * size,
             sy: (tall ? 0.42 : 0.12) * size,
             rot: seededRand(gx, gz, 2459 + k) * Math.PI * 2,
-            color: tall ? cPoplar : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia,
+            color: tall ? cPoplar : kind === 'scrub' ? cDryScrub : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia,
           });
         }
       }
@@ -1369,9 +1490,7 @@ export class MapRenderer3D {
         if (coastDist < 1.05) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        if (grid.hasRiverAtTile(gx, gz)) continue;
         if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 1.8) continue;
-        if (this._isNearCity(wx, wz, CITY_CLEAR_RADIUS)) continue;
 
         // Sanfte Wiesen-/Macchia-Cluster (organische Grasfelder statt Rauschen)
         const patch =
@@ -1398,6 +1517,7 @@ export class MapRenderer3D {
           const jz = (seededRand(gx, gz, 1637 + k * 17) - 0.5) * 0.85;
           const tx = wx + jx;
           const tz = wz + jz;
+          if (!this._canPlaceFlora(tx, tz)) continue;
 
           const c = new THREE.Color();
           if (tid === TERRAIN_ID.HILLS) {
@@ -1491,7 +1611,6 @@ export class MapRenderer3D {
    */
   _buildNorthAfricaPalms() {
     const grid = this._mapGrid;
-    const cities = typeof grid.getAllCities === 'function' ? grid.getAllCities() : [];
     /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, tilt: number, color: THREE.Color }>} */
     const palms = [];
 
@@ -1506,14 +1625,6 @@ export class MapRenderer3D {
         if (tid !== TERRAIN_ID.OASIS && tid !== TERRAIN_ID.DESERT_PLAINS) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        let nearSettlement = false;
-        for (let c = 0; c < cities.length; c++) {
-          if (Math.hypot(wx - cities[c].x, wz - cities[c].z) < CITY_CLEAR_RADIUS) {
-            nearSettlement = true;
-            break;
-          }
-        }
-        if (nearSettlement) continue;
 
         const coastDist = grid.coastDistance[idx];
         const chance = tid === TERRAIN_ID.OASIS ? 0.56 : coastDist > 0.9 && coastDist < 2.2 ? 0.08 : 0.015;
@@ -1525,8 +1636,8 @@ export class MapRenderer3D {
           const oz = (seededRand(gx, gz, 2143 + t * 19) - 0.5) * 0.68;
           const px = wx + ox;
           const pz = wz + oz;
+          if (!this._canPlaceFlora(px, pz)) continue;
           const py = grid.getTerrainHeight(px, pz);
-          if (py <= grid.waterSurfaceY + 0.14) continue;
 
           const pick = seededRand(gx, gz, 2153 + t * 23);
           const col = new THREE.Color(pick < 0.33 ? cPalm1 : pick < 0.7 ? cPalm2 : cPalm3);
@@ -1587,6 +1698,73 @@ export class MapRenderer3D {
     if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
 
     this.scene.add(trunkMesh, crownMesh);
+  }
+
+  /**
+   * Grenzsteine entlang der Alpenpass-Ränder plus je ein hoher Wegweiser pro Pass (2 Draw-Calls).
+   */
+  _buildAlpinePassMarkers() {
+    const grid = this._mapGrid;
+    const stones = [];
+    const caps = [];
+    const addStone = (x, z, width, height) => {
+      const y = grid.getTerrainHeight(x, z) - 0.08;
+      stones.push({ x, y, z, width, height });
+      caps.push({ x, y: y + height, z, width, height: width });
+    };
+
+    // Kleine Steine an den Facetten, an denen der Passweg an die Felswand stößt
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN_PASS || (gx + gz) % 2 !== 0) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          if (grid.terrain[grid.index(gx + dx, gz + dz)] !== TERRAIN_ID.MOUNTAIN) continue;
+          addStone(wx + dx * 0.36, wz + dz * 0.36, 0.34, 0.85);
+          break;
+        }
+      }
+    }
+
+    // Hoher Wegweiser neben der Mitte jedes benannten Passes
+    for (const pass of MOUNTAIN_PASSES) {
+      let best = null;
+      let bestDist = Infinity;
+      for (let gz = 0; gz < grid.rows; gz++) {
+        for (let gx = 0; gx < grid.cols; gx++) {
+          if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
+          const { wx, wz } = grid.gridToWorld(gx, gz);
+          const dist = Math.hypot(wx - pass.center[0], wz - pass.center[1]);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = { wx, wz };
+          }
+        }
+      }
+      if (best) addStone(best.wx + 0.34, best.wz + 0.34, 0.72, 3);
+    }
+
+    const add = (name, geo, color, list) => {
+      if (list.length === 0) return;
+      const mat = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.82 });
+      this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.name = name;
+      mesh.castShadow = true;
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.scale.set(p.width, p.height, p.width);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(mesh);
+    };
+
+    add('PassStones', new THREE.CylinderGeometry(0.34, 0.5, 1, 6).translate(0, 0.5, 0), '#e6dfcf', stones);
+    add('PassStoneCaps', new THREE.ConeGeometry(0.62, 0.8, 4).translate(0, 0.4, 0), '#a8432f', caps);
   }
 
   _createLabelSprite(text, { borderColor = '#e5a93c', textColor = '#fff8e7', fontSize = 30 } = {}) {
@@ -2363,6 +2541,8 @@ export class MapRenderer3D {
     this._waterSimTime += gameDeltaTime;
     this._waterOffset = Math.sin(this._waterSimTime * 1.45) * 0.055;
     this._waterMesh.position.y = this._mapGrid.waterSurfaceY + this._waterOffset;
+    this._foamTime.value = this._waterSimTime;
+    if (this._foamMesh) this._foamMesh.position.y = this._waterMesh.position.y + FOAM_LIFT;
 
     // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
     this._cityEnsembles.updateBoats(this._waterSimTime, this._waterOffset);
@@ -2385,6 +2565,10 @@ export class MapRenderer3D {
     for (let i = 0; i < this._fogMaterialTargets.length; i++) {
       const target = this._fogMaterialTargets[i];
       fogRenderer.applyToMaterial(target.material, target.mode);
+    }
+    if (this._foamMesh) {
+      fogRenderer.applyToMaterial(this._foamMesh.material, 'water');
+      this._injectFoamShader(this._foamMesh.material);
     }
   }
 

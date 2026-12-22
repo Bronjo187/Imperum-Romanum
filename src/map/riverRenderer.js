@@ -104,8 +104,8 @@ export class RiverRenderer {
     const cSourceWater = new THREE.Color('#2caac5');
     const cMainWater = new THREE.Color('#1c8db7');
     const cDeltaWater = new THREE.Color('#1f9ec0');
-    const cSeaTurquoise = new THREE.Color('#24c2c4');
-    const cSeaMid = new THREE.Color('#177eb3');
+    const cSeaTurquoise = new THREE.Color('#2d829e');
+    const cSeaMid = new THREE.Color('#206789');
     const cWaterEdge = new THREE.Color('#3db9cd');
 
     const cBankInnerSand = new THREE.Color('#d8c18b');
