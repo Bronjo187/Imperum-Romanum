@@ -194,6 +194,8 @@ export class RightDrawer {
     this._root = root;
     this._titleEl = /** @type {HTMLElement} */ (root.querySelector('[data-drawer-title]'));
     this._goldEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-gold]'));
+    this._senatePillEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-senate-pill]'));
+    this._senateFiguresEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-senate-figures]'));
     this._folderTabsEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-army-folder-tabs]'));
     this._armySubTabButtons = /** @type {HTMLButtonElement[]} */ ([
       ...root.querySelectorAll('[data-army-subtab]'),
@@ -231,6 +233,8 @@ export class RightDrawer {
     this._selectedBuildCityId = 'rome';
     this._buildSubTab = 'provinces';
     this._researchSubTab = 'military';
+    /** @type {'mandate' | 'factions' | 'power'} */
+    this._senateTab = 'mandate';
     /** @type {'optimates' | 'populares' | 'militarists' | null} */
     this._selectedSpeechTone = null;
     /** @type {string | null} */
@@ -755,6 +759,17 @@ export class RightDrawer {
       return;
     }
 
+    // 7b) Senat: Register-Reiter wechseln
+    const senateTabBtn = rawTarget.closest('[data-senate-tab]');
+    if (senateTabBtn) {
+      const next = /** @type {'mandate' | 'factions' | 'power'} */ (senateTabBtn.getAttribute('data-senate-tab'));
+      if (next !== this._senateTab) {
+        this._senateTab = next;
+        this._render(false);
+      }
+      return;
+    }
+
     // 8) Senat: Politische Ausrichtung
     const stanceBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-stance-select]'));
     if (stanceBtn) {
@@ -989,6 +1004,8 @@ export class RightDrawer {
   open(tab) {
     if (!TAB_HEADER_META[tab]) return;
     this._clearPendingDisband(false);
+    // Beim (Neu-)Öffnen des Senats immer mit „Mandate & Etat" beginnen
+    if (tab === 'senate' && this._activeTab !== 'senate') this._senateTab = 'mandate';
     this._activeTab = tab;
     if (tab === 'army') {
       this._armySubTab = 'land';
@@ -1016,6 +1033,14 @@ export class RightDrawer {
     if (this._folderTabsEl) this._folderTabsEl.hidden = true;
     if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
+    this._syncSenateHead();
+  }
+
+  /** Status-Pill & Kennzahlen im Kopf sind nur beim Senat sichtbar. */
+  _syncSenateHead() {
+    const isSenate = this._activeTab === 'senate';
+    if (this._senatePillEl) this._senatePillEl.hidden = !isSenate;
+    if (this._senateFiguresEl) this._senateFiguresEl.hidden = !isSenate;
   }
 
   /**
@@ -1084,6 +1109,7 @@ export class RightDrawer {
     const meta = TAB_HEADER_META[this._activeTab];
     this._titleEl.textContent = meta.title;
     this._syncArmyFolderTabs();
+    this._syncSenateHead();
 
     if (this._activeTab === 'army') {
       this._renderArmyTab(force);
@@ -1844,8 +1870,8 @@ export class RightDrawer {
   }
 
   /**
-   * Tab 2: Senat — Curia Iulia (Zweigeteiltes Flex-Layout: fixierter Halbkreis oben,
-   * scrollbare Budget-/Stance-/Fraktions-/Entscheidungs-Sektion unten).
+   * Senat — Curia Iulia: Halbkreis-Bühne oben, darunter drei Register
+   * (Mandate & Etat · Fraktionen & Stimmung · Machtausbau & Staatsstreich).
    * @param {boolean} force
    */
   _renderSenateTab(force) {
@@ -1893,7 +1919,8 @@ export class RightDrawer {
     const scipioInfluence = Math.round(getHeroPoliticalInfluence(this._gameState, 'scipio_africanus', 'rome'));
 
     const key = [
-      'senate-v7',
+      'senate-v8',
+      this._senateTab,
       mandate ? `${mandate.id}:${mandate.issuedAtBaseTick}:${mandateDays}:${mandateProgress?.pct}:${mandate.violations || 0}` : '-',
       corruption,
       veteranDemand ? veteranDemand.issuedAtBaseTick : '-',
@@ -1931,9 +1958,6 @@ export class RightDrawer {
     if (!force && key === this._lastRenderKey) return;
     this._lastRenderKey = key;
 
-    // Scroll-Position beider Spalten beim Re-Render erhalten
-    const prevScroll = [...this._bodyEl.querySelectorAll('.senate-col')].map((el) => el.scrollTop);
-
     const curia = computeCuriaSeats(politics);
     const isAutocracy = curia.senateMode === 'autocracy';
     const majorityReq = curia.majoritySeats || CURIA_CONFIG.MAJORITY_SEATS;
@@ -1951,8 +1975,21 @@ export class RightDrawer {
       statusTone = 'danger';
     }
 
-    // 1) Militär-Unterhaltsrahmen oder Freier Goldtopf
+    // 1) Faktoren der Budget-Abstimmung (nur im Hover-Tooltip)
     const budgetPct = budgetCap > 0 ? Math.min(100, Math.round((militaryUpkeep / budgetCap) * 100)) : 100;
+    const fmtDelta = (n) => (n > 0 ? `+${n}%` : `${n}%`);
+    const bd = voteEval.breakdown;
+    const voteChanceTone = voteEval.chance >= 65 ? 'is-good' : voteEval.chance >= 40 ? 'is-mid' : 'is-low';
+    const voteTip = [
+      `Senat-Basis ${fmtDelta(bd.senateBase)}`,
+      `Weltspannung ${fmtDelta(bd.worldTension)}`,
+      `Ausrichtung ${fmtDelta(bd.stanceBonus)}`,
+      `Rede-Bonus ${fmtDelta(bd.speechBonus)}`,
+      `Innenpolitik ${fmtDelta(bd.domesticPenalty)}`,
+      `Erfolg erhöht den Unterhaltsrahmen; Ablehnung kostet −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY} Senatszustimmung.`,
+    ].join('\n');
+
+    // 1b) Militär-Etat & Abstimmung oder (Prinzipat) Freier Goldtopf
     const budgetBlockHtml = isAutocracy
       ? `
         <div class="senate-free-treasury-plaque">
@@ -1967,7 +2004,7 @@ export class RightDrawer {
       `
       : `
         <div class="senate-card ${excessUpkeep > 0 ? 'is-over-budget' : ''}">
-          <div class="senate-card-head is-stacked">
+          <div class="senate-card-head">
             <span class="senate-card-title">Militär-Unterhaltsrahmen${
               politics.stance === 'militarists' ? infoMark('Militaristen-Ausrichtung aktiv: −15 % Truppen-Unterhalt eingerechnet.') : ''
             }</span>
@@ -1981,6 +2018,16 @@ export class RightDrawer {
               ? `<div class="senate-budget-alert" data-tip="Straf-Sold aktiv (${effectiveDailyCost} Gold/Tag). Der Senat ist unruhig, Loyalisten bleiben unbeeindruckt.">Budget überzogen (+${excessUpkeep}) ⓘ</div>`
               : ''
           }
+          <div class="senate-card-head senate-vote-head">
+            <span class="senate-card-title">Erfolgschance${infoMark(voteTip)}</span>
+            <strong class="mono senate-chance-val ${voteChanceTone}">${voteEval.chance} %</strong>
+          </div>
+          <div class="senate-meter-track">
+            <div class="senate-meter-fill ${voteChanceTone}" style="width:${voteEval.chance}%"></div>
+          </div>
+          <button type="button" class="senate-inline-cta" data-drawer-vote ${voteCdDays === 0 ? '' : 'disabled'}>
+            ${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `Etat erhöhen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)`}
+          </button>
         </div>
       `;
 
@@ -2007,35 +2054,6 @@ export class RightDrawer {
         `;
       })
       .join('');
-
-    // 3) Wahrscheinlichkeitsbalken + Faktor-Aufschlüsselung (nur bei aktivem Senat)
-    const fmtDelta = (n) => (n > 0 ? `+${n}%` : `${n}%`);
-    const bd = voteEval.breakdown;
-    const voteChanceTone = voteEval.chance >= 65 ? 'is-good' : voteEval.chance >= 40 ? 'is-mid' : 'is-low';
-    const voteTip = [
-      `Senat-Basis ${fmtDelta(bd.senateBase)}`,
-      `Weltspannung ${fmtDelta(bd.worldTension)}`,
-      `Ausrichtung ${fmtDelta(bd.stanceBonus)}`,
-      `Rede-Bonus ${fmtDelta(bd.speechBonus)}`,
-      `Innenpolitik ${fmtDelta(bd.domesticPenalty)}`,
-      `Erfolg erhöht den Unterhaltsrahmen; Ablehnung kostet −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY} Senatszustimmung.`,
-    ].join('\n');
-    const voteCardHtml = isAutocracy
-      ? ''
-      : `
-        <div class="senate-card">
-          <div class="senate-card-head">
-            <span class="senate-card-title">Budget-Abstimmung${infoMark(voteTip)}</span>
-            <strong class="mono senate-chance-val ${voteChanceTone}">${voteEval.chance}%</strong>
-          </div>
-          <div class="senate-meter-track">
-            <div class="senate-meter-fill ${voteChanceTone}" style="width:${voteEval.chance}%"></div>
-          </div>
-          <button type="button" class="senate-inline-cta" data-drawer-vote ${voteCdDays === 0 ? '' : 'disabled'} data-tip="${esc(voteTip)}">
-            ${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `Abstimmen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)`}
-          </button>
-        </div>
-      `;
 
     // 3b) Lebendiger Senat: Mandat, Veteranen, Korruption & Scipios Einfluss
     const meter = (pct, tone) => `
@@ -2084,7 +2102,7 @@ export class RightDrawer {
         : `
           <div class="senate-card senate-mandate-card">
             <span class="senate-card-title">Senats-Mandat</span>
-            <span class="senate-living-note">Zurzeit kein Auftrag des Senats.</span>
+            <span class="senate-living-note">Derzeit kein offenes Senats-Mandat.</span>
           </div>
         `;
 
@@ -2206,51 +2224,17 @@ export class RightDrawer {
       `;
     }).join('');
 
-    const dilectusHtml =
-      isAutocracy || armyUnlocked
-        ? ''
-        : `
-          <button
-            type="button"
-            class="drawer-action-card is-gold-cta is-dilectus"
-            data-drawer-proclaim-dilectus
-            data-tip="${esc(
-              !dilectusEval.eligible
-                ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).`
-                : 'Ermächtigt das Bürgeraufgebot (Zenturien & Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.'
-            )}"
-            ${
-              dilectusEval.eligible &&
-              (curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic')
-                ? ''
-                : 'disabled'
-            }
-          >
-            <div class="drawer-action-head">
-              <strong>Dilectus ausrufen</strong>
-              <span class="drawer-cost-pill">${
-                !dilectusEval.eligible
-                  ? `Krieg od. ≥ ${dilectusEval.requiredTension} %`
-                  : `Zustimmung ${dilectusEval.chance} %`
-              }</span>
-            </div>
-            <div class="dilectus-chance-track is-inline">
-              <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
-            </div>
-          </button>
-        `;
-
     const speechHtml = isAutocracy
       ? ''
       : `
-        <div class="senate-speech-box">
-          <div class="drawer-action-head">
-            <strong>Rede halten (Oratio)</strong>
-            <span class="drawer-cost-pill">${speechCdDays > 0 ? `Cooldown ${speechCdDays}T` : `${CURIA_CONFIG.SPEECH_COST} Gold`}</span>
+        <div class="senate-card">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Rede halten (<em>Oratio</em> · ${CURIA_CONFIG.SPEECH_COST} Gold)${infoMark('Gibt einen Bonus auf die nächste Abstimmung und +4 bei der gewählten Fraktion. ★ = passt zur Ausrichtung.')}</span>
+            ${speechCdDays > 0 ? `<span class="mono senate-cd-tag">Cooldown ${speechCdDays}T</span>` : ''}
           </div>
           <div class="senate-tone-row" role="group" aria-label="Rede-Tonart">${speechToneButtonsHtml}</div>
           <button type="button" class="senate-inline-cta" data-drawer-speech ${canSpeech ? '' : 'disabled'}>
-            Oratio halten (+${speechMatchBonus}% Abstimmung · +4 Fraktion)
+            Oratio halten (+${speechMatchBonus} %)
           </button>
         </div>
       `;
@@ -2261,112 +2245,167 @@ export class RightDrawer {
       0,
       Math.min(CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION, CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS - curia.totalSeats)
     );
-    const powerRow = ({ attr, cls = '', disabled, tip, title, tag, badge }) => `
+    const powerRow = ({ attr, cls = '', disabled, tip, title, tag, badge, extra = '' }) => `
       <button type="button" class="drawer-action-card senate-power-row ${cls}" ${attr} ${disabled ? 'disabled' : ''} data-tip="${esc(tip)}">
         <span class="senate-power-text">
           <strong>${title}</strong>
           <span class="senate-power-tag">${tag}</span>
+          ${extra}
         </span>
         <span class="drawer-cost-pill">${badge}</span>
       </button>
     `;
-    const powerHtml = `
-      <div class="senate-power-group">
-        <div class="senate-power-head"><span>Machtausbau &amp; Staatsstreich</span></div>
-        ${
-          isAutocracy
-            ? ''
-            : powerRow({
-                attr: 'data-drawer-subvert',
-                disabled: !canSubvert,
-                tip: 'Günstig pro Sitz: +1 Gefolgsmann, ohne Cooldown.',
-                title: 'Sitz unterwandern',
-                tag: `+1 Sitz · ${signed(CURIA_CONFIG.SUBVERT_SENATE_OPTIMATES_DELTA)} Opt. · +${CURIA_CONFIG.CORRUPTION_SUBVERT} Korruption`,
-                badge:
-                  politics.seatBonus >= CURIA_CONFIG.MAX_SEAT_BONUS
-                    ? `Max. +${CURIA_CONFIG.MAX_SEAT_BONUS}`
-                    : `${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold`,
-              }) +
-              powerRow({
-                attr: 'data-drawer-adlectio',
-                cls: 'is-adlectio',
-                disabled: !canAdlectio,
-                tip: `Adlectio: sofort loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant und mit steigenden Kosten.`,
-                title: `Senat erweitern (+${CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION})`,
-                tag: `+${adlectioAdd} Sitze · ${signed(CURIA_CONFIG.ADLECTIO_OPTIMATES_DELTA)} Opt. · +${CURIA_CONFIG.CORRUPTION_ADLECTIO} Korruption`,
-                badge: adlectioAtCap
-                  ? `Max. ${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS} Sitze`
-                  : adlectioCdDays > 0
-                    ? `Cooldown ${adlectioCdDays}T`
-                    : `${adlectioCost} Gold`,
-              })
-        }
-        ${powerRow({
-          attr: 'data-drawer-abolish',
-          cls: 'is-imperial',
-          disabled: !canAbolish,
-          tip: `Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus. Benötigt eine Klientel-Armee sowie ${CURIA_CONFIG.ABOLISH_MIN_TREASURY} Gold oder ${CURIA_CONFIG.ABOLISH_MIN_MILITARISTS} % Militaristen.`,
-          title: 'Senat entmachten',
-          tag: `Prinzipat · Optimaten auf ${CURIA_CONFIG.ABOLISH_OPTIMATES_TARGET} %`,
-          badge: abolishReq,
-        })}
+
+    const dilectusBacked =
+      curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic';
+    const dilectusHtml =
+      isAutocracy || armyUnlocked
+        ? ''
+        : powerRow({
+            attr: 'data-drawer-proclaim-dilectus',
+            cls: 'is-dilectus',
+            disabled: !(dilectusEval.eligible && dilectusBacked),
+            tip: !dilectusEval.eligible
+              ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).`
+              : !dilectusBacked
+                ? `Benötigt mindestens ${CURIA_CONFIG.MAJORITY_SEATS} loyale Senatoren (aktuell ${curia.loyalSeats}).`
+                : 'Ermächtigt das Bürgeraufgebot (Zenturien & Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.',
+            title: 'Dilectus ausrufen',
+            tag: 'Bürgeraufgebot · Zenturien & Kaserne I',
+            extra: `<span class="dilectus-chance-track is-inline"><span class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></span></span>`,
+            badge: !dilectusEval.eligible
+              ? `Krieg od. ≥ ${dilectusEval.requiredTension} %`
+              : `Zustimmung ${dilectusEval.chance} %`,
+          });
+
+    const subvertHtml = isAutocracy
+      ? ''
+      : powerRow({
+          attr: 'data-drawer-subvert',
+          disabled: !canSubvert,
+          tip: 'Günstig pro Sitz: +1 Gefolgsmann, ohne Cooldown.',
+          title: 'Sitz unterwandern',
+          tag: `+1 loyaler Sitz · ${signed(CURIA_CONFIG.SUBVERT_SENATE_OPTIMATES_DELTA)} Optimaten · +${CURIA_CONFIG.CORRUPTION_SUBVERT} Korruption`,
+          badge:
+            politics.seatBonus >= CURIA_CONFIG.MAX_SEAT_BONUS
+              ? `Max. +${CURIA_CONFIG.MAX_SEAT_BONUS}`
+              : `${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold`,
+        }) +
+        powerRow({
+          attr: 'data-drawer-adlectio',
+          cls: 'is-adlectio',
+          disabled: !canAdlectio,
+          tip: `Adlectio: sofort loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant und mit steigenden Kosten.`,
+          title: `Senat erweitern (+${CURIA_CONFIG.ADLECTIO_SEATS_PER_ACTION})`,
+          tag: `+${adlectioAdd} loyale Sitze · ${signed(CURIA_CONFIG.ADLECTIO_OPTIMATES_DELTA)} Optimaten · +${CURIA_CONFIG.CORRUPTION_ADLECTIO} Korruption`,
+          badge: adlectioAtCap
+            ? `Max. ${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS} Sitze`
+            : adlectioCdDays > 0
+              ? `Cooldown ${adlectioCdDays}T`
+              : `${adlectioCost} Gold`,
+        });
+
+    const abolishHtml = powerRow({
+      attr: 'data-drawer-abolish',
+      cls: 'is-imperial',
+      disabled: !canAbolish,
+      tip: `⚠ Warnung: Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus. Benötigt eine Klientel-Armee sowie ${CURIA_CONFIG.ABOLISH_MIN_TREASURY} Gold oder ${CURIA_CONFIG.ABOLISH_MIN_MILITARISTS} % Militaristen.`,
+      title: 'Senat entmachten',
+      tag: `Prinzipat · Optimaten auf ${CURIA_CONFIG.ABOLISH_OPTIMATES_TARGET} %`,
+      badge: abolishReq,
+    });
+
+    // 6) Register-Inhalte: immer nur eines ist sichtbar
+    let panelHtml = '';
+    if (this._senateTab === 'factions') {
+      panelHtml = `
+        <div class="senate-card">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Politische Ausrichtung</span>
+            <span class="mono senate-cd-tag">${stanceCdDays > 0 ? `Wechsel in ${stanceCdDays}T` : 'Bereit'}</span>
+          </div>
+          <div class="senate-stance-grid">${stanceCardsHtml}</div>
+        </div>
+        <div class="senate-factions">${factionsHtml}</div>
+        <div class="senate-pair">${corruptionHtml}${scipioHtml}</div>
+      `;
+    } else if (this._senateTab === 'power') {
+      panelHtml = `<div class="senate-power-group">${subvertHtml}${dilectusHtml}${abolishHtml}</div>`;
+    } else {
+      panelHtml = `
+        ${veteranHtml}
+        ${mandateHtml}
+        <div class="senate-pair">${budgetBlockHtml}${speechHtml}</div>
+      `;
+    }
+
+    const tabs = [
+      { key: 'mandate', label: 'Mandate &amp; Etat' },
+      { key: 'factions', label: 'Fraktionen &amp; Stimmung' },
+      { key: 'power', label: 'Machtausbau &amp; Staatsstreich' },
+    ];
+    const tabsHtml = tabs
+      .map((t) => {
+        const active = t.key === this._senateTab;
+        const alert =
+          t.key === 'mandate' && veteranDemand
+            ? '<span class="senate-tab-alert" data-tip="Offene Veteranen-Forderung">!</span>'
+            : '';
+        return `<button type="button" role="tab" class="drawer-folder-tab ${active ? 'is-active' : ''}" data-senate-tab="${t.key}" aria-selected="${active}">${t.label}${alert}</button>`;
+      })
+      .join('');
+
+    if (this._senatePillEl) {
+      this._senatePillEl.textContent = `${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren`;
+      this._senatePillEl.dataset.tone = statusTone;
+    }
+    if (this._senateFiguresEl) {
+      const figuresHtml = `
+        <span>Etat: <strong class="mono ${excessUpkeep > 0 ? 'is-warn' : ''}">${isAutocracy ? `${militaryUpkeep} Gold/T` : `${militaryUpkeep} / ${budgetCap} Gold/T`}</strong></span>
+        <span${effectiveDailyCost > 0 ? ` data-tip="Täglicher Truppen-Sold: −${effectiveDailyCost} Gold"` : ''}>Kasse: <strong class="mono">${politics.treasury} Gold</strong></span>
+        <span>Truppen: <strong class="mono">${senateUnits}</strong> Senat · <strong class="mono">${personalUnits}</strong> Klientel</span>
+      `;
+      if (this._senateFiguresEl.innerHTML !== figuresHtml) this._senateFiguresEl.innerHTML = figuresHtml;
+    }
+
+    const stageHtml = `
+      <div class="senate-legend is-left">
+        <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
+        <small data-tone="${statusTone}">${statusText}</small>
+      </div>
+      ${this._buildSemicircleSvg(curia)}
+      <div class="senate-legend is-right">
+        <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
+        <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
+        <small class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS} Patronage${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</small>
       </div>
     `;
 
-    this._bodyEl.innerHTML = `
-      <div class="senate-window">
-        <div class="senate-col senate-col-left">
-          <div class="drawer-senate-banner" data-tone="${statusTone}">
-            <strong>${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren</strong>
-            <span>${statusText}</span>
-          </div>
-
-          <div class="drawer-curia-chamber">
-            ${this._buildSemicircleSvg(curia)}
-            <div class="drawer-curia-legend">
-              <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
-              <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
-              <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
-              <span class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS}${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</span>
-            </div>
-          </div>
-
-          <div class="drawer-factions-stack">${factionsHtml}</div>
-          ${powerHtml}
+    // Gerüst nur einmal aufbauen, danach je Bereich nur bei geändertem Inhalt ersetzen
+    // (Reiter & Buttons bleiben bei 4x-Tempo stabil und anklickbar)
+    if (!this._bodyEl.querySelector('.senate-window')) {
+      this._bodyEl.innerHTML = `
+        <div class="senate-window">
+          <div class="senate-stage"></div>
+          <div class="senate-tabs" role="tablist" aria-label="Senats-Bereich"></div>
+          <div class="senate-panel" role="tabpanel"></div>
         </div>
-
-        <div class="senate-col senate-col-right">
-          ${veteranHtml}
-          ${mandateHtml}
-          ${budgetBlockHtml}
-
-          <div class="senate-card">
-            <div class="senate-card-head">
-              <span class="senate-card-title">Politische Ausrichtung</span>
-              <span class="mono senate-cd-tag">${stanceCdDays > 0 ? `Wechsel in ${stanceCdDays}T` : 'Bereit'}</span>
-            </div>
-            <div class="senate-stance-grid">${stanceCardsHtml}</div>
-          </div>
-
-          <div class="senate-pair">
-            ${voteCardHtml}
-            ${corruptionHtml}
-          </div>
-
-          ${scipioHtml}
-          ${dilectusHtml}
-          ${speechHtml}
-        </div>
-
-        <div class="drawer-senate-pills">
-          <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
-          <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
-        </div>
-      </div>
-    `;
-
-    const cols = this._bodyEl.querySelectorAll('.senate-col');
-    for (let i = 0; i < cols.length; i++) cols[i].scrollTop = prevScroll[i] || 0;
+      `;
+    }
+    const patch = (selector, html) => {
+      const el = /** @type {HTMLElement & { _html?: string }} */ (this._bodyEl.querySelector(selector));
+      if (el._html === html) return;
+      el._html = html;
+      el.innerHTML = html;
+    };
+    patch('.senate-stage', stageHtml);
+    patch('.senate-tabs', tabsHtml);
+    const panel = /** @type {HTMLElement} */ (this._bodyEl.querySelector('.senate-panel'));
+    if (panel.dataset.senatePanel !== this._senateTab) {
+      panel.dataset.senatePanel = this._senateTab;
+      panel.scrollTop = 0;
+    }
+    patch('.senate-panel', panelHtml);
   }
 
   /**
@@ -3044,7 +3083,7 @@ export class RightDrawer {
                   provCdDays > 0 ? `Grenzstreit (${provCdDays} T Cooldown)` : 'Grenzstreit provozieren',
                   `data-dip-prov-label="${esc(realm.id)}"`
                 ),
-                pill: `${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold · −${Math.abs(DIPLOMACY_CONFIG.PROVOKE_RELATION_DELTA)} Beziehung`,
+                pill: `${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold · −${Math.abs(DIPLOMACY_CONFIG.PROVOKE_RELATION_DELTA)} Bez.`,
               }) +
               actionBtn({
                 cls: `is-fabricate ${fabDays > 0 ? 'is-running' : ''}`,
