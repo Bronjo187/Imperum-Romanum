@@ -3,7 +3,8 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 
 /**
- * Prozedurale, deterministische und nahtlos kachelbare PBR-Textursätze (0 KB Asset-Last).
+ * Prozedurale, deterministische und nahtlos kachelbare PBR-Textursätze für den Diorama-Rahmen
+ * (0 KB Asset-Last). Boden, Fels und Stein sind bewusst texturfrei (siehe terrainPainting.js).
  *
  * Kanäle:
  * - albedoMap: Helligkeits-Detail als Faktor (lineare Daten, 0.8 = neutral), tönt die Vertex-Farben
@@ -69,63 +70,6 @@ const smooth = (a, b, x) => {
  * @type {Record<string, { strength: number, sample: (u: number, v: number, out: any) => void }>}
  */
 const RECIPES = {
-  // Mediterraner Boden: feine organische Körnung
-  soil: {
-    strength: 2.2,
-    sample(u, v, out) {
-      const clumps = fbm(u, v, 6, 6, 11);
-      const grain = fbm(u, v, 48, 48, 23, 3);
-      out.h = clumps * 0.55 + grain * 0.45;
-      out.albedo = 0.8 + (clumps - 0.5) * 0.28 + (grain - 0.5) * 0.3;
-      out.rough = 0.88 + (grain - 0.5) * 0.12;
-      out.ao = 0.82 + smooth(0.3, 0.6, out.h) * 0.18;
-    },
-  },
-  // Alpen-/Apennin-Fels: scharfe Grate (Ridged Noise) + glatte Quarz-Sprenkel
-  rock: {
-    strength: 4.5,
-    sample(u, v, out) {
-      const ridge = 1 - Math.abs(fbm(u, v, 5, 5, 41) * 2 - 1);
-      const strata = 1 - Math.abs(fbm(u, v, 3, 12, 43, 3) * 2 - 1);
-      const quartz = tileNoise(u, v, 96, 96, 47) > 0.86 ? 1 : 0;
-      out.h = ridge * ridge * 0.65 + strata * 0.35 + quartz * 0.04;
-      out.albedo = 0.8 + (out.h - 0.55) * 0.34 + quartz * 0.16;
-      out.rough = quartz ? 0.3 : 0.8;
-      out.ao = 0.7 + smooth(0.2, 0.75, out.h) * 0.3;
-    },
-  },
-  // Travertin-Quader: versetzte Fugen + verwitterte Poren
-  travertine: {
-    strength: 3.0,
-    sample(u, v, out) {
-      const rows = 8;
-      const row = Math.floor(v * rows);
-      const bu = (u * 4 + (row % 2) * 0.5) % 1;
-      const bv = (v * rows) % 1;
-      const joint = 1 - smooth(0.02, 0.07, Math.min(bu, 1 - bu) * 2) * smooth(0.04, 0.14, Math.min(bv, 1 - bv));
-      const block = hash(Math.floor(u * 4 + (row % 2) * 0.5) % 4, row, 61);
-      const pores = fbm(u, v, 24, 48, 67, 3);
-      out.h = (1 - joint) * 0.7 + pores * 0.3;
-      out.albedo = 0.8 + (block - 0.5) * 0.12 + (pores - 0.5) * 0.2 - joint * 0.16;
-      out.rough = 0.62 + (pores - 0.5) * 0.16 + joint * 0.2;
-      out.ao = 1 - joint * 0.35;
-    },
-  },
-  // Terrakotta: gerippte Dachziegel (Mönch/Nonne) mit Reihenkanten
-  terracotta: {
-    strength: 3.4,
-    sample(u, v, out) {
-      const col = Math.floor(u * 8);
-      const rib = Math.sin(((u * 8) % 1) * Math.PI);
-      const course = (v * 6) % 1;
-      const tone = hash(col, Math.floor(v * 6), 71);
-      const grain = fbm(u, v, 32, 32, 73, 3);
-      out.h = rib * 0.7 + course * 0.25 + grain * 0.05;
-      out.albedo = 0.8 + (tone - 0.5) * 0.22 + (rib - 0.6) * 0.14 + (grain - 0.5) * 0.12;
-      out.rough = 0.75 + (grain - 0.5) * 0.12;
-      out.ao = 0.68 + rib * 0.24 + smooth(0, 0.18, course) * 0.08;
-    },
-  },
   // Geöltes Walnussholz: verzerrte Jahresringe entlang u
   walnut: {
     strength: 1.2,
