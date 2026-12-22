@@ -160,6 +160,7 @@ export class RightDrawer {
    * @param {import('../core/commandDispatcher.js').CommandDispatcher | null} params.commandDispatcher
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
    * @param {((branch: 'economy' | 'army' | 'navy') => void) | null} [params.onOpenResearchTree=null]
+   * @param {((tab: any) => void) | null} [params.onTabButton=null] zentrale Panel-Steuerung
    */
   constructor({
     root,
@@ -169,6 +170,7 @@ export class RightDrawer {
     unitInput,
     commandDispatcher,
     eventBus,
+    onTabButton = null,
     onOpenResearchTree = null,
   }) {
     this._root = root;
@@ -188,6 +190,7 @@ export class RightDrawer {
     this._dispatcher = commandDispatcher;
     this._eventBus = eventBus;
     this._onOpenResearchTree = onOpenResearchTree;
+    this._onTabButton = onTabButton;
 
     /** @type {'army' | 'build' | 'senate' | 'research' | null} */
     this._activeTab = null;
@@ -246,7 +249,8 @@ export class RightDrawer {
     for (const btn of this._tabButtons) {
       btn.addEventListener('click', () => {
         const tab = /** @type {'army' | 'build' | 'senate' | 'research'} */ (btn.dataset.drawerTab);
-        this.toggle(tab);
+        if (this._onTabButton) this._onTabButton(tab);
+        else this.toggle(tab);
         btn.blur();
       });
     }

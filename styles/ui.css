@@ -5472,17 +5472,19 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 .rf-backdrop {
   position: fixed;
   inset: 0;
+  top: var(--topbar-height); /* obere Leiste bleibt für den Panel-Wechsel bedienbar */
   z-index: 210;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 6px 16px;
   pointer-events: auto;
 }
 
 .rf-modal {
-  width: min(1060px, 95vw);
-  max-height: 94vh;
+  width: min(1240px, 92vw);
+  min-height: min(640px, 100%);
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -5493,11 +5495,15 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   color: #eadcc3;
 }
 
+body.has-research-panel .hud-top-bar { z-index: 215; }
+
 .rf-header {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 11px 16px;
+  height: 60px;
+  flex-shrink: 0;
+  padding: 0 16px;
   background: var(--grain), linear-gradient(180deg, #5d402c 0%, #2d1d13 100%);
   border-bottom: 1.5px solid rgba(201, 162, 75, 0.45);
 }
@@ -5506,10 +5512,13 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   flex: 1;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
-  letter-spacing: 0.08em;
+  font-size: 1.25rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
+  color: #f0d794;
 }
+
+.rf-title::before { content: '❖'; margin-right: 10px; font-size: 0.8em; color: #dfb862; }
 
 .rf-medallion {
   padding: 5px 14px;
@@ -5521,6 +5530,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   font-weight: 700;
   color: #f6e2ab;
   white-space: nowrap;
+  margin-right: 16px;
 }
 
 .rf-close {
@@ -5541,7 +5551,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  height: 42px;
   flex-shrink: 0;
   padding: 0 16px;
   font-size: 12.5px;
@@ -5559,8 +5569,9 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 
 .rf-bar {
   flex: 1;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 162, 75, 0.35);
   background: rgba(10, 5, 2, 0.6);
   overflow: hidden;
 }
@@ -5577,40 +5588,43 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 /* Baum-Fläche: antikes Pergament/Sandstein, spürbar heller als der Holzrahmen */
 .rf-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-  margin: 8px;
-  border: 1px solid rgba(201, 162, 75, 0.45);
+  margin: 6px;
+  border: 1px solid rgba(201, 162, 75, 0.6);
   border-radius: 8px;
-  background: var(--grain), radial-gradient(circle at 50% 45%, #4a3423 0%, #362417 100%);
-  box-shadow: inset 0 0 28px rgba(12, 7, 3, 0.45);
+  background: var(--grain), radial-gradient(ellipse at 50% 45%, #563d28 0%, #3d291a 100%);
+  box-shadow: inset 0 0 0 3px #2b1b12, inset 0 0 0 4px rgba(201, 162, 75, 0.45), inset 0 0 28px rgba(12, 7, 3, 0.45);
 }
 
 .rt-board {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
-  flex-shrink: 0;
-  gap: 10px;
-  padding: 12px;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px;
   min-width: 960px;
 }
 
 .rt-lane {
   display: flex;
   align-items: center;
+  min-height: 104px;
 }
 
 .rt-banner {
   display: grid;
-  grid-template-columns: 20px 1fr;
+  grid-template-columns: 36px 1fr;
   align-content: center;
-  column-gap: 5px;
-  width: 120px;
-  height: 74px;
+  column-gap: 7px;
+  width: 148px;
+  height: 92px;
   flex-shrink: 0;
-  margin-right: 12px;
-  padding: 0 4px 0 6px;
+  margin-right: 8px;
+  padding: 0 4px 0 7px;
   border: 1px solid rgba(201, 162, 75, 0.45);
   border-left: 5px solid var(--rf-accent);
   border-radius: 4px;
@@ -5621,14 +5635,20 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 .rt-banner svg {
   grid-row: span 2;
   align-self: center;
-  width: 20px;
-  height: 20px;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border: 1.5px solid var(--rf-accent);
+  border-radius: 50%;
+  background: rgba(20, 11, 6, 0.6);
   color: #f3e2b4;
 }
 
 .rt-banner strong {
   font-family: var(--font-display);
-  font-size: 10.5px;
+  font-size: 11px;
+  line-height: 1.25;
   text-transform: uppercase;
 }
 
@@ -5639,22 +5659,22 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 }
 
 .rt-arrow {
-  width: 24px;
+  width: 32px;
   flex-shrink: 0;
   line-height: 0;
-  color: rgba(201, 162, 75, 0.28);
+  color: rgba(201, 162, 75, 0.32);
 }
 
-.rt-arrow svg { width: 24px; height: 12px; }
-.rt-arrow.is-lit { color: #d4a84b; filter: drop-shadow(0 0 3px rgba(212, 168, 75, 0.7)); }
+.rt-arrow svg { width: 32px; height: 16px; }
+.rt-arrow.is-lit { color: #e5be62; filter: drop-shadow(0 0 3px rgba(212, 168, 75, 0.7)); }
 
 /* Plakette: Schein außen (drop-shadow), 45°-Ecken auf Rahmen und Fläche */
 .rt-card {
   --rt-frame: rgba(201, 162, 75, 0.42);
   --rt-clip: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
   flex: 1 1 0;
-  min-width: 0;
-  height: 74px;
+  min-width: 0; /* Ziel 225px; bei 1280px Fensterbreite ca. 220px statt abgeschnitten */
+  height: 92px;
   padding: 0;
   border: 0;
   background: none;
@@ -5677,7 +5697,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 .rt-face {
   position: relative;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 0 6px;
   background: var(--grain), linear-gradient(180deg, #332115 0%, #261810 100%);
 }
@@ -5694,8 +5714,8 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 .rt-medal {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
   border-radius: 50%;
   border: 1.5px solid var(--rf-accent);
@@ -5704,7 +5724,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   color: #f6e2ab;
 }
 
-.rt-medal svg { width: 22px; height: 22px; }
+.rt-medal svg { width: 26px; height: 26px; }
 
 .rt-text {
   display: flex;
@@ -5728,8 +5748,21 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   overflow: hidden;
   overflow-wrap: break-word;
   hyphens: auto;
-  font-size: 11.5px;
-  line-height: 1.2;
+  font-size: 0.98rem;
+  line-height: 1.15;
+}
+
+.rt-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border: 1px solid rgba(201, 162, 75, 0.35);
+  border-radius: 999px;
+  background: rgba(10, 5, 2, 0.45);
+  font-size: 10.5px;
+  white-space: nowrap;
+  color: #e6c980;
 }
 
 .rt-mark {
@@ -5802,7 +5835,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   display: grid;
   grid-template-columns: 34fr 36fr 30fr;
   flex-shrink: 0;
-  height: 132px;
+  min-height: 156px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5840,7 +5873,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   font-size: 11.5px;
   font-style: italic;
   line-height: 1.4;
-  color: #eadcc3;
+  color: #f2e6cf;
 }
 
 .rf-bonus,
@@ -5852,7 +5885,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 }
 
 .rf-bonus li { padding: 1px 0; }
-.rf-bonus li::before { content: '•'; margin-right: 7px; color: #c9a24b; }
+.rf-bonus li::before { content: '◆'; margin-right: 7px; font-size: 8px; color: #dfb862; }
 .rf-bonus b { color: #e6c980; }
 
 .rf-duration { font-size: 11px; color: rgba(234, 220, 195, 0.75); }
