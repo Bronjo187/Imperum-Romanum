@@ -2996,93 +2996,7 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
    & KRISEN- / NATURKATASTROPHEN-MODAL
    ========================================================================== */
 
-.right-drawer.is-senate-tab {
-  top: 74px;
-  max-height: calc(100vh - 88px);
-}
-
-.right-drawer.is-senate-tab .right-drawer-inner {
-  max-height: calc(100vh - 98px);
-  height: calc(100vh - 98px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.right-drawer.is-senate-tab .right-drawer-header {
-  flex-shrink: 0;
-  padding: 11px 14px 10px;
-}
-
-.right-drawer.is-senate-tab .right-drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  gap: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.senate-fixed-top {
-  flex-shrink: 0;
-  padding: 8px 14px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: linear-gradient(180deg, rgba(45, 29, 19, 0.98) 0%, rgba(36, 22, 14, 0.99) 100%);
-  border-bottom: 1.5px solid rgba(201, 162, 75, 0.45);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
-  position: relative;
-  z-index: 2;
-}
-
-.senate-fixed-top .drawer-curia-chamber {
-  padding: 2px 2px 4px;
-  border-bottom: none;
-}
-
-.senate-fixed-top .curia-svg {
-  max-height: 158px;
-  margin: 0 auto;
-}
-
-.senate-fixed-top .drawer-curia-legend {
-  margin-top: 4px;
-  padding-top: 5px;
-}
-
-.senate-scroll-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 14px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(201, 162, 75, 0.5) rgba(24, 15, 10, 0.38);
-}
-
-.senate-scroll-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.senate-scroll-body::-webkit-scrollbar-track {
-  background: rgba(24, 15, 10, 0.42);
-  border-radius: 4px;
-}
-
-.senate-scroll-body::-webkit-scrollbar-thumb {
-  background: rgba(201, 162, 75, 0.48);
-  border-radius: 4px;
-}
-
-.senate-scroll-body::-webkit-scrollbar-thumb:hover {
-  background: rgba(223, 184, 98, 0.72);
-}
-
-/* Karten im scrollbaren unteren Bereich */
+/* Senats-Karten */
 .senate-card {
   padding: 9px 10px;
   border-radius: 7px;
@@ -4182,164 +4096,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   border-radius: 999px;
 }
 
-.build-cards-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.build-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 8px 9px 9px;
-  background: linear-gradient(180deg, rgba(64, 43, 29, 0.72) 0%, rgba(42, 27, 18, 0.84) 100%);
-  border: 1px solid rgba(201, 162, 75, 0.34);
-  border-radius: 8px;
-  transition: border-color 140ms ease;
-}
-
-.build-card:hover {
-  border-color: rgba(201, 162, 75, 0.58);
-}
-
-.build-card.is-maxed {
-  opacity: 0.82;
-  border-color: rgba(201, 162, 75, 0.22);
-}
-
-.build-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 5px;
-}
-
-.build-card-titles {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.build-card-titles strong {
-  font-size: 13px;
-  color: #f4e6ca;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.build-card-latin {
-  font-size: 10.5px;
-  font-style: italic;
-  color: rgba(234, 220, 195, 0.68);
-}
-
-.build-card-badges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  flex-shrink: 0;
-}
-
-.build-level-pill {
-  padding: 1px 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #eadcc3;
-  background: rgba(29, 18, 12, 0.75);
-  border: 1px solid rgba(201, 162, 75, 0.38);
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.build-queued-pill {
-  padding: 1px 5px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #f6dc93;
-  background: rgba(150, 112, 34, 0.36);
-  border: 1px solid rgba(201, 162, 75, 0.68);
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-/* Der Fortschrittsbalken der Kachel ersetzt die „im Bau“-Plakette */
-.build-card.has-progress .build-queued-pill {
-  display: none;
-}
-
-/* Fuß füllt die Resthöhe, damit die Knöpfe einer Rasterzeile bündig abschließen */
-.build-card-foot {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 7px;
-}
-
-.build-card-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.build-card-effect {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #8fd18b;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.build-card.is-maxed .build-card-effect {
-  color: rgba(234, 220, 195, 0.66);
-}
-
-.build-card-cost {
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.3;
-  color: rgba(234, 220, 195, 0.8);
-  font-variant-numeric: tabular-nums;
-}
-
-.build-card-cost.is-short {
-  color: #e68a7c;
-}
-
-.build-card-foot > button {
-  width: 100%;
-  min-width: 0;
-  justify-content: center;
-}
-
-.build-card-foot > .research-lock-hint {
-  padding: 3px 5px;
-  font-size: 10.5px;
-  line-height: 1.25;
-  white-space: normal;
-}
-
-/* Während des Baus ist ein gesperrter Folgestufen-Knopf überflüssig */
-.build-card.has-progress .build-card-foot > [data-build-locked='1'],
-.build-card.has-progress .build-card-foot > [data-build-maxed='1'] {
-  display: none;
-}
-
-/* Letzte Stufe noch im Bau: weder „Voll ausgebaut“ anzeigen noch abdunkeln */
-.build-card.is-maxed.has-progress {
-  opacity: 1;
-}
-
-.build-card.is-maxed.has-progress .build-card-effect {
-  display: none;
-}
-
 .build-tile-progress {
   display: flex;
   flex-direction: column;
@@ -4821,46 +4577,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
 /* ============================================================================
  * Diplomatie & Verträge (Rechtes Seitenmenü + Eingehendes Auto-Pause-Modal)
  * ============================================================================ */
-
-.dip-fixed-top {
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(201, 162, 75, 0.22);
-  margin-bottom: 10px;
-}
-
-.dip-intro-note {
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: rgba(234, 220, 195, 0.8);
-}
-
-.dip-cards-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.dip-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 12px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(93, 64, 44, 0.34) 0%, rgba(45, 29, 19, 0.88) 100%);
-  border: 1px solid rgba(201, 162, 75, 0.32);
-  color: #eadcc3;
-}
-
-.dip-card.is-war {
-  border-color: rgba(205, 86, 74, 0.62);
-}
-
-.dip-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
 
 .dip-card-title {
   display: flex;
@@ -6014,7 +5730,7 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 .instant-tooltip {
   position: fixed;
   z-index: 400;
-  max-width: 260px;
+  max-width: 360px;
   padding: 7px 10px;
   border-radius: 7px;
   border: 1px solid #c9a24b;
@@ -6096,4 +5812,542 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   .pause-plaque-hint {
     display: none;
   }
+}
+
+/* ==========================================================================
+   Phase B: antike Materialität (Holz-Rahmen, Pergament-Flächen, 45°-Ecken)
+   ========================================================================== */
+.right-drawer {
+  --chamfer: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  border-radius: 4px;
+  padding: 5px;
+  background: #24160e;
+  border: 1.5px solid #8f6f36;
+  box-shadow: var(--shadow-panel), inset 0 0 0 2px #24160e, inset 0 0 0 3px rgba(230, 201, 128, 0.18);
+}
+
+.right-drawer-inner {
+  border-radius: 2px;
+  border-color: rgba(230, 201, 128, 0.18);
+  background-image: var(--grain), linear-gradient(180deg, #422d1d 0%, #362417 100%);
+}
+
+.right-drawer-header {
+  position: relative;
+  border-bottom: 1px solid #8f6f36;
+  background: linear-gradient(180deg, #2d1c12 0%, #24160e 100%);
+}
+
+/* Gravierte Trennlinie mit Mittel-Diamant */
+.right-drawer:not(.has-folder-tabs) .right-drawer-header::after,
+.drawer-section-head::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 6px;
+  height: 6px;
+  background: #e5be62;
+  border: 1px solid #24160e;
+  transform: translateX(-50%) rotate(45deg);
+  z-index: 3;
+}
+
+.drawer-section-head {
+  position: relative;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(201, 162, 75, 0.4);
+}
+
+.right-drawer-title {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f0d794;
+}
+
+.right-drawer-gold,
+.right-drawer .btn,
+.right-drawer .senate-inline-cta,
+.right-drawer .dip-status-badge {
+  border-radius: 0;
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+}
+
+.right-drawer .drawer-recruit-row,
+.right-drawer .drawer-unit-card,
+.right-drawer .drawer-queue-item,
+.right-drawer .senate-card,
+.right-drawer .drawer-action-card,
+.right-drawer .drawer-faction-card,
+.right-drawer .build-card,
+.right-drawer .dip-card {
+  border-radius: 2px;
+  background-image: var(--grain), linear-gradient(180deg, #4b3422 0%, #3a271a 100%);
+  border: 1px solid rgba(201, 162, 75, 0.38);
+  box-shadow: inset 0 1px 0 var(--edge-glint), 0 2px 5px rgba(12, 7, 3, 0.45);
+}
+
+/* ---------- Zentrierte Staatsfenster (Senat, Diplomatie) ---------- */
+.right-drawer.is-senate-window,
+.right-drawer.is-diplomacy-window {
+  top: 74px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  max-height: calc(100vh - 88px);
+}
+
+.right-drawer.is-senate-window {
+  width: min(940px, 92vw);
+}
+
+.right-drawer.is-diplomacy-window {
+  width: min(820px, 90vw);
+}
+
+.is-senate-window .right-drawer-inner,
+.is-diplomacy-window .right-drawer-inner {
+  max-height: calc(100vh - 100px);
+}
+
+.is-senate-window .right-drawer-header,
+.is-diplomacy-window .right-drawer-header {
+  flex-shrink: 0;
+  padding: 10px 16px;
+}
+
+.is-senate-window .right-drawer-body {
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ---------- Senat: zwei Spalten + Fußleiste ---------- */
+.senate-window {
+  display: grid;
+  grid-template-columns: 46fr 54fr;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  height: min(760px, calc(100vh - 150px));
+}
+
+.senate-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 11px 12px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 162, 75, 0.5) transparent;
+}
+
+.senate-col > * {
+  flex-shrink: 0;
+}
+
+.senate-col-left {
+  border-right: 1px solid #8f6f36;
+}
+
+.senate-col-left .drawer-curia-chamber {
+  padding: 4px 4px 6px;
+  border: 1px solid rgba(230, 201, 128, 0.35);
+  border-radius: 2px;
+  background: var(--grain), radial-gradient(ellipse at 50% 90%, #6d5338 0%, #4a3423 100%);
+}
+
+.senate-col-left .curia-svg {
+  display: block;
+  width: 100%;
+  max-height: 230px;
+  margin: 0 auto;
+}
+
+.senate-col-left .drawer-factions-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.senate-col-left .drawer-faction-card {
+  padding: 7px 8px;
+}
+
+.senate-col-left .drawer-faction-meta {
+  flex-wrap: wrap;
+  column-gap: 4px;
+}
+
+.senate-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.senate-pair .senate-card {
+  justify-content: space-between;
+}
+
+.senate-col .senate-mandate-card {
+  border: 1px solid #c9a24b;
+  background-image: var(--grain), linear-gradient(180deg, #6d5338 0%, #553d28 100%);
+  box-shadow: inset 0 0 0 3px rgba(36, 22, 14, 0.55), inset 0 0 0 4px rgba(230, 201, 128, 0.25);
+  padding: 11px 13px;
+}
+
+.senate-meter-fill.is-hero {
+  background: linear-gradient(90deg, #6b2f78, #c9a24b);
+}
+
+.senate-warn-badge {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid #e68a7c;
+  background: rgba(130, 40, 30, 0.55);
+  color: #ffd9d2;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.is-senate-window .senate-power-group {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  padding: 9px 12px;
+  border-top: 1px solid #8f6f36;
+  background: #2d1c12;
+}
+
+.is-senate-window .senate-power-group .drawer-action-card {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+/* ---------- Diplomatie: Master-Detail ---------- */
+.dip-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dip-master {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.dip-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 8px 12px;
+  color: #eadcc3;
+  border: 1px solid rgba(201, 162, 75, 0.35);
+  border-top: 4px solid var(--realm);
+  background: var(--grain), linear-gradient(180deg, #46311f 0%, #33231a 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px));
+  cursor: pointer;
+}
+
+.dip-banner:hover {
+  filter: brightness(1.14);
+}
+
+.dip-banner.is-selected {
+  border-color: #e5be62;
+  border-top-color: var(--realm);
+  background-image: var(--grain), linear-gradient(180deg, #6d5338 0%, #4a3423 100%);
+  box-shadow: inset 0 0 0 1px #e5be62;
+}
+
+.dip-banner.is-war {
+  border-bottom: 3px solid #cd564a;
+}
+
+.dip-banner strong {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+}
+
+.dip-emblem {
+  display: block;
+  width: 38px;
+  color: #f3e2b4;
+  flex-shrink: 0;
+}
+
+.dip-emblem.is-large {
+  width: 74px;
+}
+
+.dip-emblem svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dip-emblem .dip-shield {
+  fill: var(--realm);
+  fill-opacity: 0.45;
+}
+
+.dip-banner .dip-rel-track {
+  display: block;
+  width: 100%;
+}
+
+.dip-rel-track .dip-rel-fill {
+  display: block;
+  height: 100%;
+}
+
+.dip-rel-fill.is-war {
+  background: linear-gradient(90deg, #8c2f27, #e0705f);
+}
+
+.dip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  color: #eadcc3;
+}
+
+.right-drawer .dip-card.is-war {
+  border-color: rgba(205, 86, 74, 0.75);
+}
+
+.dip-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.dip-card-head .dip-card-title {
+  flex: 1;
+  gap: 3px;
+}
+
+.dip-situation {
+  font-size: 12.5px;
+  color: #f2e6cf;
+}
+
+.dip-card .dip-actions.is-war-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* ---------- Bauen: Medaillon-Karten ---------- */
+.build-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.build-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 104px;
+  align-items: center;
+  column-gap: 9px;
+  padding: 8px 9px;
+}
+
+.build-card.is-maxed {
+  opacity: 0.85;
+}
+
+.build-medallion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #c9a24b;
+  background: radial-gradient(circle at 40% 30%, #6d5338, #24160e 75%);
+  box-shadow: inset 0 0 0 2px #24160e, inset 0 1px 3px rgba(255, 232, 185, 0.3);
+  color: #f3e2b4;
+}
+
+.build-medallion svg {
+  width: 40px;
+  height: 40px;
+}
+
+.build-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.build-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+
+.build-card-head strong {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  color: #f4e6ca;
+}
+
+.build-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.build-dots i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid #c9a24b;
+  border-radius: 50%;
+}
+
+.build-dots i.is-on {
+  background: #e5be62;
+}
+
+.build-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.build-card-effect {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #a5dca0;
+}
+
+.build-card-cost {
+  font-family: inherit;
+  font-size: 11px;
+  color: rgba(242, 230, 207, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.build-card-cost.is-short {
+  color: #f09a8c;
+}
+
+.build-queued-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f6dc93;
+}
+
+.build-card.has-progress .build-queued-pill {
+  display: none;
+}
+
+.build-card-foot > button {
+  width: 100%;
+  justify-content: center;
+}
+
+.build-card-foot > .research-lock-hint {
+  padding: 3px 5px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.build-card.has-progress .build-card-foot > [data-build-locked='1'],
+.build-card.has-progress .build-card-foot > [data-build-maxed='1'],
+.build-card.is-maxed.has-progress .build-card-effect {
+  display: none;
+}
+
+.build-card.is-maxed.has-progress {
+  opacity: 1;
+}
+
+/* ---------- Armee: schlanke Leiste, Register-Tabs, Dilectus-Siegel ---------- */
+.right-drawer.has-folder-tabs {
+  width: min(360px, calc(100vw - 56px));
+}
+
+.right-drawer .drawer-folder-tab {
+  border-radius: 0;
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
+}
+
+.right-drawer .drawer-folder-tab.is-active {
+  background: #422d1d;
+  border-bottom-color: #422d1d;
+}
+
+.right-drawer.has-folder-tabs .right-drawer-body {
+  background: linear-gradient(180deg, #422d1d 0%, #362417 100%);
+}
+
+.dilectus-seal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dilectus-seal {
+  color: #e5be62;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.dilectus-seal-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* Zentrierte Fenster lassen die Pause-Plakette an ihrem Platz */
+@media (min-width: 861px) and (max-width: 1200px) {
+  body:has(#right-drawer.is-senate-window:not([hidden])) .pause-banner,
+  body:has(#right-drawer.is-diplomacy-window:not([hidden])) .pause-banner {
+    left: 50%;
+  }
+}
+
+.right-drawer:not(.is-senate-window, .is-diplomacy-window) .right-drawer-title {
+  font-size: 14.5px;
+  letter-spacing: 0.03em;
+}
+
+.senate-pair .senate-budget-val {
+  white-space: nowrap;
+}
+
+.build-card {
+  grid-template-columns: 52px minmax(0, 1fr) 112px;
+}
+
+/* Niedrige Bildschirme: Senat verdichten, damit beide Spalten möglichst ohne Scrollen passen */
+@media (max-height: 820px) {
+  .senate-col { gap: 5px; padding: 7px 10px; }
+  .senate-col .senate-card { padding: 5px 9px; gap: 3px; }
+  .senate-col .senate-mandate-card { padding: 7px 11px; }
+  .senate-col .senate-stance-card { padding-top: 3px; padding-bottom: 3px; }
+  .senate-col .senate-inline-cta { padding-top: 3px; padding-bottom: 3px; min-height: 0; }
+  .senate-col .senate-speech-box { padding: 5px 9px; gap: 3px; }
+  .senate-col .senate-tone-btn { padding-top: 2px; padding-bottom: 2px; }
+  .senate-col .drawer-action-card { padding: 4px 9px; gap: 3px; }
+  .senate-col-left .curia-svg { max-height: 190px; }
+  .is-senate-window .senate-power-group { padding: 6px 10px; }
+  .is-senate-window .senate-power-group .drawer-action-card { padding: 5px 9px; }
 }

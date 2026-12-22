@@ -1350,9 +1350,8 @@ export class UIManager {
   }
 
   /**
-   * Verdichtet die Gebäudekarten des Bauen-Tabs zu Kacheln und führt deren Fortschrittsbalken nach.
-   * Texte werden nur einmal je Neuaufbau des Rasters gekürzt; danach nur In-Place-Updates
-   * (kein innerHTML pro Frame), damit bei 4×-Tempo nichts flackert.
+   * Führt die Fortschrittsbalken der Gebäudekarten im Bauen-Tab nach.
+   * Nur In-Place-Updates (kein innerHTML pro Frame), damit bei 4×-Tempo nichts flackert.
    * @param {{ base: number, baseProgress: number }} ticks
    */
   _syncBuildTiles(ticks) {
@@ -1368,21 +1367,6 @@ export class UIManager {
       );
       const cityId = citySelect?.value || 'rome';
       for (const card of this._buildTilesList.querySelectorAll('.build-card')) {
-        const level = card.querySelector('.build-level-pill');
-        if (level) {
-          level.textContent = (level.textContent || '').replace(/Stufe\s*(\d+)\s*\/\s*(\d+)/, 'St. $1/$2');
-        }
-        const effect = /** @type {HTMLElement | null} */ (card.querySelector('.build-card-effect'));
-        if (effect) {
-          const full = (effect.textContent || '').trim();
-          effect.dataset.tip = full;
-          effect.textContent = full.replace(/^Stufe \d+:\s*/, '').replace(/\s*\(Gesamt[^)]*\)$/, '');
-        }
-        if (card.classList.contains('is-maxed')) {
-          if (effect) effect.textContent = 'Voll ausgebaut';
-          const maxBtn = card.querySelector("[data-build-maxed='1']");
-          if (maxBtn) maxBtn.textContent = 'Max';
-        }
         const buildingId =
           card.querySelector('[data-build-construct]')?.getAttribute('data-build-construct') ||
           card.querySelector('[data-build-cost]')?.getAttribute('data-build-cost') ||
