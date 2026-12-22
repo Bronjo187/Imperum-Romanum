@@ -11,6 +11,22 @@ import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
 import { applySurfaceShading } from './surfaceShading.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
+import { addFlora } from './floraModels.js';
+import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
+
+/** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
+function valueNoise(x, z, seed) {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  const tx = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
+  const tz = (z - z0) * (z - z0) * (3 - 2 * (z - z0));
+  const top = seededRand(x0, z0, seed) * (1 - tx) + seededRand(x0 + 1, z0, seed) * tx;
+  const bottom = seededRand(x0, z0 + 1, seed) * (1 - tx) + seededRand(x0 + 1, z0 + 1, seed) * tx;
+  return top * (1 - tz) + bottom * tz;
+}
+
+/** Gleicht Grasbüschel an die gedämpften Bodentöne an. */
+const GRASS_TINT = Object.freeze(new THREE.Color(1.02, 0.9, 0.82));
 
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
@@ -73,10 +89,6 @@ export class MapRenderer3D {
     this._renderer.info.autoReset = false;
     this._post = new TabletopPost(this._renderer);
     this._pbr = {
-      soil: createPbrSet('soil', this._renderer),
-      rock: createPbrSet('rock', this._renderer),
-      travertine: createPbrSet('travertine', this._renderer),
-      terracotta: createPbrSet('terracotta', this._renderer),
       walnut: createPbrSet('walnut', this._renderer),
       brass: createPbrSet('brass', this._renderer),
     };
@@ -145,6 +157,7 @@ export class MapRenderer3D {
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
+    this._buildDesertStones();
     this._buildAlpinePassMarkers();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
@@ -157,7 +170,6 @@ export class MapRenderer3D {
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
-    this._shadeCities();
 
     this.resize();
   }
@@ -167,13 +179,13 @@ export class MapRenderer3D {
     this.scene.environment = createSkyEnvironment(this._renderer);
     this.scene.environmentIntensity = 0.3;
 
-    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.55);
+    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.48);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
-    // Warme Mittelmeer-Nachmittagssonne aus Südwesten (-X, +Z), 36° Elevation
-    const sun = new THREE.DirectionalLight('#fff0d4', 1.65);
-    const elevation = THREE.MathUtils.degToRad(36);
+    // Warme, tiefer stehende Nachmittagssonne aus Südwesten (-X, +Z), 32° Elevation
+    const sun = new THREE.DirectionalLight('#ffe6bd', 1.9);
+    const elevation = THREE.MathUtils.degToRad(32);
     const horizontal = (Math.cos(elevation) * 110) / Math.SQRT2;
     sun.position.set(-horizontal, Math.sin(elevation) * 110, horizontal);
     sun.castShadow = true;
@@ -527,6 +539,7 @@ export class MapRenderer3D {
       }
     }
 
+    blendVertexColors(fPos.array, colors, grid.waterSurfaceY);
     const geometry = this._carveRiverValleys(fPos.array, colors);
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
@@ -545,11 +558,13 @@ export class MapRenderer3D {
       if (q && q.edge < q.bankW && q.strength > 0.5) continue;
       this._appendShoreSegment(gPos, geometry.attributes.normal, i, foamVerts, foamEdge);
     }
+    // Erst nach dem Uferschaum (der braucht die harten Facetten-Normalen)
+    softenNormals(geometry);
+    this._groundColors = this._indexGroundColors(geometry);
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.88,
+      roughness: 0.93,
       metalness: 0.0,
     });
     this._fogMaterialTargets.push({ material: terrainMat, mode: 'terrain' });
@@ -561,6 +576,20 @@ export class MapRenderer3D {
     this._terrainMesh = mesh;
     this.scene.add(mesh);
     this._buildShoreFoam(foamVerts, foamEdge);
+  }
+
+  /** Grobes Raster der Bodenfarben, damit Gras die Farbe seines Untergrunds annimmt. */
+  _indexGroundColors(geometry) {
+    const pos = geometry.attributes.position.array;
+    const col = geometry.attributes.color.array;
+    const map = new Map();
+    for (let i = 0; i < pos.length; i += 3) {
+      map.set(`${Math.round(pos[i])},${Math.round(pos[i + 2])}`, i);
+    }
+    return (x, z, out) => {
+      const i = map.get(`${Math.round(x)},${Math.round(z)}`);
+      return i === undefined ? out.set('#6f9948') : out.setRGB(col[i], col[i + 1], col[i + 2]);
+    };
   }
 
   /**
@@ -637,11 +666,37 @@ export class MapRenderer3D {
       }
     }
 
+    const map = this._mapGrid;
+    const peaks = roughenPeaks(positions, colors, (x, z) => this._peakRoughness(x, z));
+    // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
+    const rough = roundDunes(peaks.positions, peaks.colors, (x, z) =>
+      Math.max(0, Math.min(1, Math.min(map.halfWidth - Math.abs(x), map.halfHeight - Math.abs(z)) - 1))
+    );
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(rough.positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(rough.colors, 3));
     geo.computeVertexNormals();
     return geo;
+  }
+
+  /** 0 an Gebirgspässen (Einheiten ziehen dort durch), mit Abstand weich auf 1. */
+  _peakRoughness(x, z) {
+    if (isDesertAt(x, z)) return 0;
+    const grid = this._mapGrid;
+    const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
+    const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    let nearest = 3;
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const c = col + dx;
+        const r = row + dz;
+        if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) continue;
+        if (grid.terrain[grid.index(c, r)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
+        const w = grid.gridToWorld(c, r);
+        nearest = Math.min(nearest, Math.hypot(x - w.wx, z - w.wz));
+      }
+    }
+    return Math.max(0, Math.min(1, (nearest - 0.8) / 1.2));
   }
 
   /** Höhe der sichtbaren Oberfläche (inkl. Flusstäler), mindestens Meeresspiegel. */
@@ -1322,19 +1377,16 @@ export class MapRenderer3D {
   }
 
   /**
-   * Standortabhängige Bäume per InstancedMesh: Fichten (Alpen & hoher Apennin), Zypressen (Hügel),
-   * Schirmpinien und silbrig-grüne Olivenhaine (Ebenen Mittel- & Süditaliens).
+   * Bäume per InstancedMesh in Hainen: je Hain eine Leitart mit einzelnen Gästen.
+   * Tannen (Alpen & hoher Apennin), Zypressen, Schirmpinien, Oliven und Eichen.
    */
   _buildMediterraneanTrees() {
     const grid = this._mapGrid;
-    /** @type {Record<'fir' | 'cypress' | 'pine' | 'olive', Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>>} */
-    const trees = { fir: [], cypress: [], pine: [], olive: [] };
-    const baseColors = {
-      fir: new THREE.Color('#2d5233'),
-      cypress: new THREE.Color('#2f5f34'),
-      pine: new THREE.Color('#4a7f38'),
-      olive: new THREE.Color('#93a982'),
-    };
+    /** @type {Record<'fir' | 'cypress' | 'pine' | 'olive' | 'oak', Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>>} */
+    const trees = { fir: [], cypress: [], pine: [], olive: [], oak: [] };
+    /** @type {Array<{ x: number, z: number, r: number }>} */
+    const placed = [];
+    const radius = { fir: 0.3, cypress: 0.17, pine: 0.4, olive: 0.26, oak: 0.34 };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
@@ -1344,54 +1396,53 @@ export class MapRenderer3D {
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
         const elev = grid.elevation[idx];
-
-        // Natürliche Hain-Cluster statt gleichmäßiger Rasterpunkte
-        const cluster =
-          (seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 1301) +
-            seededRand(Math.floor((gx + 1) / 3), Math.floor((gz + 1) / 3), 1307)) *
-          0.5;
         const isNorth = wz < -28;
         const isPlain = tid === TERRAIN_ID.PLAINS;
-        // Olivenhaine: zusammenhängende Flecken in den Ebenen südlich der Po-Ebene
-        const isGrove = isPlain && !isNorth && seededRand(Math.floor(gx / 4), Math.floor(gz / 4), 1319) > 0.8;
 
-        let chance = 0;
-        if (tid === TERRAIN_ID.FOREST) {
-          chance = 0.42 + cluster * 0.34;
-        } else if (tid === TERRAIN_ID.HILLS) {
-          if (isNorth) chance = cluster > 0.36 ? 0.4 : 0.12;
-          else if (elev < 2.08) chance = cluster > 0.42 ? 0.22 + (cluster - 0.42) * 0.25 : 0.05;
-          else chance = cluster > 0.5 ? 0.18 : 0.04;
-        } else if (grid.coastDistance[idx] > 1.7) {
-          chance = isGrove ? 0.5 : cluster > 0.72 ? 0.09 : 0;
-        }
-        if (chance <= 0 || seededRand(gx, gz, 1201) > chance) continue;
+        // Große, unregelmäßig geformte Waldflächen statt gleichmäßig gestreuter Einzelbäume
+        const forest = valueNoise(wx / 5.5, wz / 5.5, 1301) * 0.72 + valueNoise(wx / 2.1, wz / 2.1, 1307) * 0.28;
+        let threshold;
+        if (tid === TERRAIN_ID.FOREST) threshold = 0.4;
+        else if (tid === TERRAIN_ID.HILLS) threshold = 0.56;
+        else if (grid.coastDistance[idx] > 1.7) threshold = 0.66;
+        else continue;
+        const wooded = forest > threshold;
+        if (!wooded && seededRand(gx, gz, 1201) > 0.022) continue;
 
-        const count = isGrove || (tid === TERRAIN_ID.FOREST && cluster > 0.58) ? 2 : 1;
+        const lead = seededRand(Math.floor(gx / 5), Math.floor(gz / 5), 1319);
+        // Waldrand lichter als das Innere
+        const count = !wooded ? 1 : forest > threshold + 0.07 ? 5 : 3;
 
         for (let t = 0; t < count; t++) {
-          const tx = wx + (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 0.82;
-          const tz = wz + (seededRand(gx, gz, 1229 + t * 19) - 0.5) * 0.82;
+          const tx = wx + (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 1.1;
+          const tz = wz + (seededRand(gx, gz, 1229 + t * 19) - 0.5) * 1.1;
           if (!this._canPlaceFlora(tx, tz)) continue;
 
-          const pick = seededRand(gx, gz, 1237 + t * 23);
+          // Meist die Leitart des Hains, gelegentlich ein Gast
+          const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
           let kind;
-          if (isGrove) kind = 'olive';
-          else if (isNorth) kind = tid === TERRAIN_ID.PLAINS ? (pick < 0.5 ? 'cypress' : 'pine') : 'fir';
-          else if (tid === TERRAIN_ID.HILLS && elev >= 2.08) kind = 'fir';
-          else if (tid === TERRAIN_ID.PLAINS) kind = pick < 0.6 ? 'pine' : 'olive';
-          else kind = pick < 0.6 ? 'cypress' : 'pine';
+          if (elev >= 2.08 && tid === TERRAIN_ID.HILLS) kind = 'fir';
+          else if (isNorth) kind = isPlain ? (pick < 0.6 ? 'oak' : 'cypress') : pick < 0.8 ? 'fir' : 'oak';
+          else if (isPlain) kind = pick < 0.4 ? 'olive' : pick < 0.7 ? 'pine' : pick < 0.85 ? 'cypress' : 'oak';
+          else kind = pick < 0.34 ? 'oak' : pick < 0.62 ? 'pine' : pick < 0.82 ? 'cypress' : 'olive';
 
-          const color = baseColors[kind].clone();
-          color.offsetHSL(0, 0, (seededRand(gx, gz, 1267 + t) - 0.5) * 0.06);
           // Zur Stadt hin kleiner, damit keine Krone das Miniatur-Diorama überragt
           const nearCity = Math.min(1, 0.3 + ((this._cityDistance(tx, tz) - CITY_CLEAR_RADIUS) / 1.8) * 0.7);
+          const scale = (0.4 + seededRand(gx, gz, 1277 + t) * 0.36) * nearCity * (kind === 'fir' ? 0.9 : 1);
+          const r = radius[kind] * scale;
+          if (placed.some((o) => Math.hypot(o.x - tx, o.z - tz) < (o.r + r) * 0.62)) continue;
+          placed.push({ x: tx, z: tz, r });
+
+          const color = new THREE.Color();
+          const light = 0.86 + seededRand(gx, gz, 1267 + t) * 0.3;
+          const warm = (seededRand(gx, gz, 1291 + t) - 0.5) * 0.22;
+          color.setRGB(light * (1 + warm), light, light * (1 - warm));
 
           trees[kind].push({
             x: tx,
-            y: this._surfaceHeight(tx, tz) - 0.05,
+            y: this._surfaceHeight(tx, tz) - 0.04,
             z: tz,
-            scale: (0.68 + seededRand(gx, gz, 1277 + t) * 0.54) * nearCity * (kind === 'fir' ? 0.82 : 1),
+            scale,
             rot: seededRand(gx, gz, 1283 + t) * Math.PI * 2,
             color,
           });
@@ -1399,80 +1450,21 @@ export class MapRenderer3D {
       }
     }
 
-    const material = (params) => {
-      const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...params });
-      this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
-      return mat;
-    };
-
-    // Fichte: zwei gestufte Nadelkegel
-    const firLow = new THREE.ConeGeometry(0.42, 0.7, 6).translate(0, 0.55, 0).toNonIndexed();
-    const firTop = new THREE.ConeGeometry(0.3, 0.68, 6).translate(0, 0.98, 0).toNonIndexed();
-    const firGeo = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal']) {
-      const merged = [...firLow.attributes[name].array, ...firTop.attributes[name].array];
-      firGeo.setAttribute(name, new THREE.Float32BufferAttribute(merged, 3));
+    const material = this._getFloraMaterial();
+    for (const kind of /** @type {const} */ (['fir', 'cypress', 'pine', 'olive', 'oak'])) {
+      addFlora(this.scene, kind, material, trees[kind]);
     }
-    firLow.dispose();
-    firTop.dispose();
-
-    this._addTreeInstances('AlpineFirs', firGeo, material(), trees.fir);
-    this._addTreeInstances(
-      'Cypresses',
-      new THREE.ConeGeometry(0.19, 1.5, 6).translate(0, 0.8, 0),
-      material(),
-      trees.cypress
-    );
-    this._addTreeInstances(
-      'UmbrellaPines',
-      new THREE.DodecahedronGeometry(0.5, 0).scale(1.3, 0.42, 1.3).translate(0, 1.02, 0),
-      material(),
-      trees.pine
-    );
-    this._addTreeInstances(
-      'OliveTrees',
-      new THREE.IcosahedronGeometry(0.32, 0).scale(1.15, 0.8, 1.15).translate(0, 0.48, 0),
-      material(),
-      trees.olive
-    );
-    const trunkMat = material({ color: '#6b4d36', roughness: 0.9 });
-    this._addTreeInstances(
-      'PineTrunks',
-      new THREE.CylinderGeometry(0.05, 0.08, 1.0, 5).translate(0, 0.5, 0),
-      trunkMat,
-      trees.pine,
-      false
-    );
-    this._addTreeInstances(
-      'OliveTrunks',
-      new THREE.CylinderGeometry(0.06, 0.1, 0.36, 5).translate(0, 0.18, 0),
-      trunkMat,
-      trees.olive,
-      false
-    );
   }
 
-  _addTreeInstances(name, geo, mat, list, tinted = true) {
-    if (list.length === 0) {
-      geo.dispose();
-      return;
+  /** Gemeinsames Pflanzen-Material (Farben liegen in den Vertices bzw. Instanzen). */
+  _getFloraMaterial() {
+    if (!this._floraMaterial) {
+      this._floraMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 });
+      // Gedämpftes, dunkleres Laubgrün (wirkt auf alle Pflanzen)
+      this._floraMaterial.color.setRGB(0.82, 0.76, 0.76);
+      this._fogMaterialTargets.push({ material: this._floraMaterial, mode: 'prop' });
     }
-    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-    mesh.name = name;
-    mesh.castShadow = true;
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < list.length; i++) {
-      const t = list[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.scale.setScalar(t.scale);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      if (tinted) mesh.setColorAt(i, t.color);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.scene.add(mesh);
+    return this._floraMaterial;
   }
 
   _isNearCity(x, z, radius) {
@@ -1525,7 +1517,6 @@ export class MapRenderer3D {
   _buildRegionalFlora() {
     const grid = this._mapGrid;
     const plants = [];
-    const cPoplar = new THREE.Color('#5f9440');
     const cMacchia = new THREE.Color('#586f33');
     const cBloom = new THREE.Color('#9a8f3c');
     const cFoothill = new THREE.Color('#3c6436');
@@ -1568,43 +1559,30 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
-          const y = this._surfaceHeight(x, z);
           const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
           const tall = kind === 'poplar';
+          const light = 0.86 + seededRand(gx, gz, 2459 + k) * 0.3;
           plants.push({
+            kind: tall ? 'poplar' : 'bush',
             x,
             z,
-            y: y + (tall ? 0.34 : 0.07) * size,
-            sx: (tall ? 0.13 : 0.19) * size,
-            sy: (tall ? 0.42 : 0.12) * size,
-            rot: seededRand(gx, gz, 2459 + k) * Math.PI * 2,
-            color: tall ? cPoplar : kind === 'scrub' ? cDryScrub : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia,
+            y: this._surfaceHeight(x, z) - 0.02,
+            scale: tall ? size * 0.82 : size * 0.85,
+            rot: seededRand(gx, gz, 2467 + k) * Math.PI * 2,
+            color: tall
+              ? new THREE.Color(light, light, light)
+              : (kind === 'scrub' ? cDryScrub : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
+                  .clone()
+                  .multiplyScalar(light),
           });
         }
       }
     }
 
-    if (plants.length === 0) return;
-
-    const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.86 });
-    this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
-    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat, plants.length);
-    mesh.name = 'RegionalFlora';
-    mesh.castShadow = true;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < plants.length; i++) {
-      const p = plants[i];
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, p.rot, 0);
-      dummy.scale.set(p.sx, p.sy, p.sx);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, p.color);
+    const material = this._getFloraMaterial();
+    for (const type of /** @type {const} */ (['poplar', 'bush'])) {
+      addFlora(this.scene, type, material, plants.filter((p) => p.kind === type));
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.scene.add(mesh);
   }
 
   /**
@@ -1614,129 +1592,39 @@ export class MapRenderer3D {
    */
   _buildMediterraneanGrasses() {
     const grid = this._mapGrid;
-    /** @type {Array<{ x: number, y: number, z: number, sx: number, sy: number, rot: number, color: THREE.Color }>} */
+    /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>} */
     const tufts = [];
-
-    const cMeadowLush = new THREE.Color('#64b542');
-    const cMeadowBright = new THREE.Color('#83c850');
-    const cHillOlive = new THREE.Color('#9eb54d');
-    const cHillGold = new THREE.Color('#c8b056');
-    const cWoodland = new THREE.Color('#47823c');
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
         const tid = grid.terrain[idx];
         if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS && tid !== TERRAIN_ID.FOREST) continue;
-
-        const coastDist = grid.coastDistance[idx];
-        if (coastDist < 1.05) continue;
+        if (grid.coastDistance[idx] < 1.05) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
+        // Wenige zusammenhängende Wiesenflecken statt gleichmäßig gestreuter Einzelbüschel
+        if (seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 1601) < 0.62) continue;
+        if (seededRand(gx, gz, 1619) > 0.5) continue;
 
-        // Sanfte Wiesen-/Macchia-Cluster (organische Grasfelder statt Rauschen)
-        const patch =
-          (seededRand(Math.floor(gx / 2), Math.floor(gz / 2), 1601) +
-            seededRand(Math.floor((gx + 1) / 3), Math.floor((gz + 1) / 3), 1609)) *
-          0.5;
-
-        let chance = 0;
-        if (tid === TERRAIN_ID.PLAINS) {
-          chance = patch > 0.36 ? 0.34 : 0.08;
-        } else if (tid === TERRAIN_ID.HILLS) {
-          chance = patch > 0.34 ? 0.36 : 0.1;
-        } else {
-          chance = patch > 0.5 ? 0.18 : 0.04;
-        }
-
-        if (seededRand(gx, gz, 1619) > chance) continue;
-
-        const elev = grid.elevation[idx];
-        const count = patch > 0.68 ? 2 : 1;
-
-        for (let k = 0; k < count; k++) {
-          const jx = (seededRand(gx, gz, 1627 + k * 13) - 0.5) * 0.85;
-          const jz = (seededRand(gx, gz, 1637 + k * 17) - 0.5) * 0.85;
-          const tx = wx + jx;
-          const tz = wz + jz;
-          if (!this._canPlaceFlora(tx, tz)) continue;
-
-          const c = new THREE.Color();
-          if (tid === TERRAIN_ID.HILLS) {
-            const ht = Math.min(1, Math.max(0, (elev - 1.25) / 1.2));
-            c.copy(cHillOlive).lerp(cHillGold, ht * 0.78);
-          } else if (tid === TERRAIN_ID.FOREST) {
-            c.copy(cWoodland).lerp(cMeadowLush, 0.35);
-          } else {
-            const southT = Math.max(0, Math.min(1, (wz + 26) / 74));
-            c.copy(cMeadowLush).lerp(cMeadowBright, 0.25 + southT * 0.45);
-          }
-          c.offsetHSL(0, 0.02, (seededRand(gx, gz, 1657 + k) - 0.5) * 0.06);
-
-          const scaleBase = 0.42 + seededRand(gx, gz, 1663 + k) * 0.34;
+        for (let k = 0; k < 4; k++) {
+          const tx = wx + (seededRand(gx, gz, 1627 + k * 13) - 0.5) * 0.9;
+          const tz = wz + (seededRand(gx, gz, 1637 + k * 17) - 0.5) * 0.9;
+          if (!this._canPlaceFlora(tx, tz) || this._cityDistance(tx, tz) < 4.6) continue;
           tufts.push({
             x: tx,
-            y: this._surfaceHeight(tx, tz) - 0.02,
+            y: this._surfaceHeight(tx, tz) - 0.015,
             z: tz,
-            sx: scaleBase * (0.9 + seededRand(gx, gz, 1669 + k) * 0.35),
-            sy: scaleBase * (tid === TERRAIN_ID.HILLS ? 0.78 : 0.95),
+            scale: 0.7 + seededRand(gx, gz, 1663 + k) * 0.5,
             rot: seededRand(gx, gz, 1693 + k) * Math.PI * 2,
-            color: c,
+            // Wie der Boden leicht gedämpft; im Feldergürtel der Städte wächst kein Büschel
+            color: this._groundColors(tx, tz, new THREE.Color()).multiply(GRASS_TINT),
           });
         }
       }
     }
 
-    if (tufts.length === 0) return;
-
-    // Kompakter Low-Poly-Grasbüschel aus 3 geneigten Halm-Dreiecken (nur 3 Dreiecke pro Büschel!)
-    const bladeVerts = [];
-    const angles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
-    for (let b = 0; b < 3; b++) {
-      const a = angles[b];
-      const cos = Math.cos(a);
-      const sin = Math.sin(a);
-      const px = -sin * 0.2;
-      const pz = cos * 0.2;
-      const tipX = cos * 0.16;
-      const tipZ = sin * 0.16;
-      const h = b === 0 ? 0.46 : b === 1 ? 0.38 : 0.42;
-
-      bladeVerts.push(
-        cos * 0.06 - px, 0, sin * 0.06 - pz,
-        cos * 0.06 + px, 0, sin * 0.06 + pz,
-        tipX, h, tipZ
-      );
-    }
-
-    const tuftGeo = new THREE.BufferGeometry();
-    tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladeVerts, 3));
-    tuftGeo.computeVertexNormals();
-
-    const tuftMat = new THREE.MeshStandardMaterial({
-      flatShading: true,
-      roughness: 0.88,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-    });
-    this._fogMaterialTargets.push({ material: tuftMat, mode: 'prop' });
-
-    const instanced = new THREE.InstancedMesh(tuftGeo, tuftMat, tufts.length);
-    instanced.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < tufts.length; i++) {
-      const t = tufts[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.scale.set(t.sx, t.sy, t.sx);
-      dummy.updateMatrix();
-      instanced.setMatrixAt(i, dummy.matrix);
-      instanced.setColorAt(i, t.color);
-    }
-    instanced.instanceMatrix.needsUpdate = true;
-    if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
-    this.scene.add(instanced);
+    addFlora(this.scene, 'grass', this._getFloraMaterial(), tufts, { castShadow: false });
   }
 
   /**
@@ -1748,17 +1636,13 @@ export class MapRenderer3D {
    * @param {number} [opts.fontSize=30]
    */
   /**
-   * Low-Poly-Oasenpalmen für Nordafrika (OASIS & fruchtbare Küstenstreifen) per InstancedMesh (2 Draw-Calls).
+   * Oasenpalmen für Nordafrika (OASIS & fruchtbare Küstenstreifen) per InstancedMesh.
    * Registriert am Fog-Shader (mode: 'prop'), damit im unerkundeten Pergament nichts heraussticht.
    */
   _buildNorthAfricaPalms() {
     const grid = this._mapGrid;
-    /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, tilt: number, color: THREE.Color }>} */
+    /** @type {Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>} */
     const palms = [];
-
-    const cPalm1 = new THREE.Color('#4d853a');
-    const cPalm2 = new THREE.Color('#6ba147');
-    const cPalm3 = new THREE.Color('#3f7031');
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
@@ -1781,9 +1665,8 @@ export class MapRenderer3D {
           if (!this._canPlaceFlora(px, pz)) continue;
           const py = this._surfaceHeight(px, pz);
 
-          const pick = seededRand(gx, gz, 2153 + t * 23);
-          const col = new THREE.Color(pick < 0.33 ? cPalm1 : pick < 0.7 ? cPalm2 : cPalm3);
-          col.offsetHSL(0, 0, (seededRand(gx, gz, 2161 + t * 11) - 0.5) * 0.06);
+          const light = 0.88 + seededRand(gx, gz, 2161 + t * 11) * 0.26;
+          const col = new THREE.Color(light, light, light);
 
           palms.push({
             x: px,
@@ -1791,7 +1674,6 @@ export class MapRenderer3D {
             z: pz,
             scale: 0.78 + seededRand(gx, gz, 2179 + t * 13) * 0.45,
             rot: seededRand(gx, gz, 2203 + t * 7) * Math.PI * 2,
-            tilt: (seededRand(gx, gz, 2213 + t * 5) - 0.5) * 0.24,
             color: col,
           });
         }
@@ -1800,46 +1682,42 @@ export class MapRenderer3D {
 
     if (palms.length === 0) return;
 
-    const trunkGeo = new THREE.CylinderGeometry(0.055, 0.1, 1.05, 5);
-    trunkGeo.translate(0, 0.52, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#8c6239',
-      flatShading: true,
-      roughness: 0.92,
-    });
-    this._fogMaterialTargets.push({ material: trunkMat, mode: 'prop' });
+    addFlora(this.scene, 'palm', this._getFloraMaterial(), palms);
+  }
 
-    const crownGeo = new THREE.ConeGeometry(0.58, 0.36, 5);
-    crownGeo.scale(1.15, 0.85, 1.15);
-    crownGeo.translate(0, 1.08, 0);
-    const crownMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      flatShading: true,
-      roughness: 0.82,
-    });
-    this._fogMaterialTargets.push({ material: crownMat, mode: 'prop' });
-
-    const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, palms.length);
-    const crownMesh = new THREE.InstancedMesh(crownGeo, crownMat, palms.length);
-    trunkMesh.castShadow = true;
-    crownMesh.castShadow = true;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < palms.length; i++) {
-      const p = palms[i];
-      dummy.position.set(p.x, p.y - 0.04, p.z);
-      dummy.rotation.set(p.tilt, p.rot, p.tilt * 0.6);
-      dummy.scale.setScalar(p.scale);
-      dummy.updateMatrix();
-      trunkMesh.setMatrixAt(i, dummy.matrix);
-      crownMesh.setMatrixAt(i, dummy.matrix);
-      crownMesh.setColorAt(i, p.color);
+  /** Dunkle Geröllfelder und einzelne Felsgruppen in der nordafrikanischen Wüste. */
+  _buildDesertStones() {
+    const grid = this._mapGrid;
+    const stones = [];
+    const rocks = [];
+    const cStone = new THREE.Color('#75625a');
+    const cRock = new THREE.Color('#a4785a');
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        const tid = grid.terrain[grid.index(gx, gz)];
+        if (tid !== TERRAIN_ID.DESERT_PLAINS && tid !== TERRAIN_ID.DUNES) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        const add = (list, seed, color, min, range) => {
+          const x = wx + (seededRand(gx, gz, seed) - 0.5) * 0.95;
+          const z = wz + (seededRand(gx, gz, seed + 1) - 0.5) * 0.95;
+          if (!this._canPlaceFlora(x, z)) return;
+          list.push({
+            x,
+            z,
+            y: this._surfaceHeight(x, z) - 0.015,
+            scale: min + seededRand(gx, gz, seed + 2) * range,
+            rot: seededRand(gx, gz, seed + 3) * Math.PI * 2,
+            color: color.clone().multiplyScalar(0.8 + seededRand(gx, gz, seed + 4) * 0.45),
+          });
+        };
+        const gravel = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 3101) > 0.6;
+        if (gravel) for (let k = 0; k < 6; k++) add(stones, 3111 + k * 11, cStone, 0.3, 0.65);
+        if (seededRand(gx, gz, 3201) < 0.045) add(rocks, 3211, cRock, 0.6, 0.9);
+      }
     }
-    trunkMesh.instanceMatrix.needsUpdate = true;
-    crownMesh.instanceMatrix.needsUpdate = true;
-    if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
-
-    this.scene.add(trunkMesh, crownMesh);
+    const material = this._getFloraMaterial();
+    addFlora(this.scene, 'stone', material, stones, { castShadow: false });
+    addFlora(this.scene, 'rock', material, rocks);
   }
 
   /**
@@ -2692,26 +2570,20 @@ export class MapRenderer3D {
   }
 
   /**
-   * PBR-Detail und Wolkenschatten für Gelände, Meer, Flüsse und Gebirge.
+   * Gemalter Boden und Wolkenschatten für Gelände, Meer, Flüsse und Gebirge.
    * Muss nach Kriegsnebel- und Strömungs-Injektion laufen (verkettet deren Shader).
    */
   _shadeLandscape() {
     const clouds = this._clouds;
-    const { soil, rock } = this._pbr;
-    applySurfaceShading(this._terrainMesh.material, { set: soil, rock, scale: 0.32, normalStrength: 0.55, clouds });
-    applySurfaceShading(this._skirtMaterial, { set: rock, scale: 0.4, clouds });
+    applySurfaceShading(this._terrainMesh.material, { clouds });
+    applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
+    applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
-    if (this._peakMaterial) applySurfaceShading(this._peakMaterial, { set: rock, scale: 0.4, clouds });
-  }
-
-  /** Travertin für Mauern, Marmor für Säulen, Terrakotta für Dächer. */
-  _shadeCities() {
-    const { stone, marble, roof } = this._cityEnsembles.materials;
-    const { travertine, terracotta } = this._pbr;
-    applySurfaceShading(stone, { set: travertine, scale: 2.2, normalStrength: 0.5 });
-    applySurfaceShading(marble, { set: travertine, scale: 1.4, normalStrength: 0.2, albedoStrength: 0.5 });
-    applySurfaceShading(roof, { set: terracotta, scale: 5.0, normalStrength: 0.6 });
+    if (this._peakMaterial) {
+      applySurfaceShading(this._peakMaterial, { clouds });
+      applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
+    }
   }
 
   /**
