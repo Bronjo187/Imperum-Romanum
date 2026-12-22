@@ -4,35 +4,35 @@
 
 /** @param {string} body */
 const medallion = (body) =>
-  `<svg viewBox="0 0 44 44" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const BUILDING_MEDALLIONS = Object.freeze({
-  // Villa-Giebel, Getreidegarben und Olivenzweig
+  // Weizenähre: Halm mit drei Kornpaaren und Spitzenkorn
   villa_rustica: medallion(
-    '<path d="M11 21 22 13l11 8"/><path d="M14 20v11h16V20"/><path d="M20 31v-6h4v6"/>' +
-      '<path d="M7 34v-9M7 27l-3-3M7 27l3-3M7 31l-3-3M7 31l3-3M37 34v-9M37 27l-3-3M37 27l3-3M37 31l-3-3M37 31l3-3"/>' +
-      '<path d="M14 8c5-3 11-3 16 0"/><path d="M18 6.5l-1 3M22 5.8v3M26 6.5l1 3"/><path d="M4 35h36"/>'
+    '<path d="M12 22V7"/><path d="M12 7c-2-1.5-2-4 0-6 2 2 2 4.5 0 6z"/>' +
+      '<path d="M12 11C8.5 11 7 9 7 6c3 0 5 2 5 5zM12 11c3.500 0 5-2 5-5-3 0-5 2-5 5z"/>' +
+      '<path d="M12 15.5c-3.500 0-5-2-5-5 3 0 5 2 5 5zM12 15.500c3.500 0 5-2 5-5-3 0-5 2-5 5z"/>' +
+      '<path d="M12 20c-3.500 0-5-2-5-5 3 0 5 2 5 5zM12 20c3.500 0 5-2 5-5-3 0-5 2-5 5z"/>'
   ),
-  // Tonnengewölbe mit Amphoren
+  // Bauchige Amphore mit zwei Henkeln
   horreum: medallion(
-    '<path d="M7 35V19C11 8 33 8 39 19"/><path d="M39 19v16"/><path d="M7 19h32"/><path d="M4 35h36"/>' +
-      '<path d="M16 22h4M17 22v3c-3 2-2 7 1 9 3-2 4-7 1-9v-3M25 22h4M26 22v3c-3 2-2 7 1 9 3-2 4-7 1-9v-3"/>'
+    '<path d="M8.500 2h7"/><path d="M10 2v4c-2.500 1.500-4 3.500-4 6.500 0 4 3 6.500 4.500 9.500h3c1.500-3 4.500-5.500 4.500-9.500 0-3-1.500-5-4-6.500V2"/>' +
+      '<path d="M10 4C6 3 4 6 6.500 10M14 4c4-1 6 2 3.500 6"/>'
   ),
-  // Kolonnade mit Waage und Münzstapel
+  // Zwei Denar-Stapel und eine stehende Münze
   macellum: medallion(
-    '<path d="M6 12 22 6l16 6z"/><path d="M9 15v18M35 15v18"/><path d="M4 35h36"/>' +
-      '<path d="M22 16v13M15 19h14M15 19l-3 6h6zM29 19l-3 6h6z"/><path d="M18 33h8M19 30h6"/>'
+    '<circle cx="15.500" cy="8" r="6"/><path d="M15.500 5.500v5"/>' +
+      '<ellipse cx="7.500" cy="14" rx="5.500" ry="2.200"/><path d="M2 14v6c0 1.200 2.500 2.200 5.500 2.200s5.500-1 5.500-2.200v-6"/><path d="M2 17c0 1.200 2.500 2.200 5.500 2.200S13 18.200 13 17"/>'
   ),
-  // Kastell-Tor mit gekreuzten Pila und Scutum
+  // Scutum mit dahinter gekreuztem Gladius (Spitze oben rechts, Griff unten links)
   castra: medallion(
-    '<path d="M8 36V16h5v-4h4v4h10v-4h4v4h5v20"/><path d="M4 36h36"/><path d="M5 7l12 12M39 7 27 19"/>' +
-      '<path d="M5 7h4M5 7v4M39 7h-4M39 7v4"/><path d="M17 22h10v8c-2 3-8 3-10 0z"/><path d="M22 22v10M17 27h10"/>'
+    '<path d="M5 6c3-1.500 8-1.500 11 0v13c-3 1.500-8 1.500-11 0z"/><circle cx="10.500" cy="12.500" r="2"/><path d="M10.500 5v5.500M10.500 14.500V20"/>' +
+      '<path d="M16 7.500 19 4l3-2-2 3-4 4.500M5 17.500 2.500 21.500M2 17l5 5"/>'
   ),
-  // Säulenhalle mit Eule und Schriftrolle
+  // Geöffnete Schriftrolle mit gerollten Enden
   akademie: medallion(
-    '<path d="M6 13 22 5l16 8z"/><path d="M9 16v16M35 16v16M6 34h32M4 38h36"/>' +
-      '<path d="M17 19l2 2h6l2-2v7c0 3-2 5-5 5s-5-2-5-5z"/><circle cx="20" cy="24" r="1.3"/><circle cx="24" cy="24" r="1.3"/>' +
-      '<path d="M21 27l1 1 1-1"/>'
+    '<rect x="2" y="3" width="4" height="18" rx="2"/><rect x="18" y="3" width="4" height="18" rx="2"/>' +
+      '<path d="M6 5.500h12M6 18.500h12"/><path d="M9 9.500h6M9 12h6M9 14.500h4"/>'
   ),
 });
 

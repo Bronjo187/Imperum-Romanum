@@ -2990,7 +2990,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   }
 }
 
-
 /* ==========================================================================
    PHASE 2 – SCHRITT 2: ERWEITERTES SENATS-UI (FIXIERTER HALBKREIS + SCROLL)
    & KRISEN- / NATURKATASTROPHEN-MODAL
@@ -3393,7 +3392,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   color: var(--text-secondary);
   margin: 2px 0 4px;
 }
-
 
 /* ==========================================================================
    PHASE 2C – SCHRITT 2: VOLK-INDIKATOR IM OBEREN HUD & HOI4-HOVER-TOOLTIP
@@ -4573,7 +4571,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   background: linear-gradient(180deg, rgba(114, 79, 54, 0.68) 0%, rgba(56, 36, 24, 0.95) 100%);
 }
 
-
 /* ============================================================================
  * Diplomatie & Verträge (Rechtes Seitenmenü + Eingehendes Auto-Pause-Modal)
  * ============================================================================ */
@@ -4662,24 +4659,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   transition: width 160ms ease;
 }
 
-.dip-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.dip-war-btn {
-  border-color: rgba(205, 86, 74, 0.6);
-  color: #f7cbc6;
-}
-
-.dip-war-btn:hover:not(:disabled) {
-  border-color: #e06b5f;
-  background: rgba(145, 34, 28, 0.55);
-}
-
-.dip-action-note,
 .dip-truce-note {
   font-size: 10.5px;
   color: rgba(234, 220, 195, 0.68);
@@ -4771,42 +4750,6 @@ body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
   background: rgba(54, 104, 62, 0.85);
   border: 1px solid rgba(132, 196, 144, 0.68);
   color: #e3f7e6;
-}
-
-.dip-prep-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.dip-prep-btn {
-  justify-content: flex-start;
-  text-align: left;
-  font-size: 11px;
-}
-
-.dip-war-btn.is-just-war {
-  border-color: rgba(132, 196, 144, 0.65);
-  color: #e3f7e6;
-}
-
-.dip-war-preview {
-  font-size: 10.8px;
-  line-height: 1.35;
-  padding: 4px 7px;
-  border-radius: 5px;
-}
-
-.dip-war-preview.is-just-war {
-  background: rgba(49, 89, 57, 0.35);
-  border: 1px solid rgba(132, 196, 144, 0.45);
-  color: #b9e8c1;
-}
-
-.dip-war-preview.is-no-cb {
-  background: rgba(145, 58, 34, 0.32);
-  border: 1px solid rgba(217, 129, 86, 0.48);
-  color: #f3c4a6;
 }
 
 .dilectus-chance-wrap {
@@ -5496,15 +5439,60 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 
 .rt-mark svg { width: 12px; height: 12px; }
 
-.rt-card.is-done { --rt-frame: #8a6a35; }
-.rt-card.is-done .rt-mark { color: #9ccf86; }
-
-.rt-card.is-available {
-  --rt-frame: linear-gradient(135deg, #fff0bd 0%, #c9a24b 35%, #8a6a35 60%, #f0d48a 100%);
-  filter: drop-shadow(0 0 6px rgba(240, 212, 138, 0.65));
+/* Vier Zustände: Grün = erforscht, pulsierendes Gold = aktiv, Bronze = bereit, Grau = gesperrt */
+.rt-card.is-done { --rt-frame: #58a665; }
+.rt-card.is-done .rt-face { background: var(--grain), linear-gradient(135deg, #1f3a24 0%, #16291a 100%); }
+.rt-card.is-done .rt-plate { padding: 1.5px; }
+.rt-card.is-done .rt-medal {
+  border: 2px solid #c9a24b;
+  background: radial-gradient(circle at 35% 30%, #468553 0%, #2f5e37 70%);
+}
+.rt-card.is-done .rt-mark,
+.rt-card.is-available .rt-mark { top: 7px; right: 8px; width: 17px; height: 17px; }
+.rt-card.is-done .rt-mark {
+  border-radius: 50%;
+  background: #58a665;
+  color: #0f2012;
+  font-size: 12px;
 }
 
-.rt-card.is-active { --rt-frame: #d4a84b; }
+.rt-card.is-available {
+  --rt-frame: #d4a84b;
+  filter: drop-shadow(0 0 6px rgba(212, 168, 75, 0.6));
+}
+.rt-card.is-available .rt-face { background: var(--grain), linear-gradient(180deg, #4a3320 0%, #3b2819 100%); }
+.rt-ready-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f0c96b;
+  box-shadow: 0 0 6px #f0c96b;
+}
+
+.rt-card.is-active {
+  --rt-frame: #f0c96b;
+  animation: rt-active-glow 1.4s ease-in-out infinite;
+}
+.rt-card.is-active .rt-plate { padding: 3px; }
+.rt-card.is-active .rt-face { background: var(--grain), linear-gradient(135deg, #6b4c20 0%, #4a3518 100%); }
+@keyframes rt-active-glow {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(240, 201, 107, 0.45)); }
+  50% { filter: drop-shadow(0 0 10px rgba(240, 201, 107, 1)); }
+}
+.rt-card-progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 4px;
+  height: 5px;
+  background: rgba(10, 5, 2, 0.7);
+}
+.rt-card-progress > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #c9a24b, #ffe39a);
+}
 
 .rt-ring {
   width: 10px;
@@ -5516,12 +5504,18 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   animation: research-pulse 1.4s ease-in-out infinite;
 }
 
-.rt-card.is-locked .rt-mark { color: rgba(234, 220, 195, 0.5); }
-.rt-card.is-locked .rt-medal { filter: saturate(0.4) brightness(0.8); }
-.rt-card.is-locked .rt-text strong { color: rgba(234, 220, 195, 0.66); }
+.rt-card.is-locked {
+  --rt-frame: rgba(160, 145, 125, 0.22);
+  opacity: 0.52;
+  filter: grayscale(0.75);
+}
+.rt-card.is-locked .rt-face { background: var(--grain), #1e1611; }
+.rt-card.is-locked .rt-mark { color: rgba(234, 220, 195, 0.8); }
 
 .rt-card:hover .rt-face { filter: brightness(1.15); }
-.rt-card.is-selected { --rt-frame: #f0d48a; filter: drop-shadow(0 0 5px rgba(240, 212, 138, 0.75)); }
+/* Auswahl: heller Außenschein, die Zustandsfarbe des Rahmens bleibt erhalten */
+.rt-card.is-selected { animation: none; filter: drop-shadow(0 0 2px #fff6da) drop-shadow(0 0 5px rgba(255, 246, 218, 0.75)); }
+.rt-card.is-selected.is-locked { opacity: 0.72; filter: grayscale(0.75) drop-shadow(0 0 3px #fff6da); }
 .rt-card.is-selected .rt-plate { padding: 3px; }
 .rt-card:focus-visible { outline: 2px solid #f0d48a; outline-offset: 2px; }
 
@@ -5928,7 +5922,7 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   grid-template-columns: 46fr 54fr;
   grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
-  height: min(760px, calc(100vh - 150px));
+  max-height: calc(100vh - 150px);
 }
 
 .senate-col {
@@ -5944,6 +5938,11 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 
 .senate-col > * {
   flex-shrink: 0;
+}
+
+/* Kürzere Spalte verteilt die Resthöhe gleichmäßig, damit unten kein Loch bleibt */
+.senate-col-right {
+  justify-content: space-between;
 }
 
 .senate-col-left {
@@ -6010,23 +6009,70 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   font-weight: 700;
 }
 
-.is-senate-window .senate-power-group {
-  grid-column: 1 / -1;
+.senate-col-left .senate-power-group {
   display: flex;
-  flex-direction: row;
-  gap: 8px;
-  padding: 9px 12px;
-  border-top: 1px solid #8f6f36;
-  background: #2d1c12;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
 }
 
-.is-senate-window .senate-power-group .drawer-action-card {
-  flex: 1;
+/* Gravierte Goldlinie mit Mittel-Diamant über der Sektionsüberschrift */
+.senate-power-head {
+  position: relative;
+  padding-top: 11px;
+  border-top: 1px solid #c9a24b;
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+  color: #f0d794;
+}
+
+.senate-power-head::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: calc(50% - 4px);
+  width: 7px;
+  height: 7px;
+  background: #e5be62;
+  transform: rotate(45deg);
+}
+
+.senate-col-left .senate-power-row {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 7px 10px;
+}
+
+.senate-power-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+}
+
+.senate-power-tag {
+  font-size: 11px;
+  color: #d9c49d;
+}
+
+.right-drawer .senate-power-row.is-imperial {
+  border-color: rgba(205, 86, 74, 0.75);
+  border-left: 4px solid #b84239;
+}
+
+.senate-window > .drawer-senate-pills {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid #8f6f36;
+  background: #2d1c12;
 }
 
 /* ---------- Diplomatie: Master-Detail ---------- */
@@ -6086,7 +6132,12 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 }
 
 .dip-emblem.is-large {
-  width: 74px;
+  width: 56px;
+  height: 56px;
+}
+
+.dip-emblem.is-large svg {
+  height: 56px;
 }
 
 .dip-emblem svg {
@@ -6142,10 +6193,145 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   color: #f2e6cf;
 }
 
-.dip-card .dip-actions.is-war-grid {
+.dip-info-zone {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+
+.dip-info-zone .dip-badge-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.dip-info-zone .dip-cb-badge {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: none;
+}
+
+.dip-info-zone .dip-cb-badge.is-ok { color: #c8f0c0; background: rgba(52, 110, 62, 0.55); border: 1px solid #58a665; }
+.dip-info-zone .dip-cb-badge.is-warn { color: #ffe0a3; background: rgba(150, 100, 25, 0.45); border: 1px solid #e5ad52; }
+
+.dip-rel-track.is-centered {
+  position: relative;
+}
+
+.dip-rel-track.is-centered::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1px);
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: #fff1cd;
+}
+
+.dip-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #bca687;
+}
+
+.dip-action-zone {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+
+.dip-action-head {
+  padding-top: 10px;
+  border-top: 1px solid rgba(201, 162, 75, 0.5);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+  color: #f0d794;
+}
+
+/* Geprägter Strategie-Button: außen Rahmen (Schatten/Lift), innen abgeschrägte Fläche */
+.dip-act {
+  --act-rim: #c98a2e;
+  --act-fill: linear-gradient(180deg, #7a5222 0%, #523616 100%);
+  --act-clip: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+  flex-shrink: 0;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fbf0d6;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 2px rgba(8, 4, 2, 0.6));
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.dip-act-face {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 12px;
+  clip-path: var(--act-clip);
+  background: var(--act-fill);
+  box-shadow: inset 0 0 0 1.5px var(--act-rim), inset 0 2.5px 0 rgba(255, 240, 205, 0.28), inset 0 -4px 0 rgba(0, 0, 0, 0.28);
+}
+
+.dip-act:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.13) drop-shadow(0 6px 4px rgba(8, 4, 2, 0.6)); }
+.dip-act:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.92) drop-shadow(0 1px 1px rgba(8, 4, 2, 0.6)); }
+.dip-act:focus-visible { outline: 2px solid #f0d48a; outline-offset: 2px; }
+.dip-act:disabled { cursor: not-allowed; filter: grayscale(0.6) brightness(0.72); }
+.dip-act.is-running:disabled { filter: none; }
+
+.dip-act-icon { line-height: 0; }
+
+.dip-act-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dip-act-pill {
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 232, 185, 0.4);
+  background: rgba(12, 6, 3, 0.55);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dip-act.is-fabricate { --act-rim: #d4a84b; --act-fill: linear-gradient(180deg, #5d2f66 0%, #3d1c45 100%); }
+.dip-act.is-war-declare { --act-rim: #d9785f; --act-fill: linear-gradient(180deg, #7a2020 0%, #521313 100%); }
+.dip-act.is-war-declare.is-just-war { --act-rim: #e5be62; }
+.dip-act.is-war-declare .dip-act-pill { color: #ffb4a8; }
+.dip-act.is-war-declare.is-just-war .dip-act-pill { color: #b6ecad; }
+.dip-act.is-war-declare[data-dip-declare-war] .dip-act-title { text-transform: uppercase; letter-spacing: 0.18em; }
+.dip-act.is-war-declare[data-dip-offer-peace] .dip-act-pill { color: #fbf0d6; }
+
+.dip-act-progress {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 6px;
+  height: 4px;
+  background: rgba(10, 5, 2, 0.7);
+}
+
+.dip-act-progress > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #c9a24b, #ffe39a);
 }
 
 /* ---------- Bauen: Medaillon-Karten ---------- */
@@ -6157,7 +6343,7 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 
 .build-card {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) 104px;
+  grid-template-columns: 46px minmax(0, 1fr) 104px;
   align-items: center;
   column-gap: 9px;
   padding: 8px 9px;
@@ -6171,8 +6357,8 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   border: 2px solid #c9a24b;
   background: radial-gradient(circle at 40% 30%, #6d5338, #24160e 75%);
@@ -6181,8 +6367,8 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 }
 
 .build-medallion svg {
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
 }
 
 .build-card-main {
@@ -6334,7 +6520,7 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 }
 
 .build-card {
-  grid-template-columns: 52px minmax(0, 1fr) 112px;
+  grid-template-columns: 46px minmax(0, 1fr) 112px;
 }
 
 /* Niedrige Bildschirme: Senat verdichten, damit beide Spalten möglichst ohne Scrollen passen */
@@ -6348,6 +6534,25 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   .senate-col .senate-tone-btn { padding-top: 2px; padding-bottom: 2px; }
   .senate-col .drawer-action-card { padding: 4px 9px; gap: 3px; }
   .senate-col-left .curia-svg { max-height: 190px; }
-  .is-senate-window .senate-power-group { padding: 6px 10px; }
-  .is-senate-window .senate-power-group .drawer-action-card { padding: 5px 9px; }
+  .senate-col-left .senate-power-group { gap: 4px; }
+  .senate-col-left .senate-power-row { padding: 3px 9px; }
+  .senate-power-head { padding-top: 7px; margin-top: 2px; }
+  .senate-window > .drawer-senate-pills { padding: 5px 14px; }
+}
+
+@media (max-height: 760px) {
+  .senate-col-left .curia-svg { max-height: 160px; }
+  .senate-col-left .drawer-senate-banner { padding-top: 5px; padding-bottom: 5px; }
+  .senate-col-left .drawer-faction-card { padding: 5px 7px; }
+  .senate-col-left .drawer-faction-meta { font-size: 10px; flex-wrap: nowrap; column-gap: 2px; white-space: nowrap; }
+  .senate-power-tag { font-size: 10.5px; }
+}
+
+/* Niedrige Bildschirme: Diplomatie verdichten, damit alle Aktions-Buttons sichtbar bleiben */
+@media (max-height: 760px) {
+  .is-diplomacy-window .dip-banner { gap: 2px; padding-top: 6px; padding-bottom: 9px; }
+  .is-diplomacy-window .dip-banner .dip-emblem { width: 32px; }
+  .is-diplomacy-window .dip-card { gap: 8px; padding-top: 10px; padding-bottom: 12px; }
+  .dip-action-zone { gap: 6px; }
+  .dip-action-head { padding-top: 6px; }
 }
