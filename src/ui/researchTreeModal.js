@@ -70,13 +70,33 @@ const NODE_SVGS = Object.freeze({
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-3 1-4-4 1-3z"/><path d="M15 9l-9 9"/><path d="M3 18l3 3"/><path d="M2 8h9"/><path d="M3 8c0 4 2 6 4 6h1"/></svg>',
 });
 
-const LANE_TITLES = Object.freeze({ economy: 'Wirtschaft', army: 'Heer', navy: 'Flotte' });
+const LANE_TITLES = Object.freeze({
+  economy: 'Wirtschaft & Staat',
+  army: 'Heer & Logistik',
+  navy: 'Flotte & Seefahrt',
+});
+
+/** Effekt-Kurz-Pill je Plakette */
+const NODE_PILLS = Object.freeze({
+  economy_1: 'Wirtschaftsgeb. I',
+  economy_2: 'Wirtschaftsgeb. II',
+  economy_3: '+25 % Steuern',
+  economy_4: '+100 Getreidelager',
+  army_1: 'Kaserne I · Zenturie',
+  army_2: '+15 % Marschtempo',
+  army_3: 'Volle 4/4-Legion',
+  army_4: '−25 % Unterhalt',
+  navy_1: 'Fähre & Liburne',
+  navy_2: 'Kriegsschiff Trireme',
+  navy_3: 'Quinquereme',
+  navy_4: '−20 % Schiffskosten',
+});
 
 const LOCK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
 
 const ARROW_SVG =
-  '<svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h16" stroke="currentColor" stroke-width="2" fill="none"/><path d="M15 1l9 5-9 5z" fill="currentColor"/></svg>';
+  '<svg viewBox="0 0 32 16" aria-hidden="true"><path d="M0 5h19V0l13 8-13 8v-5H0z" fill="currentColor"/></svg>';
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
 const NODE_BONUSES = Object.freeze({
@@ -140,8 +160,10 @@ export class ResearchTreeModal {
    * @param {import('../core/commandDispatcher.js').CommandDispatcher} params.commandDispatcher
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
    * @param {any} [params.mapGrid=null]
+   * @param {((open: boolean) => void) | null} [params.onToggle=null]
    */
-  constructor({ modalHost, gameState, timeSystem, commandDispatcher, eventBus, mapGrid = null }) {
+  constructor({ modalHost, gameState, timeSystem, commandDispatcher, eventBus, mapGrid = null, onToggle = null }) {
+    this._onToggle = onToggle;
     this._modalHost = modalHost;
     this._gameState = gameState;
     this._timeSystem = timeSystem;
@@ -207,6 +229,7 @@ export class ResearchTreeModal {
       }
       this._mountOverlay();
       window.addEventListener('keydown', this._onKeyDown, true);
+      this._onToggle?.(true);
     }
 
     this._render(true);
@@ -240,6 +263,7 @@ export class ResearchTreeModal {
       this._timeSystem.pauseStack.popModalPause(this._pauseToken);
       this._pauseToken = null;
     }
+    this._onToggle?.(false);
   }
 
   /**
@@ -426,7 +450,7 @@ export class ResearchTreeModal {
         <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
           <div class="rt-banner">
             ${RESEARCH_BRANCH_SVGS[bId]}
-            <strong>${LANE_TITLES[bId]}</strong>
+            <strong>${esc(LANE_TITLES[bId])}</strong>
             <span>${research.levels[bId] || 0}/4</span>
           </div>
           ${cardsHtml}
@@ -476,6 +500,7 @@ export class ResearchTreeModal {
             <span class="rt-text">
               <span class="rt-level">${ROMAN_LEVELS[node.level]}</span>
               <strong>${esc(node.name)}</strong>
+              <span class="rt-pill">${esc(NODE_PILLS[/** @type {keyof typeof NODE_PILLS} */ (node.id)] || '')}</span>
             </span>
             <span class="rt-mark" aria-hidden="true">${mark}</span>
           </span>
@@ -555,7 +580,7 @@ export class ResearchTreeModal {
             <div class="rf-subhead">Effekte &amp; Freischaltungen</div>
             <ul class="rf-bonus">${bonusHtml}</ul>
           </div>
-          <div class="rf-duration">Dauer: <strong>${esc(durationText)}</strong> · Basis ${formatDays(node.baseDurationDays)} · Akademie ${bonusNote} · 0 Gold</div>
+          <div class="rf-duration">Forschungsdauer: <strong>${esc(durationText)}</strong> · Basis ${formatDays(node.baseDurationDays)} · Akademie ${bonusNote} · 0 Gold</div>
         </section>
         <section class="rf-col-action">
           <div>

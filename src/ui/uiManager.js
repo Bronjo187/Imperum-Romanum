@@ -219,6 +219,11 @@ export class UIManager {
             timeSystem,
             commandDispatcher,
             eventBus,
+            onToggle: (open) => {
+              document.body.classList.toggle('has-research-panel', open);
+              this._researchTabBtn?.classList.toggle('is-active', open);
+              this._researchTabBtn?.setAttribute('aria-pressed', String(open));
+            },
             mapGrid: mapModule?.grid || null,
           })
         : null;
@@ -246,7 +251,8 @@ export class UIManager {
           unitInput,
           commandDispatcher,
           eventBus,
-          onOpenResearchTree: (branch) => this.researchTreeModal?.open(branch),
+          onOpenResearchTree: (branch) => this.openTopPanel('research', branch),
+          onTabButton: (tab) => this.toggleTopPanel(tab),
         })
       : null;
 
@@ -257,7 +263,7 @@ export class UIManager {
     initInstantTooltips();
     if (this._researchTabBtn) {
       this._researchTabBtn.addEventListener('click', () => {
-        this.researchTreeModal?.toggle();
+        this.toggleTopPanel('research');
         this._researchTabBtn?.blur();
       });
     }
@@ -790,6 +796,36 @@ export class UIManager {
       `Land: ${summary.landPassableCells} · Gebirge: ${summary.mountainBlockadeCells} · Pässe: ${summary.mountainPassCells}`;
   }
 
+  /**
+   * Zentraler Zustand der 5 Haupt-Panels: es ist höchstens eines offen.
+   * @param {'army' | 'build' | 'senate' | 'research' | 'diplomacy' | null} panelId
+   * @param {'economy' | 'army' | 'navy'} [branch] Zweig für das Forschungsfenster
+   */
+  openTopPanel(panelId, branch) {
+    if (panelId === 'research') {
+      this.rightDrawer?.close();
+      if (branch) this.researchTreeModal?.open(branch);
+      else if (!this.researchTreeModal?.isOpen) this.researchTreeModal?.toggle();
+      return;
+    }
+    // close() gibt das Modal-Pause-Token des Forschungsfensters wieder frei
+    this.researchTreeModal?.close();
+    if (panelId) this.rightDrawer?.open(panelId);
+    else this.rightDrawer?.close();
+  }
+
+  /**
+   * Klick auf ein Panel-Symbol: offenes Panel schließen, sonst wechseln.
+   * @param {'army' | 'build' | 'senate' | 'research' | 'diplomacy'} panelId
+   */
+  toggleTopPanel(panelId) {
+    const isOpen =
+      panelId === 'research'
+        ? Boolean(this.researchTreeModal?.isOpen)
+        : this.rightDrawer?.activeTab === panelId;
+    this.openTopPanel(isOpen ? null : panelId);
+  }
+
   _bindInspectorButtons() {
     const openModalBtn = document.getElementById('btn-open-demo-modal');
     if (openModalBtn) {
@@ -802,15 +838,15 @@ export class UIManager {
     const openCuriaBtn = document.getElementById('btn-open-curia');
     if (openCuriaBtn) {
       openCuriaBtn.addEventListener('click', () => {
-        this.rightDrawer?.toggle('senate');
+        this.toggleTopPanel('senate');
         openCuriaBtn.blur();
       });
     }
 
     const bindBadgeDrawer = (el, tab) => {
-      if (!el || !this.rightDrawer) return;
+      if (!el) return;
       el.addEventListener('click', () => {
-        this.rightDrawer?.toggle(tab);
+        this.toggleTopPanel(tab);
         if (el instanceof HTMLElement) {
           el.blur();
         }
