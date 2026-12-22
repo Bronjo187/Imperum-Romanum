@@ -32,31 +32,51 @@ const NODE_HISTORY = Object.freeze({
 
 const ROMAN_LEVELS = Object.freeze(['', 'I', 'II', 'III', 'IV']);
 
-/** Antike Zweig-Embleme (SVG) für Reiter & Baum-Karten */
+/** Antike Zweig-Embleme (SVG) für Bahn-Banner & Seitenfenster */
 export const RESEARCH_BRANCH_SVGS = Object.freeze({
   economy:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M6 7h12"/><path d="M4 13l2-6 2 6a2.2 2.2 0 0 1-4 0z"/><path d="M16 13l2-6 2 6a2.2 2.2 0 0 1-4 0z"/><path d="M8 21h8"/></svg>',
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17"/><path d="M8 21h8"/><path d="M5 6h14"/><path d="M5 6l-3 7h6L5 6z"/><path d="M19 6l-3 7h6l-3-7z"/></svg>',
   army:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/><path d="M12 7v9"/><path d="M9 11h6"/></svg>',
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l6 2.5V11c0 4.5-2.5 8-6 9.5C7.500 19 5 15.500 5 11V5.500L11 3z"/><path d="M20 3v13"/><path d="M18 16h4"/><path d="M20 16v5"/></svg>',
   navy:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16l2.5 4h13L21 16H3z"/><path d="M12 4v12"/><path d="M12 5l6 7h-6"/><path d="M12 7L7 12h5"/></svg>',
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 11h8"/><path d="M4 14c0 4 3.5 7 8 7s8-3 8-7"/><path d="M4 14l-2 2.500"/><path d="M20 14l2 2.500"/></svg>',
 });
 
-/** Genau eine kurze Effekt-Vorschau je Stufen-Zeile */
-const NODE_PREVIEW = Object.freeze({
-  economy_1: 'Wirtschaftsgeb. I',
-  economy_2: 'Wirtschaftsgeb. II',
-  economy_3: 'Wirtschaftsgeb. III',
-  economy_4: 'Wirtschaftsgeb. IV',
-  army_1: 'Kaserne I & Zenturie',
-  army_2: 'Kaserne II & Kohorte',
-  army_3: 'Kaserne III & Legion',
-  army_4: 'Kaserne IV',
-  navy_1: 'Fähre & Liburne',
-  navy_2: 'Trireme',
-  navy_3: 'Quinquereme',
-  navy_4: 'Serienwerften',
+/** Eigenes Piktogramm je Reform */
+const NODE_SVGS = Object.freeze({
+  economy_1:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22V8"/><path d="M12 8c-2-1.500-2-4 0-6 2 2 2 4.500 0 6z"/><path d="M12 13c-3 0-5-2-5-5 3 0 5 2 5 5z"/><path d="M12 13c3 0 5-2 5-5-3 0-5 2-5 5z"/><path d="M12 18c-3 0-5-2-5-5 3 0 5 2 5 5z"/><path d="M12 18c3 0 5-2 5-5-3 0-5 2-5 5z"/></svg>',
+  economy_2:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4l5 9h11"/><path d="M8 13l-2 5h9l4-5"/><circle cx="17" cy="19" r="2.500"/><path d="M3 21h9"/></svg>',
+  economy_3:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.500"/><path d="M10 9.500h4"/><path d="M12 9.500v5"/><path d="M10 14.500h4"/></svg>',
+  economy_4:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20"/><path d="M2 9h20"/><path d="M3 21V9"/><path d="M9 21v-6a3 3 0 0 0-6 0"/><path d="M15 21v-6a3 3 0 0 0-6 0"/><path d="M21 21v-6a3 3 0 0 0-6 0"/><path d="M21 9v12"/></svg>',
+  army_1:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14a7 7 0 0 1 14 0v2H5v-2z"/><path d="M5 16l1 5 3-2v-3"/><path d="M19 16l-1 5-3-2v-3"/><path d="M12 7V4"/><path d="M7 5c3-3 7-3 10 0"/></svg>',
+  army_2:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20L17 7"/><path d="M15 5l6-2-2 6-2-2-2-2z"/><path d="M11 11l2 2"/><path d="M20 20L7 7"/><path d="M9 5L3 3l2 6 2-2 2-2z"/></svg>',
+  army_3:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22V11"/><path d="M12 11c-2 0-3-1.500-3-3L3 4c0 5 2 8 6 8"/><path d="M12 11c2 0 3-1.500 3-3l6-4c0 5-2 8-6 8"/><path d="M12 11V5l2 1"/><path d="M9 16h6"/></svg>',
+  army_4:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9h3v3h3V9h6v3h3V9h3v12H3z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4"/><path d="M12 9V3l4 1.500-4 1.500"/></svg>',
+  navy_1:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21l1.500-12h3L15 21"/><path d="M7 21h10"/><path d="M10 9V6h4v3"/><path d="M9 6l3-3 3 3"/><path d="M6 6L2 4.500"/><path d="M18 6l4-1.500"/><path d="M10 15h4"/></svg>',
+  navy_2:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M5 5h14c-1 3-1 5 0 8H5c1-3 1-5 0-8z"/><path d="M2 16h20l-3 4H6l-4-4z"/><path d="M8 20l-2 2"/><path d="M13 20l-2 2"/></svg>',
+  navy_3:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7c4 0 7 2 8 7h9l2 2h-7"/><path d="M11 14l9 5h-6c-4 0-9-1-11-3V7"/><circle cx="7" cy="12" r="1.200"/><path d="M2 22c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/></svg>',
+  navy_4:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-3 1-4-4 1-3z"/><path d="M15 9l-9 9"/><path d="M3 18l3 3"/><path d="M2 8h9"/><path d="M3 8c0 4 2 6 4 6h1"/></svg>',
 });
+
+const LANE_TITLES = Object.freeze({ economy: 'Wirtschaft', army: 'Heer', navy: 'Flotte' });
+
+const LOCK_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
+
+const ARROW_SVG =
+  '<svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h16" stroke="currentColor" stroke-width="2" fill="none"/><path d="M15 1l9 5-9 5z" fill="currentColor"/></svg>';
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
 const NODE_BONUSES = Object.freeze({
@@ -107,7 +127,7 @@ function highlight(text) {
  * Großes Forschungsbaum-Overlay (zentriert über der Karte, Pause-Stack-kompatibel).
  *
  * Architektur:
- * - 3 einzeln umschaltbare Bäume (Wirtschaft, Heer, Flotte) im horizontalen Civ-VI/WoT-Layout.
+ * - Horizontaler Civ-IV-Schirm: 3 parallele Bahnen (Wirtschaft, Heer, Flotte) × 4 Stufen, darunter Detail-Konsole.
  * - Einmalige Event-Delegation am Overlay-Root; Struktur-Rebuild nur bei echter Zustandsänderung.
  * - Flackerfreie In-Place-Updates für Fortschrittsbalken, Resttage, Checklisten-Zähler & Button-Status.
  */
@@ -284,25 +304,20 @@ export class ResearchTreeModal {
       return;
     }
 
-    const tabBtn = target.closest('[data-rt-branch]');
-    if (tabBtn) {
-      const nextBranch = /** @type {'economy' | 'army' | 'navy'} */ (
-        tabBtn.getAttribute('data-rt-branch') || 'economy'
-      );
-      if (nextBranch !== this._activeBranch) {
-        this._activeBranch = nextBranch;
-        this._selectedLevel = this._pickDefaultLevelForBranch(nextBranch);
-        this._render(true);
-      }
-      return;
-    }
-
     const nodeBtn = target.closest('[data-rt-select-level]');
     if (nodeBtn) {
       const lvl = Number(nodeBtn.getAttribute('data-rt-select-level'));
-      if (Number.isFinite(lvl) && lvl >= 1 && lvl <= 4 && lvl !== this._selectedLevel) {
+      const branch = /** @type {'economy' | 'army' | 'navy'} */ (nodeBtn.getAttribute('data-rt-branch'));
+      if (!Number.isFinite(lvl) || lvl < 1 || lvl > 4) return;
+      if (lvl !== this._selectedLevel || branch !== this._activeBranch) {
+        this._activeBranch = branch;
         this._selectedLevel = lvl;
         this._render(true);
+        // Fokus nach dem Neuaufbau auf der gewählten Karte halten (Tastaturbedienung)
+        const card = /** @type {HTMLElement | null} */ (
+          this._backdropEl?.querySelector('.rt-card.is-selected')
+        );
+        card?.focus({ preventScroll: true });
       }
       return;
     }
@@ -352,7 +367,7 @@ export class ResearchTreeModal {
     const durInfo = getRomeResearchDurationMultiplier(this._gameState, this._mapGrid);
 
     const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
-    const reqMask = branchNodes
+    const reqMask = RESEARCH_BRANCH_IDS.flatMap((bId) => statuses[bId] || [])
       .map((n) => `${n.status}:${n.requirements.map((r) => r.progressText).join('+')}`)
       .join(',');
     const structureKey = `b:${this._activeBranch}|sel:${this._selectedLevel}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
@@ -361,7 +376,7 @@ export class ResearchTreeModal {
 
     if (force || structureKey !== this._lastStructureKey) {
       this._lastStructureKey = structureKey;
-      this._renderStructure({ research, branchNodes, selectedNode, durInfo });
+      this._renderStructure({ research, statuses, selectedNode, durInfo });
     }
 
     this._updateLiveValues({ research, currentTick });
@@ -371,7 +386,7 @@ export class ResearchTreeModal {
    * Baut die DOM-Struktur des Overlays nur bei echter Zustandsänderung neu.
    * @param {any} ctx
    */
-  _renderStructure({ research, branchNodes, selectedNode, durInfo }) {
+  _renderStructure({ research, statuses, selectedNode, durInfo }) {
     if (!this._backdropEl) return;
 
     const active = research.active;
@@ -380,7 +395,7 @@ export class ResearchTreeModal {
     const reductionPct = Math.round((1 - durInfo.totalMultiplier) * 100);
     const akadLabel =
       akadLvl > 0
-        ? `${tierNames[akadLvl - 1]} (−${reductionPct} % Forschungszeit)`
+        ? `${tierNames[akadLvl - 1]} (−${reductionPct} %)`
         : reductionPct > 0
           ? `Keine Akademie (−${reductionPct} %)`
           : 'Keine Akademie (0 %)';
@@ -396,32 +411,27 @@ export class ResearchTreeModal {
         <span class="rf-band-rem" data-rt-rem></span>`;
     }
 
-    const tabsHtml = RESEARCH_BRANCH_IDS.map((bId) => {
-      const isSelected = bId === this._activeBranch;
+    const lanesHtml = RESEARCH_BRANCH_IDS.map((bId) => {
+      const nodes = statuses[bId] || [];
+      const cardsHtml = nodes
+        .map((node, i) => {
+          const arrow =
+            i === 0
+              ? ''
+              : `<span class="rt-arrow ${node.status === 'locked' ? '' : 'is-lit'}">${ARROW_SVG}</span>`;
+          return arrow + this._cardHtml(node, selectedNode);
+        })
+        .join('');
       return `
-        <button type="button" role="tab" class="rf-tab rf-accent-${bId} ${isSelected ? 'is-active' : ''}"
-          data-rt-branch="${bId}" aria-selected="${isSelected}">
-          <span class="rf-tab-label">${esc(RESEARCH_CATALOG[bId].label)}</span>
-          <span class="rf-tab-count">${research.levels[bId] || 0}/4</span>
-        </button>`;
+        <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
+          <div class="rt-banner">
+            ${RESEARCH_BRANCH_SVGS[bId]}
+            <strong>${LANE_TITLES[bId]}</strong>
+            <span>${research.levels[bId] || 0}/4</span>
+          </div>
+          ${cardsHtml}
+        </div>`;
     }).join('');
-
-    const rowsHtml = branchNodes
-      .map((node, i) => {
-        const isSelected = selectedNode && selectedNode.level === node.level;
-        const linked = node.status === 'done' && branchNodes[i + 1]?.status === 'done';
-        return `
-          <button type="button" class="rf-row is-${node.status} ${isSelected ? 'is-selected' : ''} ${linked ? 'is-linked' : ''}"
-            data-rt-select-level="${node.level}" aria-pressed="${Boolean(isSelected)}">
-            <span class="rf-medal">${ROMAN_LEVELS[node.level]}</span>
-            <span class="rf-row-main">
-              <strong>${esc(node.name)}</strong>
-              <span>${esc(NODE_PREVIEW[/** @type {keyof typeof NODE_PREVIEW} */ (node.id)] || '')}</span>
-            </span>
-            <span class="rf-badge is-${node.status}">${STATUS_LABELS[node.status]}</span>
-          </button>`;
-      })
-      .join('');
 
     this._backdropEl.innerHTML = `
       <div class="rf-modal">
@@ -432,10 +442,8 @@ export class ResearchTreeModal {
         </header>
         <div class="rf-band ${active ? 'is-running' : ''}">${bandHtml}</div>
         <div class="rf-body">
-          <div class="rf-left">
-            <div class="rf-tabs" role="tablist" aria-label="Forschungszweige">${tabsHtml}</div>
-            <div class="rf-path">${rowsHtml}</div>
-          </div>
+          <div class="rt-board">${lanesHtml}</div>
+          <div class="rt-divider" aria-hidden="true"></div>
           ${selectedNode ? this._detailHtml(selectedNode, research, akadLvl, reductionPct) : '<div class="rf-detail"></div>'}
         </div>
       </div>
@@ -443,7 +451,40 @@ export class ResearchTreeModal {
   }
 
   /**
-   * Rechte Detail-Tafel (Kopf, Boni, Dauer & Meilensteine, Aktionsfläche).
+   * Eine Tech-Plakette im Baum.
+   * @param {any} node
+   * @param {any} selectedNode
+   */
+  _cardHtml(node, selectedNode) {
+    const isSelected = Boolean(selectedNode && selectedNode.id === node.id);
+    const status = /** @type {keyof typeof STATUS_LABELS} */ (node.status);
+    const mark =
+      status === 'done'
+        ? '✓'
+        : status === 'active'
+          ? '<span class="rt-ring"></span>'
+          : status === 'locked'
+            ? LOCK_SVG
+            : '';
+    return `
+      <button type="button" class="rt-card is-${status} ${isSelected ? 'is-selected' : ''}"
+        data-rt-branch="${esc(node.branch)}" data-rt-select-level="${node.level}" aria-pressed="${isSelected}"
+        aria-label="${esc(`${node.name}, Stufe ${ROMAN_LEVELS[node.level]}, ${STATUS_LABELS[status]}`)}">
+        <span class="rt-plate">
+          <span class="rt-face">
+            <span class="rt-medal">${NODE_SVGS[/** @type {keyof typeof NODE_SVGS} */ (node.id)] || ''}</span>
+            <span class="rt-text">
+              <span class="rt-level">${ROMAN_LEVELS[node.level]}</span>
+              <strong>${esc(node.name)}</strong>
+            </span>
+            <span class="rt-mark" aria-hidden="true">${mark}</span>
+          </span>
+        </span>
+      </button>`;
+  }
+
+  /**
+   * Untere Detail-Konsole: Titel & Geschichte | Effekte & Dauer | Meilensteine & Aktion.
    * @param {any} node
    * @param {any} research
    * @param {number} akadLvl
@@ -470,20 +511,14 @@ export class ResearchTreeModal {
           .map((/** @type {any} */ req) => {
             const isAcademy = req.id === 'academy_level';
             const label = isAcademy
-              ? `Akademie: ${tierNames[req.required - 1]} (Stufe ${req.required})${req.met ? '' : ' benötigt'}`
+              ? `Akademie: ${tierNames[req.required - 1]} (Stufe ${req.required})`
               : req.label;
-            if (req.met) return `<li class="rf-check is-met"><span>✓</span><span>${esc(label)}</span></li>`;
-            // Zähler nur bei Mengen-Meilensteinen (nicht bei Akademie & Vorstufe)
-            const counter = `${req.current} / ${req.required}`;
-            const text =
-              isAcademy || req.id.startsWith('prev_tier')
-                ? label
-                : /^\d/.test(label)
-                  ? `${label} · ${counter}`
-                  : `${counter} ${label}`;
             const pct = Math.min(100, Math.round((req.current / Math.max(1, req.required)) * 100));
-            return `<li class="rf-check is-open"><span>○</span><span>${esc(text)}</span>
-              <span class="rf-mini"><span style="width:${pct}%"></span></span></li>`;
+            const current = Math.min(req.current, req.required);
+            return `<li class="rf-check ${req.met ? 'is-met' : 'is-open'}">
+              <span>${req.met ? '✓' : '○'}</span><span>${esc(label)}</span>
+              <span class="rf-mini"><span style="width:${pct}%"></span></span>
+              <span class="rf-count">${current} / ${req.required}</span></li>`;
           })
           .join('')
       : '<li class="rf-check is-met"><span>✓</span><span>Von Beginn an freigeschaltet</span></li>';
@@ -491,10 +526,17 @@ export class ResearchTreeModal {
     let lockReason = '';
     if (node.status === 'done') lockReason = 'Bereits erforscht';
     else if (node.status === 'active') lockReason = 'Forschung läuft…';
-    else if (isDilectusLocked) lockReason = 'Benötigt den Senatsbeschluss Dilectus (Heer oder Curia)';
+    else if (isDilectusLocked) lockReason = 'Senatsbeschluss Dilectus nötig';
     else if (!node.isNext) lockReason = `Zuerst Stufe ${ROMAN_LEVELS[node.level - 1]} abschließen`;
-    else if (active) lockReason = 'Forschungsplatz belegt';
-    else if (!node.requirementsMet) lockReason = `Meilensteine offen: ${node.missingSummary}`;
+    else if (!node.requirementsMet) {
+      // Ein Meilenstein: sein Zähler; mehrere: Anzahl der erfüllten
+      const reqs = node.requirements;
+      const [done, total] =
+        reqs.length === 1
+          ? [reqs[0].current, reqs[0].required]
+          : [reqs.filter((/** @type {any} */ r) => r.met).length, reqs.length];
+      lockReason = `Meilensteine offen (${done}/${total})`;
+    } else if (active) lockReason = 'Forschungsplatz belegt';
 
     const actionHtml =
       node.status === 'available'
@@ -503,22 +545,25 @@ export class ResearchTreeModal {
 
     return `
       <div class="rf-detail rf-accent-${esc(node.branch)}">
-        <section>
+        <section class="rf-col-story">
           <div class="rf-kicker">${esc(node.branchLabel)} · Stufe ${ROMAN_LEVELS[node.level]}</div>
           <h4>${esc(node.name)}</h4>
           <p class="rf-history">${esc(NODE_HISTORY[id] || '')}</p>
         </section>
-        <section>
-          <div class="rf-subhead">Auswirkungen &amp; Freischaltungen</div>
-          <ul class="rf-bonus">${bonusHtml}</ul>
+        <section class="rf-col-effects">
+          <div>
+            <div class="rf-subhead">Effekte &amp; Freischaltungen</div>
+            <ul class="rf-bonus">${bonusHtml}</ul>
+          </div>
+          <div class="rf-duration">Dauer: <strong>${esc(durationText)}</strong> · Basis ${formatDays(node.baseDurationDays)} · Akademie ${bonusNote} · 0 Gold</div>
         </section>
-        <section>
-          <div class="rf-subhead">Dauer &amp; Meilenstein-Voraussetzungen</div>
-          <div class="rf-duration">Forschungsdauer: <strong>${esc(durationText)}</strong></div>
-          <div class="rf-duration-sub">Basis ${formatDays(node.baseDurationDays)} · Akademie-Bonus ${akadLvl > 0 || reductionPct > 0 ? bonusNote : '0 %'} · Kosten: 0 Gold</div>
-          <ul class="rf-checks">${checkHtml}</ul>
+        <section class="rf-col-action">
+          <div>
+            <div class="rf-subhead">Meilensteine</div>
+            <ul class="rf-checks">${checkHtml}</ul>
+          </div>
+          ${actionHtml}
         </section>
-        <section>${actionHtml}</section>
       </div>`;
   }
 
