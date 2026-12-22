@@ -99,6 +99,7 @@ export class MapRenderer3D {
     this._cityStatusMarkers = new Map();
     /** @type {Map<string, { group: THREE.Group, bannerMesh: THREE.Mesh | null, labelSprite: THREE.Sprite | null, labelY: number, labelScale: [number, number], fontSize: number, renderedFaction: string }>} */
     this._cityVisuals = new Map();
+    this._mapLabels = [];
     /** @type {Map<string, THREE.MeshStandardMaterial>} */
     this._cityBannerMaterials = new Map();
     /** Wiederverwendbarer Projektionsvektor (Zero-GC) */
@@ -1278,7 +1279,6 @@ export class MapRenderer3D {
    */
   _buildMediterraneanTrees() {
     const grid = this._mapGrid;
-    const campPoi = grid.getPoi('barbarianCamp');
     /** @type {Record<'fir' | 'cypress' | 'pine' | 'olive', Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>>} */
     const trees = { fir: [], cypress: [], pine: [], olive: [] };
     const baseColors = {
@@ -1296,7 +1296,6 @@ export class MapRenderer3D {
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
         const elev = grid.elevation[idx];
-        if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 2.0) continue;
 
         // Natürliche Hain-Cluster statt gleichmäßiger Rasterpunkte
         const cluster =
@@ -1468,7 +1467,7 @@ export class MapRenderer3D {
   }
 
   _nearHarbor(x, z) {
-    return this._cityEnsembles.harbors.some((h) => Math.hypot(x - h.x, z - h.z) < 0.9);
+    return this._cityEnsembles.harbors.some((h) => Math.hypot(x - h.x, z - h.z) < (h.cothon ? 2.4 : 0.9));
   }
 
   /**
@@ -1567,7 +1566,6 @@ export class MapRenderer3D {
    */
   _buildMediterraneanGrasses() {
     const grid = this._mapGrid;
-    const campPoi = grid.getPoi('barbarianCamp');
     /** @type {Array<{ x: number, y: number, z: number, sx: number, sy: number, rot: number, color: THREE.Color }>} */
     const tufts = [];
 
@@ -1587,7 +1585,6 @@ export class MapRenderer3D {
         if (coastDist < 1.05) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        if (campPoi && Math.hypot(wx - campPoi.x, wz - campPoi.z) < 1.8) continue;
 
         // Sanfte Wiesen-/Macchia-Cluster (organische Grasfelder statt Rauschen)
         const patch =
@@ -1864,6 +1861,27 @@ export class MapRenderer3D {
     add('PassStoneCaps', new THREE.ConeGeometry(0.62, 0.8, 4).translate(0, 0.4, 0), '#a8432f', caps);
   }
 
+  /** Ortsschild ohne Stadt-Visual (Roma, Kothon): merkt sich Ankerpunkt & Grundmaß. */
+  _addMapLabel(sprite, anchor, width, height) {
+    sprite.position.set(0, 0.62, 0);
+    sprite.center.set(0.5, 0);
+    this._mapLabels.push({ sprite, anchor, width, height });
+  }
+
+  /** Schilder wachsen mit der Kameradistanz: nah klein, fern lesbar (keine Allokationen). */
+  _scaleMapLabels() {
+    const cam = this.camera.position;
+    for (const v of this._cityVisuals.values()) {
+      const k = Math.min(0.85, cam.distanceTo(v.group.position) / 58);
+      v.labelSprite?.scale.set(v.labelScale[0] * k, v.labelScale[1] * k, 1);
+    }
+    for (let i = 0; i < this._mapLabels.length; i++) {
+      const l = this._mapLabels[i];
+      const k = Math.min(0.85, cam.distanceTo(l.anchor) / 58);
+      l.sprite.scale.set(l.width * k, l.height * k, 1);
+    }
+  }
+
   _createLabelSprite(text, { borderColor = '#e5a93c', textColor = '#fff8e7', fontSize = 30 } = {}) {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -1912,13 +1930,6 @@ export class MapRenderer3D {
       transparent: true,
       depthTest: false,
     });
-    // Beim Nahzoom schrumpfen die Ortsschilder mit, statt die Stadt zu verdecken
-    mat.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        'vec2 alignedPosition',
-        'scale *= clamp( - mvPosition.z / 20.0, 0.2, 1.0 );\n\tvec2 alignedPosition'
-      );
-    };
     const sprite = new THREE.Sprite(mat);
     sprite.renderOrder = 12;
     return sprite;
@@ -1939,8 +1950,7 @@ export class MapRenderer3D {
       textColor: '#fff9eb',
       fontSize: 34,
     });
-    label.position.set(0, 1.7, 0);
-    label.scale.set(4.4, 1.3, 1);
+    this._addMapLabel(label, group.position, 4.4, 1.3);
     group.add(label);
 
     this.scene.add(group);
@@ -1955,16 +1965,7 @@ export class MapRenderer3D {
     const grid = this._mapGrid;
     if (typeof grid.getAllCities !== 'function' || typeof grid.getAllPorts !== 'function') return;
 
-    // Materialien für Banner & Feldlager
-    const punicPurpleMat = new THREE.MeshStandardMaterial({
-      color: '#73265d',
-      flatShading: true,
-      roughness: 0.62,
-      side: THREE.DoubleSide,
-    });
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#e2b24a', flatShading: true, roughness: 0.36, metalness: 0.45 });
     const woodMat = new THREE.MeshStandardMaterial({ color: '#7a5230', flatShading: true, roughness: 0.84 });
-    const stakeGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.58, 5);
 
     // 1) Städte & Feldlager (domain: 'land')
     const cities = grid.getAllCities();
@@ -1988,7 +1989,7 @@ export class MapRenderer3D {
         flag.position.set(0.21, 0.44, 0.04);
         g.add(pole, flag);
 
-        const labelY = isCapital ? 1.55 : 1.4;
+        const labelY = 0.62;
         const labelScale = /** @type {[number, number]} */ (isCapital ? [3.8, 1.09] : [3.4, 1.0]);
         const fontSize = isCapital ? 30 : 28;
         const label = this._createLabelSprite(city.name, {
@@ -1997,6 +1998,7 @@ export class MapRenderer3D {
           fontSize,
         });
         label.position.set(0, labelY, 0);
+        label.center.set(0.5, 0);
         label.scale.set(labelScale[0], labelScale[1], 1);
         g.add(label);
 
@@ -2009,28 +2011,6 @@ export class MapRenderer3D {
           fontSize,
           renderedFaction: city.faction,
         });
-      } else {
-        // Punisches Feldlager (Kap Bon & Hinterland)
-        const tent = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.12, 6), punicPurpleMat);
-        tent.position.y = 0.5;
-        tent.castShadow = true;
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.38, 6), goldMat);
-        cap.position.y = 0.96;
-        g.add(tent, cap);
-
-        const stakes = new THREE.InstancedMesh(stakeGeo, woodMat, 6);
-        const dummy = new THREE.Object3D();
-        for (let s = 0; s < 6; s++) {
-          const ang = (s / 6) * Math.PI * 2;
-          dummy.position.set(Math.cos(ang) * 1.04, 0.24, Math.sin(ang) * 1.04);
-          dummy.rotation.set(0, ang, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          stakes.setMatrixAt(s, dummy.matrix);
-        }
-        stakes.instanceMatrix.needsUpdate = true;
-        stakes.castShadow = true;
-        g.add(stakes);
       }
 
       g.visible = false;
@@ -2053,8 +2033,12 @@ export class MapRenderer3D {
           textColor: '#fff6e4',
           fontSize: 25,
         });
-        label.position.set(0, 1.05, 0);
-        label.scale.set(2.6, 0.76, 1);
+        const harbor = this._cityEnsembles.harbors.find((h) => h.cothon);
+        const anchor = harbor
+          ? { x: harbor.x + harbor.sx * 0.94, y: baseY, z: harbor.z + harbor.sz * 0.94 }
+          : g.position;
+        this._addMapLabel(label, anchor, 3.2, 0.95);
+        label.position.set(anchor.x - port.x, 0.25, anchor.z - port.z);
         g.add(label);
       }
 
@@ -2078,7 +2062,6 @@ export class MapRenderer3D {
       roughness: 0.72,
       side: THREE.DoubleSide,
     });
-    const tentMat = new THREE.MeshStandardMaterial({ color: '#395936', flatShading: true, roughness: 0.85 });
 
     // 1) Piratenbucht: dunkler Fels + kleine Piratenflagge
     const cove = grid.getPoi('pirateCove');
@@ -2101,32 +2084,12 @@ export class MapRenderer3D {
       this._poiLandmarks.push({ id: 'pirateCove', group: g, col: cove.col, row: cove.row, baseY, isSea: true });
     }
 
-    // 2) Barbarenlager: kleines Stammeszelt + Palisadenpfähle
+    // 2) Barbarenlager: Anker für den Kriegsnebel (Geometrie im CityEnsembleRenderer)
     const camp = grid.getPoi('barbarianCamp');
     if (camp) {
       const g = new THREE.Group();
       const baseY = this._surfaceHeight(camp.x, camp.z);
       g.position.set(camp.x, baseY, camp.z);
-
-      const tent = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.15, 6), tentMat);
-      tent.position.y = 0.52;
-      tent.castShadow = true;
-      g.add(tent);
-
-      const stakeGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.62, 5);
-      const stakes = new THREE.InstancedMesh(stakeGeo, woodMat, 6);
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        dummy.position.set(Math.cos(ang) * 1.1, 0.25, Math.sin(ang) * 1.1);
-        dummy.rotation.set(0, ang, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        stakes.setMatrixAt(i, dummy.matrix);
-      }
-      stakes.instanceMatrix.needsUpdate = true;
-      stakes.castShadow = true;
-      g.add(stakes);
 
       g.visible = false;
       this.scene.add(g);
@@ -2324,6 +2287,7 @@ export class MapRenderer3D {
         fontSize: visual.fontSize,
       });
       nextLabel.position.set(0, visual.labelY, 0);
+      nextLabel.center.set(0.5, 0);
       nextLabel.scale.set(visual.labelScale[0], visual.labelScale[1], 1);
       visual.group.add(nextLabel);
       visual.labelSprite = nextLabel;
@@ -2685,6 +2649,7 @@ export class MapRenderer3D {
   }
 
   render() {
+    this._scaleMapLabels();
     this._renderer.render(this.scene, this.camera);
     this._lastRenderStats.drawCalls = this._renderer.info.render.calls;
     this._lastRenderStats.triangles = this._renderer.info.render.triangles;

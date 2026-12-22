@@ -128,21 +128,25 @@ export function buildCenturiaModel(palette) {
   // 3) Markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler)
   const pole = makePart(new THREE.CylinderGeometry(0.028, 0.034, 1.85, 5), palette.wood, true);
   pole.position.set(0.22, 1.06, -0.26);
+  pole.userData.standard = true;
   group.add(pole);
 
   const crossBar = makePart(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 5), palette.metal, false);
   crossBar.rotation.z = Math.PI / 2;
   crossBar.position.set(0.22, 1.86, -0.26);
+  crossBar.userData.standard = true;
   group.add(crossBar);
 
   const flag = makePart(new THREE.BoxGeometry(0.46, 0.42, 0.03), palette.banner, true);
   flag.position.set(0.22, 1.63, -0.24);
+  flag.userData.standard = true;
   group.add(flag);
 
   // Dezenter Klientel-Streifen am Vexillum bei allegiance === 'personal'
   if (palette.isPersonal) {
     const stripe = makePart(new THREE.BoxGeometry(0.48, 0.1, 0.04), palette.personalAccent, false);
     stripe.position.set(0.22, 1.79, -0.24);
+    stripe.userData.standard = true;
     group.add(stripe);
   }
 
@@ -224,6 +228,7 @@ export function buildCohorsModel(palette) {
   const sigZ = -0.34;
   const pole = makePart(new THREE.CylinderGeometry(0.036, 0.044, 2.25, 6), palette.metal, true);
   pole.position.set(sigX, 1.28, sigZ);
+  pole.userData.standard = true;
   group.add(pole);
 
   const discYs = [1.58, 1.84, 2.1];
@@ -232,16 +237,19 @@ export function buildCohorsModel(palette) {
     discGeo.rotateX(Math.PI / 2);
     const disc = makePart(discGeo, palette.metal, true);
     disc.position.set(sigX, discYs[i], sigZ);
+    disc.userData.standard = true;
     group.add(disc);
   }
 
   // Kleiner roter Querbalken / Wimpel unter den Scheiben
   const tassel = makePart(new THREE.BoxGeometry(0.32, 0.12, 0.04), palette.banner, false);
   tassel.position.set(sigX, 1.38, sigZ);
+  tassel.userData.standard = true;
   group.add(tassel);
 
   const finial = makePart(new THREE.OctahedronGeometry(0.11, 0), palette.metal, true);
   finial.position.set(sigX, 2.42, sigZ);
+  finial.userData.standard = true;
   group.add(finial);
 
   return group;
@@ -328,39 +336,47 @@ export function buildLegioModel(palette) {
   // 4) Markantestes Merkmal: Hoch über dem Zentrum erhobener goldener Legionsadler (Aquila)
   const aquilaPole = makePart(new THREE.CylinderGeometry(0.048, 0.06, 2.75, 6), palette.metal, true);
   aquilaPole.position.set(0.18, 1.62, 0.0);
+  aquilaPole.userData.standard = true;
   group.add(aquilaPole);
 
   const aquilaPerch = makePart(new THREE.BoxGeometry(0.62, 0.09, 0.09), palette.metal, false);
   aquilaPerch.position.set(0.18, 2.62, 0.0);
+  aquilaPerch.userData.standard = true;
   group.add(aquilaPerch);
 
   const eagleBody = makePart(new THREE.OctahedronGeometry(0.19, 0), palette.metal, true);
   eagleBody.position.set(0.18, 2.94, 0.0);
+  eagleBody.userData.standard = true;
   group.add(eagleBody);
 
   // Ausgebreitete Adlerschwingen (leicht V-förmig angewinkelt für ikonische Silhouette)
   const wingLeft = makePart(new THREE.BoxGeometry(0.56, 0.16, 0.09), palette.metal, true);
   wingLeft.position.set(-0.1, 3.04, 0.0);
   wingLeft.rotation.z = -0.28;
+  wingLeft.userData.standard = true;
   group.add(wingLeft);
 
   const wingRight = makePart(new THREE.BoxGeometry(0.56, 0.16, 0.09), palette.metal, true);
   wingRight.position.set(0.46, 3.04, 0.0);
   wingRight.rotation.z = 0.28;
+  wingRight.userData.standard = true;
   group.add(wingRight);
 
   // 5) Zweite Begleit-Standarte (Vexillum) auf der linken Flanke
   const sidePole = makePart(new THREE.CylinderGeometry(0.032, 0.04, 2.15, 5), palette.wood, true);
   sidePole.position.set(-0.56, 1.32, -0.15);
+  sidePole.userData.standard = true;
   group.add(sidePole);
 
   const sideBar = makePart(new THREE.CylinderGeometry(0.022, 0.022, 0.52, 5), palette.metal, false);
   sideBar.rotation.z = Math.PI / 2;
   sideBar.position.set(-0.56, 2.28, -0.15);
+  sideBar.userData.standard = true;
   group.add(sideBar);
 
   const sideBanner = makePart(new THREE.BoxGeometry(0.46, 0.5, 0.04), palette.banner, true);
   sideBanner.position.set(-0.56, 2.0, -0.13);
+  sideBanner.userData.standard = true;
   group.add(sideBanner);
 
   if (palette.isPersonal) {
@@ -370,6 +386,7 @@ export function buildLegioModel(palette) {
       false
     );
     personalBannerStripe.position.set(-0.56, 2.18, -0.13);
+    personalBannerStripe.userData.standard = true;
     group.add(personalBannerStripe);
   }
 
