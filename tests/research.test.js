@@ -187,7 +187,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     const rome = gameState.factions.rome;
     const romeCity = mapGrid.getCity('rome');
 
-    assert.deepEqual(BUILDINGS_CATALOG.akademie.costs, [130, 320, 700, 1400]);
+    assert.deepEqual(BUILDINGS_CATALOG.akademie.costs, [130, 320, 810, 1640]);
     assert.deepEqual(BUILDINGS_CATALOG.akademie.upkeepGoldByLevel, [2, 5, 10, 18]);
     assert.deepEqual(BUILDINGS_CATALOG.akademie.totalsByLevel, [0.3, 0.5, 0.65, 0.78]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingGoldUpkeep('akademie', l)), [2, 5, 10, 18]);

@@ -163,16 +163,21 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
       attack: 24,
       buildCost: 140,
       buildTicks: 140,
-      upkeepPerDay: 4,
-      upkeepGrainPerDay: 4,
+      upkeepPerDay: 5,
+      upkeepGrainPerDay: 5,
       requiresMandate: true,
     }
   );
 
   // Lineare Parität: 4×centuria === 2×cohors === 1×legio
-  for (const prop of ['cohortWeight', 'maxHp', 'attack', 'buildCost', 'upkeepPerDay', 'upkeepGrainPerDay']) {
+  for (const prop of ['cohortWeight', 'maxHp', 'attack', 'buildCost']) {
     assert.equal(c[prop] * 4, l[prop], `4×centuria.${prop} muss 1×legio.${prop} entsprechen`);
     assert.equal(co[prop] * 2, l[prop], `2×cohors.${prop} muss 1×legio.${prop} entsprechen`);
+  }
+  // Anti-Goldstau: Unterhalt (Gold & Getreide) ist für volle Legionen bewusst um +1 teurer als lineare Parität
+  for (const prop of ['upkeepPerDay', 'upkeepGrainPerDay']) {
+    assert.equal(c[prop] * 4 + 1, l[prop], `Legion-Aufschlag auf ${prop}`);
+    assert.equal(co[prop] * 2 + 1, l[prop], `Legion-Aufschlag auf ${prop}`);
   }
 
   // Legio I Italica startet sauber mit landClass: 'legio'
@@ -353,17 +358,17 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
     row: romePoi.row,
   });
 
-  // Erwarteter Gold-Unterhalt: 4 (Legio I) + 2 (Trireme) + 1 (Centuria) + 2 (Cohors) + 4 (Legio) = 13
-  // Erwarteter Getreide-Unterhalt Einheiten: 4 + 0 + 1 + 2 + 4 = 11 (+ 2 Basisverbrauch = 13)
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 13);
-  assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), 11);
+  // Erwarteter Gold-Unterhalt: 4 (Start-Legio I) + 2 (Start-Trireme) + 1 (Centuria) + 2 (Cohors) + 5 (Legio) = 14
+  // Erwarteter Getreide-Unterhalt Einheiten: 4 + 0 + 1 + 2 + 5 = 12 (+ 2 Basisverbrauch = 14)
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 14);
+  assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), 12);
 
   stepBaseTicks(10); // 1 Tag
 
-  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 13, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
+  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 14, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
-    120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 11,
+    120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 12,
     'Tages-Tick muss Eigenproduktion abzüglich Basis-Getreideverbrauch + Truppen-Getreideunterhalt buchen'
   );
 });

@@ -102,7 +102,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       attack: 16,
       visionRadius: 8,
       speedTilesPerDay: 6.0,
-      upkeepPerDay: 2,
+      upkeepPerDay: 3,
       buildCost: 75,
       buildTicks: 90,
       patrolBudget: 50,
@@ -113,7 +113,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       attack: 26,
       visionRadius: 6,
       speedTilesPerDay: 4.8,
-      upkeepPerDay: 4,
+      upkeepPerDay: 6,
       buildCost: 130,
       buildTicks: 140,
       patrolBudget: 35,
@@ -274,7 +274,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(quinq.maxHp, 190);
   assert.equal(quinq.attack, 26);
   assert.equal(quinq.visionRadius, 6);
-  assert.equal(quinq.upkeepPerDay, 4);
+  assert.equal(quinq.upkeepPerDay, 6);
   assert.equal(quinq.state, 'idle');
   assert.equal(quinq.prevPos.x, quinq.currPos.x);
   assert.equal(quinq.prevPos.y, quinq.currPos.y);

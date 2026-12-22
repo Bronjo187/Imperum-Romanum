@@ -543,7 +543,7 @@ export class UnitsModule {
       if (!poi) {
         throw new Error(`Start-POI "${def.poiId}" für Einheit "${def.name}" nicht gefunden.`);
       }
-      this.spawnUnit({
+      const startUnit = this.spawnUnit({
         id: def.id,
         name: def.name,
         faction: def.faction,
@@ -554,6 +554,17 @@ export class UnitsModule {
         col: poi.col,
         row: poi.row,
       });
+      // Early-Game-Schutz: römische Start-Verbände behalten den bisherigen Unterhalt (Legion 4/4, Trireme 2),
+      // damit Start-Rom spielbar bleibt; der verschärfte Großverbands-Unterhalt greift erst für Neurekrutierungen.
+      if (startUnit && def.faction === 'rome') {
+        startUnit.startUnit = true;
+        if (startUnit.domain === 'land' && startUnit.landClass === 'legio') {
+          startUnit.upkeepPerDay = 4;
+          startUnit.upkeepGrainPerDay = 4;
+        } else if (startUnit.domain === 'sea' && startUnit.shipClass === 'trireme') {
+          startUnit.upkeepPerDay = 2;
+        }
+      }
     }
   }
 
