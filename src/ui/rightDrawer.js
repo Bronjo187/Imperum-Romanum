@@ -40,6 +40,7 @@ import {
   hasValidCasusBelli,
 } from '../gameplay/diplomacyModule.js';
 import { RESEARCH_BRANCH_SVGS } from './researchTreeModal.js';
+import { BUILDING_MEDALLIONS, DILECTUS_SEAL_SVG, REALM_META } from './panelIcons.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
 const LAND_RECRUIT_ORDER = /** @type {const} */ (['centuria', 'cohors', 'legio']);
@@ -215,6 +216,8 @@ export class RightDrawer {
     this._researchSubTab = 'military';
     /** @type {'optimates' | 'populares' | 'militarists' | null} */
     this._selectedSpeechTone = null;
+    /** @type {string | null} */
+    this._selectedRealmId = null;
 
     this._tabButtons = /** @type {HTMLButtonElement[]} */ ([
       ...document.querySelectorAll('[data-drawer-tab]'),
@@ -441,6 +444,14 @@ export class RightDrawer {
     const openSenateBtn = rawTarget.closest('[data-drawer-open-senate]');
     if (openSenateBtn) {
       this.open('senate');
+      return;
+    }
+
+    // 3c-1) Diplomatie: Reich für die Detailansicht wählen
+    const realmBtn = rawTarget.closest('[data-dip-select]');
+    if (realmBtn) {
+      this._selectedRealmId = realmBtn.getAttribute('data-dip-select');
+      this._render(false);
       return;
     }
 
@@ -967,7 +978,8 @@ export class RightDrawer {
     }
     this._root.hidden = false;
     this._root.setAttribute('aria-hidden', 'false');
-    this._root.classList.toggle('is-senate-tab', tab === 'senate');
+    this._root.classList.toggle('is-senate-window', tab === 'senate');
+    this._root.classList.toggle('is-diplomacy-window', tab === 'diplomacy');
     this._root.classList.toggle('is-build-tab', tab === 'build' || tab === 'research');
     this._syncTabButtons();
     this._syncArmyFolderTabs();
@@ -983,7 +995,7 @@ export class RightDrawer {
     this._liveUpdateAccum = 0;
     this._root.hidden = true;
     this._root.setAttribute('aria-hidden', 'true');
-    this._root.classList.remove('has-folder-tabs', 'is-senate-tab', 'is-build-tab');
+    this._root.classList.remove('has-folder-tabs', 'is-senate-window', 'is-diplomacy-window', 'is-build-tab');
     if (this._folderTabsEl) this._folderTabsEl.hidden = true;
     if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
@@ -1398,29 +1410,23 @@ export class RightDrawer {
         : !armyUnlocked
           ? `
             <div class="dilectus-lock-card" data-dilectus-lock-card>
-              <div class="dilectus-lock-head">
-                ${LOCK_ICON_SVG}
-                <strong>Heeresaushebung gesperrt (500 v. Chr.)</strong>
-              </div>
-              <p class="dilectus-lock-text">
-                Kein stehendes Heer: Der Senat muss erst das Bürgeraufgebot (Dilectus) beschließen.
-              </p>
-              <div class="dilectus-chance-wrap">
-                <div class="dilectus-chance-head">
-                  <span>Senats-Zustimmung (Dilectus)</span>
-                  <strong class="mono" data-dilectus-chance>${dilectusEval.chance} %</strong>
+              <div class="dilectus-seal-row" data-tip="Kein stehendes Heer (500 v. Chr.): Der Senat muss erst das Bürgeraufgebot (Dilectus) beschließen.&#10;Voraussetzung: aktiver Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % und ${CURIA_CONFIG.MAJORITY_SEATS} loyale Senatoren.">
+                <span class="dilectus-seal">${DILECTUS_SEAL_SVG}</span>
+                <div class="dilectus-seal-body">
+                  <div class="dilectus-chance-head">
+                    <strong>Dilectus</strong>
+                    <span class="mono" data-dilectus-chance>${dilectusEval.chance} %</span>
+                  </div>
+                  <div class="dilectus-chance-track">
+                    <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
+                  </div>
+                  <div class="dilectus-lock-meta mono ${canProclaimDilectus ? '' : 'is-warning'}">${
+                    !dilectusEval.eligible
+                      ? `${LOCK_ICON_SVG} Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (jetzt ${dilectusEval.worldTension} %)`
+                      : `Senat: ${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS} loyale Sitze`
+                  }</div>
                 </div>
-                <div class="dilectus-chance-track">
-                  <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
-                </div>
               </div>
-              ${
-                !dilectusEval.eligible
-                  ? `<div class="dilectus-lock-meta is-warning mono">Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).</div>`
-                  : dilectusHasBacking
-                    ? `<div class="dilectus-lock-meta mono">Voraussetzung erfüllt (${dilectusEval.activeWar ? 'Aktiver Krieg' : `Spannung ${dilectusEval.worldTension} %`}) · <strong>${curia.loyalSeats}/${CURIA_CONFIG.MAJORITY_SEATS}</strong> Sitze</div>`
-                    : `<div class="dilectus-lock-meta is-warning mono">Fehlender Rückhalt im Senat: <strong>${curia.loyalSeats} / ${CURIA_CONFIG.MAJORITY_SEATS}</strong> loyale Senatoren — Rückhalt in der Curia Iulia sichern.</div>`
-              }
               <div class="dilectus-lock-actions">
                 <button
                   type="button"
@@ -1435,7 +1441,7 @@ export class RightDrawer {
                         : `Bürgeraufgebot (Dilectus) im Senat ausrufen (Chance ${dilectusEval.chance} %)`
                   }"
                 >
-                  Bürgeraufgebot (Dilectus) ausrufen
+                  Dilectus ausrufen
                 </button>
                 ${
                   !dilectusHasBacking && dilectusEval.eligible
@@ -1870,7 +1876,7 @@ export class RightDrawer {
     const scipioInfluence = Math.round(getHeroPoliticalInfluence(this._gameState, 'scipio_africanus', 'rome'));
 
     const key = [
-      'senate-v5',
+      'senate-v6',
       mandate ? `${mandate.id}:${mandate.issuedAtBaseTick}:${mandateDays}:${mandateProgress?.pct}:${mandate.violations || 0}` : '-',
       corruption,
       veteranDemand ? veteranDemand.issuedAtBaseTick : '-',
@@ -1908,9 +1914,8 @@ export class RightDrawer {
     if (!force && key === this._lastRenderKey) return;
     this._lastRenderKey = key;
 
-    // Scroll-Position des unteren Bereichs beim Re-Render erhalten
-    const prevScrollEl = this._bodyEl.querySelector('.senate-scroll-body');
-    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+    // Scroll-Position beider Spalten beim Re-Render erhalten
+    const prevScroll = [...this._bodyEl.querySelectorAll('.senate-col')].map((el) => el.scrollTop);
 
     const curia = computeCuriaSeats(politics);
     const isAutocracy = curia.senateMode === 'autocracy';
@@ -1945,7 +1950,7 @@ export class RightDrawer {
       `
       : `
         <div class="senate-card ${excessUpkeep > 0 ? 'is-over-budget' : ''}">
-          <div class="senate-card-head">
+          <div class="senate-card-head is-stacked">
             <span class="senate-card-title">Militär-Unterhaltsrahmen${
               politics.stance === 'militarists' ? infoMark('Militaristen-Ausrichtung aktiv: −15 % Truppen-Unterhalt eingerechnet.') : ''
             }</span>
@@ -1990,24 +1995,28 @@ export class RightDrawer {
     const fmtDelta = (n) => (n > 0 ? `+${n}%` : `${n}%`);
     const bd = voteEval.breakdown;
     const voteChanceTone = voteEval.chance >= 65 ? 'is-good' : voteEval.chance >= 40 ? 'is-mid' : 'is-low';
-    const voteMeterHtml = isAutocracy
+    const voteTip = [
+      `Senat-Basis ${fmtDelta(bd.senateBase)}`,
+      `Weltspannung ${fmtDelta(bd.worldTension)}`,
+      `Ausrichtung ${fmtDelta(bd.stanceBonus)}`,
+      `Rede-Bonus ${fmtDelta(bd.speechBonus)}`,
+      `Innenpolitik ${fmtDelta(bd.domesticPenalty)}`,
+      `Erfolg erhöht den Unterhaltsrahmen; Ablehnung kostet −${CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY} Senatszustimmung.`,
+    ].join('\n');
+    const voteCardHtml = isAutocracy
       ? ''
       : `
         <div class="senate-card">
           <div class="senate-card-head">
-            <span class="senate-card-title">Budget-Abstimmung · Erfolgschance</span>
+            <span class="senate-card-title">Budget-Abstimmung${infoMark(voteTip)}</span>
             <strong class="mono senate-chance-val ${voteChanceTone}">${voteEval.chance}%</strong>
           </div>
           <div class="senate-meter-track">
             <div class="senate-meter-fill ${voteChanceTone}" style="width:${voteEval.chance}%"></div>
           </div>
-          <div class="senate-breakdown-grid">
-            <span>Senat-Basis <b class="mono">${fmtDelta(bd.senateBase)}</b></span>
-            <span>Weltspannung <b class="mono ${bd.worldTension > 0 ? 'is-pos' : ''}">${fmtDelta(bd.worldTension)}</b></span>
-            <span>Ausrichtung <b class="mono ${bd.stanceBonus > 0 ? 'is-pos' : ''}">${fmtDelta(bd.stanceBonus)}</b></span>
-            <span>Rede-Bonus <b class="mono ${bd.speechBonus > 0 ? 'is-pos' : ''}">${fmtDelta(bd.speechBonus)}</b></span>
-            <span>Innenpolitik <b class="mono ${bd.domesticPenalty < 0 ? 'is-neg' : ''}">${fmtDelta(bd.domesticPenalty)}</b></span>
-          </div>
+          <button type="button" class="senate-inline-cta" data-drawer-vote ${voteCdDays === 0 ? '' : 'disabled'} data-tip="${esc(voteTip)}">
+            ${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `Abstimmen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)`}
+          </button>
         </div>
       `;
 
@@ -2033,7 +2042,9 @@ export class RightDrawer {
       ? ''
       : mandate && mandateProgress
         ? `
-          <div class="senate-card senate-mandate-card">
+          <div class="senate-card senate-mandate-card" data-tip="${esc(
+            `Belohnung bei Erfüllung: ${rewardText(mandate.reward)}\nStrafe bei Scheitern: ${penaltyText(mandate.penalty)}\nFrist: noch ${mandateDays} Tage`
+          )}">
             <div class="senate-card-head">
               <span class="senate-card-title">Senats-Mandat</span>
               <span class="mono senate-cd-tag">noch ${mandateDays}T</span>
@@ -2078,36 +2089,36 @@ export class RightDrawer {
 
     const corruptionHigh = corruption >= CURIA_CONFIG.CORRUPTION_THRESHOLD;
     const scipioHigh = scipioInfluence >= CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD;
-    const intrigueHtml = `
+    const corruptionTip = [
+      `Quellen: Adlectio +${CURIA_CONFIG.CORRUPTION_ADLECTIO}, Sitz unterwandern +${CURIA_CONFIG.CORRUPTION_SUBVERT}, Klientel-Bindung +${CURIA_CONFIG.CORRUPTION_BIND_UNIT}`,
+      `Abbau: −${String(CURIA_CONFIG.CORRUPTION_DAILY_DECAY).replace('.', ',')} pro Tag`,
+      `Ab ${CURIA_CONFIG.CORRUPTION_THRESHOLD}: Volksgunst sinkt, Abstimmungen ${CURIA_CONFIG.CORRUPTION_VOTE_PENALTY} %${corruptionHigh ? ' (aktiv)' : ''}`,
+    ].join('\n');
+    const corruptionHtml = `
       <div class="senate-card ${corruptionHigh ? 'is-over-budget' : ''}">
         <div class="senate-card-head">
-          <span class="senate-card-title">Korruption &amp; Unmut${infoMark(
-            corruptionHigh
-              ? 'Volksgunst gedämpft, Optimaten blockieren stärker.'
-              : `Ab ${CURIA_CONFIG.CORRUPTION_THRESHOLD} leidet die Volksgunst und die Optimaten blockieren.`
-          )}</span>
+          <span class="senate-card-title">Korruption &amp; Unmut${infoMark(corruptionTip)}</span>
           <span class="mono senate-budget-val ${corruptionHigh ? 'is-warn' : ''}">${corruption} / 100</span>
         </div>
         ${meter(corruption, corruptionHigh ? 'is-danger' : 'is-gold')}
       </div>
-      ${
-        hasScipio
-          ? `
-            <div class="senate-card ${scipioHigh ? 'is-over-budget' : ''}">
-              <div class="senate-card-head">
-                <span class="senate-card-title">Einfluss: Scipio Africanus${infoMark(
-                  scipioHigh
-                    ? 'Die Optimaten sind eifersüchtig und verlieren an Rückhalt für dich.'
-                    : `Ab ${CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD} regt sich die Eifersucht der Optimaten.`
-                )}</span>
-                <span class="mono senate-budget-val ${scipioHigh ? 'is-warn' : ''}">${scipioInfluence} / 100</span>
-              </div>
-              ${meter(scipioInfluence, scipioHigh ? 'is-danger' : 'is-gold')}
-            </div>
-          `
-          : ''
-      }
     `;
+    const scipioHtml = hasScipio
+      ? `
+        <div class="senate-card senate-hero-card ${scipioHigh ? 'is-over-budget' : ''}">
+          <div class="senate-card-head">
+            <span class="senate-card-title">Einfluss: Scipio Africanus${infoMark(
+              scipioHigh
+                ? `Die Optimaten sind eifersüchtig: weniger Rückhalt, Abstimmungen ${CURIA_CONFIG.HERO_JEALOUSY_VOTE_PENALTY} %.`
+                : `Ab ${CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD} regt sich die Eifersucht der Optimaten.`
+            )}</span>
+            <span class="mono senate-budget-val ${scipioHigh ? 'is-warn' : ''}">${scipioInfluence} / 100</span>
+          </div>
+          ${meter(scipioInfluence, 'is-hero')}
+          ${scipioHigh ? '<span class="senate-warn-badge">Senats-Argwohn aktiv</span>' : ''}
+        </div>
+      `
+      : '';
 
     // 4) Bestehende Fraktionsbalken
     const factionsHtml = FACTION_META.map((meta) => {
@@ -2139,7 +2150,6 @@ export class RightDrawer {
       this._selectedSpeechTone === politics.stance
         ? CURIA_CONFIG.SPEECH_MATCHED_BONUS
         : CURIA_CONFIG.SPEECH_BASE_BONUS;
-    const canVote = !isAutocracy && voteCdDays === 0;
 
     const canSubvert =
       !isAutocracy &&
@@ -2179,43 +2189,43 @@ export class RightDrawer {
       `;
     }).join('');
 
-    const senateOnlyActionsHtml = isAutocracy
+    const dilectusHtml =
+      isAutocracy || armyUnlocked
+        ? ''
+        : `
+          <button
+            type="button"
+            class="drawer-action-card is-gold-cta is-dilectus"
+            data-drawer-proclaim-dilectus
+            data-tip="${esc(
+              !dilectusEval.eligible
+                ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).`
+                : 'Ermächtigt das Bürgeraufgebot (Zenturien & Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.'
+            )}"
+            ${
+              dilectusEval.eligible &&
+              (curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic')
+                ? ''
+                : 'disabled'
+            }
+          >
+            <div class="drawer-action-head">
+              <strong>Dilectus ausrufen</strong>
+              <span class="drawer-cost-pill">${
+                !dilectusEval.eligible
+                  ? `Krieg od. ≥ ${dilectusEval.requiredTension} %`
+                  : `Zustimmung ${dilectusEval.chance} %`
+              }</span>
+            </div>
+            <div class="dilectus-chance-track is-inline">
+              <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
+            </div>
+          </button>
+        `;
+
+    const speechHtml = isAutocracy
       ? ''
       : `
-        ${
-          armyUnlocked
-            ? ''
-            : `
-              <button
-                type="button"
-                class="drawer-action-card is-gold-cta is-dilectus"
-                data-drawer-proclaim-dilectus
-                ${
-                  dilectusEval.eligible &&
-                  (curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS || politics.senateMode !== 'republic')
-                    ? ''
-                    : 'disabled'
-                }
-              >
-                <div class="drawer-action-head">
-                  <strong>Bürgeraufgebot (Dilectus) ausrufen</strong>
-                  <span class="drawer-cost-pill">${
-                    !dilectusEval.eligible
-                      ? `Krieg od. ≥ ${dilectusEval.requiredTension} %`
-                      : `Zustimmung ${dilectusEval.chance} %`
-                  }</span>
-                </div>
-                <div class="dilectus-chance-track is-inline">
-                  <div class="dilectus-chance-fill" style="width:${dilectusEval.chance}%"></div>
-                </div>
-                <span class="drawer-action-desc">${
-                  !dilectusEval.eligible
-                    ? `Gesperrt: Benötigt aktiven Krieg oder Spannung ≥ ${dilectusEval.requiredTension} % (aktuell ${dilectusEval.worldTension} %).`
-                    : 'Ermächtigt das Bürgeraufgebot (Zenturien & Kaserne Stufe I) und stellt eine erste Miliz-Zenturie bei Rom auf.'
-                }</span>
-              </button>
-            `
-        }
         <div class="senate-speech-box">
           <div class="drawer-action-head">
             <strong>Rede halten (Oratio)</strong>
@@ -2226,92 +2236,86 @@ export class RightDrawer {
             Oratio halten (+${speechMatchBonus}% Abstimmung · +4 Fraktion)
           </button>
         </div>
-
-        <button type="button" class="drawer-action-card is-gold-cta" data-drawer-vote ${canVote ? '' : 'disabled'} data-tip="Erhöht den Militär-Unterhaltsrahmen bei Erfolg; Ablehnung kostet −4 Senatszustimmung.">
-          <div class="drawer-action-head">
-            <strong>Abstimmung einberufen (+${CURIA_CONFIG.VOTE_DEFAULT_INCREMENT} Gold/Tag)</strong>
-            <span class="drawer-cost-pill">${voteCdDays > 0 ? `Cooldown ${voteCdDays}T` : `${voteEval.chance}% Chance`}</span>
-          </div>
-                  </button>
-
-        <div class="senate-power-group">
-          <div class="senate-group-label">Machtausbau im Senat · Trade-off</div>
-          <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'} data-tip="Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).">
-            <div class="drawer-action-head">
-              <strong>Senatssitz unterwandern</strong>
-              <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
-            </div>
-                      </button>
-
-          <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'} data-tip="Sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.">
-            <div class="drawer-action-head">
-              <strong>Senat erweitern (Adlectio · +3 Sitze)</strong>
-              <span class="drawer-cost-pill">${adlectioAtCap ? 'Max. 45 Sitze' : adlectioCdDays > 0 ? `Cooldown ${adlectioCdDays}T` : `${adlectioCost} Gold`}</span>
-            </div>
-                      </button>
-        </div>
       `;
 
-    this._bodyEl.innerHTML = `
-      <div class="senate-fixed-top">
-        <div class="drawer-senate-banner" data-tone="${statusTone}">
-          <strong>${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren</strong>
-          <span>${statusText}</span>
-        </div>
-
-        <div class="drawer-senate-pills">
-          <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
-          <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
-        </div>
-
-        <div class="drawer-curia-chamber">
-          ${this._buildSemicircleSvg(curia)}
-          <div class="drawer-curia-legend">
-            <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
-            <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
-            <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
-            <span class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS}${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="senate-scroll-body">
-        ${veteranHtml}
-        ${mandateHtml}
-        ${budgetBlockHtml}
-
-        <div class="senate-card">
-          <div class="senate-card-head">
-            <span class="senate-card-title">Politische Ausrichtung</span>
-            <span class="mono senate-cd-tag">${stanceCdDays > 0 ? `Wechsel in ${stanceCdDays}T` : 'Bereit'}</span>
-          </div>
-          <div class="senate-stance-grid">${stanceCardsHtml}</div>
-        </div>
-
-        ${voteMeterHtml}
-
-        ${intrigueHtml}
-
-        <div class="drawer-factions-stack">${factionsHtml}</div>
-
-        <div class="drawer-senate-actions">
-          ${senateOnlyActionsHtml}
-
-          <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'} data-tip="Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.">
-            <div class="drawer-action-head">
-              <strong>Senat entmachten</strong>
-              <span class="drawer-cost-pill">${abolishReq}</span>
-            </div>
-                      </button>
-        </div>
+    const powerHtml = `
+      <div class="senate-power-group">
+        ${
+          isAutocracy
+            ? ''
+            : `
+              <button type="button" class="drawer-action-card" data-drawer-subvert ${canSubvert ? '' : 'disabled'} data-tip="Günstig pro Sitz: +1 Gefolgsmann (Optimaten −8, ohne Cooldown).">
+                <strong>Sitz unterwandern</strong>
+                <span class="drawer-cost-pill">${CURIA_CONFIG.SUBVERT_SENATE_COST} Gold</span>
+              </button>
+              <button type="button" class="drawer-action-card is-adlectio" data-drawer-adlectio ${canAdlectio ? '' : 'disabled'} data-tip="Adlectio: sofort +3 loyale Sitze (${curia.totalSeats}/${CURIA_CONFIG.ADLECTIO_MAX_TOTAL_SEATS}), aber provokant: Optimaten −12 & steigende Kosten.">
+                <strong>Senat erweitern (+3)</strong>
+                <span class="drawer-cost-pill">${adlectioAtCap ? 'Max. 45 Sitze' : adlectioCdDays > 0 ? `Cooldown ${adlectioCdDays}T` : `${adlectioCost} Gold`}</span>
+              </button>
+            `
+        }
+        <button type="button" class="drawer-action-card is-imperial" data-drawer-abolish ${canAbolish ? '' : 'disabled'} data-tip="Ruft das Prinzipat aus: schaltet den Freien Goldtopf frei, löst jedoch eine Krise aus.">
+          <strong>Senat entmachten</strong>
+          <span class="drawer-cost-pill">${abolishReq}</span>
+        </button>
       </div>
     `;
 
-    // Scroll-Position wiederherstellen
-    const nextScrollEl = this._bodyEl.querySelector('.senate-scroll-body');
-    if (nextScrollEl && prevScrollTop > 0) {
-      nextScrollEl.scrollTop = prevScrollTop;
-    }
+    this._bodyEl.innerHTML = `
+      <div class="senate-window">
+        <div class="senate-col senate-col-left">
+          <div class="drawer-senate-banner" data-tone="${statusTone}">
+            <strong>${curia.loyalSeats} / ${curia.totalSeats} Loyale Senatoren</strong>
+            <span>${statusText}</span>
+          </div>
+
+          <div class="drawer-curia-chamber">
+            ${this._buildSemicircleSvg(curia)}
+            <div class="drawer-curia-legend">
+              <span><i class="legend-dot is-loyal"></i> Loyal (<b>${curia.loyalSeats}</b>)</span>
+              <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
+              <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
+              <span class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS}${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</span>
+            </div>
+          </div>
+
+          <div class="drawer-factions-stack">${factionsHtml}</div>
+          ${scipioHtml}
+
+          <div class="drawer-senate-pills">
+            <span>Kasse: <strong class="mono">${politics.treasury} Gold</strong>${effectiveDailyCost > 0 ? ` (−${effectiveDailyCost}/T)` : ''}</span>
+            <span>Truppen: <strong>${senateUnits}</strong> Senat · <strong>${personalUnits}</strong> Klientel</span>
+          </div>
+        </div>
+
+        <div class="senate-col senate-col-right">
+          ${veteranHtml}
+          ${mandateHtml}
+          ${budgetBlockHtml}
+
+          <div class="senate-card">
+            <div class="senate-card-head">
+              <span class="senate-card-title">Politische Ausrichtung</span>
+              <span class="mono senate-cd-tag">${stanceCdDays > 0 ? `Wechsel in ${stanceCdDays}T` : 'Bereit'}</span>
+            </div>
+            <div class="senate-stance-grid">${stanceCardsHtml}</div>
+          </div>
+
+          <div class="senate-pair">
+            ${voteCardHtml}
+            ${corruptionHtml}
+          </div>
+
+          ${dilectusHtml}
+          ${speechHtml}
+        </div>
+
+        ${powerHtml}
+      </div>
+    `;
+
+    const cols = this._bodyEl.querySelectorAll('.senate-col');
+    for (let i = 0; i < cols.length; i++) cols[i].scrollTop = prevScroll[i] || 0;
   }
 
   /**
@@ -2467,29 +2471,50 @@ export class RightDrawer {
                 ? `${spec.label} (Stufe ${nextLevel}) in ${selectedCity.id === 'rome' ? 'Rom' : selectedCity.name} bauen (${cost} Gold, ${buildDays} Tage)`
                 : `Benötigt ${cost} Gold (aktuell ${treasury} Gold)`;
 
+          // Kernwert: Zuwachs der nächsten Stufe (ausgebaut: Gesamtwert)
+          const coreLevel = isMaxed ? spec.maxLevel : nextLevel;
+          const coreTotal = getBuildingLevelTotal(spec.id, coreLevel);
+          const coreDelta = isMaxed ? coreTotal : coreTotal - getBuildingLevelTotal(spec.id, coreLevel - 1);
+          const coreValue =
+            spec.id === 'villa_rustica'
+              ? `+${coreDelta} Getreide/T`
+              : spec.id === 'horreum'
+                ? `+${coreDelta} Lager`
+                : spec.id === 'macellum'
+                  ? `+${coreDelta} Gold/T`
+                  : `−${Math.round(coreTotal * 100)} % ${spec.id === 'castra' ? 'Aushebung' : 'Forschung'}`;
+
+          const levelLines = spec.costs.map((c, i) => {
+            const lvl = i + 1;
+            const upkeep = getBuildingGoldUpkeep(spec.id, lvl);
+            const name = Array.isArray(tierNames) ? ` ${tierNames[i]}` : '';
+            return `${lvl <= currentLevel ? '●' : '○'} ${ROMAN_LEVELS[lvl]}${name}: ${getNextEffectLabel(spec.id, lvl)} — ${c} Gold, ${String(spec.buildTicks[i] / TIME_CONFIG.BASE_TICKS_PER_DAY).replace('.', ',')} T${upkeep > 0 ? `, Unterhalt ${upkeep} G/T` : ''}`;
+          });
+          const cardTip = `${spec.label} (${latinSubtitle})\n${levelLines.join('\n')}`;
+
+          const shownLevel = Math.min(spec.maxLevel, currentLevel);
+          const dots =
+            '<i class="is-on"></i>'.repeat(shownLevel) + '<i></i>'.repeat(Math.max(0, spec.maxLevel - shownLevel));
+
           return `
-            <article class="build-card ${isMaxed ? 'is-maxed' : ''} ${isLocked ? 'is-locked' : ''}">
-              <div class="build-card-head">
-                <div class="build-card-titles">
+            <article class="build-card ${isMaxed ? 'is-maxed' : ''} ${isLocked ? 'is-locked' : ''}" data-tip="${esc(cardTip)}">
+              <span class="build-medallion">${BUILDING_MEDALLIONS[spec.id] || ''}</span>
+              <div class="build-card-main">
+                <div class="build-card-head">
                   <strong>${esc(spec.label)}</strong>
-                  <span class="build-card-latin">${esc(latinSubtitle)}</span>
+                  <span class="build-dots" role="img" aria-label="Stufe ${currentLevel} von ${spec.maxLevel}">${dots}</span>
                 </div>
-                <div class="build-card-badges">
-                  <span class="build-level-pill mono">Stufe ${currentLevel} / ${spec.maxLevel}</span>
-                  ${queuedCount > 0 ? `<span class="build-queued-pill mono">(+${queuedCount} im Bau)</span>` : ''}
+                <div class="build-card-info">
+                  <span class="build-card-effect">${isMaxed ? `Voll ausgebaut · ${coreValue}` : coreValue}</span>
+                  ${
+                    isMaxed
+                      ? ''
+                      : `<span class="build-card-cost mono ${!isLocked && !canAfford ? 'is-short' : ''}" data-build-cost="${esc(spec.id)}">${cost} Gold · ${buildDays} Tage</span>`
+                  }
+                  ${queuedCount > 0 ? `<span class="build-queued-pill mono">+${queuedCount} im Bau</span>` : ''}
                 </div>
               </div>
               <div class="build-card-foot">
-                <div class="build-card-info">
-                  <span class="build-card-effect">${isMaxed ? 'Maximale Ausbaustufe erreicht' : `Stufe ${nextLevel}: ${getNextEffectLabel(spec.id, nextLevel)}`}</span>
-                  ${
-                    isMaxed
-                      ? nextUpkeep > 0
-                        ? `<span class="build-card-cost mono">Unterhalt ${nextUpkeep} G/T</span>`
-                        : ''
-                      : `<span class="build-card-cost mono ${!isLocked && !canAfford ? 'is-short' : ''}" data-build-cost="${esc(spec.id)}">${cost} Gold · ${buildDays} Tage${upkeepPart}</span>`
-                  }
-                </div>
                 ${
                   isLocked
                     ? `<button
@@ -2856,8 +2881,12 @@ export class RightDrawer {
     const canAffordProvoke = treasury >= DIPLOMACY_CONFIG.PROVOKE_COST_GOLD;
     const canAffordFab = treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
 
+    if (!entries.some((e) => e.realm.id === this._selectedRealmId)) {
+      this._selectedRealmId = (entries.find((e) => e.rel.status === 'war') || entries[0])?.realm.id || null;
+    }
+
     const structureKey =
-      `dip-v2|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
+      `dip-v3|sel:${this._selectedRealmId}|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
       entries
         .map(
           ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays }) =>
@@ -2868,28 +2897,59 @@ export class RightDrawer {
     if (force || structureKey !== this._lastRenderKey) {
       this._lastRenderKey = structureKey;
 
-      const cardsHtml = entries
-        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays }) => {
-          const status = rel.status || 'neutral';
-          let badgeLabel = 'Neutral';
-          let badgeClass = 'is-neutral';
-          if (status === 'war') {
-            badgeLabel = 'Krieg';
-            badgeClass = 'is-war';
-          } else if (status === 'truce') {
-            badgeLabel = `Waffenstillstand · ${truceDays} T`;
-            badgeClass = 'is-truce';
-          } else if (status === 'alliance') {
-            badgeLabel = 'Bündnis';
-            badgeClass = 'is-alliance';
-          } else if (status === 'client') {
-            badgeLabel = 'Klientelstaat';
-            badgeClass = 'is-client';
-          }
+      const statusBadge = (rel, truceDays) => {
+        const status = rel.status || 'neutral';
+        if (status === 'war') return { label: 'Krieg', cls: 'is-war' };
+        if (status === 'truce') return { label: `Waffenstillstand · ${truceDays} T`, cls: 'is-truce' };
+        if (status === 'alliance') return { label: 'Bündnis', cls: 'is-alliance' };
+        if (status === 'client') return { label: 'Klientelstaat', cls: 'is-client' };
+        return { label: 'Neutral', cls: 'is-neutral' };
+      };
+      const relInfo = (rel) => {
+        const v = Math.round(Number(rel.relation) || 0);
+        return {
+          sign: v > 0 ? `+${v}` : String(v),
+          pct: Math.max(0, Math.min(100, Math.round(((v + 100) / 200) * 100))),
+        };
+      };
 
-          const relVal = Math.round(Number(rel.relation) || 0);
-          const relSign = relVal > 0 ? `+${relVal}` : String(relVal);
-          const relBarPct = Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)));
+      const bannersHtml = entries
+        .map(({ realm, rel, truceDays, capitalOccupiedByRome }) => {
+          const meta = REALM_META[realm.id];
+          const badge = statusBadge(rel, truceDays);
+          const info = relInfo(rel);
+          const selected = realm.id === this._selectedRealmId;
+          return `
+            <button type="button" class="dip-banner ${selected ? 'is-selected' : ''} ${rel.status === 'war' ? 'is-war' : ''}" style="--realm:${meta.color}" data-dip-select="${esc(realm.id)}" aria-pressed="${selected}" data-tip="${esc(meta.culture)}">
+              <span class="dip-emblem">${meta.emblem}</span>
+              <strong>${esc(realm.name)}</strong>
+              <span class="dip-capital-sub">${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
+              <span class="dip-status-badge ${badge.cls}" data-dip-banner-badge="${esc(realm.id)}">${esc(badge.label)}</span>
+              <span class="dip-rel-track"><span class="dip-rel-fill" data-dip-banner-bar="${esc(realm.id)}" style="width:${info.pct}%"></span></span>
+            </button>
+          `;
+        })
+        .join('');
+
+      const detailHtml = entries
+        .filter((e) => e.realm.id === this._selectedRealmId)
+        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays }) => {
+          const meta = REALM_META[realm.id];
+          const status = rel.status || 'neutral';
+          const info = relInfo(rel);
+          const badge = statusBadge(rel, truceDays);
+          const situation =
+            status === 'war'
+              ? `Rom führt Krieg gegen ${realm.name}.`
+              : status === 'truce'
+                ? 'Die Waffen ruhen.'
+                : status === 'alliance'
+                  ? 'Rom ist mit diesem Reich verbündet.'
+                  : status === 'client'
+                    ? 'Dieses Reich ist Roms Klient.'
+                    : hasCb
+                      ? 'Frieden — ein gerechter Kriegsgrund liegt vor.'
+                      : 'Frieden ohne Kriegsgrund.';
           const warScoreVal = Math.round(Number(rel.warScore) || 0);
           const canTribute = warScoreVal >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE;
           const canSubjugate =
@@ -3006,38 +3066,35 @@ export class RightDrawer {
           }
 
           return `
-            <div class="dip-card is-${esc(status)}" data-dip-card="${esc(realm.id)}">
+            <div class="dip-card is-${esc(status)}" data-dip-card="${esc(realm.id)}" style="--realm:${meta.color}">
               <div class="dip-card-head">
+                <span class="dip-emblem is-large">${meta.emblem}</span>
                 <div class="dip-card-title">
                   <strong>${esc(realm.name)}</strong>
-                  <span class="dip-capital-sub">Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
+                  <span class="dip-capital-sub">${esc(meta.culture)} · Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
+                  <span class="dip-situation">${esc(situation)}${rel.tributePerDay > 0 ? ` Tribut +${rel.tributePerDay} Gold/Tag.` : ''}</span>
                 </div>
                 <div class="dip-badge-group">
                   ${cbBadgeHtml}
-                  <span class="dip-status-badge ${badgeClass}" data-dip-badge="${esc(realm.id)}">${esc(badgeLabel)}</span>
+                  <span class="dip-status-badge ${badge.cls}" data-dip-badge="${esc(realm.id)}">${esc(badge.label)}</span>
                 </div>
               </div>
 
               <div class="dip-metrics">
                 <div class="dip-metric-row">
                   <span>Beziehung</span>
-                  <strong class="mono" data-dip-rel="${esc(realm.id)}">${relSign}</strong>
+                  <strong class="mono" data-dip-rel="${esc(realm.id)}">${info.sign}</strong>
                 </div>
                 <div class="dip-rel-track">
-                  <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${relBarPct}%"></div>
+                  <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${info.pct}%"></div>
                 </div>
-                ${
-                  status === 'war'
-                    ? `
-                      <div class="dip-metric-row is-warscore">
-                        <span>Kriegsstand (WarScore)</span>
-                        <strong class="mono" data-dip-warscore="${esc(realm.id)}">${warScoreVal} %</strong>
-                      </div>
-                    `
-                    : rel.tributePerDay > 0
-                      ? `<div class="dip-metric-row is-tribute"><span>Tribut</span><strong class="mono">+${rel.tributePerDay} Gold/Tag</strong></div>`
-                      : ''
-                }
+                <div class="dip-metric-row is-warscore">
+                  <span>Kriegsstand</span>
+                  <strong class="mono" data-dip-warscore="${esc(realm.id)}">${status === 'war' ? `${warScoreVal} %` : '—'}</strong>
+                </div>
+                <div class="dip-rel-track">
+                  <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${status === 'war' ? Math.max(0, Math.min(100, warScoreVal)) : 0}%"></div>
+                </div>
               </div>
 
               ${actionsHtml}
@@ -3047,17 +3104,12 @@ export class RightDrawer {
         .join('');
 
       this._bodyEl.innerHTML = `
-        <div class="dip-fixed-top">
-          <div class="dip-top-row">
-            <span class="dip-intro-note">Verträge${infoMark('Verträge, Kriegsgründe & Kriegserklärungen')}</span>
-            <span class="dip-tension-pill mono" data-dip-tension>Spannung: ${worldTension} %</span>
-          </div>
+        <div class="dip-top-row">
+          <span class="dip-intro-note">Reiche${infoMark('Verträge, Kriegsgründe & Kriegserklärungen')}</span>
+          <span class="dip-tension-pill mono" data-dip-tension>Spannung: ${worldTension} %</span>
         </div>
-        <div class="dip-scroll-body">
-          <div class="dip-cards-list">
-            ${cardsHtml}
-          </div>
-        </div>
+        <div class="dip-master">${bannersHtml}</div>
+        ${detailHtml}
       `;
     }
 
@@ -3102,14 +3154,33 @@ export class RightDrawer {
         if (provEl && provEl.textContent !== provText) provEl.textContent = provText;
       }
 
+      const bannerBar = /** @type {HTMLElement | null} */ (
+        this._bodyEl.querySelector(`[data-dip-banner-bar="${realm.id}"]`)
+      );
+      if (bannerBar) {
+        const w = `${Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)))}%`;
+        if (bannerBar.style.width !== w) bannerBar.style.width = w;
+      }
+
       if (rel.status === 'war') {
         const wsEl = this._bodyEl.querySelector(`[data-dip-warscore="${realm.id}"]`);
         const wsText = `${Math.round(Number(rel.warScore) || 0)} %`;
         if (wsEl && wsEl.textContent !== wsText) wsEl.textContent = wsText;
+        const wsBar = /** @type {HTMLElement | null} */ (
+          this._bodyEl.querySelector(`[data-dip-warscore-bar="${realm.id}"]`)
+        );
+        if (wsBar) {
+          const w = `${Math.max(0, Math.min(100, Math.round(Number(rel.warScore) || 0)))}%`;
+          if (wsBar.style.width !== w) wsBar.style.width = w;
+        }
       } else if (rel.status === 'truce') {
-        const badgeEl = this._bodyEl.querySelector(`[data-dip-badge="${realm.id}"]`);
         const badgeText = `Waffenstillstand · ${truceDays} T`;
-        if (badgeEl && badgeEl.textContent !== badgeText) badgeEl.textContent = badgeText;
+        const badges = this._bodyEl.querySelectorAll(
+          `[data-dip-badge="${realm.id}"], [data-dip-banner-badge="${realm.id}"]`
+        );
+        for (let b = 0; b < badges.length; b++) {
+          if (badges[b].textContent !== badgeText) badges[b].textContent = badgeText;
+        }
       }
     }
   }
