@@ -5,6 +5,7 @@ import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data
 import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
+import { addHeroPoliticalInfluence, getMaxHeroPoliticalInfluence } from './heroesModule.js';
 import { DIPLOMACY_CONFIG, getWorldTension, hasActiveWar } from './diplomacyModule.js';
 
 /** Deaktivierte alte Random-Dilemmata mit hartem -10/-12 Volk-Spam (abgelöst durch HOI4-Tages-Drift) */
@@ -98,6 +99,44 @@ export const CURIA_CONFIG = Object.freeze({
   PERSONAL_UNIT_DAILY_UPKEEP: 3,
   SENATE_BLOCKADE_ATTACK_MULT: 0.75,
   TREASURY_EMPTY_ATTACK_MULT: 0.75,
+
+  // Etappe 3: Lebendiger Senat – zeitgebundene Mandate (Integer-Ziel-Ticks)
+  MANDATE_DURATION_TICKS: 210,
+  MANDATE_COOLDOWN_TICKS: 70,
+  MANDATE_REWARD_SEAT_PCT: 10,
+  MANDATE_REWARD_PEOPLE: 4,
+  MANDATE_REWARD_GOLD: 50,
+  MANDATE_PENALTY_SEAT_SHIFT_PCT: 20,
+  MANDATE_PENALTY_OPTIMATES_GAIN_PCT: 10,
+  MANDATE_PENALTY_PEOPLE: 4,
+  MANDATE_PENALTY_SURCHARGE_TICKS: 140,
+  MANDATE_SURCHARGE_PERCENT: 115,
+  MANDATE_GRAIN_TARGET_FRACTION: 0.75,
+
+  // Etappe 3: Machtmissbrauch -> Unmut/Korruption (0..100)
+  CORRUPTION_ADLECTIO: 8,
+  CORRUPTION_SUBVERT: 6,
+  CORRUPTION_BIND_UNIT: 5,
+  CORRUPTION_MERGE_PERSONAL: 6,
+  CORRUPTION_DAILY_DECAY: 0.1,
+  CORRUPTION_THRESHOLD: 40,
+  CORRUPTION_DRIFT_PENALTY: -0.1,
+  CORRUPTION_VOTE_PENALTY: -8,
+
+  // Etappe 3: Veteranen-Forderung nach Friedensschluss
+  VETERAN_DEMAND_GOLD: 40,
+  VETERAN_DEMAND_GRAIN: 40,
+  VETERAN_DEMAND_DRIFT_PENALTY: -0.08,
+  VETERAN_DEMAND_RESOLVE_PEOPLE: 2,
+
+  // Etappe 3: Kriegshelden als politische Akteure
+  HERO_INFLUENCE_BASE: 2,
+  HERO_INFLUENCE_MAX_GAIN: 6,
+  HERO_VICTORY_BLOCK_BOOST: 1,
+  HERO_JEALOUSY_THRESHOLD: 60,
+  HERO_JEALOUSY_OPTIMATES_DRIFT: 5,
+  HERO_JEALOUSY_OPTIMATES_FLOOR: 20,
+  HERO_JEALOUSY_VOTE_PENALTY: -5,
 
   // Einnahmen der persönlichen Kriegskasse (Treasury)
   CARAVAN_TREASURY_REWARD: 25,
@@ -210,6 +249,21 @@ export function ensureCuriaPolitics(faction) {
   if (!Number.isFinite(p.nextDilectusEventAllowedAtBaseTick)) p.nextDilectusEventAllowedAtBaseTick = 0;
   if (!Array.isArray(p.casusBelliTargets)) p.casusBelliTargets = [];
   if (p.lastCrisisId === undefined) p.lastCrisisId = null;
+  // Etappe 3: Lebendiger Senat (Alt-State-sichere Default-Fallbacks)
+  if (p.activeMandate === undefined || (p.activeMandate !== null && typeof p.activeMandate !== 'object')) {
+    p.activeMandate = null;
+  }
+  if (!Number.isFinite(p.mandateCooldownUntilTick)) p.mandateCooldownUntilTick = 0;
+  if (!Number.isFinite(p.mandatesIssued) || p.mandatesIssued < 0) p.mandatesIssued = 0;
+  if (!Number.isFinite(p.mandatesCompleted) || p.mandatesCompleted < 0) p.mandatesCompleted = 0;
+  if (!Number.isFinite(p.mandatesFailed) || p.mandatesFailed < 0) p.mandatesFailed = 0;
+  if (!Number.isFinite(p.mandateSurchargeUntilTick)) p.mandateSurchargeUntilTick = 0;
+  if (!Number.isFinite(p.corruption)) p.corruption = 0;
+  p.corruption = Math.min(100, Math.max(0, p.corruption));
+  if (p.veteranDemand === undefined || (p.veteranDemand !== null && typeof p.veteranDemand !== 'object')) {
+    p.veteranDemand = null;
+  }
+  if (typeof p.hadActiveWar !== 'boolean') p.hadActiveWar = false;
   return p;
 }
 
@@ -320,8 +374,12 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
   // 7) Wirtschaftsforschung Stufe 4: leichter positiver Volks-Drift
   const research = getResearchBonuses(state, factionId).peopleDailyDriftBonus;
 
+  // 8) Etappe 3: Unmut/Korruption (>= 40) & ungelöste Veteranen-Forderung dämpfen den Volks-Drift
+  const corruption = politics.corruption >= CURIA_CONFIG.CORRUPTION_THRESHOLD ? CURIA_CONFIG.CORRUPTION_DRIFT_PENALTY : 0;
+  const veterans = politics.veteranDemand ? CURIA_CONFIG.VETERAN_DEMAND_DRIFT_PENALTY : 0;
+
   const totalDrift = clamp(
-    round2(base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum + research),
+    round2(base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum + research + corruption + veterans),
     -0.5,
     0.5
   );
@@ -336,6 +394,8 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
       warWeariness,
       victoryMomentum,
       research,
+      corruption,
+      veterans,
     },
   };
 }
@@ -379,11 +439,338 @@ export function applyBattleVictoryPeopleImpulse(
   const targetTick = tick + CURIA_CONFIG.VICTORY_MOMENTUM_DURATION_TICKS;
   politics.victoryMomentumUntilTick = Math.max(politics.victoryMomentumUntilTick || 0, targetTick);
 
+  // Etappe 3: Siege unter einem Kriegshelden mehren dessen politischen Ruhm (+ sanfter Schub für Populares & Militaristen)
+  let heroInfluence = 0;
+  if (heroBonusApplied) {
+    const gain = clamp(
+      round2(CURIA_CONFIG.HERO_INFLUENCE_BASE + (hpScale / 100) * 2),
+      CURIA_CONFIG.HERO_INFLUENCE_BASE,
+      CURIA_CONFIG.HERO_INFLUENCE_MAX_GAIN
+    );
+    heroInfluence = addHeroPoliticalInfluence(state, victorUnit.heroId, gain, factionId);
+    const boost = CURIA_CONFIG.HERO_VICTORY_BLOCK_BOOST;
+    politics.factions.populares = clamp(politics.factions.populares + boost, 0, 100);
+    politics.factions.militarists = clamp(politics.factions.militarists + boost, 0, 100);
+    syncSenateFromCuria(faction);
+  }
+
   return {
     peopleGain,
     heroBonusApplied,
+    heroInfluence,
     victoryMomentumUntilTick: politics.victoryMomentumUntilTick,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Etappe 3 – Lebendiger Senat: Mandate, Machtmissbrauch-Gegenreaktionen, Veteranen-Forderung
+// ---------------------------------------------------------------------------
+
+const ITALIC_RIVAL_FACTIONS = Object.freeze(['etruscans', 'samnites', 'magna_graecia']);
+
+/**
+ * Erhöht den Unmut-/Korruptionswert (0..100) nach Machtmissbrauch.
+ * @param {any} state
+ * @param {number} amount
+ * @param {string} [factionId='rome']
+ * @returns {number} neuer Wert
+ */
+export function addCorruption(state, amount, factionId = 'rome') {
+  const politics = ensureCuriaPolitics(state?.factions?.[factionId]);
+  if (!politics || !Number.isFinite(amount)) return 0;
+  politics.corruption = clamp(round2(politics.corruption + amount), 0, 100);
+  return politics.corruption;
+}
+
+/** @param {any} state @param {string} factionId */
+function countRomanItalicConquests(state, factionId) {
+  const cities = state?.map?.cities;
+  if (!cities || typeof cities !== 'object') return 0;
+  const list = Array.isArray(cities) ? cities : Object.values(cities);
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (!c || c.razed || c.faction !== factionId) continue;
+    if (ITALIC_RIVAL_FACTIONS.includes(c.initialFaction)) n += 1;
+  }
+  return n;
+}
+
+/** @param {any} state @param {string} factionId */
+function countFactionShips(state, factionId) {
+  const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
+  let n = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u && u.alive && u.faction === factionId && u.domain === 'sea') n += 1;
+  }
+  return n;
+}
+
+/**
+ * Vergibt deterministisch ein Senats-Mandat (separater Mulberry32-Strom aus Tick & Zähler,
+ * damit der Haupt-PRNG-Zustand bestehender Systeme unberührt bleibt).
+ * Liefert `null`, falls bereits ein Mandat aktiv ist, der Cooldown läuft oder der Senat entmachtet ist.
+ *
+ * @param {any} state
+ * @param {{ currentTick?: number | null, factionId?: string, eventBus?: any }} [options]
+ */
+export function issueSenateMandate(state, options = {}) {
+  const factionId = options.factionId || 'rome';
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) return null;
+  if (politics.senateMode === 'autocracy' || politics.activeMandate) return null;
+  const tick = Number.isFinite(options.currentTick) ? /** @type {number} */ (options.currentTick) : getCurrentBaseTick(state);
+  if (tick < politics.mandateCooldownUntilTick) return null;
+
+  /** @type {Array<{ id: string, title: string, type: string, targetId?: string, targetValue?: number }>} */
+  const candidates = [];
+  if (state?.campaign?.italyUnified === false) {
+    candidates.push({
+      id: 'conquer_italic_city',
+      title: 'Erobere eine unabhängige italische Stadt',
+      type: 'conquer_italic_city',
+      targetValue: countRomanItalicConquests(state, factionId) + 1,
+    });
+  }
+  const grainTarget = Math.round(RESOURCE_BOUNDS.grain.max * CURIA_CONFIG.MANDATE_GRAIN_TARGET_FRACTION);
+  if ((Number.isFinite(faction.grain) ? faction.grain : 0) < grainTarget) {
+    candidates.push({
+      id: 'secure_grain',
+      title: `Sichere einen Getreidevorrat von mindestens ${grainTarget}`,
+      type: 'secure_grain',
+      targetValue: grainTarget,
+    });
+  }
+  if (state?.campaign?.sicilyCaravanUnlocked === true) {
+    candidates.push({
+      id: 'build_fleet_vs_carthage',
+      title: 'Baue die Flotte gegen Karthago aus (+2 Schiffe)',
+      type: 'build_fleet_vs_carthage',
+      targetId: 'carthage',
+      targetValue: countFactionShips(state, factionId) + 2,
+    });
+  }
+  candidates.push({
+    id: 'keep_budget',
+    title: 'Halte das Militärbudget des Senats ein',
+    type: 'keep_budget',
+  });
+
+  const rng = new SeededPRNG(((tick * 31 + politics.mandatesIssued * 7919 + 0x2f6b) >>> 0) || 1);
+  const def = candidates[rng.nextInt(0, candidates.length - 1)];
+  const rewardKinds = /** @type {const} */ (['seats', 'people', 'gold']);
+  const penaltyKinds = /** @type {const} */ (['seats', 'people', 'surcharge']);
+  const rewardKind = rewardKinds[rng.nextInt(0, 2)];
+  const penaltyKind = penaltyKinds[rng.nextInt(0, 2)];
+
+  const mandate = {
+    ...def,
+    reward: {
+      kind: rewardKind,
+      amount:
+        rewardKind === 'seats'
+          ? CURIA_CONFIG.MANDATE_REWARD_SEAT_PCT
+          : rewardKind === 'people'
+            ? CURIA_CONFIG.MANDATE_REWARD_PEOPLE
+            : CURIA_CONFIG.MANDATE_REWARD_GOLD,
+    },
+    penalty: {
+      kind: penaltyKind,
+      amount:
+        penaltyKind === 'seats'
+          ? CURIA_CONFIG.MANDATE_PENALTY_SEAT_SHIFT_PCT
+          : penaltyKind === 'people'
+            ? CURIA_CONFIG.MANDATE_PENALTY_PEOPLE
+            : CURIA_CONFIG.MANDATE_PENALTY_SURCHARGE_TICKS,
+    },
+    issuedAtBaseTick: tick,
+    expiresAtBaseTick: tick + CURIA_CONFIG.MANDATE_DURATION_TICKS,
+    violations: 0,
+  };
+  politics.activeMandate = mandate;
+  politics.mandatesIssued += 1;
+
+  if (typeof state.pushLog === 'function') {
+    state.pushLog('political', 'Senats-Mandat erteilt', mandate.title);
+  }
+  options.eventBus?.emit?.('politics:mandateIssued', { factionId, mandate });
+  options.eventBus?.emit?.('politics:curiaUpdated', { factionId });
+  return mandate;
+}
+
+/**
+ * @param {any} state
+ * @param {any} mandate
+ * @param {string} factionId
+ */
+function isMandateFulfilled(state, mandate, factionId) {
+  const faction = state.factions[factionId];
+  switch (mandate.type) {
+    case 'conquer_italic_city':
+      return countRomanItalicConquests(state, factionId) >= (mandate.targetValue || 1);
+    case 'secure_grain':
+      return (Number.isFinite(faction.grain) ? faction.grain : 0) >= (mandate.targetValue || 0);
+    case 'build_fleet_vs_carthage':
+      return countFactionShips(state, factionId) >= (mandate.targetValue || 1);
+    default:
+      return false; // keep_budget wird erst bei Fristablauf (ohne Verstöße) belohnt
+  }
+}
+
+/**
+ * Tages-Auswertung des Senats-Mandats: Erfüllung -> Belohnung, Fristablauf -> Konsequenz.
+ * @param {any} state
+ * @param {{ currentTick?: number | null, factionId?: string, eventBus?: any }} [options]
+ * @returns {'completed' | 'failed' | null}
+ */
+export function evaluateSenateMandateDaily(state, options = {}) {
+  const factionId = options.factionId || 'rome';
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics || !politics.activeMandate) return null;
+  const tick = Number.isFinite(options.currentTick) ? /** @type {number} */ (options.currentTick) : getCurrentBaseTick(state);
+  const mandate = politics.activeMandate;
+
+  if (mandate.type === 'keep_budget' && politics.senateMode !== 'autocracy') {
+    if (computeMilitaryUpkeep(state, factionId) > politics.militaryBudgetCap) {
+      mandate.violations = (mandate.violations || 0) + 1;
+    }
+  }
+
+  const expired = tick >= mandate.expiresAtBaseTick;
+  let success = false;
+  if (mandate.type === 'keep_budget') {
+    success = expired && (mandate.violations || 0) === 0;
+  } else {
+    success = isMandateFulfilled(state, mandate, factionId);
+  }
+  if (!success && !expired) return null;
+
+  politics.activeMandate = null;
+  politics.mandateCooldownUntilTick = tick + CURIA_CONFIG.MANDATE_COOLDOWN_TICKS;
+
+  if (success) {
+    politics.mandatesCompleted += 1;
+    const r = mandate.reward;
+    let text = '';
+    if (r.kind === 'seats') {
+      const key = politics.stance;
+      politics.factions[key] = clamp(politics.factions[key] + r.amount, 0, 100);
+      text = `+${Math.round(r.amount / 10)} Senatssitz (${key})`;
+    } else if (r.kind === 'people') {
+      faction.people = clamp(round2((Number.isFinite(faction.people) ? faction.people : 0) + r.amount), 0, 100);
+      text = `+${r.amount} Ruf beim Volk`;
+    } else {
+      politics.treasury += r.amount;
+      text = `+${r.amount} Gold aus der Staatskasse`;
+    }
+    syncSenateFromCuria(faction);
+    if (typeof state.pushLog === 'function') {
+      state.pushLog('political', 'Senats-Mandat erfüllt', `${mandate.title} – ${text}`);
+    }
+    options.eventBus?.emit?.('politics:mandateCompleted', { factionId, mandate, rewardText: text });
+    options.eventBus?.emit?.('politics:curiaUpdated', { factionId });
+    return 'completed';
+  }
+
+  politics.mandatesFailed += 1;
+  const pen = mandate.penalty;
+  let text = '';
+  if (pen.kind === 'seats') {
+    const loser = politics.stance === 'optimates' ? 'populares' : politics.stance;
+    politics.factions[loser] = clamp(politics.factions[loser] - pen.amount, 0, 100);
+    politics.factions.optimates = clamp(
+      politics.factions.optimates + CURIA_CONFIG.MANDATE_PENALTY_OPTIMATES_GAIN_PCT,
+      0,
+      100
+    );
+    text = `${Math.round(pen.amount / 10)} Sitze (${loser}) an die Optimaten verloren`;
+  } else if (pen.kind === 'people') {
+    faction.people = clamp(round2((Number.isFinite(faction.people) ? faction.people : 0) - pen.amount), 0, 100);
+    text = `-${pen.amount} Ruf beim Volk`;
+  } else {
+    politics.mandateSurchargeUntilTick = tick + pen.amount;
+    text = `+${CURIA_CONFIG.MANDATE_SURCHARGE_PERCENT - 100} % Sold für ${Math.round(pen.amount / 10)} Tage`;
+  }
+  syncSenateFromCuria(faction);
+  if (typeof state.pushLog === 'function') {
+    state.pushLog('political', 'Senats-Mandat gescheitert', `${mandate.title} – ${text}`);
+  }
+  options.eventBus?.emit?.('politics:mandateFailed', { factionId, mandate, penaltyText: text });
+  options.eventBus?.emit?.('politics:curiaUpdated', { factionId });
+  return 'failed';
+}
+
+/**
+ * Tages-Hook des lebendigen Senats: Mandate, Unmut-Abbau und Veteranen-Forderung nach Friedensschluss.
+ * @param {any} state
+ * @param {{ currentTick?: number | null, factionId?: string, eventBus?: any }} [options]
+ */
+export function processLivingSenateDaily(state, options = {}) {
+  const factionId = options.factionId || 'rome';
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) return;
+  const tick = Number.isFinite(options.currentTick) ? /** @type {number} */ (options.currentTick) : getCurrentBaseTick(state);
+
+  if (politics.corruption > 0) {
+    politics.corruption = Math.max(0, round2(politics.corruption - CURIA_CONFIG.CORRUPTION_DAILY_DECAY));
+  }
+
+  evaluateSenateMandateDaily(state, { ...options, currentTick: tick });
+
+  // Friedensschluss: aktive Kriege fallen auf 0 -> einmalige Veteranen-Forderung
+  const warNow = hasActiveWar(state, factionId);
+  if (politics.hadActiveWar && !warNow && !politics.veteranDemand && politics.senateMode !== 'autocracy') {
+    politics.veteranDemand = {
+      issuedAtBaseTick: tick,
+      goldCost: CURIA_CONFIG.VETERAN_DEMAND_GOLD,
+      grainCost: CURIA_CONFIG.VETERAN_DEMAND_GRAIN,
+    };
+    if (typeof state.pushLog === 'function') {
+      state.pushLog(
+        'political',
+        'Veteranen fordern Land & Sold',
+        `Ausgleich: ${CURIA_CONFIG.VETERAN_DEMAND_GOLD} Gold oder ${CURIA_CONFIG.VETERAN_DEMAND_GRAIN} Getreide – sonst wächst der Unmut`
+      );
+    }
+    options.eventBus?.emit?.('politics:veteranDemandIssued', { factionId, demand: politics.veteranDemand });
+  }
+  politics.hadActiveWar = warNow;
+}
+
+/**
+ * Löst die Veteranen-Forderung durch Gold- oder Getreide-Ausgleich.
+ * @param {any} state
+ * @param {'gold' | 'grain'} choice
+ * @param {{ factionId?: string, eventBus?: any }} [options]
+ */
+export function resolveVeteranDemand(state, choice, options = {}) {
+  const factionId = options.factionId || 'rome';
+  const faction = state?.factions?.[factionId];
+  const politics = ensureCuriaPolitics(faction);
+  if (!faction || !politics) return { ok: false, reason: 'invalid_faction' };
+  const demand = politics.veteranDemand;
+  if (!demand) return { ok: false, reason: 'no_demand' };
+  if (choice !== 'gold' && choice !== 'grain') return { ok: false, reason: 'invalid_choice' };
+
+  if (choice === 'gold') {
+    if (politics.treasury < demand.goldCost) return { ok: false, reason: 'insufficient_treasury' };
+    politics.treasury -= demand.goldCost;
+  } else {
+    if (!(faction.grain >= demand.grainCost)) return { ok: false, reason: 'insufficient_grain' };
+    faction.grain = Math.max(0, faction.grain - demand.grainCost);
+  }
+  politics.veteranDemand = null;
+  faction.people = clamp(round2((Number.isFinite(faction.people) ? faction.people : 0) + CURIA_CONFIG.VETERAN_DEMAND_RESOLVE_PEOPLE), 0, 100);
+  if (typeof state.pushLog === 'function') {
+    state.pushLog('political', 'Veteranen befriedet', choice === 'gold' ? `-${demand.goldCost} Gold` : `-${demand.grainCost} Getreide`);
+  }
+  options.eventBus?.emit?.('politics:veteranDemandResolved', { factionId, choice });
+  options.eventBus?.emit?.('politics:curiaUpdated', { factionId });
+  return { ok: true, choice, treasury: politics.treasury, grain: faction.grain };
 }
 
 /**
@@ -497,6 +884,11 @@ export function computeMilitaryUpkeep(state, factionId = 'rome', unitsOverride =
   if (rawUpkeep <= 0) return 0;
 
   const faction = state?.factions?.[factionId];
+  // Etappe 3: temporärer Sold-Aufschlag nach gescheitertem Senats-Mandat
+  const surchargeUntil = faction?.politics?.mandateSurchargeUntilTick;
+  if (Number.isFinite(surchargeUntil) && surchargeUntil > 0 && surchargeUntil > getCurrentBaseTick(state)) {
+    rawUpkeep = Math.ceil((rawUpkeep * CURIA_CONFIG.MANDATE_SURCHARGE_PERCENT) / 100);
+  }
   const stance = faction?.politics?.stance || 'optimates';
   if (stance === 'militarists') {
     return Math.max(1, Math.round(rawUpkeep * CURIA_CONFIG.MILITARISTS_UPKEEP_MULT));
@@ -649,6 +1041,7 @@ export function computeBudgetVoteChance(state, factionId = 'rome') {
         stanceBonus: 0,
         speechBonus: 0,
         domesticPenalty: 0,
+        optimatesResistance: 0,
       },
     };
   }
@@ -706,7 +1099,16 @@ export function computeBudgetVoteChance(state, factionId = 'rome') {
   if (computeMilitaryUpkeep(state, factionId) > politics.militaryBudgetCap) penalty -= 8;
   const domesticPenalty = clamp(penalty, -20, 0);
 
-  const rawChance = senateBase + worldTension + stanceBonus + speechBonus + domesticPenalty;
+  // Etappe 3: Optimaten-Blockade durch Korruption/Unmut und Heldenneid
+  let optimatesResistance = 0;
+  if (politics.corruption >= CURIA_CONFIG.CORRUPTION_THRESHOLD) {
+    optimatesResistance += CURIA_CONFIG.CORRUPTION_VOTE_PENALTY;
+  }
+  if (getMaxHeroPoliticalInfluence(state, factionId) >= CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD) {
+    optimatesResistance += CURIA_CONFIG.HERO_JEALOUSY_VOTE_PENALTY;
+  }
+
+  const rawChance = senateBase + worldTension + stanceBonus + speechBonus + domesticPenalty + optimatesResistance;
   const chance = clamp(Math.round(rawChance), CURIA_CONFIG.VOTE_CHANCE_MIN, CURIA_CONFIG.VOTE_CHANCE_MAX);
 
   return {
@@ -717,6 +1119,7 @@ export function computeBudgetVoteChance(state, factionId = 'rome') {
       stanceBonus,
       speechBonus,
       domesticPenalty,
+      optimatesResistance,
     },
   };
 }
@@ -1079,6 +1482,12 @@ export class PoliticsModule {
     politics.speechCooldownUntilTick = 0;
     politics.voteCooldownUntilTick = 0;
     politics.adlectioCooldownUntilTick = 0;
+    politics.activeMandate = null;
+    politics.mandateCooldownUntilTick = 0;
+    politics.mandateSurchargeUntilTick = 0;
+    politics.corruption = 0;
+    politics.veteranDemand = null;
+    politics.hadActiveWar = false;
     syncSenateFromCuria(faction);
     this._eventBus.emit('politics:dilemmaCleared', { factionId });
     this._eventBus.emit('politics:crisisCleared', { factionId });
@@ -1110,6 +1519,9 @@ export class PoliticsModule {
       adlectioCount: politics.adlectioCount,
       adlectioCooldownUntilTick: politics.adlectioCooldownUntilTick,
       budgetExceeded: politics.budgetExceeded,
+      activeMandate: politics.activeMandate,
+      corruption: politics.corruption,
+      veteranDemand: politics.veteranDemand,
       lastDailyMilitaryUpkeep: politics.lastDailyMilitaryUpkeep,
       lastDailyPenaltyUpkeep: politics.lastDailyPenaltyUpkeep,
     };
@@ -1171,12 +1583,23 @@ export class PoliticsModule {
       RESOURCE_BOUNDS.faction.max
     );
 
+    addCorruption(this._gameState, CURIA_CONFIG.CORRUPTION_BIND_UNIT, factionId);
     const curia = syncSenateFromCuria(faction);
     this._gameState.pushLog('political', 'Klientel-Armee', `${unit.name} an dich gebunden (-${CURIA_CONFIG.BIND_UNIT_COST} Gold)`);
     this._eventBus.emit('politics:unitBoundPersonal', { factionId, unitId: unit.id, unitName: unit.name, curia });
     this._eventBus.emit('politics:curiaUpdated', { factionId, curia });
 
     return { ok: true, unitId: unit.id, allegiance: 'personal', treasury: politics.treasury, curia };
+  }
+
+  /**
+   * Befehl: RESOLVE_VETERAN_DEMAND — Gold- oder Getreide-Ausgleich für die Veteranen-Forderung.
+   * @param {string} factionId
+   * @param {'gold' | 'grain'} choice
+   */
+  resolveVeteranDemand(factionId, choice) {
+    if (!this._gameState.factions[factionId]) return { ok: false, reason: 'invalid_faction' };
+    return resolveVeteranDemand(this._gameState, choice, { factionId, eventBus: this._eventBus });
   }
 
   /**
@@ -1208,6 +1631,7 @@ export class PoliticsModule {
       RESOURCE_BOUNDS.faction.max
     );
 
+    addCorruption(this._gameState, CURIA_CONFIG.CORRUPTION_SUBVERT, factionId);
     const curia = syncSenateFromCuria(faction);
     this._gameState.pushLog(
       'political',
@@ -1521,6 +1945,7 @@ export class PoliticsModule {
       RESOURCE_BOUNDS.faction.max
     );
     politics.adlectioCooldownUntilTick = currentTick + CURIA_CONFIG.ADLECTIO_COOLDOWN_TICKS;
+    addCorruption(this._gameState, CURIA_CONFIG.CORRUPTION_ADLECTIO, factionId);
 
     const curia = syncSenateFromCuria(faction);
     const nextCost = CURIA_CONFIG.ADLECTIO_BASE_COST + politics.adlectioCount * CURIA_CONFIG.ADLECTIO_COST_STEP;
@@ -1599,6 +2024,23 @@ export class PoliticsModule {
     } else {
       politics.budgetExceeded = false;
     }
+
+    // Etappe 3: Heldenneid der Optimaten ab politicalInfluence >= 60 (sanfter Sitz-Drift, Untergrenze)
+    if (
+      politics.senateMode !== 'autocracy' &&
+      getMaxHeroPoliticalInfluence(this._gameState, factionId) >= CURIA_CONFIG.HERO_JEALOUSY_THRESHOLD &&
+      politics.factions.optimates > CURIA_CONFIG.HERO_JEALOUSY_OPTIMATES_FLOOR
+    ) {
+      politics.factions.optimates = Math.max(
+        CURIA_CONFIG.HERO_JEALOUSY_OPTIMATES_FLOOR,
+        politics.factions.optimates - CURIA_CONFIG.HERO_JEALOUSY_OPTIMATES_DRIFT
+      );
+      syncSenateFromCuria(faction);
+      curiaChanged = true;
+    }
+
+    // Etappe 3: Zeitgebundenes Senats-Mandat im politischen Tick erteilen (falls keines aktiv)
+    issueSenateMandate(this._gameState, { currentTick: baseTickCount, factionId, eventBus: this._eventBus });
 
     if (curiaChanged) {
       this._eventBus.emit('politics:curiaUpdated', { factionId });

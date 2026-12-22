@@ -84,6 +84,54 @@ export function ensureFactionHeroes(state, factionId = 'rome') {
 }
 
 /**
+ * Liefert den politischen Ruhm-/Einflusswert (0..100) eines freigeschalteten Helden
+ * (Alt-State-sicher: fehlender Wert = 0, unbekannter Held = 0).
+ * @param {any} state
+ * @param {string} heroId
+ * @param {string} [factionId='rome']
+ * @returns {number}
+ */
+export function getHeroPoliticalInfluence(state, heroId, factionId = 'rome') {
+  const rec = state?.factions?.[factionId]?.heroes?.[heroId];
+  if (!rec) return 0;
+  const v = Number(rec.politicalInfluence);
+  return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0;
+}
+
+/**
+ * Erhöht (oder senkt) den politischen Einfluss eines freigeschalteten Helden (geklemmt auf 0..100).
+ * @param {any} state
+ * @param {string} heroId
+ * @param {number} amount
+ * @param {string} [factionId='rome']
+ * @returns {number} neuer Wert (0, falls Held nicht freigeschaltet)
+ */
+export function addHeroPoliticalInfluence(state, heroId, amount, factionId = 'rome') {
+  const rec = state?.factions?.[factionId]?.heroes?.[heroId];
+  if (!rec || !Number.isFinite(amount)) return 0;
+  const next = Math.min(100, Math.max(0, Math.round((getHeroPoliticalInfluence(state, heroId, factionId) + amount) * 100) / 100));
+  rec.politicalInfluence = next;
+  return next;
+}
+
+/**
+ * Höchster politischer Einfluss aller freigeschalteten Helden einer Fraktion (0, falls keine).
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {number}
+ */
+export function getMaxHeroPoliticalInfluence(state, factionId = 'rome') {
+  const heroes = state?.factions?.[factionId]?.heroes;
+  if (!heroes || typeof heroes !== 'object') return 0;
+  let max = 0;
+  for (const id in heroes) {
+    const v = getHeroPoliticalInfluence(state, id, factionId);
+    if (v > max) max = v;
+  }
+  return max;
+}
+
+/**
  * Summiert das Kommando-Gewicht (`unit.cohortWeight || 1`) aller lebenden Einheiten,
  * die aktuell dem angegebenen Kriegshelden zugewiesen sind.
  *
@@ -179,6 +227,7 @@ export function unlockHero(state, heroId, currentBaseTick = 0, factionId = 'rome
     unlockedAtBaseTick: tick,
     cardAcknowledged: false,
     assignedUnitIds: [],
+    politicalInfluence: 0,
   };
   heroes[heroId] = record;
   state.pendingHeroUnlockId = heroDef.id;

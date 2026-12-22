@@ -17,6 +17,8 @@ import {
   startResearch,
 } from '../gameplay/researchModule.js';
 import {
+  CURIA_CONFIG,
+  addCorruption,
   ensureCuriaPolitics,
   proclaimDilectus,
   syncSenateFromCuria,
@@ -48,6 +50,7 @@ import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
  * - { type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone: 'optimates' | 'populares' | 'militarists' }
  * - { type: 'CALL_BUDGET_VOTE', faction: 'rome', increment?: number }
  * - { type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' }
+ * - { type: 'RESOLVE_VETERAN_DEMAND', faction: 'rome', choice: 'gold' | 'grain' }
  * - { type: 'PROCLAIM_DILECTUS', faction: 'rome', spawnMilitia?: boolean }
  * - { type: 'RESOLVE_CRISIS_STATEMENT', faction: 'rome', eventId, choiceIndex }
  * - { type: 'RECRUIT_UNIT', faction: 'rome', itemId, cityId?, portId? }
@@ -221,6 +224,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'EXPAND_SENATE_ADLECTIO') {
       return this._handleExpandSenateAdlectio(cmd);
+    }
+
+    if (cmd.type === 'RESOLVE_VETERAN_DEMAND') {
+      return this._handleResolveVeteranDemand(cmd);
     }
 
     if (cmd.type === 'PROCLAIM_DILECTUS') {
@@ -659,6 +666,27 @@ export class CommandDispatcher {
       return this._reject(cmd, result.reason || 'rejected', result);
     }
 
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {{ type: 'RESOLVE_VETERAN_DEMAND', faction?: string, choice?: string }} cmd
+   */
+  _handleResolveVeteranDemand(cmd) {
+    if (!this._politicsModule) {
+      return this._reject(cmd, 'no_politics_module');
+    }
+    if (cmd.choice !== 'gold' && cmd.choice !== 'grain') {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const result = this._politicsModule.resolveVeteranDemand(factionId, cmd.choice);
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
     if (this._eventBus) {
       this._eventBus.emit('command:executed', { command: cmd, result });
     }
@@ -1151,6 +1179,11 @@ export class CommandDispatcher {
     });
     if (!result.ok) {
       return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    // Klientel-Legion per Merge (allegiance 'personal') zählt als Machtmissbrauch -> Unmut/Korruption
+    if (state && result.allegiance === 'personal') {
+      addCorruption(state, CURIA_CONFIG.CORRUPTION_MERGE_PERSONAL, factionId);
     }
 
     if (this._eventBus) {
