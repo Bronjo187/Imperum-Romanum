@@ -553,7 +553,7 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #4f3523 0%, #2c1c12 100%);
   border: 1.5px solid rgba(201, 162, 75, 0.56);
-  color: var(--text-primary);
+  color: #eadcc3;
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 194, 0.2),
     0 3px 8px rgba(10, 5, 2, 0.45);
@@ -561,23 +561,30 @@
 }
 
 .submenu-icon-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.submenu-icon-btn:hover .submenu-icon-accent,
+.submenu-icon-btn:focus-visible .submenu-icon-accent,
+.submenu-icon-btn.is-active .submenu-icon-accent {
+  stroke: #c9a24b;
 }
 
 .submenu-icon-btn:hover {
-  border-color: var(--accent-gold-bright);
-  color: #fff2d4;
+  border-color: #c9a24b;
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(201, 162, 75, 0.28);
 }
 
 .submenu-icon-btn.is-active {
-  background: radial-gradient(circle at 35% 30%, #7d592a 0%, #473018 100%);
-  border-color: var(--accent-gold-bright);
-  color: #fff6df;
+  background:
+    radial-gradient(circle, rgba(201, 162, 75, 0.2) 0%, rgba(201, 162, 75, 0.08) 100%),
+    #2d1d13;
+  border-color: #c9a24b;
   box-shadow:
-    0 0 0 2px rgba(223, 184, 98, 0.26),
+    0 0 0 2px rgba(201, 162, 75, 0.42),
     0 4px 14px rgba(201, 162, 75, 0.36);
 }
 
@@ -596,7 +603,8 @@
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.14s ease, transform 0.14s ease;
+  /* Einblenden sofort (siehe :hover), nur das Ausblenden ist weich */
+  transition: opacity 0.1s ease;
   box-shadow: 0 8px 18px rgba(8, 4, 2, 0.65);
 }
 
@@ -604,6 +612,7 @@
 .submenu-icon-btn:focus-visible .submenu-icon-tip {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+  transition: none;
 }
 
 /* ==========================================================================
@@ -1941,6 +1950,11 @@
   left: 22px;
   z-index: 46;
   width: 286px;
+  /* Bleibt unter Topbar und DEV-Streifen; bei Überlänge scrollt das HUD statt oben herauszuragen */
+  max-height: calc(100vh - 54px - 100px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 162, 75, 0.45) rgba(24, 15, 10, 0.4);
   padding: 12px 14px;
   border-radius: 10px;
   background: linear-gradient(180deg, rgba(46, 30, 20, 0.96) 0%, #2a1a11 100%);
@@ -1955,6 +1969,10 @@
   pointer-events: none;
   transform: translateY(10px);
   transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.unit-hud > * {
+  flex-shrink: 0;
 }
 
 .unit-hud.is-visible {
@@ -2163,6 +2181,11 @@
 
 body.has-unit-hud .terrain-tooltip {
   left: 318px;
+}
+
+/* Über die Helden-Kommandoleiste rücken, sobald diese sichtbar ist */
+body:has(.hero-command-dock:not([hidden])) .terrain-tooltip {
+  bottom: 122px;
 }
 
 .terrain-tooltip.is-visible {
@@ -2695,8 +2718,10 @@ body.has-unit-hud .terrain-tooltip {
     gap: 10px;
   }
 
+  /* Zwischen den Flügeln ist kein Platz für den Hinweis: ausblenden statt abschneiden */
+  .pause-plaque-sep,
   .pause-plaque-hint {
-    font-size: 11px;
+    display: none;
   }
 
   .wing-date-main {
@@ -3655,6 +3680,18 @@ body.has-unit-hud .terrain-tooltip {
   pointer-events: none;
 }
 
+/* Helden-Leiste neben das Einheiten-HUD setzen, damit sie nicht unter das rechte Fenster gerät */
+@media (max-width: 1180px) {
+  .hero-command-dock {
+    left: 318px;
+    transform: none;
+  }
+
+  body.has-unit-hud .terrain-tooltip {
+    max-width: 270px;
+  }
+}
+
 .hero-command-dock[hidden] {
   display: none !important;
 }
@@ -4121,16 +4158,17 @@ body.has-unit-hud .terrain-tooltip {
 }
 
 .build-cards-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .build-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 11px;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 9px 9px;
   background: linear-gradient(180deg, rgba(64, 43, 29, 0.72) 0%, rgba(42, 27, 18, 0.84) 100%);
   border: 1px solid rgba(201, 162, 75, 0.34);
   border-radius: 8px;
@@ -4150,7 +4188,7 @@ body.has-unit-hud .terrain-tooltip {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 5px;
 }
 
 .build-card-titles {
@@ -4161,49 +4199,60 @@ body.has-unit-hud .terrain-tooltip {
 }
 
 .build-card-titles strong {
-  font-size: 13.5px;
+  font-size: 13px;
   color: #f4e6ca;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .build-card-latin {
-  font-size: 11px;
+  font-size: 10.5px;
   font-style: italic;
   color: rgba(234, 220, 195, 0.68);
 }
 
 .build-card-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
   flex-shrink: 0;
 }
 
 .build-level-pill {
-  padding: 2px 7px;
-  font-size: 11px;
+  padding: 1px 6px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #eadcc3;
   background: rgba(29, 18, 12, 0.75);
   border: 1px solid rgba(201, 162, 75, 0.38);
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .build-queued-pill {
-  padding: 2px 6px;
-  font-size: 10.5px;
+  padding: 1px 5px;
+  font-size: 10px;
   font-weight: 700;
   color: #f6dc93;
   background: rgba(150, 112, 34, 0.36);
   border: 1px solid rgba(201, 162, 75, 0.68);
   border-radius: 999px;
+  white-space: nowrap;
 }
 
+/* Der Fortschrittsbalken der Kachel ersetzt die „im Bau“-Plakette */
+.build-card.has-progress .build-queued-pill {
+  display: none;
+}
+
+/* Fuß füllt die Resthöhe, damit die Knöpfe einer Rasterzeile bündig abschließen */
 .build-card-foot {
+  flex: 1;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 7px;
 }
 
 .build-card-info {
@@ -4214,9 +4263,12 @@ body.has-unit-hud .terrain-tooltip {
 }
 
 .build-card-effect {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #8fd18b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .build-card.is-maxed .build-card-effect {
@@ -4224,17 +4276,60 @@ body.has-unit-hud .terrain-tooltip {
 }
 
 .build-card-cost {
-  font-size: 11.5px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.3;
   color: rgba(234, 220, 195, 0.8);
+  font-variant-numeric: tabular-nums;
 }
 
 .build-card-cost.is-short {
   color: #e68a7c;
 }
 
-.build-action-btn {
-  flex-shrink: 0;
-  min-width: 86px;
+.build-card-foot > button {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+
+.build-card-foot > .research-lock-hint {
+  padding: 3px 5px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+/* Während des Baus ist ein gesperrter Folgestufen-Knopf überflüssig */
+.build-card.has-progress .build-card-foot > [data-build-locked='1'],
+.build-card.has-progress .build-card-foot > [data-build-maxed='1'] {
+  display: none;
+}
+
+/* Letzte Stufe noch im Bau: weder „Voll ausgebaut“ anzeigen noch abdunkeln */
+.build-card.is-maxed.has-progress {
+  opacity: 1;
+}
+
+.build-card.is-maxed.has-progress .build-card-effect {
+  display: none;
+}
+
+.build-tile-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.build-tile-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #f0d79a;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .build-queue-city-badge {
@@ -5619,6 +5714,10 @@ body.has-unit-hud .terrain-tooltip {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 162, 75, 0.45) rgba(24, 15, 10, 0.4);
 }
 
 .uh-merge-hint {
@@ -5637,6 +5736,7 @@ body.has-unit-hud .terrain-tooltip {
 }
 
 .uh-merge-item {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
