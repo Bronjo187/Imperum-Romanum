@@ -9,6 +9,7 @@ import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
+import { disposeSkirmisherKit } from './skirmisherModel.js';
 import { groundParts } from './groundFigures.js';
 import { createGroundRing } from './groundRing.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
@@ -867,16 +868,38 @@ export class UnitRenderer {
    * 4) Karthagisches Heer in Tyrischem Purpur:
    *    weißen Leinen-Tuniken, Bronze-Rundschilden & Purpur-Standarte.
    * @param {number} unitId
+   * @param {string | null} [landClass] die Zenturie erscheint als numidische Plänkler
    */
-  _createCarthageArmyVisual(unitId) {
+  _createCarthageArmyVisual(unitId, landClass = null) {
     const g = this._sharedGeos;
     const m = this._materials;
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
+    const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
+    hitbox.position.set(0, 1.45, 0);
+    hitbox.userData.unitId = unitId;
+    hitbox.userData.isEnemy = true;
+    root.add(hitbox);
+
+    const model = this._createCarthageArmyModel(landClass);
+    body.add(model.landSubModel || model.warband);
+    return { root, body, hitbox, ...model };
+  }
+
+  /**
+   * @param {string | null} landClass
+   * @returns {{ landSubModel: THREE.Group | null, warband: THREE.Group | null }}
+   */
+  _createCarthageArmyModel(landClass) {
+    if (landClass === 'centuria') {
+      const palette = createLandPalette(this._materials, 'senate', 'carthage');
+      return { landSubModel: buildLandModel('centuria', palette), warband: null };
+    }
+    const g = this._sharedGeos;
+    const m = this._materials;
     const band = new THREE.Group();
-    body.add(band);
 
     const w1 = new THREE.Mesh(g.barbBody, m.carthageCloth);
     w1.position.set(-0.28, 0.56, -0.06);
@@ -918,13 +941,18 @@ export class UnitRenderer {
     groundParts(band, 0.2);
     band.userData.ringRadius = 1.05;
 
-    const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
-    hitbox.position.set(0, 1.45, 0);
-    hitbox.userData.unitId = unitId;
-    hitbox.userData.isEnemy = true;
-    root.add(hitbox);
+    return { landSubModel: null, warband: band };
+  }
 
-    return { root, body, hitbox, warband: band };
+  /** Tauscht Plänkler und Heeresmodell, wenn die Truppenklasse wechselt (Verschmelzen). */
+  _syncCarthageArmyModel(visual, unit) {
+    if ((unit.landClass === 'centuria') === Boolean(visual.landSubModel)) return;
+    visual.bodyGroup.remove(visual.landSubModel || visual.warband);
+    disposeLandModel(visual.landSubModel);
+    const model = this._createCarthageArmyModel(unit.landClass);
+    visual.bodyGroup.add(model.landSubModel || model.warband);
+    visual.landSubModel = model.landSubModel;
+    visual.warband = model.warband;
   }
 
   /**
@@ -1208,7 +1236,9 @@ export class UnitRenderer {
             this._swapShipSubModel(existingVisual, unit);
           }
         }
-        if (existingVisual.landSubModel) {
+        if (unit.type === 'carthageArmy') {
+          this._syncCarthageArmyModel(existingVisual, unit);
+        } else if (existingVisual.landSubModel) {
           const targetLandClass = unit.landClass || 'legio';
           const targetAllegiance = unit.allegiance === 'personal' ? 'personal' : 'senate';
           if (
@@ -1233,7 +1263,7 @@ export class UnitRenderer {
       } else if (unit.type === 'barbarian') {
         built = this._createBarbarianVisual(unit.id);
       } else if (unit.type === 'carthageArmy') {
-        built = this._createCarthageArmyVisual(unit.id);
+        built = this._createCarthageArmyVisual(unit.id, unit.landClass);
       } else if (unit.type === 'carthageFleet') {
         built = this._createCarthageFleetVisual(unit.id, unit.shipClass || 'quinquereme');
       } else {
@@ -2126,6 +2156,7 @@ export class UnitRenderer {
     disposeCenturiaKits();
     disposeManipelKits();
     disposeLegionKits();
+    disposeSkirmisherKit();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();

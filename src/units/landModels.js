@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
 import { buildLegion } from './legionModel.js';
+import { buildSkirmishers } from './skirmisherModel.js';
 import { groundParts } from './groundFigures.js';
 
 /**
@@ -11,7 +12,7 @@ import { groundParts } from './groundFigures.js';
  *
  * Architektur analog zu `shipModels.js` für gezielte spätere Verfeinerung:
  * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
- *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige Völker: einfacher Keil)
+ *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; Karthago: `skirmisherModel.js`; übrige: einfacher Keil)
  *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (römisch: `manipelModel.js`; übrige Völker: Block mit Signum)
  *   3) buildLegioModel(palette)    — Volles Großheer (römisch: `legionModel.js`; übrige Völker: einfaches Doppel-Karree mit Adler)
  * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
@@ -32,6 +33,7 @@ import { groundParts } from './groundFigures.js';
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
  * @property {boolean} roman römische Einheit (eigene Zenturien-, Manipel- und Legionsmodelle)
+ * @property {boolean} punic karthagisch-numidische Einheit (eigene Plänkler als kleinster Trupp)
  */
 
 /**
@@ -54,6 +56,7 @@ export function createLandPalette(materials, allegiance = 'senate', faction = 'r
     personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
     isPersonal,
     roman: faction === 'rome',
+    punic: faction === 'carthage',
   };
 }
 
@@ -79,12 +82,13 @@ function anchor(group, first, x, z) {
 
 /**
  * 1) Zenturie — Späh- & Wachtrupp. Rom nutzt vier leicht gerüstete Bürgerkrieger (`centuriaModel.js`),
- *    die übrigen Völker vorerst den einfachen Keil.
+ *    Karthago numidische Plänkler (`skirmisherModel.js`), die übrigen Völker vorerst den einfachen Keil.
  *
  * @param {LandPalette} palette
  * @returns {THREE.Group}
  */
 export function buildCenturiaModel(palette) {
+  if (palette.punic) return buildPunicSkirmishers(palette);
   if (!palette.roman) return buildSimpleCenturia(palette);
   const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
   const red = hex(palette.shield);
@@ -96,8 +100,18 @@ export function buildCenturiaModel(palette) {
   return group;
 }
 
+/** @param {LandPalette} palette */
+function buildPunicSkirmishers(palette) {
+  const group = buildSkirmishers();
+  group.userData.landClass = 'centuria';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+  // Wächst wie die römische Zenturie mit dem Kameraabstand mit
+  group.userData.maxGrowth = 2;
+  return group;
+}
+
 /**
- * Einfache Zenturie (nicht-römische Völker):
+ * Einfache Zenturie (übrige Völker):
  *    Lockere Spähformation (4 Krieger mit kleinen Rundschilden & Wurfspeeren),
  *    markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler).
  *
