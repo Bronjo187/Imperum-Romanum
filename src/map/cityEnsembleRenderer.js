@@ -154,6 +154,9 @@ function signatureOf(city) {
   return (city.occupied && city.faction === 'rome' ? 1 : 0) + 2 * villa + 64 * densityOf(city);
 }
 
+/** Rechenzeit je Bild für den Neubau geänderter Städte. */
+const REBUILD_BUDGET_MS = 3;
+
 /**
  * Zusammenhängende Low-Poly-Stadtdioramen (Forum/Akropolis, Insulae, 10-Eck-Mauer, Umland)
  * und Küstenhäfen. Alle Städte teilen sich 7 InstancedMeshes; die Sichtbarkeit je Stadt
@@ -167,14 +170,16 @@ export class CityEnsembleRenderer {
    * @param {import('./riverTerrain.js').TerrainSurface} params.surface sichtbare Geländeoberfläche
    * @param {import('./riverTerrain.js').RiverTerrain} params.riverTerrain
    */
-  constructor({ scene, mapGrid, surface, riverTerrain, seaTime }) {
+  constructor({ scene, mapGrid, surface, riverTerrain, seaTime, culler }) {
+    this._culler = culler;
+    /** Darf ein Block gezeichnet werden? Städte im Nebel fallen weg, Kartenkacheln nie. */
+    this.isKeyShown = (key) => !key.startsWith('o:') || this._visible.has(key.slice(2));
     this._seaTime = seaTime;
     this._surface = surface;
     this._rivers = riverTerrain;
     this._scene = scene;
     this._grid = mapGrid;
     this._dummy = new THREE.Object3D();
-    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this._tmp = new THREE.Matrix4();
     this._geometries = createGeometries();
     this._geometries.foam = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -219,6 +224,8 @@ export class CityEnsembleRenderer {
     this._signatures = new Int32Array(this._cities.length);
     /** @type {THREE.InstancedMesh[]} */
     this._meshes = [];
+    /** @type {Generator | null} laufender Neubau */
+    this._job = null;
     /** Hafenanlagen (auch für die Baum-Freihaltung). */
     this.harbors = this._findHarbors();
     /** Landwege zu den Nachbarstädten: danach richten sich Tore und Feldwege. */
@@ -252,9 +259,7 @@ export class CityEnsembleRenderer {
     else this._visible.delete(ownerId);
     this.effectVersion++;
     this._detail.invalidate();
-    const items = this._owners.get(ownerId);
-    if (!items) return;
-    for (let i = 0; i < items.length; i++) this._apply(items[i], visible);
+    this._culler.invalidate();
   }
 
   isShown(ownerId) {
@@ -265,11 +270,24 @@ export class CityEnsembleRenderer {
     this.effects.push({ kind, owner, x, y, z });
   }
 
-  /** Baut die Dioramen neu, sobald sich Ausbaustufen oder Besitzer geändert haben. */
+  /**
+   * Baut die Dioramen neu, sobald sich Ausbaustufen oder Besitzer geändert haben. Der Neubau
+   * ist auf mehrere Bilder verteilt; bis er fertig ist, bleiben die alten Städte stehen.
+   */
   sync() {
+    if (this._job) {
+      const start = performance.now();
+      do {
+        if (this._job.next().done) {
+          this._job = null;
+          return;
+        }
+      } while (performance.now() - start < REBUILD_BUDGET_MS);
+      return;
+    }
     for (let i = 0; i < this._cities.length; i++) {
       if (this._signatures[i] !== signatureOf(this._cities[i])) {
-        this._build();
+        this._job = this._rebuildSteps();
         return;
       }
     }
@@ -297,45 +315,87 @@ export class CityEnsembleRenderer {
       // Auf derselben Dünung wippen, die das Meer zeichnet
       const swell = seaSwell(this._tmp.elements[12], this._tmp.elements[14], simTime, this._swell);
       this._tmp.elements[13] += waterOffset + swell.h * 0.016 + Math.sin(simTime * 2.4 + f.phase) * 0.003;
-      f.item.mesh.setMatrixAt(f.item.index, this._tmp);
-      f.item.mesh.instanceMatrix.needsUpdate = true;
+      const { entry, range, index } = f.item;
+      this._tmp.toArray(entry.matrix, index * 16);
+      // Nur Schiffe im Bild in den Grafikpuffer schreiben
+      if (range.slot < 0) continue;
+      entry.mesh.setMatrixAt(range.slot + index - range.start, this._tmp);
+      entry.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
-  _apply(item, visible) {
-    item.mesh.setMatrixAt(item.index, visible ? item.matrix : this._zero);
-    item.mesh.instanceMatrix.needsUpdate = true;
+  /** Alles in einem Zug (nur beim Spielstart). */
+  _build() {
+    const job = this._rebuildSteps();
+    while (!job.next().done);
   }
 
-  _build() {
+  /**
+   * Neubau in kleinen Schritten (je eine Stadt, ein Lager, ein Hafen). Er sammelt alles in
+   * einem Zwischenstand, der nur während eines Schritts eingehängt ist, und tauscht am Ende.
+   */
+  *_rebuildSteps() {
+    const geometries = Object.fromEntries(Object.entries(this._geometries).filter(([k]) => !k.startsWith('quay:')));
+    const stage = {
+      geometries,
+      parts: Object.fromEntries(Object.keys(geometries).map((k) => [k, []])),
+      occupied: [],
+      trails: [],
+      effects: [],
+      signatures: new Int32Array(this._cities.length),
+      detailParts: new Map(),
+      detailSites: new Map(),
+    };
+    const steps = [
+      ...this._cities.map((city, i) => () => {
+        this._signatures[i] = signatureOf(city);
+        this._layoutCity(city);
+      }),
+      ...this._camps.map((camp) => () => this._layoutCamp(camp)),
+      ...this.harbors.map((harbor) => () => (harbor.cothon ? this._layoutCothon(harbor) : this._layoutQuay(harbor))),
+      () => this.road && this._layoutRomaRoad(this.road),
+    ];
+    for (let i = 0; i < steps.length; i++) {
+      this._swapStage(stage);
+      try {
+        steps[i]();
+      } finally {
+        this._swapStage(stage);
+      }
+      yield;
+    }
+
+    this._swapStage(stage);
+    // `stage` hält jetzt den alten Stand
+    this._culler.remove(this._meshes);
+    this._culler.forget('o:');
     for (const mesh of this._meshes) {
       this._scene.remove(mesh);
       mesh.dispose();
     }
     this._meshes = [];
-    for (const type of Object.keys(this._geometries)) {
-      if (!type.startsWith('quay:')) continue;
-      this._geometries[type].dispose();
-      delete this._geometries[type];
+    for (const [type, geometry] of Object.entries(stage.geometries)) {
+      if (type.startsWith('quay:')) geometry.dispose();
     }
-    this._parts = Object.fromEntries(Object.keys(this._geometries).map((k) => [k, []]));
-
-    this._occupied.length = 0;
-    this._trails.length = 0;
-    this.effects.length = 0;
     this.effectVersion++;
-    this._detail.clear();
-    for (let i = 0; i < this._cities.length; i++) {
-      this._signatures[i] = signatureOf(this._cities[i]);
-      this._layoutCity(this._cities[i]);
-    }
-    for (const camp of this._camps) this._layoutCamp(camp);
-    for (const harbor of this.harbors) {
-      if (harbor.cothon) this._layoutCothon(harbor);
-      else this._layoutQuay(harbor);
-    }
-    if (this.road) this._layoutRomaRoad(this.road);
+    this._detail.invalidate();
     this._buildMeshes();
+  }
+
+  _swapStage(stage) {
+    const swap = (target, key, other) => {
+      const value = target[key];
+      target[key] = stage[other];
+      stage[other] = value;
+    };
+    swap(this, '_geometries', 'geometries');
+    swap(this, '_parts', 'parts');
+    swap(this, '_occupied', 'occupied');
+    swap(this, '_trails', 'trails');
+    swap(this, 'effects', 'effects');
+    swap(this, '_signatures', 'signatures');
+    swap(this._detail, '_parts', 'detailParts');
+    swap(this._detail, '_sites', 'detailSites');
   }
 
   /** Abstand eines Punkts zur Straße Roma–Hafen oder zu einem Feldweg. */
@@ -1732,8 +1792,6 @@ export class CityEnsembleRenderer {
   // ------------------------------------------------------------------ Meshes
 
   _buildMeshes() {
-    /** @type {Map<string, Array<{ mesh: THREE.InstancedMesh, index: number, matrix: THREE.Matrix4 }>>} */
-    this._owners = new Map();
     this._floating = [];
     const color = new THREE.Color();
 
@@ -1748,18 +1806,29 @@ export class CityEnsembleRenderer {
       mesh.name = `CityEnsemble_${type.replace(':', '_')}`;
       mesh.castShadow = type !== 'foam' && type !== 'crop';
       mesh.receiveShadow = type !== 'foam';
-      // Instanzen wechseln die Sichtbarkeit -> keine veraltete Bounding-Sphere fürs Culling nutzen
-      mesh.frustumCulled = false;
 
+      // Je Stadt ein zusammenhängender Block, damit der Culler ganze Städte weglassen kann
+      const matrices = new Float32Array(list.length * 16);
+      const colors = new Float32Array(list.length * 3);
+      const ranges = [];
       for (let index = 0; index < list.length; index++) {
         const part = list[index];
-        let items = this._owners.get(part.owner);
-        if (!items) this._owners.set(part.owner, (items = []));
-        const item = { mesh, index, matrix: part.matrix };
-        items.push(item);
-        if (part.float) this._floating.push({ owner: part.owner, item, phase: part.phase });
-        mesh.setMatrixAt(index, this._visible.has(part.owner) ? part.matrix : this._zero);
-        mesh.setColorAt(index, color.set(part.color));
+        const key = `o:${part.owner}`;
+        const last = ranges[ranges.length - 1];
+        if (last && last.key === key) last.length++;
+        else ranges.push({ key, start: index, length: 1 });
+        part.matrix.toArray(matrices, index * 16);
+        color.set(part.color).toArray(colors, index * 3);
+        mesh.setMatrixAt(index, part.matrix);
+        mesh.setColorAt(index, color);
+      }
+      const entry = this._culler.add(mesh, ranges, matrices, colors);
+      for (let index = 0, r = 0; index < list.length; index++) {
+        const part = list[index];
+        if (!part.float) continue;
+        while (index >= entry.ranges[r].start + entry.ranges[r].length) r++;
+        const item = { entry, range: entry.ranges[r], index, matrix: part.matrix };
+        this._floating.push({ owner: part.owner, item, phase: part.phase });
       }
       this._scene.add(mesh);
       this._meshes.push(mesh);

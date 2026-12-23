@@ -20,6 +20,8 @@ import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
+import { ViewCuller } from './viewCulling.js';
+import { ShadowCache } from './shadowCache.js';
 import { createPirateCove } from './pirateCove.js';
 import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
 
@@ -111,6 +113,8 @@ export class MapRenderer3D {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
 
     this._raycaster = new THREE.Raycaster();
+    this._frustum = new THREE.Frustum();
+    this._viewProjection = new THREE.Matrix4();
     this._pointerNdc = new THREE.Vector2();
     this._waterSimTime = 0;
     this._waterOffset = 0;
@@ -154,7 +158,9 @@ export class MapRenderer3D {
     this._buildWaterMesh();
     this._buildRivers();
     this._buildMountainPeaks();
+    this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
     this._cityEnsembles = new CityEnsembleRenderer({
+      culler: this._culler,
       scene: this.scene,
       mapGrid: this._mapGrid,
       surface: this._surface,
@@ -183,8 +189,18 @@ export class MapRenderer3D {
     this._buildLogicOverlay();
     this._buildHoverCursor();
     this._buildDetailLod();
+    this._registerCulling();
+    this._shadows = new ShadowCache(this._renderer, this.scene);
 
     this.resize();
+  }
+
+  /** Alle festen InstancedMeshes (Pflanzen, Steine, Gipfel) beim Kachel-Culling anmelden. */
+  _registerCulling() {
+    for (const child of this.scene.children) {
+      const mesh = /** @type {THREE.InstancedMesh} */ (child);
+      if (mesh.isInstancedMesh && (mesh.userData.flora || mesh.userData.tiled)) this._culler.addTiled(mesh);
+    }
   }
 
   _setupLighting() {
@@ -929,6 +945,7 @@ export class MapRenderer3D {
     const mesh = new THREE.InstancedMesh(geo, mat, snowRidges.length);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.tiled = true;
 
     const dummy = new THREE.Object3D();
     for (let i = 0; i < snowRidges.length; i++) {
@@ -1075,8 +1092,12 @@ export class MapRenderer3D {
    * @param {{ x: number, z: number, distance: number, yaw: number }} view
    */
   updateDetail(view, realDeltaTime = 0) {
-    this._details.update(view.distance, view.x, view.z, view.yaw);
-    this._floraLod.update(view.distance, view.x, view.z, realDeltaTime);
+    this.camera.updateMatrixWorld();
+    this._frustum.setFromProjectionMatrix(
+      this._viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+    );
+    this._details.update(view.distance, view.x, view.z, view.yaw, this._frustum);
+    this._floraLod.update(view.distance, view.x, view.z, realDeltaTime, this._frustum);
     this._cityEnsembles.updateDetail(view.distance, view.x, view.z, realDeltaTime);
   }
 
@@ -1371,6 +1392,7 @@ export class MapRenderer3D {
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.name = name;
       mesh.castShadow = true;
+      mesh.userData.tiled = true;
       const dummy = new THREE.Object3D();
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
@@ -2127,6 +2149,7 @@ export class MapRenderer3D {
    * @param {import('../fog/fogRenderer.js').FogRenderer} fogRenderer
    */
   attachFogRenderer(fogRenderer) {
+
     for (let i = 0; i < this._fogMaterialTargets.length; i++) {
       const target = this._fogMaterialTargets[i];
       fogRenderer.applyToMaterial(target.material, target.mode);
@@ -2163,6 +2186,11 @@ export class MapRenderer3D {
     }
   }
 
+  /** Zähler des letzten Bildes ohne Kopie (nur lesen). */
+  get renderStats() {
+    return this._lastRenderStats;
+  }
+
   /**
    * Liefert die zuletzt gemessenen WebGL-Draw-Calls & Dreiecke für den Inspector.
    */
@@ -2170,8 +2198,33 @@ export class MapRenderer3D {
     return Object.freeze({ ...this._lastRenderStats });
   }
 
+  /**
+   * Einmal vor dem ersten Bild: alle Shader übersetzen und Geometrien zur Grafikkarte laden,
+   * auch für Dinge, die erst später auftauchen (Nah-Modelle, verborgene Städte).
+   */
+  warmUp() {
+    this._floraLod.warmUp();
+    const hidden = [];
+    const culled = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) hidden.push(o);
+      o.visible = true;
+      if (o.frustumCulled) culled.push(o);
+      o.frustumCulled = false;
+    });
+    this._renderer.shadowMap.needsUpdate = true;
+    this._renderer.compile(this.scene, this.camera);
+    this._renderer.render(this.scene, this.camera);
+    this._post.render();
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+    this._shadows.invalidate();
+  }
+
   render() {
     this._scaleMapLabels();
+    this._culler.update(this.camera, this._cityEnsembles.isKeyShown);
+    this._shadows.update(this.camera, this._details.shadowKey);
     this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);
     this._post.render();
