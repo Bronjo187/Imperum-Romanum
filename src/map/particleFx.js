@@ -20,7 +20,7 @@ const VERTEX = `
   attribute vec4 aLook; // glow, far, Art (0 Wolke, 1 Flackerschein, 2 flach auf dem Wasser), Fall
   varying vec2 vUv;
   varying vec4 vColor;
-  varying vec2 vLook;
+  varying vec3 vLook;
 
   void main() {
     float life = aTiming.x;
@@ -56,7 +56,7 @@ const VERTEX = `
     }
     vUv = position.xy;
     vColor = vec4(aColor.rgb, alpha);
-    vLook = vec2(aLook.x, seed);
+    vLook = vec3(aLook.x, seed, step(1.5, aLook.z));
     if (aLook.z > 1.5) {
       center.xz += position.xy * size;
       gl_Position = projectionMatrix * viewMatrix * vec4(center, 1.0);
@@ -70,12 +70,13 @@ const VERTEX = `
 const FRAGMENT = `
   varying vec2 vUv;
   varying vec4 vColor;
-  varying vec2 vLook;
+  varying vec3 vLook;
 
   void main() {
     float angle = atan(vUv.y, vUv.x);
-    float r = length(vUv) * (1.0 + 0.13 * sin(angle * 3.0 + vLook.y) + 0.07 * sin(angle * 5.0 - vLook.y * 2.0));
-    float a = (1.0 - smoothstep(0.2, 1.0, r)) * vColor.a;
+    // Schaum auf dem Wasser (vLook.z) bleibt rund und weich, damit er zu einer Spur verschmilzt
+    float r = length(vUv) * (1.0 + (1.0 - vLook.z) * (0.13 * sin(angle * 3.0 + vLook.y) + 0.07 * sin(angle * 5.0 - vLook.y * 2.0)));
+    float a = (1.0 - smoothstep(0.2 * (1.0 - vLook.z), 1.0, r)) * vColor.a;
     if (a <= 0.003) discard;
     vec3 color = vColor.rgb * (0.93 + 0.14 * vUv.y * (1.0 - vLook.x));
     gl_FragColor = vec4(color * a, a * (1.0 - vLook.x));
