@@ -2,6 +2,8 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildLiburna } from './liburnaModel.js';
+import { buildTrireme } from './triremeModel.js';
+import { FACTION_BORDER_STYLES } from '../map/territoryBorderRenderer.js';
 
 /**
  * Modulare 3D-Schiffssilhouetten im stilisierten Low-Poly-Look (Zero-Build).
@@ -9,7 +11,7 @@ import { buildLiburna } from './liburnaModel.js';
  * Architektur zum einfachen späteren Verfeinern:
  * - Jede Schiffsklasse besitzt eine eigene, klar strukturierte Builder-Funktion:
  *   1) buildLiburnaModel(palette)     — Schneller Aufklärer (siehe liburnaModel.js)
- *   2) buildTriremeModel(palette)     — Klassisches Allround-Kriegsschiff (breites Rahsegel, Apostis, Aplustre)
+ *   2) buildTriremeModel(palette)     — Klassisches Allround-Kriegsschiff (siehe triremeModel.js)
  *   3) buildQuinqueremeModel(palette) — Schweres Schlachtschiff (Kampfturm, 2 Masten, Heckkastell + Standarte)
  * - Koordinatensystem: Bug zeigt nach +Z, Heck nach -Z, oben ist +Y, Backbord/Steuerbord sind ±X.
  * - Materialien werden über `palette` geteilt (keine neuen Material-Instanzen pro Schiff -> niedrige Draw-Calls).
@@ -25,6 +27,7 @@ import { buildLiburna } from './liburnaModel.js';
  * @property {THREE.Material} accent
  * @property {THREE.Material} metal
  * @property {THREE.Material} banner
+ * @property {string} [factionColor] eigene Farbe weiterer Reiche (wie auf der Karte)
  */
 
 /**
@@ -61,6 +64,7 @@ export function createShipPalette(materials, faction = 'rome') {
     accent: materials.romanRed,
     metal: materials.romanGold,
     banner: materials.romanRed,
+    factionColor: faction === 'rome' ? undefined : FACTION_BORDER_STYLES[faction]?.color,
   };
 }
 
@@ -199,116 +203,15 @@ export function buildLiburnaModel(palette) {
 }
 
 /**
- * 2) TRIREME — Klassisches Allround-Kriegsschiff:
- * - Ausgewogene mittlere Kriegsgaleere mit markantem bronzenem Rammsporn (Rostrum) & geschwungenem Heck (Aplustre)
- * - Markantestes Merkmal: zentraler Hauptmast mit breitem quadratischem Rahsegel (Creme + rotes Band)
- * - Seitlicher Ruder-Ausleger (Apostis), sichtbare Ruder, Reihe kleiner Schilde & flacher Steuerstand
+ * 2) TRIREME — Klassisches Allround-Kriegsschiff, Aufbau in `triremeModel.js`.
+ * Rumpf, Segelstreifen und Schilde tragen die Fraktionsfarbe.
  *
  * @param {ShipPalette} palette
  * @returns {THREE.Group}
  */
 export function buildTriremeModel(palette) {
-  const ship = new THREE.Group();
-  ship.name = 'ShipModel_Trireme';
-  ship.userData.shipClass = 'trireme';
-
-  // Ausgewogener Rumpf
-  const hull = makePart(new THREE.BoxGeometry(0.86, 0.34, 1.82), palette.hullDark);
-  hull.position.set(0, 0.17, 0);
-  ship.add(hull);
-
-  // Deck
-  const deck = makePart(new THREE.BoxGeometry(0.74, 0.08, 1.62), palette.hullWarm, false);
-  deck.position.set(0, 0.36, -0.02);
-  ship.add(deck);
-
-  // Deutlicher seitlicher Ruder-Ausleger (Apostis) links & rechts
-  const apostis = makePart(new THREE.BoxGeometry(1.06, 0.1, 1.54), palette.hullWarm);
-  apostis.position.set(0, 0.3, -0.02);
-  ship.add(apostis);
-
-  // Römisch-rote Bordwand-Akzentstreifen
-  const trim = makePart(new THREE.BoxGeometry(0.92, 0.09, 1.68), palette.accent, false);
-  trim.position.set(0, 0.35, 0);
-  ship.add(trim);
-
-  // Spitzer Bug (+Z)
-  const bowGeo = new THREE.ConeGeometry(0.48, 0.86, 4);
-  bowGeo.rotateX(Math.PI / 2);
-  bowGeo.rotateZ(Math.PI / 4);
-  const bow = makePart(bowGeo, palette.hullDark);
-  bow.position.set(0, 0.18, 1.28);
-  ship.add(bow);
-
-  // Markanter bronzener/goldener Rammsporn (Rostrum)
-  const ramGeo = new THREE.ConeGeometry(0.16, 0.74, 5);
-  ramGeo.rotateX(Math.PI / 2);
-  const ram = makePart(ramGeo, palette.metal);
-  ram.position.set(0, 0.14, 1.84);
-  ship.add(ram);
-
-  // Flacher Steuerstand achtern + geschwungenes Heck (Aplustre)
-  const helmDeck = makePart(new THREE.BoxGeometry(0.62, 0.14, 0.42), palette.hullWarm, false);
-  helmDeck.position.set(0, 0.44, -0.74);
-  ship.add(helmDeck);
-
-  const aplustre = makePart(new THREE.BoxGeometry(0.36, 0.56, 0.32), palette.hullWarm);
-  aplustre.position.set(0, 0.56, -1.02);
-  aplustre.rotation.x = -0.44;
-  ship.add(aplustre);
-
-  const aplustreTip = makePart(new THREE.BoxGeometry(0.42, 0.14, 0.16), palette.metal, false);
-  aplustreTip.position.set(0, 0.84, -1.14);
-  ship.add(aplustreTip);
-
-  // Zentraler Hauptmast & Rah
-  const mast = makePart(new THREE.CylinderGeometry(0.055, 0.075, 2.28, 6), palette.hullWarm);
-  mast.position.set(0, 1.4, 0.08);
-  ship.add(mast);
-
-  const yard = makePart(new THREE.CylinderGeometry(0.04, 0.04, 1.78, 6), palette.hullWarm, false);
-  yard.rotation.z = Math.PI / 2;
-  yard.position.set(0, 2.26, 0.14);
-  ship.add(yard);
-
-  // Breites quadratisches Rahsegel (Creme + klares rotes Mittelband)
-  const sail = makePart(createBillowedSquareSailGeo(1.62, 1.32, 0.34), palette.sail);
-  sail.position.set(0, 1.56, 0.2);
-  ship.add(sail);
-
-  const stripe = makePart(createBillowedSquareSailGeo(0.44, 1.28, 0.35), palette.accent, false);
-  stripe.position.set(0, 1.56, 0.22);
-  ship.add(stripe);
-
-  // Sichtbare Ruder (7 je Seite)
-  ship.add(
-    createOarBank({
-      perSide: 7,
-      startZ: 0.68,
-      spacingZ: 0.22,
-      offsetX: 0.72,
-      y: 0.22,
-      length: 0.74,
-      thickness: 0.038,
-      rows: 1,
-      mat: palette.hullWarm,
-    })
-  );
-
-  // Reihe kleiner Schilde entlang der Bordwand (6 je Seite)
-  ship.add(
-    createShieldRow({
-      perSide: 6,
-      startZ: 0.56,
-      spacingZ: 0.22,
-      offsetX: 0.54,
-      y: 0.42,
-      radius: 0.095,
-      mat: palette.accent,
-    })
-  );
-
-  return ship;
+  const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.accent);
+  return buildTrireme(palette.factionColor || `#${accent.color.getHexString()}`);
 }
 
 /**
