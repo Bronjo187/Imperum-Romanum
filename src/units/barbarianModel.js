@@ -101,7 +101,8 @@ function head(f) {
     ball(0, 0.838, 0.008, 0.062, 0.07, 0.064, SKIN),
     ball(-0.022, 0.846, 0.068, 0.009, 0.008, 0.006, LEATHER),
     ball(0.022, 0.846, 0.068, 0.009, 0.008, 0.006, LEATHER),
-    ball(0, 0.822, 0.072, 0.013, 0.02, 0.014, SKIN),
+    // Schmaler Nasenrücken, der zur Spitze hin breiter wird
+    rod([0, 0.851, 0.066], [0, 0.819, 0.08], 0.0045, SKIN, 6, 0.0085),
     // Struppiger Bart
     ball(0, 0.79, 0.046, 0.046, 0.046, 0.032, f.hair),
     ball(0, 0.752, 0.064, 0.026, 0.036, 0.022, f.hair),
