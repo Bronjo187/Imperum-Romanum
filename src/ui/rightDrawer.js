@@ -1644,9 +1644,9 @@ export class RightDrawer {
           <section class="drawer-section">
             <div class="drawer-section-head">
               <h3>Werft &amp; Fähren</h3>
-              <span class="mono" data-ferry-summary>Fähren: ${pool.available}/${pool.total} frei</span>
+              <span class="mono" data-ferry-summary ${pool.total ? '' : 'hidden'}>Fähren: ${pool.available}/${pool.total} frei</span>
             </div>
-            <div class="drawer-ferry-strip">
+            <div class="drawer-ferry-strip" ${pool.total ? '' : 'hidden'}>
               <div><span>Frei</span><strong class="mono" data-ferry-available>${pool.available}</strong></div>
               <div><span>Im Einsatz</span><strong class="mono" data-ferry-inuse>${pool.inUse}</strong></div>
               <div><span>Gesamt</span><strong class="mono" data-ferry-total>${pool.total}</strong></div>
@@ -1662,7 +1662,7 @@ export class RightDrawer {
 
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Werft-Warteschlange (${tabQueue.length})</h3>
+              <h3>Werft-Warteschlange${tabQueue.length ? ` (${tabQueue.length})` : ''}</h3>
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
           </section>
@@ -1696,14 +1696,14 @@ export class RightDrawer {
 
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Aushebungs-Warteschlange (${tabQueue.length})</h3>
+              <h3>Aushebungs-Warteschlange${tabQueue.length ? ` (${tabQueue.length})` : ''}</h3>
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
           </section>
 
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Aktive Landeinheiten (${tabUnits.length})</h3>
+              <h3>Aktive Landeinheiten${tabUnits.length ? ` (${tabUnits.length})` : ''}</h3>
             </div>
             <div class="drawer-units-list">${unitCardsHtml}</div>
           </section>
@@ -1749,6 +1749,9 @@ export class RightDrawer {
       if (ferryInUse) ferryInUse.textContent = String(pool.inUse);
       const ferryTotal = this._bodyEl.querySelector('[data-ferry-total]');
       if (ferryTotal) ferryTotal.textContent = String(pool.total);
+      for (const el of this._bodyEl.querySelectorAll('[data-ferry-summary], .drawer-ferry-strip')) {
+        el.toggleAttribute('hidden', !pool.total);
+      }
     }
 
     // Aktive Einheiten in-place aktualisieren
@@ -1994,7 +1997,6 @@ export class RightDrawer {
       ? `
         <div class="senate-free-treasury-plaque">
           <div class="senate-plaque-head">
-            <span class="senate-plaque-crown" aria-hidden="true">✦</span>
             <strong>Freier Goldtopf · Volle Autorität</strong>
           </div>
           <p class="senate-plaque-sub">
@@ -2377,7 +2379,7 @@ export class RightDrawer {
       <div class="senate-legend is-right">
         <span><i class="legend-dot is-undecided"></i> Unent. (<b>${curia.undecidedSeats}</b>)</span>
         <span><i class="legend-dot is-opposition"></i> Opp. (<b>${curia.oppositionSeats}</b>)</span>
-        <small class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS} Patronage${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</small>
+        ${curia.seatBonus > 0 || curia.adlectioSeats > 0 ? `<small class="mono">+${curia.seatBonus}/${CURIA_CONFIG.MAX_SEAT_BONUS} Patronage${curia.adlectioSeats > 0 ? ` · +${curia.adlectioSeats} Adl.` : ''}</small>` : ''}
       </div>
     `;
 
@@ -2485,11 +2487,11 @@ export class RightDrawer {
       const cityMaxGrainBonus = getBuildingLevelTotal('horreum', buildings.horreum);
       const cityAkadPct = Math.round(getBuildingLevelTotal('akademie', buildings.akademie || 0) * 100);
 
-      const summaryParts = [
-        `Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`,
-        `Markt: <strong>+${cityGold} Gold/Tag</strong>`,
-        `Kaserne: <strong>−${cityCastraPct} % Zeit</strong>`,
-      ];
+      // Nullwerte bleiben unsichtbar, bis ein Gebäude wirklich etwas bringt
+      const summaryParts = [];
+      if (cityGrain > 0) summaryParts.push(`Landgüter: <strong>+${cityGrain} Getreide/Tag</strong>`);
+      if (cityGold > 0) summaryParts.push(`Markt: <strong>+${cityGold} Gold/Tag</strong>`);
+      if (cityCastraPct > 0) summaryParts.push(`Kaserne: <strong>−${cityCastraPct} % Zeit</strong>`);
       if (cityMaxGrainBonus > 0) {
         summaryParts.push(`Speicher: <strong>+${cityMaxGrainBonus}</strong>`);
       }
@@ -2678,7 +2680,7 @@ export class RightDrawer {
               ${cityOptionsHtml}
             </select>
           </div>
-          <div class="build-city-summary">${summaryParts.join(' · ')}</div>
+          ${summaryParts.length ? `<div class="build-city-summary">${summaryParts.join(' · ')}</div>` : ''}
         </div>
 
         <div class="build-scroll-body">
@@ -2692,7 +2694,7 @@ export class RightDrawer {
 
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Bau-Warteschlange (${queue.length})</h3>
+              <h3>Bau-Warteschlange${queue.length ? ` (${queue.length})` : ''}</h3>
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
           </section>
@@ -3050,7 +3052,7 @@ export class RightDrawer {
               ? ''
               : hasCb
                 ? '<span class="dip-cb-badge is-ok">✓ Gerechter Kriegsgrund vorhanden</span>'
-                : '<span class="dip-cb-badge is-warn">⚠ Kein Kriegsgrund (Abzug bei Kriegserklärung)</span>';
+                : '<span class="dip-cb-badge is-warn">Kein Kriegsgrund (Abzug bei Kriegserklärung)</span>';
 
           // Effekt-Pills zeigen ausschließlich die echten Werte aus DIPLOMACY_CONFIG
           const actionBtn = ({ cls, attrs, disabled, tip, icon, title, pill, pillAttr = '', extra = '' }) => `
@@ -3187,13 +3189,13 @@ export class RightDrawer {
                     <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${info.pct}%"></div>
                   </div>
                   <div class="dip-scale mono" aria-hidden="true"><span>−100</span><span>0</span><span>+100</span></div>
-                  <div class="dip-metric-row is-warscore">
+                  ${status === 'war' ? `<div class="dip-metric-row is-warscore">
                     <span>Kriegsstand</span>
-                    <strong class="mono" data-dip-warscore="${esc(realm.id)}">${status === 'war' ? `${warScoreVal} %` : '—'}</strong>
+                    <strong class="mono" data-dip-warscore="${esc(realm.id)}">${warScoreVal} %</strong>
                   </div>
                   <div class="dip-rel-track">
-                    <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${status === 'war' ? Math.max(0, Math.min(100, warScoreVal)) : 0}%"></div>
-                  </div>
+                    <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${Math.max(0, Math.min(100, warScoreVal))}%"></div>
+                  </div>` : ''}
                 </div>
               </div>
 

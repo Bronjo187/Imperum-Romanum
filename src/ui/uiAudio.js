@@ -26,7 +26,7 @@ export class UiAudio {
 
     this.button = document.createElement('button');
     this.button.type = 'button';
-    this.button.className = 'audio-toggle';
+    this.button.className = 'dev-chip audio-toggle';
     this.button.addEventListener('click', () => this.setMuted(!this._muted));
     host.appendChild(this.button);
     this._renderButton();
@@ -87,10 +87,10 @@ export class UiAudio {
 
   _renderButton() {
     const label = this._muted ? 'Ton einschalten' : 'Ton stummschalten';
-    this.button.setAttribute('aria-label', label);
     this.button.setAttribute('aria-pressed', String(this._muted));
+    this.button.classList.toggle('is-active', !this._muted);
     this.button.title = label;
-    this.button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this._muted ? ICON_OFF : ICON_ON}</svg>`;
+    this.button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this._muted ? ICON_OFF : ICON_ON}</svg><span>Ton: ${this._muted ? 'AUS' : 'AN'}</span>`;
   }
 
   _ensureContext() {
