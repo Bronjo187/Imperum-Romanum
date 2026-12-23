@@ -172,8 +172,9 @@ export class ResearchTreeModal {
     this._mapGrid = mapGrid;
 
     this._isOpen = false;
-    /** @type {symbol | null} */
-    this._pauseToken = null;
+    /** true, solange die Pause nur vom Öffnen dieses Fensters stammt */
+    this._autoPaused = false;
+    this._modalCountAtOpen = 0;
     /** @type {'economy' | 'army' | 'navy'} */
     this._activeBranch = 'economy';
     /** @type {number} */
@@ -201,6 +202,13 @@ export class ResearchTreeModal {
       }
     };
 
+    this._eventBus.on('time:pauseChanged', (pause) => {
+      if (!this._isOpen) return;
+      // Selbst weiterlaufen lassen (Leertaste / Play) -> beim Schließen nichts mehr ändern
+      if (!pause.isManualPaused) this._autoPaused = false;
+      // Ein Ereignis-Dialog braucht die Bühne: Forschungsfenster freigeben
+      if (pause.modalPauseCount > this._modalCountAtOpen) this.close();
+    });
     this._eventBus.on('research:started', markDirty);
     this._eventBus.on('research:completed', markDirty);
     this._eventBus.on('buildings:completed', markDirty);
@@ -224,8 +232,12 @@ export class ResearchTreeModal {
 
     if (!this._isOpen) {
       this._isOpen = true;
-      if (this._gameState.config?.autoPauseOnModal !== false) {
-        this._pauseToken = this._timeSystem.pauseStack.pushModalPause('Forschungsbaum');
+      const pauseStack = this._timeSystem.pauseStack;
+      this._modalCountAtOpen = pauseStack.modalPauseCount;
+      // Pausiert beim Öffnen, bleibt aber mit Leertaste / Play jederzeit umschaltbar
+      if (this._gameState.config?.autoPauseOnModal !== false && !pauseStack.isManualPaused) {
+        this._autoPaused = true;
+        pauseStack.setManualPaused(true);
       }
       this._mountOverlay();
       window.addEventListener('keydown', this._onKeyDown, true);
@@ -259,9 +271,9 @@ export class ResearchTreeModal {
     }
     this._backdropEl = null;
 
-    if (this._pauseToken !== null) {
-      this._timeSystem.pauseStack.popModalPause(this._pauseToken);
-      this._pauseToken = null;
+    if (this._autoPaused) {
+      this._autoPaused = false;
+      this._timeSystem.pauseStack.setManualPaused(false);
     }
     this._onToggle?.(false);
   }
