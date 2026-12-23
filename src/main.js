@@ -117,6 +117,7 @@ function bootstrap() {
     camera: mapModule.renderer3D.camera,
     canvas,
     mapGrid: mapModule.grid,
+    surfaceHeight: (x, z) => mapModule.renderer3D.getSurfaceHeight(x, z),
     unitsModule,
     timeSystem,
     eventBus,

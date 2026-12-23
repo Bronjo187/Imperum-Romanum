@@ -9,6 +9,8 @@ import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
+import { groundParts } from './groundFigures.js';
+import { createGroundRing } from './groundRing.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
@@ -64,6 +66,7 @@ export class UnitRenderer {
    * @param {THREE.PerspectiveCamera} params.camera
    * @param {HTMLCanvasElement} params.canvas
    * @param {import('../map/mapGrid.js').MapGrid} params.mapGrid
+   * @param {((x: number, z: number) => number) | null} [params.surfaceHeight] sichtbare Geländehöhe
    * @param {import('./unitsModule.js').UnitsModule} params.unitsModule
    * @param {import('../time/timeSystem.js').TimeSystem} params.timeSystem
    * @param {import('../core/eventBus.js').EventBus | null} [params.eventBus]
@@ -75,6 +78,7 @@ export class UnitRenderer {
     camera,
     canvas,
     mapGrid,
+    surfaceHeight = null,
     unitsModule,
     timeSystem,
     eventBus = null,
@@ -85,6 +89,12 @@ export class UnitRenderer {
     this._camera = camera;
     this._canvas = canvas;
     this._mapGrid = mapGrid;
+    this._surfaceHeight = surfaceHeight || ((x, z) => mapGrid.getTerrainHeight(x, z));
+    /** Untergrund für die Figuren; `dt` wird je Bild gesetzt. */
+    this._ground = { height: this._surfaceHeight, waterY: mapGrid.waterSurfaceY, dt: 0 };
+    /** @type {ReturnType<typeof createGroundRing>[]} geländefolgende Ringe der Landtruppen */
+    this._groundRings = [];
+    this._groundRingCount = 0;
     this._unitsModule = unitsModule;
     this._timeSystem = timeSystem;
     this._eventBus = eventBus;
@@ -125,7 +135,7 @@ export class UnitRenderer {
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
     this._effects = new UnitEffects(this._rootGroup, mapGrid);
-    // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Sockel färbt)
+    // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Figuren färbt)
     const flagShape = /** @type {const} */ ({ anchor: 'left', start: -0.36, size: 0.72, amplitude: 0.085 });
     this._materials.barbFlag = applyWind(this._materials.barbBanner.clone(), clothTime, flagShape);
     this._materials.carthageFlag = applyWind(this._materials.carthagePurple.clone(), clothTime, flagShape);
@@ -134,12 +144,6 @@ export class UnitRenderer {
     /** @type {THREE.Group[]} */
     this._selectionRings = [];
     this._selectionRing = this._getOrCreateSelectionRing(0);
-
-    // Wiederverwendbarer Pool ruhender goldener Feldherrn-Innenringe (für Einheiten mit unit.heroId)
-    /** @type {THREE.Mesh[]} */
-    this._heroRings = [];
-    /** @type {THREE.BufferGeometry | null} */
-    this._heroRingGeo = null;
 
     // Wiederverwendbarer Pool goldener Formierungs-Ringe samt Resttage-Marke (state === 'forming')
     /** @type {Array<{ group: THREE.Group, ring: THREE.Mesh, badge: THREE.Sprite, canvas: HTMLCanvasElement | null, ctx: CanvasRenderingContext2D | null, texture: THREE.CanvasTexture | null, material: THREE.SpriteMaterial | null, lastText: string }>} */
@@ -455,8 +459,7 @@ export class UnitRenderer {
     pirateSail.computeVertexNormals();
     const pirateBand = this._trackGeo(new THREE.PlaneGeometry(1.36, 0.32, 3, 1));
 
-    // Barbaren-Kriegstrupp (Formationssockel + Rundschilde + Speere + Banner)
-    const barbBase = this._trackGeo(new THREE.CylinderGeometry(0.95, 1.08, 0.24, 7));
+    // Barbaren-Kriegstrupp (Krieger + Rundschilde + Speere + Banner)
     const barbBody = this._trackGeo(new THREE.CylinderGeometry(0.24, 0.3, 0.72, 6));
     const barbShield = this._trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 8));
     barbShield.rotateX(Math.PI / 2);
@@ -485,7 +488,6 @@ export class UnitRenderer {
       pirateSail,
       pirateBand,
       pirateHitbox,
-      barbBase,
       barbBody,
       barbShield,
       barbSpear,
@@ -542,25 +544,25 @@ export class UnitRenderer {
     return this._selectionRings[index];
   }
 
-  /**
-   * Liefert einen ruhenden, schlanken goldenen Feldherrn-Innenring aus dem Pool
-   * (geteilte Geometrie & Material -> minimaler Draw-Call-Overhead).
-   * @param {number} index
-   * @returns {THREE.Mesh}
-   */
-  _getOrCreateHeroRing(index) {
-    if (!this._heroRingGeo) {
-      this._heroRingGeo = this._trackGeo(new THREE.RingGeometry(0.92, 1.09, 28));
-      this._heroRingGeo.rotateX(-Math.PI / 2);
+  /** Nächster freier geländefolgender Ring aus dem Pool. */
+  _showGroundRing(material, x, z, radius, width) {
+    let ring = this._groundRings[this._groundRingCount];
+    if (!ring) {
+      ring = createGroundRing();
+      this._trackGeo(ring.geometry);
+      ring.mesh.renderOrder = 8;
+      this._rootGroup.add(ring.mesh);
+      this._groundRings.push(ring);
     }
-    while (this._heroRings.length <= index) {
-      const ring = new THREE.Mesh(this._heroRingGeo, this._materials.heroCommanderRing);
-      ring.visible = false;
-      ring.renderOrder = 7;
-      this._rootGroup.add(ring);
-      this._heroRings.push(ring);
-    }
-    return this._heroRings[index];
+    this._groundRingCount++;
+    ring.show(material, x, z, radius, width, this._surfaceHeight);
+  }
+
+  /** Außenradius des Auswahlrings einer Landtruppe in ihrer aktuellen Größe. */
+  _landRadius(visual) {
+    const model = visual.landSubModel || visual.warband;
+    const radius = (model?.userData.ringRadius || 1) * visual.bodyGroup.scale.x * (model?.scale.x || 1);
+    return Math.max(0.6, radius + 0.14);
   }
 
   _createEnemyHoverRing() {
@@ -795,7 +797,7 @@ export class UnitRenderer {
   }
 
   /**
-   * 3) Barbaren-Kriegstrupp: waldgrün-brauner Formations-Sockel mit Rundschilden,
+   * 3) Barbaren-Kriegstrupp: waldgrün-braune Krieger mit Rundschilden,
    *    Speeren und Stammes-Standarte (klarer Farbkontrast zur römischen Legion).
    * @param {number} unitId
    */
@@ -806,11 +808,8 @@ export class UnitRenderer {
     const body = new THREE.Group();
     root.add(body);
 
-    const base = new THREE.Mesh(g.barbBase, m.barbGreen);
-    base.position.y = 0.12;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    body.add(base);
+    const band = new THREE.Group();
+    body.add(band);
 
     // 2 stilisierte Kriegerkörper
     const w1 = new THREE.Mesh(g.barbBody, m.woodDark);
@@ -819,7 +818,7 @@ export class UnitRenderer {
     const w2 = new THREE.Mesh(g.barbBody, m.barbGreen);
     w2.position.set(0.28, 0.56, -0.02);
     w2.castShadow = true;
-    body.add(w1, w2);
+    band.add(w1, w2);
 
     // 3 kleine Rundschilde vorn (+Z)
     const s1 = new THREE.Mesh(g.barbShield, m.woodWarm);
@@ -831,7 +830,7 @@ export class UnitRenderer {
     s1.castShadow = true;
     s2.castShadow = true;
     s3.castShadow = true;
-    body.add(s1, s2, s3);
+    band.add(s1, s2, s3);
 
     // 2 schräge Speere + Stammes-Standarte
     const sp1 = new THREE.Mesh(g.barbSpear, m.woodWarm);
@@ -842,13 +841,18 @@ export class UnitRenderer {
     sp2.position.set(0.46, 1.22, -0.18);
     sp2.rotation.z = -0.08;
     sp2.castShadow = true;
-    body.add(sp1, sp2);
+    band.add(sp1, sp2);
 
     const flag = new THREE.Mesh(g.barbFlag, m.barbFlag);
     flag.userData.standard = true;
     flag.position.set(0.84, 1.92, -0.18);
     flag.castShadow = true;
-    body.add(flag);
+    band.add(flag);
+    // Zwei Krieger mit ihrer Ausrüstung, jeder auf seiner eigenen Geländehöhe
+    for (const part of [w1, s1, s2, sp1]) part.userData.anchor = [-0.28, 0];
+    for (const part of [w2, s3, sp2, flag]) part.userData.anchor = [0.28, 0];
+    groundParts(band, 0.2);
+    band.userData.ringRadius = 1.05;
 
     const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
     hitbox.position.set(0, 1.45, 0);
@@ -856,11 +860,11 @@ export class UnitRenderer {
     hitbox.userData.isEnemy = true;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, warband: band };
   }
 
   /**
-   * 4) Karthagisches Heer: punischer Formations-Sockel in Tyrischem Purpur,
+   * 4) Karthagisches Heer in Tyrischem Purpur:
    *    weißen Leinen-Tuniken, Bronze-Rundschilden & Purpur-Standarte.
    * @param {number} unitId
    */
@@ -871,11 +875,8 @@ export class UnitRenderer {
     const body = new THREE.Group();
     root.add(body);
 
-    const base = new THREE.Mesh(g.barbBase, m.carthagePurple);
-    base.position.y = 0.12;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    body.add(base);
+    const band = new THREE.Group();
+    body.add(band);
 
     const w1 = new THREE.Mesh(g.barbBody, m.carthageCloth);
     w1.position.set(-0.28, 0.56, -0.06);
@@ -883,7 +884,7 @@ export class UnitRenderer {
     const w2 = new THREE.Mesh(g.barbBody, m.carthagePurple);
     w2.position.set(0.28, 0.56, -0.02);
     w2.castShadow = true;
-    body.add(w1, w2);
+    band.add(w1, w2);
 
     const s1 = new THREE.Mesh(g.barbShield, m.carthageBronze);
     s1.position.set(-0.42, 0.58, 0.36);
@@ -894,7 +895,7 @@ export class UnitRenderer {
     s1.castShadow = true;
     s2.castShadow = true;
     s3.castShadow = true;
-    body.add(s1, s2, s3);
+    band.add(s1, s2, s3);
 
     const sp1 = new THREE.Mesh(g.barbSpear, m.woodWarm);
     sp1.position.set(-0.48, 1.15, -0.14);
@@ -904,13 +905,18 @@ export class UnitRenderer {
     sp2.position.set(0.46, 1.24, -0.18);
     sp2.rotation.z = -0.06;
     sp2.castShadow = true;
-    body.add(sp1, sp2);
+    band.add(sp1, sp2);
 
     const flag = new THREE.Mesh(g.barbFlag, m.carthageFlag);
     flag.userData.standard = true;
     flag.position.set(0.84, 1.94, -0.18);
     flag.castShadow = true;
-    body.add(flag);
+    band.add(flag);
+    // Zwei Krieger mit ihrer Ausrüstung, jeder auf seiner eigenen Geländehöhe
+    for (const part of [w1, s1, s2, sp1]) part.userData.anchor = [-0.28, 0];
+    for (const part of [w2, s3, sp2, flag]) part.userData.anchor = [0.28, 0];
+    groundParts(band, 0.2);
+    band.userData.ringRadius = 1.05;
 
     const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
     hitbox.position.set(0, 1.45, 0);
@@ -918,7 +924,7 @@ export class UnitRenderer {
     hitbox.userData.isEnemy = true;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, warband: band };
   }
 
   /**
@@ -1239,7 +1245,7 @@ export class UnitRenderer {
       built.root.add(attachments.combatRing);
 
       const world = this._mapGrid.gridToWorld(unit.currPos.x, unit.currPos.y);
-      const y = this._mapGrid.getTerrainHeight(world.x, world.z);
+      const y = (unit.domain === 'sea' ? this._mapGrid.getTerrainHeight(world.x, world.z) : this._surfaceHeight(world.x, world.z));
       built.root.position.set(world.x, y, world.z);
 
       this._rootGroup.add(built.root);
@@ -1264,6 +1270,7 @@ export class UnitRenderer {
         bodyGroup: built.body,
         shipSubModel: built.shipSubModel || null,
         landSubModel: built.landSubModel || null,
+        warband: built.warband || null,
         embarkBoat: built.embarkBoat || null,
         sail: built.sail || null,
         sailBand: built.sailBand || null,
@@ -1573,7 +1580,8 @@ export class UnitRenderer {
     const pulse = 1 + Math.sin(this._animTime * 4.2) * 0.06;
     const ringYaw = this._animTime * 0.5;
     let selectionRingIdx = 0;
-    let heroRingIdx = 0;
+    this._groundRingCount = 0;
+    this._ground.dt = gameDeltaTime;
     let formingOverlayIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
     clothTime.value = this._simAnimTime;
@@ -1612,7 +1620,7 @@ export class UnitRenderer {
       const wx = -halfW + (interpCol + 0.5) * cellSize;
       const wz = -halfH + (interpRow + 0.5) * cellSize;
       const seaShift = onWater ? waterOffset + 0.03 : 0;
-      const wy = grid.getTerrainHeight(wx, wz) + seaShift;
+      const wy = (onWater ? grid.getTerrainHeight(wx, wz) : this._surfaceHeight(wx, wz)) + seaShift;
 
       if (visual.embarkBoat) {
         visual.embarkBoat.visible = isEmbarked;
@@ -1708,18 +1716,13 @@ export class UnitRenderer {
           -(swell.sx * sin + swell.sz * cos) * 0.07 + Math.sin(this._simAnimTime * 1.7 + unit.id * 1.3) * 0.012;
       } else {
         // Garnison vor der Mauer auf die dortige Geländehöhe setzen
-        visual.bodyGroup.position.y = standZ ? grid.getTerrainHeight(wx, wz + standZ) - wy : 0;
+        visual.bodyGroup.position.y = standZ ? this._surfaceHeight(wx, wz + standZ) - wy : 0;
         visual.bodyGroup.rotation.z = 0;
         visual.bodyGroup.rotation.x = 0;
       }
 
       // Ruder und Segel (Spielzeit -> friert bei Pause ein)
       visual.shipSubModel?.userData.animate?.(this._simAnimTime + unit.id, Math.hypot(moveDx, moveDz) > 1e-4);
-
-      visual.landSubModel?.userData.animate?.(
-        this._simAnimTime + unit.id,
-        !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4
-      );
 
       // Segel der einfachen Boote atmen im Wind
       const breath = Math.sin(this._simAnimTime * 1.7 + unit.id);
@@ -1738,13 +1741,28 @@ export class UnitRenderer {
         const clash = Math.sin(this._simAnimTime * 16.0 + unit.id * 2.1);
         visual.bodyGroup.position.x = clash * 0.1;
         visual.bodyGroup.position.z = standZ + Math.cos(this._simAnimTime * 14.0 + unit.id) * 0.08;
-        visual.combatRing.visible = true;
+        visual.combatRing.visible = onWater;
         const ringPulse = 1 + Math.sin(this._simAnimTime * 7.5 + unit.id) * 0.12;
         visual.combatRing.scale.set(ringPulse * visual.ringScale, 1, ringPulse * visual.ringScale);
       } else {
         visual.bodyGroup.position.x = 0;
         visual.bodyGroup.position.z = standZ;
         visual.combatRing.visible = false;
+      }
+
+      // Figuren erst jetzt aufstellen: Ort, Drehung und Größe der Truppe stehen fest
+      const model = visual.landSubModel || visual.warband;
+      model?.userData.animate?.(
+        this._simAnimTime + unit.id,
+        !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4,
+        onWater ? null : this._ground
+      );
+      // Landtruppen: alle Bodenringe folgen dem Gelände
+      const ringX = wx + visual.bodyGroup.position.x;
+      const ringZ = wz + visual.bodyGroup.position.z;
+      const landRadius = onWater ? 0 : this._landRadius(visual);
+      if (isFighting && !onWater) {
+        this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.22, 0.16);
       }
 
       // 3c) Schwebender kompakter HP-Balken (nur bei HP < maxHp oder aktivem Kampf)
@@ -1764,7 +1782,9 @@ export class UnitRenderer {
         this._updateMarchArrow(unit, visual, onWater ? waterOffset : 0);
       }
 
-      if (activeSelectionSet.has(unit.id)) {
+      if (activeSelectionSet.has(unit.id) && !onWater) {
+        this._showGroundRing(this._materials.selectionInner, ringX, ringZ, landRadius, 0.11);
+      } else if (activeSelectionSet.has(unit.id)) {
         const ring = this._getOrCreateSelectionRing(selectionRingIdx++);
         ring.visible = true;
         ring.position.set(visual.worldX, visual.worldY + 0.16, visual.worldZ);
@@ -1773,10 +1793,8 @@ export class UnitRenderer {
       }
 
       // 4b) Dezenter ruhender goldener Feldherrn-Innenring für Land-Einheiten mit unit.heroId
-      if (unit.domain === 'land' && unit.heroId) {
-        const heroRing = this._getOrCreateHeroRing(heroRingIdx++);
-        heroRing.visible = true;
-        heroRing.position.set(visual.worldX, visual.worldY + 0.14, visual.worldZ);
+      if (!onWater && unit.domain === 'land' && unit.heroId) {
+        this._showGroundRing(this._materials.heroCommanderRing, ringX, ringZ, Math.max(0.45, landRadius - 0.18), 0.07);
       }
 
       // 4c) Goldener Formierungs-Ring samt Resttage-Marke während state === 'forming'
@@ -1789,6 +1807,8 @@ export class UnitRenderer {
         overlay.group.position.set(visual.worldX, visual.worldY + 0.17, visual.worldZ);
         const fPulse = 1 + Math.sin(this._simAnimTime * 5.2 + unit.id) * 0.08;
         overlay.ring.scale.set(fPulse, 1, fPulse);
+        overlay.ring.visible = onWater;
+        if (!onWater) this._showGroundRing(this._materials.formingRing, ringX, ringZ, landRadius + 0.1, 0.13);
         this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
       }
     }
@@ -1799,9 +1819,6 @@ export class UnitRenderer {
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
       this._selectionRings[r].visible = false;
     }
-    for (let h = heroRingIdx; h < this._heroRings.length; h++) {
-      this._heroRings[h].visible = false;
-    }
     for (let f = formingOverlayIdx; f < this._formingOverlays.length; f++) {
       this._formingOverlays[f].group.visible = false;
     }
@@ -1809,7 +1826,21 @@ export class UnitRenderer {
     // 5b) Rotes Ziel-Highlight unter einem angepeilten sichtbaren Gegner (Hover-Feedback)
     const hoveredEnemyVisual =
       this._hoveredEnemyId !== null ? this._unitVisuals.get(this._hoveredEnemyId) : null;
-    if (hoveredEnemyVisual && hoveredEnemyVisual.group.visible) {
+    const hoveredOnLand =
+      hoveredEnemyVisual && (hoveredEnemyVisual.landSubModel || hoveredEnemyVisual.warband);
+    if (hoveredOnLand && hoveredEnemyVisual.group.visible) {
+      this._showGroundRing(
+        this._materials.combatRing,
+        hoveredEnemyVisual.worldX,
+        hoveredEnemyVisual.worldZ,
+        this._landRadius(hoveredEnemyVisual) + 0.1,
+        0.2
+      );
+    }
+    for (let g = this._groundRingCount; g < this._groundRings.length; g++) {
+      this._groundRings[g].mesh.visible = false;
+    }
+    if (hoveredEnemyVisual && !hoveredOnLand && hoveredEnemyVisual.group.visible) {
       this._enemyHoverRing.visible = true;
       this._enemyHoverRing.position.set(
         hoveredEnemyVisual.worldX,

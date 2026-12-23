@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
+import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
 
@@ -13,15 +14,12 @@ import { clothTime } from './clothTime.js';
  * Gleicher Figurenmaßstab wie Zenturie und Manipel. Blickrichtung +Z, Boden bei y = 0, rechte Hand auf -X.
  *
  * Geometrien und Materialien werden je Farbpaar geteilt; die Männer sind instanziert
- * (10 Meshes pro Legion). Freigabe über `disposeLegionKits()`.
+ * (12 Meshes pro Legion). Freigabe über `disposeLegionKits()`.
  */
 
 /** Wie bei Zenturie und Manipel, damit die Figuren gleich groß sind. */
 const MODEL_SCALE = 0.62;
-const HIP_Y = 0.46;
 const SHOULDER_Y = 0.72;
-/** Etwas höher als bei den kleineren Trupps, damit die große Fläche am Hang nicht einsinkt. */
-const BASE_TOP = 0.13;
 
 const SKIN = '#c4895c';
 const PLATE = '#7e8894';
@@ -91,18 +89,30 @@ function lathe(profile, color) {
   return paint(geo, color);
 }
 
-/** Bein ab der Hüfte wie bei den kleineren Trupps, nur mit deutlich weniger Dreiecken. */
-function buildLeg() {
+/** Beine wie bei den kleineren Trupps, nur mit deutlich weniger Dreiecken (Oberschenkel ab Hüfte). */
+function buildThigh() {
   return merge([
     rod([0, 0.02, 0], [0, -0.215, 0.012], 0.056, SKIN, 7, 0.038),
     blob(0, -0.215, 0.012, 0.039, 0.042, 0.04, SKIN, { w: 7, h: 5 }),
+  ]);
+}
+
+/** Unterschenkel mit Riemen; Ursprung am Knie. */
+function buildShin() {
+  return toKnee(merge([
     rod([0, -0.215, 0.012], [0, -0.3, -0.006], 0.036, SKIN, 7, 0.043),
     rod([0, -0.3, -0.006], [0, -0.425, 0], 0.043, SKIN, 7, 0.024),
-    blob(0, -0.437, 0.03, 0.034, 0.023, 0.066, SKIN, { w: 7, h: 5 }),
-    blob(0, -0.453, 0.033, 0.041, 0.011, 0.076, LEATHER, { w: 7, h: 4 }),
     rod([0, -0.395, 0], [0, -0.382, 0], 0.035, LEATHER, 7),
     rod([0, -0.425, 0], [0, -0.412, 0], 0.033, LEATHER, 7),
-  ]);
+  ]));
+}
+
+/** Fuß mit Sohle; Ursprung am Knöchel. */
+function buildFoot() {
+  return toAnkle(merge([
+    blob(0, -0.437, 0.03, 0.034, 0.023, 0.066, SKIN, { w: 7, h: 5 }),
+    blob(0, -0.453, 0.033, 0.041, 0.011, 0.076, LEATHER, { w: 7, h: 4 }),
+  ]));
 }
 
 /** Waffenrock, Gürtel mit Lederstreifen, Hals, Gesicht und Schwertscheide. */
@@ -198,7 +208,7 @@ function buildArmor() {
 }
 
 /** Großes, rechteckiges, stark gewölbtes Scutum mit Metallrand, Blitz-Motiv und Buckel, samt Schildarm. */
-function buildShield(red) {
+function buildShield(red, accent) {
   const a = 0.19;
   const b = 0.3;
   const radius = 0.2;
@@ -233,7 +243,7 @@ function buildShield(red) {
   const parts = [
     face(0.01, red),
     face(-0.008, LEATHER),
-    paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 36, 0.012, 5, true), BRONZE),
+    paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 36, 0.012, 5, true), accent === red ? BRONZE : accent),
     // Metallbuckel auf Grundplatte
     sheet(1, 6, (r, c) => onCurve((c - 0.5) * 0.13, (r - 0.5) * 0.14, 0.018), BRONZE_DARK),
     blob(0, 0, 0.022, 0.05, 0.052, 0.042, STEEL, { w: 10, h: 8 }),
@@ -375,25 +385,6 @@ function buildEagle() {
   return geo;
 }
 
-/** Gemeinsame, rund auslaufende Standfläche mit Band in Treuefarbe. */
-function buildBase(rimColor) {
-  const edge = (angle, grow, y) => {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const k = (cos ** 6 + sin ** 6) ** (-1 / 6);
-    return [cos * k * (1.64 + grow), y, -sin * k * (0.98 + grow) + 0.03];
-  };
-  const top = sheet(1, 56, (r, c) => {
-    const [x, y, z] = edge(c * Math.PI * 2, 0, BASE_TOP);
-    return [x * r, y, 0.03 + (z - 0.03) * r];
-  }, '#5d4a2e');
-  const side = sheet(1, 56, (r, c) => edge(c * Math.PI * 2, r * 0.05, BASE_TOP - r * 0.3), '#4a3a24');
-  const points = [];
-  for (let i = 0; i < 56; i++) points.push(new THREE.Vector3(...edge((i / 56) * Math.PI * 2, 0.012, BASE_TOP - 0.004)));
-  const band = paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 112, 0.028, 6, true), rimColor);
-  return merge([top, side, band]);
-}
-
 function getKit(red, rim) {
   const key = `${red}|${rim}`;
   let kit = kits.get(key);
@@ -403,15 +394,16 @@ function getKit(red, rim) {
       soft: material({ roughness: 0.66, metalness: 0.12 }),
       iron: material({ roughness: 0.3, metalness: 0.55 }),
       gold: material({ roughness: 0.3, metalness: 0.35, emissive: '#7a4a08', emissiveIntensity: 0.55 }),
-      base: buildBase(rim),
-      leg: buildLeg(),
+      thigh: buildThigh(),
+      shin: buildShin(),
+      foot: buildFoot(),
       torso: buildTorso(red),
       armor: buildArmor(),
-      shield: buildShield(red),
+      shield: buildShield(red, rim),
       hold: buildArm(false),
       ready: buildArm(true),
       bearer: buildBearer(red),
-      cloth: buildCloth(red),
+      cloth: buildCloth(rim),
       wind: applyWind(material({ roughness: 0.66, metalness: 0.12 }), clothTime, {
         anchor: 'span',
         start: EAGLE_Y - 0.3,
@@ -452,7 +444,7 @@ const ALL = [...MEN, BEARER];
 
 /**
  * @param {string} red Fraktionsfarbe (Waffenrock, Schilde, Fahnentuch) als Hex-Text
- * @param {string} rim Bandfarbe der Standfläche (Senat: Fraktionsfarbe, Klientel: eigene Farbe)
+ * @param {string} rim Treuefarbe (Senat: Fraktionsfarbe, Klientel: eigene Farbe an Fahnentuch und Schildrand)
  * @returns {THREE.Group}
  */
 export function buildLegion(red, rim) {
@@ -462,25 +454,22 @@ export function buildLegion(red, rim) {
   squad.scale.setScalar(MODEL_SCALE);
   group.add(squad);
 
-  const base = new THREE.Mesh(kit.base, kit.soft);
-  base.receiveShadow = true;
-  squad.add(base);
-
   const instanced = (geo, material, count) => {
     const mesh = new THREE.InstancedMesh(geo, material, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    looseBounds(mesh);
     squad.add(mesh);
     return mesh;
   };
-  const legs = instanced(kit.leg, kit.soft, ALL.length * 2);
+  const [thighs, shins, feet] = [kit.thigh, kit.shin, kit.foot].map((geo) => instanced(geo, kit.soft, ALL.length * 2));
   const torsos = instanced(kit.torso, kit.soft, ALL.length);
   const armor = instanced(kit.armor, kit.iron, ALL.length);
   const shields = instanced(kit.shield, kit.soft, MEN.length);
   const holds = instanced(kit.hold, kit.soft, MEN.length - READY_COUNT);
   const readies = instanced(kit.ready, kit.soft, READY_COUNT);
-  const moving = [legs, torsos, armor, shields, holds, readies];
+  const moving = [torsos, armor, shields, holds, readies];
 
   const bearer = new THREE.Group();
   for (const [geo, material] of [[kit.bearer, kit.soft], [kit.cloth, kit.wind], [kit.eagle, kit.gold]]) {
@@ -491,6 +480,7 @@ export function buildLegion(red, rim) {
   }
   squad.add(bearer);
 
+  const stand = new FigureGround(ALL);
   let lastTime = NaN;
   let lastMarching = false;
 
@@ -498,9 +488,11 @@ export function buildLegion(red, rim) {
    * Marschieren bzw. ruhiges Stehen; `time` ist Spielzeit und steht in der Pause.
    * @param {number} time
    * @param {boolean} marching
+   * @param {import('./groundFigures.js').Ground | null} [ground]
    */
-  const animate = (time, marching) => {
-    if (time === lastTime && marching === lastMarching) return;
+  const animate = (time, marching, ground) => {
+    const moved = stand.begin(squad, ground, time, marching);
+    if (!moved && time === lastTime && marching === lastMarching) return;
     lastTime = time;
     lastMarching = marching;
     let holdIndex = 0;
@@ -510,17 +502,10 @@ export function buildLegion(red, rim) {
       const isBearer = i === MEN.length;
       const phase = time * (marching ? 6 : 1.8) + i * 1.3;
       const wave = Math.sin(phase);
-      const drop = HIP_Y * (1 - Math.cos((Math.abs(m.legL) + Math.abs(m.legR)) / 2));
       // Gleichschritt im Marsch, im Stand atmet jeder für sich
       const step = Math.sin(time * 6 + (i % 2) * 0.2);
-      const y = BASE_TOP + (marching ? -0.03 * Math.abs(step) : -drop + wave * 0.005);
-      manMatrix.copy(compose(m.x, y, m.z, 0, m.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.035)));
-
-      for (let side = 0; side < 2; side++) {
-        const angle = marching ? step * (side ? -0.42 : 0.42) : side ? m.legR : m.legL;
-        partMatrix.multiplyMatrices(manMatrix, compose(side ? -0.062 : 0.062, HIP_Y, 0, angle));
-        legs.setMatrixAt(i * 2 + side, partMatrix);
-      }
+      const at = stand.pose(i, marching ? -0.018 * Math.abs(step) : (wave - 1) * 0.003, thighs, shins, feet);
+      manMatrix.copy(compose(at.x, at.y, at.z, 0, m.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.035)));
 
       const lean = isBearer ? 0 : marching ? 0.05 : m.lean;
       torsoMatrix.multiplyMatrices(manMatrix, compose(0, HIP_Y, 0, lean));
@@ -530,7 +515,7 @@ export function buildLegion(red, rim) {
 
       if (isBearer) {
         // Der Adler schwankt sanft um den Stand des Trägers
-        bearer.position.set(m.x, y, m.z);
+        bearer.position.set(at.x, at.y, at.z);
         bearer.rotation.set(
           Math.sin(time * (marching ? 6 : 1.1)) * 0.012,
           0,
@@ -547,8 +532,8 @@ export function buildLegion(red, rim) {
     for (let i = 0; i < moving.length; i++) moving[i].instanceMatrix.needsUpdate = true;
   };
 
-  animate(0, false);
-  for (const mesh of moving) mesh.computeBoundingSphere();
+  animate(0, false, null);
   group.userData.animate = animate;
+  group.userData.ringRadius = 1.25;
   return group;
 }
