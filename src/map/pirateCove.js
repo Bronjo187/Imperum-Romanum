@@ -1,11 +1,11 @@
 // @ts-check
 
 /**
- * Piratenversteck: runde, abgestufte Felsen um eine kleine Bucht mit Strand, Holzsteg, Zelten,
- * Feuerstelle, Bewuchs, Wimpel und Brandungssaum. Rein optisch.
+ * Piratenversteck in einer natürlichen Kerbe der Küste: `carveCove` formt nur das sichtbare Gelände
+ * zur Bucht (Brandung und Flachwasser folgen von selbst), darauf liegen flache Uferfelsen, Steg,
+ * Zelte, Feuerstelle, Bewuchs und Wimpel. Rein optisch, die Spiellogik kennt weiterhin die alte Küste.
  *
- * Die Start-Kachel der Piraten (Ursprung der Gruppe) bleibt offenes Wasser vor der Buchtöffnung
- * (nach Osten); westlich wächst die Bucht an Sardiniens Ostküste an. `coveKeepOut` führt Schiffe außen herum.
+ * Koordinaten relativ zur Start-Kachel (offenes Wasser vor der Einfahrt, Land im Westen).
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -13,68 +13,59 @@ import { HarborGeometry, jitter } from './harborGeometry.js';
 import { applyWind } from './windCloth.js';
 import { merge } from '../units/shipParts.js';
 
-/** Mitte der Bucht relativ zur Start-Kachel. */
-const ISLE_X = -1.6;
-const ISLE_Z = -0.35;
+/**
+ * Neue Höhen je Gelände-Ecke, Schlüssel "Spalte,Zeile" relativ zur Start-Kachel
+ * (Ecke 0,0 liegt eine halbe Kachel nordwestlich ihrer Mitte).
+ */
+const CARVE = new Map([
+  // Wasserbecken
+  ['0,0', -0.45], ['0,1', -0.45], ['-1,0', -0.45], ['-1,1', -0.45],
+  // Strand hinten und an den Seiten
+  ['-2,0', 0.34], ['-2,1', 0.34], ['-1,-1', 0.3], ['-1,2', 0.3], ['-2,2', 0.42],
+  // Steilwand dahinter etwas zurückgenommen
+  ['-3,0', 1.15], ['-3,1', 1.15],
+]);
 
 /**
- * Schiebt die Darstellung eines Schiffs nach Osten aus der Halbinsel heraus (stetig; im Westen
- * liegt Sardinien, dorthin gibt es kein Ausweichen). Die Spiellogik bleibt unberührt.
- *
- * @param {{ x: number, z: number }} cove Weltposition der Start-Kachel
- * @param {number} x
- * @param {number} z
- * @param {number} scale aktueller Schiffsmaßstab
- * @param {{ x: number, z: number }} out
+ * @param {{ col: number, row: number }} cove
+ * @param {number} ix
+ * @param {number} iz
+ * @param {number} y ursprüngliche Höhe
  */
-export function coveKeepOut(cove, x, z, scale, out) {
-  out.x = x;
-  out.z = z;
-  const cx = cove.x + ISLE_X;
-  const dz = Math.abs(z - (cove.z + ISLE_Z));
-  if (dz >= 3.4 || x < cx - 4) return out;
-  // Vor der Buchteinfahrt liegt das Schiff genau auf seiner Kachel; große Schiffe halten sonst mehr Abstand
-  const reach = -ISLE_X + (0.4 + Math.max(0, scale - 0.46) * 1.3) * THREE.MathUtils.smoothstep(dz, 0.5, 1.2);
-  const edge = cx + THREE.MathUtils.lerp(reach, -4, THREE.MathUtils.smoothstep(dz, 2.3, 3.4));
-  if (x < edge) out.x = edge;
-  return out;
+export function carveCove(cove, ix, iz, y) {
+  return CARVE.get(`${ix - cove.col},${iz - cove.row}`) ?? y;
 }
 
-/** Felsen: [x, z, Radius x, Höhe, Radius z] relativ zur Inselmitte. Hinten hoch, vorn niedrig. */
+/** Liegt der Weltpunkt im Lager (dort wächst keine Landschafts-Vegetation)? */
+export function isInCove(cove, x, z) {
+  return Math.hypot((x - cove.x + 1.9) / 1.3, (z - cove.z) / 1.6) < 1;
+}
+
+const SAND = new THREE.Color('#d9c496');
+const SHORE_ROCK = new THREE.Color('#9a8a6c');
+
+/** Sandboden in der Bucht, warmer Fels an ihren Flanken. */
+export function coveGroundColor(cove, x, z, y, color) {
+  if (!isInCove(cove, x, z)) return;
+  color.copy(SAND).lerp(SHORE_ROCK, THREE.MathUtils.smoothstep(y, 0.3, 0.75));
+}
+
+/**
+ * Flache Uferfelsen: [x, z, Radius x, Höhe, Radius z]. Keiner ragt östlich über x = −0.2,
+ * damit vorbeifahrende Schiffe frei bleiben.
+ */
 const ROCKS = [
-  [-1.45, -0.15, 0.62, 1.3, 0.72],
-  [-1.05, -0.95, 0.68, 1.55, 0.58],
-  [-0.3, -1.3, 0.62, 1.0, 0.5],
-  [0.4, -1.22, 0.48, 0.66, 0.44],
-  [0.86, -0.98, 0.3, 0.36, 0.3],
-  [-1.3, 0.68, 0.56, 0.82, 0.54],
-  [-0.66, 1.18, 0.56, 0.52, 0.46],
-  [0.08, 1.3, 0.44, 0.38, 0.38],
-  [0.6, 1.18, 0.28, 0.25, 0.26],
-  [-1.82, -0.78, 0.36, 0.5, 0.38],
-  [-1.78, 0.34, 0.34, 0.38, 0.34],
-  [-0.62, -1.02, 0.4, 0.62, 0.36],
-  [-1.45, -1.5, 0.2, 0.2, 0.2],
-  [1.02, 1.42, 0.14, 0.14, 0.13],
-  [-2.15, 0.85, 0.17, 0.16, 0.16],
-  // Felsenhals, mit dem die Bucht an Sardiniens Küste hängt
-  [-2.2, -0.45, 0.66, 1.15, 0.7],
-  [-2.3, 0.5, 0.62, 0.95, 0.66],
-  [-2.0, -1.2, 0.52, 0.8, 0.46],
-  [-1.95, 1.2, 0.48, 0.6, 0.44],
-  [-2.8, 0.0, 0.6, 1.1, 0.85],
+  // Nördliche Landzunge
+  [-0.8, -1.35, 0.42, 0.42, 0.34], [-0.48, -1.62, 0.26, 0.24, 0.24], [-1.4, -1.45, 0.36, 0.5, 0.36],
+  [-0.4, -1.02, 0.13, 0.11, 0.12],
+  // Südliche Landzunge
+  [-0.85, 1.4, 0.4, 0.34, 0.34], [-0.52, 1.72, 0.27, 0.22, 0.25], [-1.45, 1.5, 0.34, 0.44, 0.38],
+  [-0.38, 1.08, 0.12, 0.1, 0.12],
+  // Rückwand
+  [-3.25, -0.9, 0.22, 0.26, 0.26], [-3.4, 0.25, 0.24, 0.3, 0.28],
+  // Klippen am Wasser
+  [-0.3, -1.3, 0.1, 0.09, 0.11], [-1.05, -0.98, 0.15, 0.14, 0.13], [-1.1, 1.05, 0.17, 0.16, 0.14],
 ];
-
-/** Sandflächen: [x, z, Radius x, Radius z, Höhe] */
-const SANDS = [
-  [-0.72, -0.05, 0.72, 0.95, 0.17],
-  [-0.2, -0.78, 0.55, 0.36, 0.13],
-  [-0.3, 0.78, 0.52, 0.34, 0.12],
-];
-
-const WATER_Y = 0;
-/** Gemeinsamer Höhenfaktor der Felsen samt allem, was darauf steht. */
-const TALL = 0.74;
 
 /** Weiches, nahtloses Formrauschen −1..1. */
 function lump(x, y, z, seed) {
@@ -148,34 +139,13 @@ const C = {
 function rockTint(y, up, x, z, out) {
   const band = lump(y * 4.6, y * 6.5, x * 0.4 + z * 0.3, 4.2) * 1.3;
   out.copy(C.stone).lerp(band > 0 ? C.light : C.warm, Math.min(1, Math.abs(band)));
-  const green = THREE.MathUtils.smoothstep(up + lump(x * 2, y, z * 2, 9) * 0.22, 0.62, 0.86);
+  const green = THREE.MathUtils.smoothstep(up + lump(x * 2, y, z * 2, 9) * 0.22, 0.8, 0.98);
   if (green > 0 && y > 0.3) out.lerp(lump(x * 3, 0, z * 3, 2) > 0 ? C.grass : C.moss, green);
   out.lerp(C.wet, 1 - THREE.MathUtils.smoothstep(y, 0.06, 0.2));
 }
 
 function leafTint(y, up, x, z, out) {
   out.copy(C.leaf).lerp(C.leafLight, THREE.MathUtils.clamp(up * 0.7 + lump(x * 6, y * 6, z * 6, 1) * 0.3, 0, 1));
-}
-
-/** Flacher, unregelmäßiger Sandrücken mit nassem Rand. */
-function sandPatch(g, x, z, rx, rz, height, seed) {
-  const n = 22;
-  const ring = (t, y) =>
-    Array.from({ length: n }, (_, i) => {
-      const a = (i / n) * Math.PI * 2;
-      const k = t * (1 + lump(Math.cos(a), Math.sin(a), 0.3, seed) * 0.14);
-      return [x + Math.cos(a) * rx * k, y, z + Math.sin(a) * rz * k];
-    });
-  const rings = [ring(1.12, -0.12), ring(1, WATER_Y + 0.04), ring(0.82, height * 0.85), ring(0.45, height)];
-  const tones = ['#8d7a55', '#c2a876', '#dcc592'];
-  for (let k = 0; k < rings.length - 1; k++) {
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      g.quad(rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i], g.shade(tones[k], 0.05));
-    }
-  }
-  const top = rings[rings.length - 1];
-  for (let i = 0; i < n; i++) g.tri([x, height, z], top[i], top[(i + 1) % n], g.shade(tones[2], 0.05));
 }
 
 /** Zelt aus zwei Stoffbahnen; `rot` dreht den First. */
@@ -209,144 +179,86 @@ function pine(g, parts, x, y, z, height, lean, seed) {
   parts.push(blob(px + 0.13, top + 0.05, z - 0.08, 0.14, 0.055, 0.13, seed + 6, 0.22, 0, leafTint));
 }
 
-function buildIsland() {
-  // Gebaut relativ zur Inselmitte, ausgegeben relativ zur Start-Kachel
-  const g = new HarborGeometry(-ISLE_X, -ISLE_Z);
+/** @param {(x: number, z: number) => number} ground Geländehöhe relativ zum Wasserspiegel */
+function buildCamp(ground) {
+  const g = new HarborGeometry(0, 0);
   /** @type {THREE.BufferGeometry[]} */
   const round = [];
 
-  for (let i = 0; i < ROCKS.length; i++) {
-    const [x, z, rx, full, rz] = ROCKS[i];
-    const h = full * TALL;
-    round.push(blob(x, h * 0.3, z, rx, h * 0.7, rz, i * 2.7 + 1, 0.23, full > 0.45 ? 0.19 : 0, rockTint));
-    if (full > 0.45) {
-      // Vorgelagerte Schulter als zweite Stufe
-      const out = Math.hypot(x, z) || 1;
-      const sx = x + (x / out) * rx * 0.62 + (jitter(i, 1) - 0.5) * 0.3;
-      const sz = z + (z / out) * rz * 0.62 + (jitter(i, 2) - 0.5) * 0.3;
-      round.push(blob(sx, h * 0.1, sz, rx * 0.56, h * 0.34, rz * 0.56, i * 5.1, 0.2, 0.14, rockTint));
-    }
-    if (full > 0.6) {
-      const tx = x + (jitter(i, 3) - 0.5) * rx * 0.5;
-      round.push(blob(tx, h * 0.9, z, rx * 0.52, h * 0.2, rz * 0.5, i * 3.3, 0.2, 0.12, rockTint));
-    }
-  }
+  ROCKS.forEach(([x, z, rx, h, rz], i) => {
+    const base = ground(x, z);
+    round.push(blob(x, base + h * 0.2, z, rx, h * 0.6, rz, i * 2.7 + 1, 0.23, h > 0.35 ? 0.17 : 0, rockTint));
+  });
 
-  SANDS.forEach(([x, z, rx, rz, h], i) => sandPatch(g, x, z, rx, rz, h - i * 0.006, i * 4 + 2));
-
-  // Büsche auf den Schultern und am Strandrand
   const bushes = [
-    [-1.2, -0.48, 0.19], [-0.86, -0.82, 0.15], [-0.34, -1.06, 0.13], [-1.18, 0.82, 0.17],
-    [-0.8, 0.98, 0.12], [-1.62, 0.1, 0.16], [0.38, -1.05, 0.11], [-1.6, -1.05, 0.13],
-    [-0.05, 1.2, 0.09], [-1.28, 0.28, 0.14],
+    [-1.05, -1.7, 0.17], [-1.75, -1.25, 0.14], [-1.1, 1.75, 0.16], [-1.9, 1.45, 0.13],
+    [-3.45, -0.4, 0.19], [-3.3, 1.1, 0.15], [-3.2, -1.2, 0.14], [-0.75, -1.3, 0.09],
   ];
-  const tops = [0.68, 0.98, 0.86, 0.68, 0.48, 0.7, 0.62, 0.5, 0.36, 0.4];
-  bushes.forEach(([x, z, r], i) => round.push(blob(x, tops[i] * TALL, z, r, r * 0.7, r, i * 1.9, 0.28, 0, leafTint)));
-  pine(g, round, -1.4, 1.15 * TALL, -0.2, 0.6, 0.14, 11);
-  pine(g, round, -0.55, 0.92 * TALL, -1.22, 0.5, -0.1, 23);
-  pine(g, round, -1.28, 0.74 * TALL, 0.66, 0.46, -0.12, 37);
-  for (let i = 0; i < 26; i++) {
-    const x = -1.15 + jitter(i, 4) * 0.5;
-    const z = -0.7 + jitter(i, 5) * 1.5;
-    g.tri([x - 0.035, 0.14, z], [x + 0.035, 0.14, z], [x + (jitter(i, 6) - 0.5) * 0.08, 0.27, z], g.shade('#7d9a42', 0.3));
-  }
+  bushes.forEach(([x, z, r], i) =>
+    round.push(blob(x, ground(x, z) + r * 0.45, z, r, r * 0.7, r, i * 1.9, 0.28, 0, leafTint))
+  );
+  pine(g, round, -1.9, ground(-1.9, -1.6), -1.6, 0.55, -0.1, 23);
+  pine(g, round, -3.35, ground(-3.35, 0.9), 0.9, 0.6, 0.14, 11);
+  pine(g, round, -1.95, ground(-1.95, 1.75), 1.75, 0.45, -0.12, 37);
 
   // Schlichter Holzsteg vom Strand in die Bucht
   for (let i = 0; i < 11; i++) {
-    const x = -0.36 + i * 0.096;
-    g.stone(x, 0.19, 0.24, 0.084, 0.032, 0.3 + jitter(i, 8) * 0.03, (jitter(i, 9) - 0.5) * 0.08, '#8a6440');
+    const x = -2.12 + i * 0.1;
+    g.stone(x, 0.12, 0.22, 0.088, 0.032, 0.3 + jitter(i, 8) * 0.03, (jitter(i, 9) - 0.5) * 0.08, '#b88a58');
   }
-  for (const x of [-0.04, 0.3, 0.63]) {
-    for (const z of [0.09, 0.39]) {
-      g.lathe(x, z, [[0.026, -0.2, '#4a3422'], [0.024, 0.27, '#5c412a'], [0.012, 0.29, '#6d4e32']], 7);
+  for (const x of [-1.78, -1.45, -1.13]) {
+    for (const z of [0.07, 0.37]) {
+      g.lathe(x, z, [[0.026, -0.3, '#4a3422'], [0.024, 0.2, '#5c412a'], [0.012, 0.22, '#6d4e32']], 7);
     }
   }
 
-  tent(g, -0.6, 0.16, -0.42, 0.46, 0.36, 0.29, 0.35, '#b0432f');
-  tent(g, -0.68, 0.15, 0.4, 0.4, 0.33, 0.26, -0.3, '#d8c398');
+  tent(g, -2.42, ground(-2.42, -0.55), -0.55, 0.46, 0.36, 0.29, 0.35, '#b0432f');
+  tent(g, -2.45, ground(-2.45, 0.8), 0.8, 0.4, 0.33, 0.26, -0.3, '#d8c398');
 
   // Feuerstelle
+  const fire = ground(FIRE_X, FIRE_Z);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    g.stone(-0.3 + Math.cos(a) * 0.1, 0.15, -0.08 + Math.sin(a) * 0.1, 0.055, 0.045, 0.05, -a, '#77706a');
+    g.stone(FIRE_X + Math.cos(a) * 0.1, fire, FIRE_Z + Math.sin(a) * 0.1, 0.055, 0.045, 0.05, -a, '#77706a');
   }
-  g.stone(-0.3, 0.17, -0.08, 0.15, 0.022, 0.028, 0.6, '#3a271a');
-  g.stone(-0.3, 0.176, -0.08, 0.15, 0.022, 0.028, -0.7, '#2e1f15');
+  g.stone(FIRE_X, fire + 0.02, FIRE_Z, 0.15, 0.022, 0.028, 0.6, '#3a271a');
+  g.stone(FIRE_X, fire + 0.026, FIRE_Z, 0.15, 0.022, 0.028, -0.7, '#2e1f15');
 
-  // Beute: Fässer, Kisten, ein Baumstamm zum Sitzen
-  for (const [x, z] of [[-0.22, -0.56], [-0.11, -0.5], [-0.34, 0.55]]) {
-    g.lathe(x, z, [[0.042, 0.13, '#5a3b24'], [0.056, 0.19, '#7a5232'], [0.042, 0.26, '#5a3b24']], 9);
+  // Beute: Fässer und Kisten
+  for (const [x, z] of [[-2.0, -0.82], [-1.87, -0.9], [-2.3, 0.45]]) {
+    const y = ground(x, z);
+    g.lathe(x, z, [[0.042, y, '#5a3b24'], [0.056, y + 0.06, '#7a5232'], [0.042, y + 0.13, '#5a3b24']], 9);
   }
-  g.stone(-0.66, 0.15, 0.6, 0.13, 0.1, 0.11, 0.4, '#8a6a44');
-  g.stone(-0.56, 0.14, 0.68, 0.1, 0.08, 0.1, -0.2, '#75593a');
-  g.stone(-0.5, 0.15, -0.05, 0.05, 0.05, 0.22, 0.3, '#66482c');
+  g.stone(-1.9, ground(-1.9, 0.98), 0.98, 0.13, 0.1, 0.11, 0.4, '#8a6a44');
 
-  // Wimpelmast auf dem höchsten Felsen
-  g.lathe(-1.05, -0.95, [[0.028, 1.0, '#4a3422'], [0.018, 2.05, '#6d4e32'], [0.03, 2.08, '#c9a24a']], 7);
+  // Wimpelmast auf der nördlichen Landzunge
+  const mast = ground(MAST_X, MAST_Z);
+  g.lathe(MAST_X, MAST_Z, [[0.028, mast, '#4a3422'], [0.018, mast + 1.35, '#6d4e32'], [0.03, mast + 1.38, '#c9a24a']], 7);
 
-  const faceted = g.build();
-  const geo = merge([faceted, ...round.map((b) => (b.translate(ISLE_X, 0, ISLE_Z), b))]);
-  return geo;
+  return merge([g.build(), ...round]);
 }
 
-/** Seichter, türkiser Saum und Brandungsschaum rund um Felsen und Strand (ein Gitter, keine Überlappung). */
-function buildSurf() {
-  const size = 6;
-  const geo = new THREE.PlaneGeometry(size, size, 96, 96).rotateX(-Math.PI / 2);
-  const p = geo.attributes.position;
-  const colors = new Float32Array(p.count * 4);
-  const shallow = new THREE.Color('#4fb3b0');
-  const foam = new THREE.Color('#eef6f2');
-  const color = new THREE.Color();
-  const shapes = [...ROCKS.map(([x, z, rx, , rz]) => [x, z, rx, rz]), ...SANDS];
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const z = p.getZ(i);
-    let dist = 9;
-    for (const [sx, sz, rx, rz] of shapes) {
-      dist = Math.min(dist, (Math.hypot((x - sx) / rx, (z - sz) / rz) - 1) * Math.min(rx, rz));
-    }
-    const ragged = lump(x * 2.4, 0.5, z * 2.4, 3);
-    const d = dist + ragged * 0.05;
-    const line = 1 - THREE.MathUtils.smoothstep(d, 0.05, 0.17);
-    // Zweite, gebrochene Wellenlinie etwas weiter draußen
-    const second = Math.max(0, 1 - Math.abs(d - 0.3) / 0.07) * THREE.MathUtils.smoothstep(lump(x, 1, z, 7), -0.1, 0.5);
-    const tint = 1 - THREE.MathUtils.smoothstep(d, 0.05, 0.75);
-    const white = Math.min(1, line * (0.75 + ragged * 0.25) + second * 0.5);
-    color.copy(shallow).lerp(foam, white);
-    color.toArray(colors, i * 4);
-    colors[i * 4 + 3] = Math.max(tint * 0.5, white * 0.85);
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-  geo.translate(ISLE_X, 0, ISLE_Z);
-  return geo;
-}
+const FIRE_X = -2.3;
+const FIRE_Z = -0.2;
+const MAST_X = -1.4;
+const MAST_Z = -1.45;
 
 /**
  * @param {{ value: number }} time Simulationszeit (Wimpel steht bei Pause)
+ * @param {(x: number, z: number) => number} ground Geländehöhe relativ zum Wasserspiegel
  */
-export function createPirateCove(time) {
+export function createPirateCove(time, ground) {
   const group = new THREE.Group();
   group.name = 'PirateCove';
 
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, side: THREE.DoubleSide });
-  const island = new THREE.Mesh(buildIsland(), material);
-  island.castShadow = true;
-  island.receiveShadow = true;
-
-  const surfMaterial = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    color: '#cfdcda',
-  });
-  const surf = new THREE.Mesh(buildSurf(), surfMaterial);
-  surf.position.y = 0.05;
-  surf.renderOrder = 2;
+  const camp = new THREE.Mesh(buildCamp(ground), material);
+  camp.castShadow = true;
+  camp.receiveShadow = true;
 
   const flameMaterial = new THREE.MeshBasicMaterial({ color: '#ffa630' });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 7).translate(0, 0.065, 0), flameMaterial);
-  flame.position.set(ISLE_X - 0.3, 0.17, ISLE_Z - 0.08);
+  flame.position.set(FIRE_X, ground(FIRE_X, FIRE_Z) + 0.02, FIRE_Z);
 
   // Spitz zulaufender Wimpel mit dunklem Streifen
   const flagGeo = new THREE.PlaneGeometry(0.66, 0.3, 14, 3).translate(0.33, 0, 0);
@@ -366,23 +278,21 @@ export function createPirateCove(time) {
     { anchor: 'left', start: 0, size: 0.66, amplitude: 0.05 }
   );
   const flag = new THREE.Mesh(flagGeo, flagMaterial);
-  flag.position.set(ISLE_X - 1.04, 1.88, ISLE_Z - 0.95);
+  flag.position.set(MAST_X + 0.01, ground(MAST_X, MAST_Z) + 1.18, MAST_Z);
   flag.castShadow = true;
 
-  group.add(island, surf, flame, flag);
+  group.add(camp, flame, flag);
 
   return {
     group,
     /** Materialien, die der Kriegsnebel abdunkeln muss. */
-    fogMaterials: [material, surfMaterial],
-    /** @param {number} t Simulationszeit @param {number} waterOffset */
-    update(t, waterOffset) {
-      surf.position.y = 0.05 + waterOffset;
-      surfMaterial.opacity = 0.9 + Math.sin(t * 1.15) * 0.1;
+    fogMaterials: [material],
+    /** @param {number} t Simulationszeit */
+    update(t) {
       flame.scale.set(1, 0.85 + Math.sin(t * 9.0) * 0.12 + Math.sin(t * 14.3) * 0.08, 1);
     },
     dispose() {
-      for (const mesh of [island, surf, flame, flag]) {
+      for (const mesh of [camp, flame, flag]) {
         mesh.geometry.dispose();
         /** @type {THREE.Material} */ (mesh.material).dispose();
       }

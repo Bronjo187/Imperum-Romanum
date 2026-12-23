@@ -20,7 +20,7 @@ import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
-import { createPirateCove } from './pirateCove.js';
+import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
 import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
@@ -271,8 +271,8 @@ export class MapRenderer3D {
         vz += (seededRand(ix, iz, 23) - 0.5) * 0.42;
       }
 
-      // Exakt dieselbe Vertex-Höhe wie MapGrid.getTerrainHeight(x, z)
-      const finalY = grid.getVertexElevation(ix, iz);
+      // Höhe wie MapGrid.getTerrainHeight(x, z); nur die Piratenbucht ist sichtbar eingekerbt
+      const finalY = carveCove(grid.getPoi('pirateCove'), ix, iz, grid.getVertexElevation(ix, iz));
       pos.setXYZ(i, vx, finalY, vz);
     }
 
@@ -455,6 +455,8 @@ export class MapRenderer3D {
         const cliffT = Math.min(0.65, (0.74 - ny) * 1.9);
         color.lerp(cRockWarm, cliffT);
       }
+
+      coveGroundColor(grid.getPoi('pirateCove'), cx, cz, cy, color);
 
       // Feuchter Sandsaum: jede Facette, die das Band Wasserlinie ±0.04 schneidet
       const y0 = fPos.getY(i);
@@ -1102,6 +1104,7 @@ export class MapRenderer3D {
       !this._cityEnsembles.isOccupied(x, z) &&
       this._cityEnsembles.roadDistance(x, z) > 0.3 &&
       !this._isCityExclusionZone(x, z) &&
+      !isInCove(grid.getPoi('pirateCove'), x, z) &&
       this._surfaceHeight(x, z) > grid.waterSurfaceY + 0.06
     );
   }
@@ -1575,22 +1578,25 @@ export class MapRenderer3D {
   }
 
   /**
-   * POI-Marker für Piratenbucht (Versteck-Insel) und Barbarenlager.
+   * POI-Marker für Piratenbucht (Küstenversteck) und Barbarenlager.
    * Bleiben im unerkundeten Pergament (Status 0) verborgen!
    */
   _buildSecondaryPoiMarkers() {
     const grid = this._mapGrid;
-    // 1) Piratenbucht: Versteck-Insel (siehe pirateCove.js)
+    // 1) Piratenbucht: Küstenversteck (siehe pirateCove.js)
     const cove = grid.getPoi('pirateCove');
     if (cove) {
-      this._pirateCove = createPirateCove(this._seaTime);
+      this._pirateCove = createPirateCove(
+        this._seaTime,
+        (x, z) => this._surfaceHeight(cove.x + x, cove.z + z) - grid.waterSurfaceY
+      );
       const g = this._pirateCove.group;
       const baseY = grid.waterSurfaceY;
       g.position.set(cove.x, baseY, cove.z);
       g.visible = false;
       this.scene.add(g);
       for (const material of this._pirateCove.fogMaterials) this._fogMaterialTargets.push({ material, mode: 'prop' });
-      // isSea: false – die Insel steht fest, nur die Brandung geht mit der Tide
+      // isSea: false – das Lager steht fest an Land
       this._poiLandmarks.push({ id: 'pirateCove', group: g, col: cove.col, row: cove.row, baseY, isSea: false });
     }
 
@@ -2110,7 +2116,7 @@ export class MapRenderer3D {
 
     // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
     this._cityEnsembles.updateBoats(this._waterSimTime, this._waterOffset);
-    this._pirateCove?.update(this._waterSimTime, this._waterOffset);
+    this._pirateCove?.update(this._waterSimTime);
   }
 
   resize() {
