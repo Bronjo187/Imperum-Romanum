@@ -7,13 +7,17 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_X: 50,
   MIN_Z: -54,
   MAX_Z: 60,
-  MIN_DISTANCE: 3.5,
+  MIN_DISTANCE: 1.8,
   /** Unterhalb dieses Abstands folgt der Blickpunkt weich der Geländehöhe. */
   CLOSE_DISTANCE: 9,
   MAX_DISTANCE: 145,
   MIN_PITCH: 0.42, // ~24° flacher Diorama-Winkel (niemals unter Wasser)
   MAX_PITCH: 1.32, // ~76° taktische Übersicht
   MIN_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 1.8,
+  /** Ganz nah darf das Auge tiefer über das Wasser. */
+  NEAR_CAMERA_Y: MAP_BOUNDS.WATER_SURFACE_Y + 0.8,
+  /** Neigung, zu der die Kamera im Nahbereich sanft hinkippt (flacher = mehr Silhouette). */
+  NEAR_PITCH: 0.56,
   DAMPING: 10.5,
   EDGE_SCROLL_MARGIN_PX: 168,
   EDGE_SCROLL_SPEED_MULT: 1.05,
@@ -367,6 +371,11 @@ export class CameraController3D {
     };
   }
 
+  /** Gedämpfter Blickpunkt & Abstand (nur lesen; für die Detail-Stufen). */
+  get view() {
+    return this._current;
+  }
+
   /**
    * Echtzeit-Update der 3D-Kamera (läuft JEDEN Frame über realDeltaTime, auch bei Pause!).
    * @param {number} realDeltaTime
@@ -437,7 +446,10 @@ export class CameraController3D {
     const x = clamp(this._current.x, CAMERA_LIMITS.MIN_X, CAMERA_LIMITS.MAX_X);
     const z = clamp(this._current.z, CAMERA_LIMITS.MIN_Z, CAMERA_LIMITS.MAX_Z);
     const distance = clamp(this._current.distance, CAMERA_LIMITS.MIN_DISTANCE, CAMERA_LIMITS.MAX_DISTANCE);
-    const pitch = clamp(this._current.pitch, CAMERA_LIMITS.MIN_PITCH, CAMERA_LIMITS.MAX_PITCH);
+    let pitch = clamp(this._current.pitch, CAMERA_LIMITS.MIN_PITCH, CAMERA_LIMITS.MAX_PITCH);
+    // Nahbereich: weich in die flachere Tabletop-Perspektive kippen
+    const near = clamp((7 - distance) / 5, 0, 1);
+    if (pitch > CAMERA_LIMITS.NEAR_PITCH) pitch += (CAMERA_LIMITS.NEAR_PITCH - pitch) * near * 0.45;
     const yaw = this._current.yaw;
 
     const horizDist = Math.cos(pitch) * distance;
@@ -446,15 +458,15 @@ export class CameraController3D {
     const camZ = z + Math.cos(yaw) * horizDist;
 
     let lookY = 0.5;
-    let floorY = CAMERA_LIMITS.MIN_CAMERA_Y;
+    let floorY = CAMERA_LIMITS.MIN_CAMERA_Y + (CAMERA_LIMITS.NEAR_CAMERA_Y - CAMERA_LIMITS.MIN_CAMERA_Y) * near;
     const close = clamp((CAMERA_LIMITS.CLOSE_DISTANCE - distance) / 4, 0, 1);
     if (close > 0 && this._getGroundHeight) {
       lookY += (this._getGroundHeight(x, z) - lookY) * close;
       // Nicht in Berge eintauchen; aufgesetzte Alpenkämme brauchen mehr Abstand
       const ground = this._getGroundHeight(camX, camZ);
-      floorY = Math.max(floorY, ground + (ground > 3 ? 3 : 1));
+      floorY = Math.max(floorY, ground + (ground > 3 ? 3 - near * 1.6 : 1 - near * 0.45));
     }
-    const camY = Math.max(floorY, lookY - 0.5 + Math.sin(pitch) * distance);
+    const camY = Math.max(floorY, lookY - 0.5 * (1 - near) + Math.sin(pitch) * distance);
 
     this._camera.position.set(camX, camY, camZ);
     this._camera.lookAt(x, lookY, z);

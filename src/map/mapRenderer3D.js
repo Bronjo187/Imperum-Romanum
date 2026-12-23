@@ -14,6 +14,9 @@ import { createDioramaFrame, createDioramaWall } from './dioramaPlinth.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
+import { FloraLod } from './floraLod.js';
+import { DetailLod } from './detailLod.js';
+import { applyRockDetail } from './rockDetail.js';
 import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
@@ -170,6 +173,7 @@ export class MapRenderer3D {
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
+    this._buildDetailLod();
 
     this.resize();
   }
@@ -1029,6 +1033,37 @@ export class MapRenderer3D {
       best = Math.min(best, Math.hypot(x - cities[i].x, z - cities[i].z));
     }
     return best;
+  }
+
+  /** Nahzoom-Details (Gras, Uferfelsen, Fische): erst sichtbar, wenn die Kamera nah ist. */
+  _buildDetailLod() {
+    this._details = new DetailLod({
+      scene: this.scene,
+      grid: this._mapGrid,
+      surfaceHeight: (x, z) => this._surfaceHeight(x, z),
+      groundColor: this._groundColors,
+      rivers: this._riverTerrain,
+      cities: this._cityEnsembles,
+      time: this._seaTime,
+      tide: this._seaTide,
+    });
+    const grassMaterial = this._details.adoptDistantGrass(this._getFloraMaterial());
+    for (const child of this.scene.children) {
+      if (child.name.startsWith('Flora_grass')) /** @type {THREE.Mesh} */ (child).material = grassMaterial;
+    }
+    this._fogMaterialTargets.push(...this._details.fogTargets);
+    this._floraLod = new FloraLod(this.scene, this._getFloraMaterial());
+    this._fogMaterialTargets.push(...this._floraLod.fogTargets);
+  }
+
+  /**
+   * Echtzeit (auch in Pause): blendet die Details passend zum Kameraabstand ein.
+   * @param {{ x: number, z: number, distance: number, yaw: number }} view
+   */
+  updateDetail(view, realDeltaTime = 0) {
+    this._details.update(view.distance, view.x, view.z, view.yaw);
+    this._floraLod.update(view.distance, view.x, view.z, realDeltaTime);
+    this._cityEnsembles.updateDetail(view.distance, view.x, view.z, realDeltaTime);
   }
 
   _isCityExclusionZone(x, z) {
@@ -2128,14 +2163,19 @@ export class MapRenderer3D {
    */
   _shadeLandscape() {
     const clouds = this._clouds;
+    const detail = this._details.detailUniform;
     applySurfaceShading(this._terrainMesh.material, { clouds });
     applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
+    applyRockDetail(this._terrainMesh.material, detail);
+    this._details.finishShaders(clouds);
+    this._floraLod.finishShaders();
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
     if (this._peakMaterial) {
       applySurfaceShading(this._peakMaterial, { clouds });
       applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
+      applyRockDetail(this._peakMaterial, detail);
     }
   }
 
