@@ -127,6 +127,7 @@ export class UIManager {
             eventBus,
             gameState,
             commandDispatcher,
+            mapGrid: mapModule?.grid ?? null,
           })
         : null;
 

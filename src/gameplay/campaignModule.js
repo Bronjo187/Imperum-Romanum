@@ -50,7 +50,8 @@ import {
   canAttackFaction,
   processDiplomacyDailyTick,
 } from './diplomacyModule.js';
-import { processAiFactionsDayTick } from './aiFactionModule.js';
+import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
+import { isInHarborZone } from '../map/harborZone.js';
 import { dispatchCommand } from '../core/commandDispatcher.js';
 
 export { computeTerritoryMap, getFactionBorderSegments, getTileOwnerFaction, updateTerritoryState };
@@ -1062,6 +1063,7 @@ export class CampaignModule {
       const unit = this._unitsModule.getUnitById(entry.unitId);
       if (!unit || !unit.alive) continue;
       if (unit.combatState === 'fighting') continue;
+      if (unit.aiRepairing) continue;
       if (tick < unit.nextRepathAtTick) continue;
 
       if (unit.state === 'idle') {
@@ -2009,13 +2011,14 @@ export class CampaignModule {
 
     const blockaded = isSenateSupplyBlockaded(rome);
 
-    // Überlebende römische Einheiten regenerieren außerhalb von Gefechten +5 HP/Tag:
+    // Überlebende römische Einheiten regenerieren außerhalb von Gefechten +5 HP/Tag
+    // (Flotten nur im Hafengebiet eines eigenen oder verbündeten Hafens):
     // Bei Senatsblockade (loyalSeats < 16 & republic) regenerieren 'senate'-Truppen NICHT;
     // 'personal'-Klientel-Truppen regenerieren unabhängig vom Senat weiter.
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (u.faction === 'rome' && u.alive && u.combatState === 'none' && u.hp < u.maxHp) {
-        if (u.allegiance === 'personal' || !blockaded) {
+        if ((u.allegiance === 'personal' || !blockaded) && this._canRecover(u)) {
           u.hp = Math.min(u.maxHp, u.hp + CAMPAIGN_CONFIG.DAILY_ROME_HEAL_HP);
         }
       }
@@ -2028,6 +2031,12 @@ export class CampaignModule {
     const dispatchFn = this._commandDispatcher
       ? (cmd) => this._commandDispatcher.dispatch(cmd)
       : dispatchCommand;
+    processAiFleetRepairs({
+      gameState: this._gameState,
+      mapGrid: this._mapGrid,
+      unitsModule: this._unitsModule,
+      dispatch: dispatchFn,
+    });
     processAiFactionsDayTick({
       gameState: this._gameState,
       mapGrid: this._mapGrid,
@@ -2035,6 +2044,11 @@ export class CampaignModule {
       dispatch: dispatchFn,
       day: this._gameState?.units?.dayTicksProcessed || Math.floor(this._currentBaseTick / 10),
     });
+  }
+
+  /** Landtruppen erholen sich überall, Flotten nur im Hafengebiet. */
+  _canRecover(unit) {
+    return unit.domain !== 'sea' || isInHarborZone(this._mapGrid, this._gameState, unit);
   }
 
   /**
@@ -2079,7 +2093,13 @@ export class CampaignModule {
 
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
-        if (u.faction === factionId && u.alive && u.combatState === 'none' && u.hp < u.maxHp) {
+        if (
+          u.faction === factionId &&
+          u.alive &&
+          u.combatState === 'none' &&
+          u.hp < u.maxHp &&
+          this._canRecover(u)
+        ) {
           u.hp = Math.min(u.maxHp, u.hp + CAMPAIGN_CONFIG.DAILY_ROME_HEAL_HP);
         }
       }

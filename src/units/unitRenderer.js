@@ -21,6 +21,25 @@ const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
 const ARROW_HEIGHT_OFFSET = 0.36;
 
+/** Schiffsgröße: im Hafen klein, ab `SHIP_OPEN_DIST` volle Seegröße – dazwischen gleitend. */
+const SHIP_SCALE_HARBOR = 0.36;
+const SHIP_SCALE_OPEN = 0.46;
+const SHIP_HARBOR_DIST = 0.8;
+const SHIP_OPEN_DIST = 3.5;
+/** Herausgezoomt wachsen Schiffe mit, damit sie auf der Karte erkennbar bleiben. */
+const SHIP_ZOOM_REF = 40;
+const SHIP_ZOOM_MAX = 2;
+/** Schiffe näher als dieser Abstand (Tiles) bilden eine Gruppe und fächern sich auf. */
+const GROUP_RADIUS = 0.9;
+/** Liegeplätze einer Gruppe: Mitte, dann zwei Sechseck-Ringe (Abstand = 1). */
+const GROUP_SLOTS = [[0, 0]];
+for (let ring = 1; ring <= 2; ring++) {
+  for (let i = 0; i < ring * 6; i++) {
+    const a = (i / (ring * 6)) * Math.PI * 2;
+    GROUP_SLOTS.push([Math.cos(a) * ring, Math.sin(a) * ring]);
+  }
+}
+
 /**
  * Kürzeste Winkeldifferenz in [-PI, +PI] für weiches Drehen ohne 360°-Sprung.
  * @param {number} from
@@ -90,6 +109,8 @@ export class UnitRenderer {
     this._unitVisuals = new Map();
     /** @type {THREE.Mesh[]} */
     this._hitboxes = [];
+    /** @type {any[]} wiederverwendete Liste für die Schiffsgruppen */
+    this._groupShips = [];
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
 
@@ -1332,7 +1353,7 @@ export class UnitRenderer {
       const visual = this._unitVisuals.get(unit.id);
       if (!visual || !visual.group.visible) continue;
 
-      proj.set(visual.worldX, visual.worldY + 0.85, visual.worldZ);
+      proj.set(visual.worldX, visual.worldY + 0.85 * (visual.ringScale || 1), visual.worldZ);
       proj.project(this._camera);
 
       const inView = proj.z >= -1 && proj.z <= 1;
@@ -1443,6 +1464,92 @@ export class UnitRenderer {
     return false;
   }
 
+  /** Größe eines Schiffs aus Hafennähe und Kameraabstand (stetig, ohne Sprung). */
+  _shipScale(x, y, z) {
+    const ports = this._mapGrid.getAllPorts();
+    let nearest = SHIP_OPEN_DIST;
+    for (let i = 0; i < ports.length; i++) {
+      nearest = Math.min(nearest, Math.hypot(x - ports[i].x, z - ports[i].z));
+    }
+    const open = THREE.MathUtils.smoothstep(nearest, SHIP_HARBOR_DIST, SHIP_OPEN_DIST);
+    const cam = this._camera.position;
+    const zoom = Math.hypot(cam.x - x, cam.y - y, cam.z - z) / SHIP_ZOOM_REF;
+    return (
+      THREE.MathUtils.lerp(SHIP_SCALE_HARBOR, SHIP_SCALE_OPEN, open) *
+      THREE.MathUtils.clamp(zoom, 1, SHIP_ZOOM_MAX)
+    );
+  }
+
+  /**
+   * Fasst sichtbare Schiffe am selben Ort zusammen und gibt jedem einen Platz im Kreis
+   * (rein optisch, stabil nach Einheiten-Reihenfolge).
+   * @param {Array<any>} units
+   * @param {number} alpha
+   */
+  _layoutShipGroups(units, alpha) {
+    const ships = this._groupShips;
+    ships.length = 0;
+    const revealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i];
+      const visual = this._unitVisuals.get(unit.id);
+      if (!visual || unit.domain !== 'sea') continue;
+      if (!revealAll && this._fogOfWar && !this._fogOfWar.isUnitVisibleToFaction(unit, 'rome')) continue;
+      visual.col = unit.prevPos.x + (unit.currPos.x - unit.prevPos.x) * alpha;
+      visual.row = unit.prevPos.y + (unit.currPos.y - unit.prevPos.y) * alpha;
+      visual.leader = null;
+      visual.groupSize = 1;
+      visual.slot = 0;
+      for (let k = 0; k < ships.length; k++) {
+        const other = ships[k];
+        if (other.leader || Math.hypot(visual.col - other.col, visual.row - other.row) >= GROUP_RADIUS) continue;
+        visual.leader = other;
+        visual.slot = other.groupSize++;
+        break;
+      }
+      ships.push(visual);
+    }
+  }
+
+  /**
+   * Schiebt ein Schiff weich auf seinen Gruppenplatz; der Platz liegt immer auf dem Wasser.
+   * @returns {number} Größenfaktor (in Gruppen etwas kleiner)
+   */
+  _placeInGroup(visual, wx, wz, scale, blend) {
+    const head = visual.leader || visual;
+    const size = head.groupSize || 1;
+    let tx = 0;
+    let tz = 0;
+    let shrink = 1;
+    if (size > 1) {
+      shrink = 0.85;
+      const spacing = 2.6 * scale;
+      const grid = this._mapGrid;
+      // Alle um denselben Mittelpunkt (Anführer); jedes Schiff nimmt den nächsten freien Wasserplatz
+      const cx = head === visual ? wx : -grid.halfWidth + (head.col + 0.5) * grid.cellSize;
+      const cz = head === visual ? wz : -grid.halfHeight + (head.row + 0.5) * grid.cellSize;
+      let free = visual.slot;
+      for (let i = 0; i < GROUP_SLOTS.length; i++) {
+        const x = cx + GROUP_SLOTS[i][0] * spacing;
+        const z = cz + GROUP_SLOTS[i][1] * spacing;
+        if (grid.getTerrainHeight(x, z) > grid.waterSurfaceY) continue;
+        if (free-- > 0) continue;
+        tx = x - wx;
+        tz = z - wz;
+        break;
+      }
+    }
+    if (visual.offX === undefined) {
+      visual.offX = tx;
+      visual.offZ = tz;
+      visual.shrink = shrink;
+    }
+    visual.offX += (tx - visual.offX) * blend;
+    visual.offZ += (tz - visual.offZ) * blend;
+    visual.shrink += (shrink - visual.shrink) * blend;
+    return visual.shrink;
+  }
+
   /**
    * Aktualisiert alle 3D-Einheiten per Alpha-Interpolation, Auswahlring,
    * 3D-Marschpfeile und Ablehnungs-Feedback (läuft über realDeltaTime, auch bei Pause!).
@@ -1479,6 +1586,8 @@ export class UnitRenderer {
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
     clothTime.value = this._simAnimTime;
     this._effects.begin(this._simAnimTime);
+    const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
+    this._layoutShipGroups(units, alpha);
 
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
@@ -1517,27 +1626,39 @@ export class UnitRenderer {
         visual.embarkBoat.visible = isEmbarked;
       }
 
-      visual.worldX = wx;
-      visual.worldY = wy;
-      visual.worldZ = wz;
-      visual.group.position.set(wx, wy, wz);
+      // Schiffe: gleitende Größe und Gruppenplatz; Ringe, Balken und Klickfläche gehen mit
+      let shipScale = 1;
+      let px = wx;
+      let pz = wz;
+      if (unit.domain === 'sea') {
+        shipScale = this._shipScale(wx, wy, wz);
+        shipScale *= this._placeInGroup(visual, wx, wz, shipScale, groupBlend);
+        px += visual.offX;
+        pz += visual.offZ;
+      }
 
-      // Miniatur-Maßstab: Im Hafen liegende Schiffe und in Städten stehende Truppen auf 0.35×
-      // verkleinern; Garnisonen treten zusätzlich vor die Mauer (Klickfläche & Logik bleiben).
+      visual.worldX = px;
+      visual.worldY = wy;
+      visual.worldZ = pz;
+      visual.group.position.set(px, wy, pz);
+      const marker = unit.domain === 'sea' ? Math.max(0.55, shipScale) : 1;
+      visual.ringScale = unit.domain === 'sea' ? marker * 0.8 : 1;
+      if (unit.domain === 'sea') {
+        if (visual.hitbox) {
+          // flach, damit die Klickflächen einer Gruppe einander nicht verdecken
+          visual.hitbox.scale.set(marker * 0.55, marker * 0.4, marker * 0.55);
+          visual.hitbox.position.y = 0.75 * marker;
+        }
+        visual.hpBarGroup.position.y = 3.25 * marker;
+        visual.hpBarGroup.scale.setScalar(marker);
+      }
+
+      // Miniatur-Maßstab: In Städten stehende Truppen verkleinern; Garnisonen treten
+      // zusätzlich vor die Mauer (Logik bleibt).
       let standZ = 0;
       if (visual.bodyGroup) {
-        const docked = unit.domain === 'sea' && this._isNear(this._mapGrid.getAllPorts(), wx, wz, 1.2);
         const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7);
-        let scale = docked ? 0.35 : garrisoned ? 0.25 : 1;
-        // Kriegsschiffe: mit dem Kameraabstand sanft mitwachsen, damit sie erkennbar bleiben
-        const shipClass = visual.shipSubModel?.userData.shipClass;
-        if (shipClass && !isEmbarked) {
-          const far = this._camera.position.distanceTo(visual.group.position) / 75;
-          let maxGrowth = docked ? 1.7 : 1.35;
-          if (shipClass === 'liburna') maxGrowth = docked ? 1.9 : 1.4;
-          else if (shipClass === 'quinquereme') maxGrowth = docked ? 1.4 : 1.3;
-          scale *= Math.min(maxGrowth, Math.max(1, far));
-        }
+        let scale = unit.domain === 'sea' ? shipScale : garrisoned ? 0.25 : 1;
         // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
         const landGrowth = visual.landSubModel?.userData.maxGrowth;
         if (landGrowth && !isEmbarked) {
@@ -1622,7 +1743,7 @@ export class UnitRenderer {
         visual.bodyGroup.position.z = standZ + Math.cos(this._simAnimTime * 14.0 + unit.id) * 0.08;
         visual.combatRing.visible = onWater;
         const ringPulse = 1 + Math.sin(this._simAnimTime * 7.5 + unit.id) * 0.12;
-        visual.combatRing.scale.set(ringPulse, 1, ringPulse);
+        visual.combatRing.scale.set(ringPulse * visual.ringScale, 1, ringPulse * visual.ringScale);
       } else {
         visual.bodyGroup.position.x = 0;
         visual.bodyGroup.position.z = standZ;
@@ -1667,7 +1788,7 @@ export class UnitRenderer {
         const ring = this._getOrCreateSelectionRing(selectionRingIdx++);
         ring.visible = true;
         ring.position.set(visual.worldX, visual.worldY + 0.16, visual.worldZ);
-        ring.scale.set(pulse, 1, pulse);
+        ring.scale.set(pulse * visual.ringScale, 1, pulse * visual.ringScale);
         ring.rotation.y = ringYaw;
       }
 
@@ -1727,7 +1848,8 @@ export class UnitRenderer {
         hoveredEnemyVisual.worldZ
       );
       const ePulse = 1 + Math.sin(this._animTime * 6.0) * 0.08;
-      this._enemyHoverRing.scale.set(ePulse, 1, ePulse);
+      const eScale = ePulse * hoveredEnemyVisual.ringScale;
+      this._enemyHoverRing.scale.set(eScale, 1, eScale);
     } else {
       this._enemyHoverRing.visible = false;
     }

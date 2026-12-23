@@ -236,6 +236,7 @@ export class UnitsModule {
       isEmbarked: false,
       embarkedTransports: 0,
       embarkReadyAtTick: 0,
+      aiRepairing: false,
       embarkingAtPort: false,
       hp: template.maxHp,
       maxHp: template.maxHp,

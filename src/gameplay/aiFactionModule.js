@@ -17,6 +17,7 @@ import {
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
 import { canAttackFaction, hasActiveWar } from './diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
+import { findNearestUsablePort, isInHarborZone } from '../map/harborZone.js';
 
 /**
  * Verbindliche Balance-Konstanten für den symmetrischen KI-Controller (reine 2D-Logik, deterministisch).
@@ -66,6 +67,8 @@ export const AI_FACTION_CONFIG = Object.freeze({
   DEFENSE_ALERT_RADIUS_SQ: 16 * 16,
   /** Gesammelte Verbände greifen Eindringlinge innerhalb dieses Radius (Tiles²) um eine eigene Stadt an */
   DEFENSE_ENGAGE_RADIUS_SQ: 9 * 9,
+  /** Unter diesem HP-Anteil fahren KI-Flotten zur Reparatur in den Hafen (bis sie voll sind) */
+  FLEET_REPAIR_HP_RATIO: 0.6,
   /** Flotten-Verteidigung: Mindest-Cooldown (Tage) zwischen Schiffsbauten, Schiffs-Cap je Hafen / Druckstufe */
   FLEET_BUILD_COOLDOWN_DAYS: 14,
   FLEET_BASE_CAP_PER_PORT: 1,
@@ -671,6 +674,37 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
 }
 
 /**
+ * Schickt beschädigte KI-Flotten täglich in den nächsten eigenen/verbündeten Hafen. Sie bleiben dort,
+ * bis sie voll sind (`aiRepairing`). Ohne erreichbaren Hafen verhalten sie sich wie bisher.
+ *
+ * @param {{ gameState: any, mapGrid: any, unitsModule: any, dispatch: (cmd: any) => any }} params
+ */
+export function processAiFleetRepairs({ gameState, mapGrid, unitsModule, dispatch }) {
+  const units = unitsModule.getAllUnits();
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.alive || u.domain !== 'sea' || gameState.factions[u.faction]?.isAI !== true) continue;
+    if (u.hp >= u.maxHp) {
+      u.aiRepairing = false;
+      continue;
+    }
+    if (u.combatState === 'fighting') continue;
+    if (!u.aiRepairing && u.hp >= u.maxHp * AI_FACTION_CONFIG.FLEET_REPAIR_HP_RATIO) continue;
+    if (isInHarborZone(mapGrid, gameState, u)) {
+      // Bereits im Hafengebiet: ab jetzt liegen bleiben (laufende Fahrt darf zu Ende gehen)
+      u.aiRepairing = true;
+      continue;
+    }
+    if (u.aiRepairing && u.state === 'moving') continue;
+    const port = findNearestUsablePort(mapGrid, gameState, u.faction, u.currPos.x, u.currPos.y);
+    const res = port
+      ? dispatch({ type: 'MOVE_UNIT', faction: u.faction, unitId: u.id, targetCol: port.col, targetRow: port.row })
+      : null;
+    u.aiRepairing = Boolean(res && res.ok);
+  }
+}
+
+/**
  * Baut unter römischem Druck (oder im Krieg) Verteidigungsflottillen in eigenen Häfen
  * und verlegt diese idle zum bedrohten Hafen. Spawn deterministisch direkt im Hafen
  * (Gold aus der Fraktions-Kriegskasse), Cooldown als Integer-Tag.
@@ -762,7 +796,7 @@ function tryAiBuildAndDeployFleet({ gameState, factionId, mapGrid, unitsModule, 
   const anchor = threatPort || ports[0];
   for (let i = 0; i < ownShips.length; i++) {
     const s = ownShips[i];
-    if (!s.aiDefenseFleet || s.state !== 'idle' || s.combatState === 'fighting') continue;
+    if (!s.aiDefenseFleet || s.aiRepairing || s.state !== 'idle' || s.combatState === 'fighting') continue;
     const sx = typeof s.currPos?.x === 'number' ? s.currPos.x : s.currentTile?.col ?? 0;
     const sy = typeof s.currPos?.y === 'number' ? s.currPos.y : s.currentTile?.row ?? 0;
     const dx = sx - anchor.col;

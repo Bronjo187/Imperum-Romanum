@@ -7,6 +7,7 @@ import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../g
 import { HERO_CATALOG, getHeroUsedCommandWeight } from '../gameplay/heroesModule.js';
 import { getMergePreview } from '../gameplay/campaignModule.js';
 import { getResearchLevel } from '../gameplay/researchModule.js';
+import { isInHarborZone } from '../map/harborZone.js';
 
 /**
  * Berechnet die verbleibende geometrische Weglänge in Tiles für das Einheiten-HUD.
@@ -33,6 +34,18 @@ function computeRemainingDistanceTiles(unit) {
   return dist;
 }
 
+/** Kurzer Reparatur-Hinweis für eigene Flotten. */
+function getRepairHint(mapGrid, gameState, unit) {
+  if (!isInHarborZone(mapGrid, gameState, unit)) {
+    return unit.hp < unit.maxHp ? ['Keine – nur im Hafengebiet', 'danger'] : ['Nur im Hafengebiet', ''];
+  }
+  if (unit.hp >= unit.maxHp) return ['Im Hafengebiet', ''];
+  if (unit.combatState !== 'none') return ['Nach dem Kampf', ''];
+  const blocked =
+    unit.allegiance !== 'personal' && isSenateSupplyBlockaded(gameState?.factions?.rome);
+  return blocked ? ['Senat blockiert', 'danger'] : ['Läuft (+5 HP/Tag)', 'personal'];
+}
+
 /**
  * Kompaktes Einheiten-HUD (unten links, im dunklen Gold-Stil der Chronicle Engine).
  * Nur sichtbar, wenn eine Einheit ausgewählt ist.
@@ -47,8 +60,10 @@ export class UnitHud {
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
    * @param {import('../state/gameState.js').GameState | null} [params.gameState]
    * @param {import('../core/commandDispatcher.js').CommandDispatcher | null} [params.commandDispatcher]
+   * @param {import('../map/mapGrid.js').MapGrid | null} [params.mapGrid]
    */
-  constructor({ root, patrolBanner, unitsModule, unitInput, eventBus, gameState = null, commandDispatcher = null }) {
+  constructor({ root, patrolBanner, unitsModule, unitInput, eventBus, gameState = null, commandDispatcher = null, mapGrid = null }) {
+    this._mapGrid = mapGrid;
     this._root = root;
     this._patrolBanner = patrolBanner;
     this._unitsModule = unitsModule;
@@ -64,6 +79,8 @@ export class UnitHud {
     this._groupListEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-list]'));
     this._statusEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-status]'));
     this._hpEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hp]'));
+    this._repairRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-repair-row]'));
+    this._repairEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-repair]'));
     this._coordsEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-coords]'));
     this._etaEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-eta]'));
     this._allegianceRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-allegiance-row]'));
@@ -325,6 +342,16 @@ export class UnitHud {
     this._pendingDisbandTimer = 0;
   }
 
+  _updateRepairHint(unit) {
+    if (!this._repairRowEl || !this._repairEl) return;
+    const show = unit.faction === 'rome' && unit.domain === 'sea' && Boolean(this._mapGrid);
+    this._repairRowEl.hidden = !show;
+    if (!show) return;
+    const [text, tone] = getRepairHint(this._mapGrid, this._gameState, unit);
+    this._repairEl.textContent = text;
+    this._repairEl.dataset.tone = tone;
+  }
+
   /**
    * Synchronisiert den Auflösen-Button (Ruhezustand, 2-Klick-Bestätigung oder Gefecht-Sperre).
    * @param {import('../units/unitTypes.js').UnitEntity | null} unit
@@ -509,6 +536,8 @@ export class UnitHud {
     if (this._hpEl) {
       this._hpEl.textContent = `${unit.hp} / ${unit.maxHp} HP`;
     }
+
+    this._updateRepairHint(unit);
 
     this._coordsEl.textContent = `(${unit.currentTile.col}, ${unit.currentTile.row})`;
 
