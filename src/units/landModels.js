@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
 import { buildLegion } from './legionModel.js';
+import { groundParts } from './groundFigures.js';
 
 /**
  * Modulare 3D-Landformationen im stilisierten Low-Poly-Look (Zero-Build).
@@ -71,6 +72,11 @@ function makePart(geo, mat, castShadow = true) {
   return mesh;
 }
 
+/** Alle seit `first` hinzugefügten Teile stehen gemeinsam auf dem Boden bei (x, z). */
+function anchor(group, first, x, z) {
+  for (let i = first; i < group.children.length; i++) group.children[i].userData.anchor = [x, z];
+}
+
 /**
  * 1) Zenturie — Späh- & Wachtrupp. Rom nutzt vier leicht gerüstete Bürgerkrieger (`centuriaModel.js`),
  *    die übrigen Völker vorerst den einfachen Keil.
@@ -92,7 +98,7 @@ export function buildCenturiaModel(palette) {
 
 /**
  * Einfache Zenturie (nicht-römische Völker):
- *    Schlanker Keilsockel, lockere Spähformation (4 Krieger mit kleinen Rundschilden & Wurfspeeren),
+ *    Lockere Spähformation (4 Krieger mit kleinen Rundschilden & Wurfspeeren),
  *    markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler).
  *
  * @param {LandPalette} palette
@@ -102,19 +108,6 @@ function buildSimpleCenturia(palette) {
   const group = new THREE.Group();
   group.userData.landClass = 'centuria';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
-
-  // 1) Kleiner, schlanker Keil-/Dreiecksockel
-  const baseGeo = new THREE.CylinderGeometry(0.68, 0.78, 0.16, 6);
-  const base = makePart(baseGeo, palette.base, true);
-  base.scale.set(0.86, 1, 1.15);
-  base.position.y = 0.08;
-  group.add(base);
-
-  const rimGeo = new THREE.CylinderGeometry(0.71, 0.74, 0.045, 6);
-  const rim = makePart(rimGeo, palette.isPersonal ? palette.personalAccent : palette.trim, false);
-  rim.scale.set(0.86, 1, 1.15);
-  rim.position.y = 0.165;
-  group.add(rim);
 
   // 2) Lockere Spähformation: 4 stilisierte Krieger im Keil (Spitze vorn +Z, Flanken, Nachhut)
   const scoutPositions = [
@@ -126,6 +119,7 @@ function buildSimpleCenturia(palette) {
 
   for (let i = 0; i < scoutPositions.length; i++) {
     const p = scoutPositions[i];
+    const first = group.children.length;
 
     // Schlanker Körper + Tunika
     const body = makePart(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), palette.steel, true);
@@ -148,9 +142,11 @@ function buildSimpleCenturia(palette) {
     spear.position.set(p.x + 0.1, 0.62, p.z + 0.08);
     spear.rotation.x = 0.32;
     group.add(spear);
+    anchor(group, first, p.x, p.z);
   }
 
   // 3) Markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler)
+  const standard = group.children.length;
   const pole = makePart(new THREE.CylinderGeometry(0.028, 0.034, 1.85, 5), palette.wood, true);
   pole.position.set(0.22, 1.06, -0.26);
   pole.userData.standard = true;
@@ -174,6 +170,9 @@ function buildSimpleCenturia(palette) {
     stripe.userData.standard = true;
     group.add(stripe);
   }
+  anchor(group, standard, 0.22, -0.26);
+  groundParts(group, 0.17);
+  group.userData.ringRadius = 0.85;
 
   return group;
 }
@@ -199,7 +198,7 @@ export function buildCohorsModel(palette) {
 
 /**
  * Einfache Kohorte (nicht-römische Völker):
- *    Solider rechteckiger Formations-Sockel, dichte Doppelreihe aus römischen Scuta (#a82020)
+ *    Dichte Doppelreihe aus römischen Scuta (#a82020)
  *    mit Bronze-Schildbuckel und schrägen Speeren, markante Signum-Standarte (gestapelte Phalerae).
  *
  * @param {LandPalette} palette
@@ -210,19 +209,13 @@ function buildSimpleCohors(palette) {
   group.userData.landClass = 'cohors';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
 
-  // 1) Solider mittelgroßer rechteckiger Sockel
-  const base = makePart(new THREE.BoxGeometry(1.42, 0.2, 1.12), palette.base, true);
-  base.position.y = 0.1;
-  group.add(base);
-
-  const rim = makePart(new THREE.BoxGeometry(1.48, 0.05, 1.18), palette.trim, false);
-  rim.position.y = 0.21;
-  group.add(rim);
-
+  // Klientel-Streifen an der Standarte
   if (palette.isPersonal) {
-    const personalBand = makePart(new THREE.BoxGeometry(1.5, 0.045, 1.2), palette.personalAccent, false);
-    personalBand.position.y = 0.06;
-    group.add(personalBand);
+    const stripe = makePart(new THREE.BoxGeometry(0.34, 0.09, 0.05), palette.personalAccent, false);
+    stripe.position.set(0.42, 1.24, -0.34);
+    stripe.userData.standard = true;
+    stripe.userData.anchor = [0.42, -0.34];
+    group.add(stripe);
   }
 
   // 2) Kompakte Doppelreihe gepanzerter Legionäre + dichte Front-Scuta mit Bronze-Buckel
@@ -232,7 +225,8 @@ function buildSimpleCohors(palette) {
   // Zusammengefasster Rüstungsblock pro Reihe (hält Draw-Calls extrem niedrig)
   for (let r = 0; r < rows.length; r++) {
     const rz = rows[r];
-    const rankTorso = makePart(new THREE.BoxGeometry(1.18, 0.46, 0.26), palette.steel, true);
+    const rankTorso = makePart(new THREE.BoxGeometry(1.18, 0.46, 0.26, 4, 1, 1), palette.steel, true);
+    rankTorso.userData.drape = true;
     rankTorso.position.set(0, 0.46, rz);
     group.add(rankTorso);
 
@@ -268,6 +262,7 @@ function buildSimpleCohors(palette) {
   }
 
   // 3) Markante Signum-Standarte (hohe Bronzestange + 3 gestapelte Phalerae-Scheiben + Spitze)
+  const standard = group.children.length;
   const sigX = 0.42;
   const sigZ = -0.34;
   const pole = makePart(new THREE.CylinderGeometry(0.036, 0.044, 2.25, 6), palette.metal, true);
@@ -295,6 +290,9 @@ function buildSimpleCohors(palette) {
   finial.position.set(sigX, 2.42, sigZ);
   finial.userData.standard = true;
   group.add(finial);
+  anchor(group, standard, sigX, sigZ);
+  groundParts(group, 0.23);
+  group.userData.ringRadius = 1.05;
 
   return group;
 }
@@ -322,9 +320,9 @@ export function buildLegioModel(palette) {
 
 /**
  * Einfache Legion (nicht-römische Völker):
- *    Breiter, wuchtiger Doppel-Karree-Sockel mit rundum sichtbarem Schildwall (Scuta & Pila),
+ *    Breites, wuchtiges Doppel-Karree mit rundum sichtbarem Schildwall (Scuta & Pila),
  *    hoch erhobenem goldenen Legionsadler (Aquila) im Zentrum + zweiter Begleit-Standarte.
- *    Dezent purpur-goldener Randstreifen bei Klientel-Truppen (`allegiance === 'personal'`).
+ *    Dezent purpur-goldener Streifen am Vexillum bei Klientel-Truppen (`allegiance === 'personal'`).
  *
  * @param {LandPalette} palette
  * @returns {THREE.Group}
@@ -334,54 +332,46 @@ function buildSimpleLegio(palette) {
   group.userData.landClass = 'legio';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
 
-  // 1) Breiter, wuchtiger Formations-Sockel (geschlossenes Doppel-Karree)
-  const base = makePart(new THREE.BoxGeometry(1.94, 0.24, 1.72), palette.base, true);
-  base.position.y = 0.12;
-  group.add(base);
-
-  const rim = makePart(new THREE.BoxGeometry(2.02, 0.055, 1.8), palette.trim, false);
-  rim.position.y = 0.25;
-  group.add(rim);
-
-  if (palette.isPersonal) {
-    const personalTrim = makePart(new THREE.BoxGeometry(2.05, 0.06, 1.83), palette.personalAccent, false);
-    personalTrim.position.y = 0.08;
-    group.add(personalTrim);
-  }
-
   // 2) Geschlossener Kern aus zwei wuchtigen Kohorten-Blöcken + Helmen & Helmbüschen
   const blockPositions = [-0.42, 0.42];
   for (let b = 0; b < blockPositions.length; b++) {
     const bz = blockPositions[b];
-    const block = makePart(new THREE.BoxGeometry(1.56, 0.56, 0.54), palette.steel, true);
+    const block = makePart(new THREE.BoxGeometry(1.56, 0.56, 0.54, 6, 1, 2), palette.steel, true);
     block.position.set(0, 0.54, bz);
+    block.userData.drape = true;
     group.add(block);
 
     // Rote Tunika-Kante & Helmbusch-Leiste für klare Lesbarkeit aus der Vogelperspektive
-    const crestRow = makePart(new THREE.BoxGeometry(1.42, 0.14, 0.14), palette.shield, false);
+    const crestRow = makePart(new THREE.BoxGeometry(1.42, 0.14, 0.14, 6, 1, 1), palette.shield, false);
     crestRow.position.set(0, 0.94, bz);
+    crestRow.userData.drape = true;
     group.add(crestRow);
 
-    const helmRow = makePart(new THREE.BoxGeometry(1.48, 0.14, 0.28), palette.metal, false);
+    const helmRow = makePart(new THREE.BoxGeometry(1.48, 0.14, 0.28, 6, 1, 1), palette.metal, false);
     helmRow.position.set(0, 0.84, bz);
+    helmRow.userData.drape = true;
     group.add(helmRow);
   }
 
   // 3) Rundum sichtbarer Scuta-Schildwall (Front, Rückseite & beide Flanken)
-  const frontWall = makePart(new THREE.BoxGeometry(1.74, 0.62, 0.09), palette.shield, true);
+  const frontWall = makePart(new THREE.BoxGeometry(1.74, 0.62, 0.09, 6, 1, 1), palette.shield, true);
   frontWall.position.set(0, 0.56, 0.82);
+  frontWall.userData.drape = true;
   group.add(frontWall);
 
-  const rearWall = makePart(new THREE.BoxGeometry(1.74, 0.58, 0.08), palette.shield, true);
+  const rearWall = makePart(new THREE.BoxGeometry(1.74, 0.58, 0.08, 6, 1, 1), palette.shield, true);
   rearWall.position.set(0, 0.54, -0.82);
+  rearWall.userData.drape = true;
   group.add(rearWall);
 
-  const leftWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54), palette.shield, true);
+  const leftWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54, 1, 1, 6), palette.shield, true);
   leftWall.position.set(-0.9, 0.54, 0);
+  leftWall.userData.drape = true;
   group.add(leftWall);
 
-  const rightWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54), palette.shield, true);
+  const rightWall = makePart(new THREE.BoxGeometry(0.09, 0.58, 1.54, 1, 1, 6), palette.shield, true);
   rightWall.position.set(0.9, 0.54, 0);
+  rightWall.userData.drape = true;
   group.add(rightWall);
 
   // Goldene Schildbuckel-Akzente entlang der Front (5 Buckel)
@@ -398,6 +388,7 @@ function buildSimpleLegio(palette) {
     group.add(pilum);
   }
 
+  const aquila = group.children.length;
   // 4) Markantestes Merkmal: Hoch über dem Zentrum erhobener goldener Legionsadler (Aquila)
   const aquilaPole = makePart(new THREE.CylinderGeometry(0.048, 0.06, 2.75, 6), palette.metal, true);
   aquilaPole.position.set(0.18, 1.62, 0.0);
@@ -427,6 +418,8 @@ function buildSimpleLegio(palette) {
   wingRight.userData.standard = true;
   group.add(wingRight);
 
+  anchor(group, aquila, 0.18, 0);
+  const vexillum = group.children.length;
   // 5) Zweite Begleit-Standarte (Vexillum) auf der linken Flanke
   const sidePole = makePart(new THREE.CylinderGeometry(0.032, 0.04, 2.15, 5), palette.wood, true);
   sidePole.position.set(-0.56, 1.32, -0.15);
@@ -454,6 +447,9 @@ function buildSimpleLegio(palette) {
     personalBannerStripe.userData.standard = true;
     group.add(personalBannerStripe);
   }
+  anchor(group, vexillum, -0.56, -0.15);
+  groundParts(group, 0.26);
+  group.userData.ringRadius = 1.35;
 
   return group;
 }

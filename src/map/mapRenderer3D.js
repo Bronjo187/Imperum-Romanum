@@ -618,6 +618,11 @@ export class MapRenderer3D {
     return Math.max(0, Math.min(1, (nearest - 0.8) / 1.2));
   }
 
+  /** Höhe der sichtbaren Oberfläche für Darsteller außerhalb der Karte (Truppen). */
+  getSurfaceHeight(x, z) {
+    return this._surfaceHeight(x, z);
+  }
+
   /** Höhe der sichtbaren Oberfläche (inkl. Flusstäler), mindestens Meeresspiegel. */
   _surfaceHeight(x, z) {
     return this._surface.heightAt(x, z);

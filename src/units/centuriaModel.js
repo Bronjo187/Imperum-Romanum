@@ -2,20 +2,20 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
+import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 
 /**
  * Römische Zenturie (Späh- & Wachtrupp): vier leicht gerüstete frühe Bürgerkrieger in lockerer Aufstellung.
  * Kurze weiße Tunika, nackte Arme und Beine, Sandalen, kleine Bronze-Brustplatte, ovaler Schild,
  * Bronzehelm mit drei hohen Federn; jeder Mann in eigener Haltung.
- * Blickrichtung +Z, Boden bei y = 0, rechte Hand auf -X.
+ * Blickrichtung +Z, Boden bei y = 0, rechte Hand auf -X. Jeder Mann steht per Bein-IK auf dem Gelände.
  *
  * Geometrien und Material werden je Farbpaar einmal gebaut und von allen Zenturien geteilt
- * (17 Meshes pro Trupp). Freigabe über `disposeCenturiaKits()`.
+ * (11 Meshes pro Trupp, Beine instanziert). Freigabe über `disposeCenturiaKits()`.
  */
 
 /** Gesamtmaßstab passend zu Städten, Häfen und Schiffen. */
 const MODEL_SCALE = 0.62;
-const HIP_Y = 0.46;
 const SHOULDER = [-0.115, 0.72, 0];
 
 const SKIN = '#c4895c';
@@ -58,18 +58,30 @@ export function ring(y, radius, tube, color, squash = 1, x = 0, z = 0) {
   return paint(geo, color);
 }
 
-/** Bein ab der Hüfte (Ursprung) mit Knie, Wade, Fuß und Sandalenriemen. */
-export function buildLeg() {
+/** Oberschenkel samt Knie; Ursprung an der Hüfte. */
+export function buildThigh() {
   return merge([
     rod([0, 0.02, 0], [0, -0.215, 0.012], 0.056, SKIN, 9, 0.038),
     ball(0, -0.215, 0.012, 0.039, 0.042, 0.04, SKIN),
+  ]);
+}
+
+/** Unterschenkel mit Wade und Sandalenriemen; Ursprung am Knie. */
+export function buildShin() {
+  return toKnee(merge([
     rod([0, -0.215, 0.012], [0, -0.3, -0.006], 0.036, SKIN, 9, 0.043),
     rod([0, -0.3, -0.006], [0, -0.425, 0], 0.043, SKIN, 9, 0.024),
-    ball(0, -0.437, 0.03, 0.034, 0.023, 0.066, SKIN),
-    ball(0, -0.453, 0.033, 0.041, 0.011, 0.076, LEATHER),
     ring(-0.39, 0.028, 0.007, LEATHER),
     ring(-0.42, 0.029, 0.007, LEATHER),
-  ]);
+  ]));
+}
+
+/** Fuß mit Sohle; Ursprung am Knöchel. */
+export function buildFoot() {
+  return toAnkle(merge([
+    ball(0, -0.437, 0.03, 0.034, 0.023, 0.066, SKIN),
+    ball(0, -0.453, 0.033, 0.041, 0.011, 0.076, LEATHER),
+  ]));
 }
 
 /** Ovaler, leicht gewölbter Schild mit Rand, Mittelrippe und Buckel. */
@@ -107,7 +119,7 @@ function shield(color) {
 }
 
 /** Rumpf, Kopf, Helm, Schwertscheide und linker Schildarm (unbewegt zueinander). */
-function buildTorso(figure, red) {
+function buildTorso(figure, red, accent) {
   const tunic = new THREE.LatheGeometry(
     [
       [0.001, 0.36], [0.138, 0.355], [0.118, 0.43], [0.09, 0.505], [0.11, 0.6],
@@ -160,7 +172,8 @@ function buildTorso(figure, red) {
   ];
 
   // Drei hohe Federn, fächerförmig
-  const plume = figure.plume === 'red' ? red : BLACK;
+  const plume = accent !== red ? accent : figure.plume === 'red' ? red : BLACK;
+  // Klientel-Trupps tragen ihre Farbe im Helmschmuck
   for (const tilt of [-0.36, 0, 0.36]) {
     const reach = tilt ? 0.08 : 0.095;
     parts.push(ball(-Math.sin(tilt) * reach, 0.955 + Math.cos(tilt) * reach, 0, 0.022, reach + 0.015, 0.034, plume, 0, tilt));
@@ -213,18 +226,6 @@ function buildArm(pose) {
   return merge(parts);
 }
 
-/** Vier kleine runde Standplatten mit Ring in Treuefarbe (eine gemeinsame Geometrie). */
-function buildBases(rimColor) {
-  const parts = [];
-  for (const f of FIGURES) {
-    const disc = new THREE.CylinderGeometry(0.21, 0.23, 0.04, 20);
-    disc.translate(f.x, 0.02, f.z);
-    parts.push(paint(disc, '#5d4a2e'));
-    parts.push(ring(0.038, 0.215, 0.02, rimColor, 1, f.x, f.z));
-  }
-  return merge(parts);
-}
-
 function getKit(red, rim) {
   const key = `${red}|${rim}`;
   let kit = kits.get(key);
@@ -236,11 +237,12 @@ function getKit(red, rim) {
         metalness: 0.12,
         side: THREE.DoubleSide,
       }),
-      bases: buildBases(rim),
-      leg: buildLeg(),
+      thigh: buildThigh(),
+      shin: buildShin(),
+      foot: buildFoot(),
     };
     FIGURES.forEach((f) => {
-      kit[`torso_${f.pose}`] = buildTorso(f, red);
+      kit[`torso_${f.pose}`] = buildTorso(f, red, rim);
       kit[`arm_${f.pose}`] = buildArm(f.pose);
     });
     kits.set(key, kit);
@@ -258,7 +260,7 @@ export function disposeCenturiaKits() {
 
 /**
  * @param {string} red Fraktionsfarbe (Schilde, Federn) als Hex-Text
- * @param {string} rim Ringfarbe der Standplatten (Senat: Fraktionsfarbe, Klientel: eigene Farbe)
+ * @param {string} rim Treuefarbe (Senat: Fraktionsfarbe, Klientel: eigene Farbe am Helmschmuck)
  * @returns {THREE.Group}
  */
 export function buildCenturia(red, rim) {
@@ -276,54 +278,53 @@ export function buildCenturia(red, rim) {
     return mesh;
   };
 
-  add(squad, kit.bases, false);
+  const [thighs, shins, feet] = [kit.thigh, kit.shin, kit.foot].map((geo) => {
+    const mesh = new THREE.InstancedMesh(geo, kit.material, FIGURES.length * 2);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    looseBounds(mesh);
+    squad.add(mesh);
+    return mesh;
+  });
 
   const men = FIGURES.map((f) => {
     const man = new THREE.Group();
-    man.position.set(f.x, 0.04, f.z);
     man.rotation.y = f.yaw;
     squad.add(man);
 
     const body = new THREE.Group();
     man.add(body);
-
-    const legs = [f.legL, f.legR].map((angle, i) => {
-      const leg = add(body, kit.leg);
-      leg.position.set(i ? -0.062 : 0.062, HIP_Y, 0);
-      leg.rotation.x = angle;
-      return leg;
-    });
     add(body, kit[`torso_${f.pose}`]);
     const arm = add(body, kit[`arm_${f.pose}`]);
     arm.position.fromArray(SHOULDER);
 
-    // Gespreizte Beine heben die Füße an -> Körper entsprechend absenken
-    const drop = HIP_Y * (1 - Math.cos((Math.abs(f.legL) + Math.abs(f.legR)) / 2));
-    body.position.y = -drop;
-
-    return { f, body, legL: legs[0], legR: legs[1], arm, drop };
+    return { f, man, body, arm };
   });
+  const stand = new FigureGround(FIGURES);
+  let lastTime = NaN;
 
   /**
    * Marschieren bzw. ruhiges Stehen; `time` ist Spielzeit und steht in der Pause.
    * @param {number} time
    * @param {boolean} marching
+   * @param {import('./groundFigures.js').Ground | null} [ground]
    */
-  group.userData.animate = (time, marching) => {
+  const animate = (time, marching, ground) => {
+    const moved = stand.begin(squad, ground, time, marching);
+    if (!moved && time === lastTime) return;
+    lastTime = time;
     for (let i = 0; i < men.length; i++) {
       const m = men[i];
       const phase = time * (marching ? 6 : 1.8) + i * 1.7;
       const wave = Math.sin(phase);
+      const step = Math.sin(time * 6 + (i % 2) * 0.3);
+      const at = stand.pose(i, marching ? -0.02 * Math.abs(step) : (wave - 1) * 0.004, thighs, shins, feet);
+      m.man.position.set(at.x, at.y, at.z);
       if (marching) {
-        m.legL.rotation.x = wave * 0.5;
-        m.legR.rotation.x = -wave * 0.5;
-        m.body.position.y = -0.035 * Math.abs(wave);
         m.body.rotation.y = wave * 0.05;
         m.arm.rotation.x = wave * (m.f.pose === 'march' ? 0.18 : 0.07);
       } else {
-        m.legL.rotation.x = m.f.legL;
-        m.legR.rotation.x = m.f.legR;
-        m.body.position.y = -m.drop + wave * 0.006;
         m.body.rotation.y = Math.sin(phase * 0.6) * 0.09;
         const reach = m.f.pose === 'throw' ? 0.22 : m.f.pose === 'sword' ? 0.16 : 0.04;
         m.arm.rotation.x = Math.sin(phase * 0.9) * reach;
@@ -331,5 +332,8 @@ export function buildCenturia(red, rim) {
     }
   };
 
+  animate(0, false, null);
+  group.userData.animate = animate;
+  group.userData.ringRadius = 0.6;
   return group;
 }

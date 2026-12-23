@@ -1,8 +1,9 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { ball, buildLeg, ring } from './centuriaModel.js';
+import { ball, buildFoot, buildShin, buildThigh, ring } from './centuriaModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
+import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 
 /**
  * Römischer Manipel (mittlerer Verband): zehn schwer gerüstete Legionäre in dichter, versetzter Doppelreihe.
@@ -11,14 +12,12 @@ import { merge, paint, rod, sheet } from './shipParts.js';
  * Gleicher Figurenmaßstab wie die Zenturie. Blickrichtung +Z, Boden bei y = 0, rechte Hand auf -X.
  *
  * Geometrien und Material werden je Farbpaar geteilt; die Männer sind instanziert
- * (5 Meshes pro Verband). Freigabe über `disposeManipelKits()`.
+ * (6 Meshes pro Verband). Freigabe über `disposeManipelKits()`.
  */
 
 /** Wie bei der Zenturie, damit die Figuren gleich groß sind. */
 const MODEL_SCALE = 0.62;
-const HIP_Y = 0.46;
 const SHOULDER_Y = 0.72;
-const BASE_TOP = 0.05;
 
 const SKIN = '#c4895c';
 const MAIL = '#666f7b';
@@ -110,7 +109,7 @@ function scutum(red) {
 }
 
 /** Rumpf im Kettenhemd, Kopf, Helm, Schwert und linker Schildarm. */
-function buildTorso(red) {
+function buildTorso(red, accent) {
   const parts = [
     body([[0.001, 0.34], [0.145, 0.335], [0.12, 0.43], [0.1, 0.5], [0.001, 0.52]], red),
     // Kettenhemd mit Saum
@@ -140,7 +139,7 @@ function buildTorso(red) {
     ball(-0.063, 0.822, 0.032, 0.012, 0.046, 0.03, BRONZE),
     ball(0.063, 0.822, 0.032, 0.012, 0.046, 0.03, BRONZE),
     ball(0, 0.952, 0, 0.018, 0.022, 0.018, BRONZE_DARK),
-    ball(0, 1.005, -0.008, 0.026, 0.05, 0.03, PLUME, -0.25),
+    ball(0, 1.005, -0.008, 0.026, 0.05, 0.03, accent === red ? PLUME : accent, -0.25),
     // Schwertscheide an der rechten Seite
     rod([-0.14, 0.5, 0.01], [-0.18, 0.27, -0.07], 0.024, LEATHER, 7, 0.014),
     ball(-0.137, 0.515, 0.012, 0.024, 0.02, 0.024, BRONZE),
@@ -193,25 +192,6 @@ function buildArm(pose) {
   ]);
 }
 
-/** Gemeinsame, rund auslaufende Standfläche mit Band in Treuefarbe. */
-function buildBase(rimColor) {
-  const edge = (angle, grow, y) => {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const k = (cos ** 4 + sin ** 4) ** -0.25;
-    return [cos * k * (0.98 + grow) + 0.03, y, -sin * k * (0.57 + grow)];
-  };
-  const top = sheet(1, 48, (r, c) => {
-    const [x, y, z] = edge(c * Math.PI * 2, 0, BASE_TOP);
-    return [0.03 + (x - 0.03) * r, y, z * r];
-  }, '#5d4a2e');
-  const side = sheet(1, 48, (r, c) => edge(c * Math.PI * 2, r * 0.04, BASE_TOP * (1 - r)), '#4a3a24');
-  const points = [];
-  for (let i = 0; i < 48; i++) points.push(new THREE.Vector3(...edge((i / 48) * Math.PI * 2, 0.012, BASE_TOP - 0.006)));
-  const band = paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 96, 0.022, 6, true), rimColor);
-  return merge([top, side, band]);
-}
-
 function getKit(red, rim) {
   const key = `${red}|${rim}`;
   let kit = kits.get(key);
@@ -223,9 +203,10 @@ function getKit(red, rim) {
         metalness: 0.14,
         side: THREE.DoubleSide,
       }),
-      base: buildBase(rim),
-      leg: buildLeg(),
-      torso: buildTorso(red),
+      thigh: buildThigh(),
+      shin: buildShin(),
+      foot: buildFoot(),
+      torso: buildTorso(red, rim),
       throw: buildArm('throw'),
       hold: buildArm('hold'),
     };
@@ -257,7 +238,7 @@ function compose(x, y, z, rotX = 0, rotY = 0) {
 
 /**
  * @param {string} red Fraktionsfarbe (Tunika, Schildrand, Motiv) als Hex-Text
- * @param {string} rim Bandfarbe der Standfläche (Senat: Fraktionsfarbe, Klientel: eigene Farbe)
+ * @param {string} rim Treuefarbe (Senat: Fraktionsfarbe, Klientel: eigene Farbe am Helmbusch)
  * @returns {THREE.Group}
  */
 export function buildManipel(red, rim) {
@@ -267,22 +248,20 @@ export function buildManipel(red, rim) {
   squad.scale.setScalar(MODEL_SCALE);
   group.add(squad);
 
-  const base = new THREE.Mesh(kit.base, kit.material);
-  base.receiveShadow = true;
-  squad.add(base);
-
   const instanced = (geo, count) => {
     const mesh = new THREE.InstancedMesh(geo, kit.material, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    looseBounds(mesh);
     squad.add(mesh);
     return mesh;
   };
-  const legs = instanced(kit.leg, MEN.length * 2);
+  const [thighs, shins, feet] = [kit.thigh, kit.shin, kit.foot].map((geo) => instanced(geo, MEN.length * 2));
   const torsos = instanced(kit.torso, MEN.length);
   const arms = ARMS.map((pose) => instanced(kit[pose], MEN.filter((m) => m.arm === pose).length));
 
+  const stand = new FigureGround(MEN);
   let lastTime = NaN;
   let lastMarching = false;
 
@@ -290,9 +269,11 @@ export function buildManipel(red, rim) {
    * Marschieren bzw. ruhige Kampfbereitschaft; `time` ist Spielzeit und steht in der Pause.
    * @param {number} time
    * @param {boolean} marching
+   * @param {import('./groundFigures.js').Ground | null} [ground]
    */
-  const animate = (time, marching) => {
-    if (time === lastTime && marching === lastMarching) return;
+  const animate = (time, marching, ground) => {
+    const moved = stand.begin(squad, ground, time, marching);
+    if (!moved && time === lastTime && marching === lastMarching) return;
     lastTime = time;
     lastMarching = marching;
     let throwIndex = 0;
@@ -301,18 +282,10 @@ export function buildManipel(red, rim) {
       const m = MEN[i];
       const phase = time * (marching ? 6 : 1.8) + i * 1.3;
       const wave = Math.sin(phase);
-      const drop = HIP_Y * (1 - Math.cos((Math.abs(m.legL) + Math.abs(m.legR)) / 2));
       // Im Gleichschritt marschieren, im Stand jeder mit eigenem Atem
       const step = Math.sin(time * 6 + (i % 2) * 0.35);
-      const y = BASE_TOP + (marching ? -0.035 * Math.abs(step) : -drop + wave * 0.006);
-      manMatrix.copy(compose(m.x, y, m.z, 0, m.yaw + (marching ? 0 : Math.sin(phase * 0.6) * 0.05)));
-
-      for (let side = 0; side < 2; side++) {
-        const stand = side ? m.legR : m.legL;
-        const angle = marching ? step * (side ? -0.48 : 0.48) : stand;
-        partMatrix.multiplyMatrices(manMatrix, compose(side ? -0.062 : 0.062, HIP_Y, 0, angle));
-        legs.setMatrixAt(i * 2 + side, partMatrix);
-      }
+      const at = stand.pose(i, marching ? -0.02 * Math.abs(step) : (wave - 1) * 0.004, thighs, shins, feet);
+      manMatrix.copy(compose(at.x, at.y, at.z, 0, m.yaw + (marching ? 0 : Math.sin(phase * 0.6) * 0.05)));
 
       // Oberkörper neigt sich um die Hüfte nach vorn
       const lean = marching ? 0.07 : m.lean;
@@ -325,14 +298,13 @@ export function buildManipel(red, rim) {
       if (m.arm === 'throw') arms[0].setMatrixAt(throwIndex++, partMatrix);
       else arms[1].setMatrixAt(holdIndex++, partMatrix);
     }
-    legs.instanceMatrix.needsUpdate = true;
     torsos.instanceMatrix.needsUpdate = true;
     arms[0].instanceMatrix.needsUpdate = true;
     arms[1].instanceMatrix.needsUpdate = true;
   };
 
-  animate(0, false);
-  for (const mesh of [legs, torsos, ...arms]) mesh.computeBoundingSphere();
+  animate(0, false, null);
   group.userData.animate = animate;
+  group.userData.ringRadius = 0.85;
   return group;
 }
