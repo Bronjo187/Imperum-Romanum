@@ -3,6 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
+import { buildLegion } from './legionModel.js';
 
 /**
  * Modulare 3D-Landformationen im stilisierten Low-Poly-Look (Zero-Build).
@@ -11,7 +12,7 @@ import { buildManipel } from './manipelModel.js';
  * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
  *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige Völker: einfacher Keil)
  *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (römisch: `manipelModel.js`; übrige Völker: Block mit Signum)
- *   3) buildLegioModel(palette)    — Volles Großheer (breites Doppel-Karree / Schildwall, goldener Aquila + Begleit-Standarte)
+ *   3) buildLegioModel(palette)    — Volles Großheer (römisch: `legionModel.js`; übrige Völker: einfaches Doppel-Karree mit Adler)
  * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
  * - Materialien werden über `palette` geteilt (keine neuen Material-Instanzen pro Einheit -> niedrige Draw-Calls).
  * - Alle erzeugten Geometrien sind mit `userData.disposeGeo = true` markiert und werden per `disposeLandModel()`
@@ -29,7 +30,7 @@ import { buildManipel } from './manipelModel.js';
  * @property {THREE.Material} banner
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
- * @property {boolean} roman römische Einheit (eigene Zenturien- und Manipel-Modelle)
+ * @property {boolean} roman römische Einheit (eigene Zenturien-, Manipel- und Legionsmodelle)
  */
 
 /**
@@ -299,7 +300,28 @@ function buildSimpleCohors(palette) {
 }
 
 /**
- * 3) Legion — Volles Großheer:
+ * 3) Legion — Volles Großheer (4/4). Rom nutzt den geschlossenen Block mit Adlerträger (`legionModel.js`),
+ *    die übrigen Völker vorerst das einfache Doppel-Karree.
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildLegioModel(palette) {
+  if (!palette.roman) return buildSimpleLegio(palette);
+  const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
+  const red = hex(palette.shield);
+  const group = buildLegion(red, palette.isPersonal ? hex(palette.personalAccent) : red);
+  group.userData.landClass = 'legio';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+  // Wächst wie die kleineren Trupps mit, wegen der Breite aber weniger; in Städten und an Bord kleiner
+  group.userData.maxGrowth = 1.6;
+  group.userData.garrisonScale = 0.32;
+  group.userData.embarkedScale = 0.7;
+  return group;
+}
+
+/**
+ * Einfache Legion (nicht-römische Völker):
  *    Breiter, wuchtiger Doppel-Karree-Sockel mit rundum sichtbarem Schildwall (Scuta & Pila),
  *    hoch erhobenem goldenen Legionsadler (Aquila) im Zentrum + zweiter Begleit-Standarte.
  *    Dezent purpur-goldener Randstreifen bei Klientel-Truppen (`allegiance === 'personal'`).
@@ -307,7 +329,7 @@ function buildSimpleCohors(palette) {
  * @param {LandPalette} palette
  * @returns {THREE.Group}
  */
-export function buildLegioModel(palette) {
+function buildSimpleLegio(palette) {
   const group = new THREE.Group();
   group.userData.landClass = 'legio';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';

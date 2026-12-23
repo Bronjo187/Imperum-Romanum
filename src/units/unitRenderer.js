@@ -8,6 +8,7 @@ import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
+import { disposeLegionKits } from './legionModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 
 const MAX_ARROW_POINTS = 512;
@@ -1516,10 +1517,13 @@ export class UnitRenderer {
         // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
         const landGrowth = visual.landSubModel?.userData.maxGrowth;
         if (landGrowth && !isEmbarked) {
-          if (garrisoned) scale = 0.42;
+          if (garrisoned) scale = visual.landSubModel.userData.garrisonScale ?? 0.42;
           const far = this._camera.position.distanceTo(visual.group.position) / 30;
           scale *= Math.min(garrisoned ? 1.5 : landGrowth, Math.max(1, far));
         }
+        // Breite Verbände passen an Bord nur verkleinert auf das Fährdeck
+        const embarkedScale = visual.landSubModel?.userData.embarkedScale;
+        if (embarkedScale) visual.landSubModel.scale.setScalar(isEmbarked ? embarkedScale : 1);
         visual.bodyGroup.scale.setScalar(scale);
         standZ = garrisoned ? 0.9 : 0;
         // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
@@ -1932,6 +1936,7 @@ export class UnitRenderer {
     disposeQuinqueremeKits();
     disposeCenturiaKits();
     disposeManipelKits();
+    disposeLegionKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
