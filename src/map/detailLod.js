@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
+import { isInCove } from './pirateCove.js';
 import { createFloraGeometry } from './floraModels.js';
 import { createFish, createFoamRing, createGrassBladeTuft, createGull, createShrub } from './detailModels.js';
 import { paintColorGlsl } from './terrainPainting.js';
@@ -397,7 +398,9 @@ export class DetailLod {
       this._townDistance(x, z) > 0.74 &&
       !this._cities.isOccupied(x, z) &&
       this._cities.roadDistance(x, z) > 0.13 &&
-      !this._nearHarbor(x, z, 0)
+      !this._nearHarbor(x, z, 0) &&
+      // Das Piratenlager bleibt frei von Gras und Geröll
+      !isInCove(this._grid.getPoi('pirateCove'), x, z)
     );
   }
 
@@ -526,6 +529,7 @@ export class DetailLod {
         if (wet ? sides === 4 : sides === 0) continue;
         if ((this._rivers.query(x, z)?.edge ?? 9) < 0.35) continue;
         if (this._nearHarbor(x, z, 0.35) || this._townDistance(x, z) < 0.9) continue;
+        if (isInCove(this._grid.getPoi('pirateCove'), x, z)) continue;
         if (this._cities.roadDistance(x, z) < 0.2) continue;
         const rise = Math.max(
           this._height(x + 1.1, z), this._height(x - 1.1, z),

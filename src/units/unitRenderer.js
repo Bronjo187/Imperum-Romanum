@@ -5,7 +5,6 @@ import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
-import { coveKeepOut } from '../map/pirateCove.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
@@ -136,8 +135,6 @@ export class UnitRenderer {
     this._hitboxes = [];
     /** @type {any[]} wiederverwendete Liste für die Schiffsgruppen */
     this._groupShips = [];
-    /** Ausweichposition an der Piraten-Insel (Zero-GC) */
-    this._coveSpot = { x: 0, z: 0 };
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
 
@@ -1446,12 +1443,6 @@ export class UnitRenderer {
         shipScale *= this._placeInGroup(visual, wx, wz, shipScale, groupBlend);
         px += visual.offX;
         pz += visual.offZ;
-        // Nur Darstellung: um die Piraten-Insel herum statt durch ihren Fels
-        if (cove) {
-          coveKeepOut(cove, px, pz, shipScale, this._coveSpot);
-          px = this._coveSpot.x;
-          pz = this._coveSpot.z;
-        }
       }
 
       visual.worldX = px;
@@ -1497,17 +1488,8 @@ export class UnitRenderer {
       }
 
       // 3) Weiche Drehung in Bewegungsrichtung (ohne Zittern in Pause)
-      let moveDx = unit.currPos.x - unit.prevPos.x;
-      let moveDz = unit.currPos.y - unit.prevPos.y;
-      // An der Piraten-Insel zeigt der Bug in die ausgewichene Fahrtrichtung
-      if (cove && unit.domain === 'sea' && (moveDx || moveDz)) {
-        const from = coveKeepOut(cove, wx, wz, shipScale, this._coveSpot);
-        const fx = from.x;
-        const fz = from.z;
-        const to = coveKeepOut(cove, wx + moveDx * 0.1, wz + moveDz * 0.1, shipScale, this._coveSpot);
-        moveDx = (to.x - fx) * 10;
-        moveDz = (to.z - fz) * 10;
-      }
+      const moveDx = unit.currPos.x - unit.prevPos.x;
+      const moveDz = unit.currPos.y - unit.prevPos.y;
       if (Math.hypot(moveDx, moveDz) > 1e-4) {
         const targetYaw = Math.atan2(moveDx, moveDz);
         visual.yaw += shortestAngleDelta(visual.yaw, targetYaw) * rotAlpha;
