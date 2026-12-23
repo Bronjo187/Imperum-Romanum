@@ -29,12 +29,13 @@ export class FloraLod {
     this._low = source.clone();
     this._high = source.clone();
     this._near = false;
-    /** @type {Array<{ low: THREE.InstancedMesh, high: THREE.InstancedMesh | null }>} */
+    /** @type {Array<{ low: THREE.InstancedMesh, high: THREE.InstancedMesh | null, near?: Int32Array, picked?: Int32Array, nearCount?: number, shown?: number }>} */
     this._pairs = scene.children
       .filter((c) => KINDS.has(c.userData.flora?.kind))
       .map((c) => ({ low: /** @type {THREE.InstancedMesh} */ (c), high: null }));
     for (const pair of this._pairs) pair.low.material = this._low;
     this._scene = scene;
+    this._sphere = new THREE.Sphere(new THREE.Vector3(), 1.5);
     /** @type {Array<{ material: THREE.Material, mode: 'prop' }>} */
     this.fogTargets = [
       { material: this._low, mode: 'prop' },
@@ -48,40 +49,94 @@ export class FloraLod {
     injectSwap(this._high, this._uniforms, { high: true });
   }
 
-  /** Nah-Meshes erst beim ersten Heranzoomen bauen. */
+  /** Alle Nah-Meshes beim Start anlegen, damit das erste Heranzoomen nicht stockt. */
+  warmUp() {
+    for (const pair of this._pairs) if (!pair.high) pair.high = this._createHigh(pair.low);
+  }
+
+  /** Ein Nah-Mesh je Fern-Mesh, groß genug für den ganzen Bestand. */
   _createHigh(low) {
     const { kind, seed } = low.userData.flora;
-    const mesh = new THREE.InstancedMesh(createFloraGeometry(kind, seed, { hi: true }), this._high, low.count);
+    const total = low.userData.instances.count;
+    const mesh = new THREE.InstancedMesh(createFloraGeometry(kind, seed, { hi: true }), this._high, total);
     mesh.name = `FloraNah_${kind}`;
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(low.count * 3), 3);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3);
     mesh.frustumCulled = false;
     mesh.receiveShadow = false;
     mesh.count = 0;
+    mesh.visible = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this._scene.add(mesh);
     return mesh;
   }
 
-  _fill(x, z) {
+  /** Sammelt je Art die Exemplare im Umkreis des Blickpunkts. */
+  _collect(x, z) {
     this._uniforms.uSwapFocus.value.set(x, z);
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-    for (const pair of this._pairs) {
-      const { low } = pair;
-      const source = low.instanceMatrix.array;
-      let count = 0;
-      for (let i = 0; i < low.count; i++) {
-        if (Math.hypot(source[i * 16 + 12] - x, source[i * 16 + 14] - z) > RADIUS) continue;
-        if (!pair.high) pair.high = this._createHigh(low);
-        low.getMatrixAt(i, matrix);
-        pair.high.setMatrixAt(count, matrix);
-        if (low.instanceColor) low.getColorAt(i, color);
-        pair.high.setColorAt(count, color);
-        count++;
+    for (let p = 0; p < this._pairs.length; p++) {
+      const pair = this._pairs[p];
+      const { matrix, count: total } = pair.low.userData.instances;
+      if (!pair.near) {
+        pair.near = new Int32Array(total);
+        pair.picked = new Int32Array(total);
       }
-      if (!pair.high) continue;
-      pair.high.count = count;
-      pair.high.instanceMatrix.needsUpdate = true;
-      pair.high.instanceColor.needsUpdate = true;
+      let count = 0;
+      for (let i = 0; i < total; i++) {
+        const dx = matrix[i * 16 + 12] - x;
+        const dz = matrix[i * 16 + 14] - z;
+        if (dx * dx + dz * dz <= RADIUS * RADIUS) pair.near[count++] = i;
+      }
+      pair.nearCount = count;
+      pair.shown = -1;
+    }
+  }
+
+  /**
+   * Schreibt davon nur die Exemplare im Bild ins Nah-Mesh (kein Schatten, daher genau am Bildrand).
+   * Hochgeladen wird nur, wenn sich die Auswahl ändert.
+   * @param {THREE.Frustum | null} frustum
+   */
+  _show(frustum) {
+    for (let p = 0; p < this._pairs.length; p++) {
+      const pair = this._pairs[p];
+      if (!pair.near) continue;
+      // Vollständiger Bestand; im Fern-Mesh selbst liegt nur, was gerade im Bild ist
+      const { matrix, color } = pair.low.userData.instances;
+      let count = 0;
+      let hash = 0;
+      for (let n = 0; n < pair.nearCount; n++) {
+        const i = pair.near[n];
+        if (frustum) {
+          this._sphere.center.set(matrix[i * 16 + 12], matrix[i * 16 + 13] + 0.5, matrix[i * 16 + 14]);
+          if (!frustum.intersectsSphere(this._sphere)) continue;
+        }
+        pair.picked[count++] = i;
+        hash = (Math.imul(hash, 31) + i + 1) | 0;
+      }
+      const signature = hash * 65536 + count;
+      if (signature === pair.shown) continue;
+      pair.shown = signature;
+      if (!pair.high) {
+        if (count === 0) continue;
+        pair.high = this._createHigh(pair.low);
+      }
+      const high = pair.high;
+      const matrices = /** @type {Float32Array} */ (high.instanceMatrix.array);
+      const colors = /** @type {Float32Array} */ (high.instanceColor.array);
+      for (let n = 0; n < count; n++) {
+        const i = pair.picked[n];
+        for (let k = 0; k < 16; k++) matrices[n * 16 + k] = matrix[i * 16 + k];
+        for (let k = 0; k < 3; k++) colors[n * 3 + k] = color ? color[i * 3 + k] : 1;
+      }
+      high.count = count;
+      high.instanceMatrix.clearUpdateRanges();
+      high.instanceColor.clearUpdateRanges();
+      if (count === 0) continue;
+      high.instanceMatrix.addUpdateRange(0, count * 16);
+      high.instanceColor.addUpdateRange(0, count * 3);
+      high.instanceMatrix.needsUpdate = true;
+      high.instanceColor.needsUpdate = true;
     }
   }
 
@@ -90,15 +145,17 @@ export class FloraLod {
    * @param {number} x Blickpunkt
    * @param {number} z
    * @param {number} realDeltaTime
+   * @param {THREE.Frustum | null} [frustum]
    */
-  update(distance, x, z, realDeltaTime) {
+  update(distance, x, z, realDeltaTime, frustum = null) {
     this._near = distance < (this._near ? NEAR_OFF : NEAR_ON);
     const swap = this._uniforms.uSwap;
     const step = realDeltaTime / FADE_SECONDS;
     swap.value = this._near ? Math.min(1, swap.value + step) : Math.max(0, swap.value - step);
     const active = swap.value > 0;
     const focus = this._uniforms.uSwapFocus.value;
-    if (this._near && Math.hypot(x - focus.x, z - focus.y) > 1.2) this._fill(x, z);
+    if (this._near && Math.hypot(x - focus.x, z - focus.y) > 1.2) this._collect(x, z);
+    if (active) this._show(frustum);
     for (const pair of this._pairs) {
       if (pair.high) pair.high.visible = active && pair.high.count > 0;
     }

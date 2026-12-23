@@ -22,6 +22,7 @@ import { HotkeyController } from './ui/hotkeyController.js';
 import { UIManager } from './ui/uiManager.js';
 import { ChronicleModal } from './ui/chronicleModal.js';
 import { UiAudio } from './ui/uiAudio.js';
+import { PerfOverlay } from './ui/perfOverlay.js';
 
 /**
  * Bootstrap für Schritt 1:
@@ -182,6 +183,11 @@ function bootstrap() {
   });
   new UiAudio({ eventBus, host: document.getElementById('settings-menu') ?? document.body });
 
+  const perfOverlay = new PerfOverlay({
+    button: document.getElementById('btn-toggle-perf-overlay'),
+    stats: () => mapModule.renderer3D.renderStats,
+  });
+
   const hotkeys = new HotkeyController({
     timeSystem,
     onToggleDevFog: () => fogRenderer.toggleDevFogDisabled(),
@@ -210,6 +216,7 @@ function bootstrap() {
   // 3) Render-Pass
   engine.registerRenderer((realDeltaTime) => {
     mapModule.render(realDeltaTime);
+    perfOverlay.frame();
   });
 
   // Initialer System-Eintrag
@@ -238,6 +245,7 @@ function bootstrap() {
     eventBus,
   };
 
+  mapModule.warmUp();
   engine.start();
 }
 

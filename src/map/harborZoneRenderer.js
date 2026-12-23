@@ -68,9 +68,11 @@ export class HarborZoneRenderer {
           float aa = fwidth(edge) + 0.01;
           if (edge > aa) discard;
           float inside = 1.0 - smoothstep(-aa, aa, edge);
-          float rim = 1.0 - smoothstep(0.05, 0.05 + aa, abs(edge + 0.07));
+          // Saum höchstens ~2 Bildpunkte schmal, bleibt herausgezoomt dank aa sichtbar
+          float rimHalf = min(0.03, fwidth(edge));
+          float rim = 1.0 - smoothstep(rimHalf, rimHalf + aa, abs(edge + rimHalf + 0.02));
           vec3 color = mix(vec3(0.80, 0.83, 0.86), vec3(1.0, 0.83, 0.45), usable);
-          float alpha = inside * mix(0.05, 0.11, usable) + rim * mix(0.28, 0.6, usable);
+          float alpha = inside * mix(0.05, 0.11, usable) + rim * mix(0.22, 0.45, usable);
           gl_FragColor = vec4(color, alpha);
           #include <colorspace_fragment>
         }`,

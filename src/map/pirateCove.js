@@ -279,7 +279,7 @@ export function createPirateCove(time, ground) {
   );
   const flag = new THREE.Mesh(flagGeo, flagMaterial);
   flag.position.set(MAST_X + 0.01, ground(MAST_X, MAST_Z) + 1.18, MAST_Z);
-  flag.castShadow = true;
+  // Kein Schatten: Der Wind bewegt das Tuch nur im Shader, die gepufferte Schattenkarte bliebe stehen
 
   group.add(camp, flame, flag);
 

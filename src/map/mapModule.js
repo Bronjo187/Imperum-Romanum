@@ -110,6 +110,11 @@ export class MapModule {
     return this.renderer3D.isLogicOverlayVisible;
   }
 
+  /** Nach der Verdrahtung aller 3D-Teile, vor dem Start der Engine. */
+  warmUp() {
+    this.renderer3D.warmUp();
+  }
+
   /** @returns {boolean} */
   get isTerritoryBordersVisible() {
     return this.renderer3D.isTerritoryBordersVisible;
@@ -250,6 +255,9 @@ export class MapModule {
    */
   render(_realDeltaTime) {
     this.renderer3D.render();
-    this._gameState.map.renderStats = this.renderer3D.getRenderStats();
+    // In place, damit je Bild nichts neu angelegt wird
+    const stats = this.renderer3D.renderStats;
+    this._gameState.map.renderStats.drawCalls = stats.drawCalls;
+    this._gameState.map.renderStats.triangles = stats.triangles;
   }
 }

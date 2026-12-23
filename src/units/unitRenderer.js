@@ -16,6 +16,7 @@ import { disposeSacredBandKits } from './sacredBandModel.js';
 import { groundParts } from './groundFigures.js';
 import { LAND_WEIGHT_STATS } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
+import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
@@ -23,8 +24,14 @@ import { clothTime } from './clothTime.js';
 import { seaSwell } from '../map/seaShading.js';
 
 const MAX_ARROW_POINTS = 512;
-const ARROW_HALF_WIDTH = 0.25;
-const ARROW_HEIGHT_OFFSET = 0.36;
+/** Farben der Marschlinien je Befehlsart. */
+const PATH_COLORS = {
+  arrowLand: '#ff6a55',
+  arrowSea: '#6ff0dc',
+  arrowIntercept: '#ff8a2a',
+  arrowConquestRaze: '#f23a3a',
+  arrowConquestOccupy: '#45e07c',
+};
 
 /** Schiffsgröße: im Hafen klein, ab `SHIP_OPEN_DIST` volle Seegröße – dazwischen gleitend. */
 const SHIP_SCALE_HARBOR = 0.36;
@@ -167,6 +174,8 @@ export class UnitRenderer {
     this._formingOverlays = [];
     /** @type {THREE.BufferGeometry | null} */
     this._formingRingGeo = null;
+
+    this._createPathAssets();
 
     this._enemyHoverRing = this._createEnemyHoverRing();
     this._rootGroup.add(this._enemyHoverRing);
@@ -316,56 +325,6 @@ export class UnitRenderer {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      selectionOuter: new THREE.MeshBasicMaterial({
-        color: '#d4af37',
-        transparent: true,
-        opacity: 0.38,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowLand: new THREE.MeshBasicMaterial({
-        color: '#d9483b',
-        transparent: true,
-        opacity: 0.88,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowSea: new THREE.MeshBasicMaterial({
-        color: '#2dd4bf',
-        transparent: true,
-        opacity: 0.88,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowIntercept: new THREE.MeshBasicMaterial({
-        color: '#f97316',
-        transparent: true,
-        opacity: 0.94,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowConquestRaze: new THREE.MeshBasicMaterial({
-        color: '#dc2626',
-        transparent: true,
-        opacity: 0.95,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowConquestOccupy: new THREE.MeshBasicMaterial({
-        color: '#22c55e',
-        transparent: true,
-        opacity: 0.94,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-      arrowTipGold: new THREE.MeshStandardMaterial({
-        color: '#f5c76b',
-        emissive: '#8f5d12',
-        emissiveIntensity: 0.35,
-        flatShading: true,
-        roughness: 0.35,
-        metalness: 0.45,
-      }),
       combatRing: new THREE.MeshBasicMaterial({
         color: '#ef4444',
         transparent: true,
@@ -435,7 +394,7 @@ export class UnitRenderer {
     // Links-bündiger Anker (0..1) für sauberes scale.x = hpRatio ohne Rebuild
     hpFillGeo.translate(0.99, 0, 0);
 
-    const combatRingGeo = this._trackGeo(new THREE.RingGeometry(1.12, 1.52, 22));
+    const combatRingGeo = this._trackGeo(new THREE.RingGeometry(1.3, 1.46, 36));
     combatRingGeo.rotateX(-Math.PI / 2);
 
     // Getreide-Karawane (breiteres Handelsschiff)
@@ -503,19 +462,10 @@ export class UnitRenderer {
     group.renderOrder = 8;
 
     if (!this._selectionInnerGeo) {
-      this._selectionInnerGeo = this._trackGeo(new THREE.RingGeometry(1.18, 1.46, 28));
+      this._selectionInnerGeo = this._trackGeo(new THREE.RingGeometry(1.36, 1.48, 48));
       this._selectionInnerGeo.rotateX(-Math.PI / 2);
     }
-    if (!this._selectionOuterGeo) {
-      this._selectionOuterGeo = this._trackGeo(new THREE.RingGeometry(1.48, 1.82, 28));
-      this._selectionOuterGeo.rotateX(-Math.PI / 2);
-    }
-
-    const inner = new THREE.Mesh(this._selectionInnerGeo, this._materials.selectionInner);
-    group.add(inner);
-
-    const outer = new THREE.Mesh(this._selectionOuterGeo, this._materials.selectionOuter);
-    group.add(outer);
+    group.add(new THREE.Mesh(this._selectionInnerGeo, this._materials.selectionInner));
 
     return group;
   }
@@ -556,7 +506,7 @@ export class UnitRenderer {
   }
 
   _createEnemyHoverRing() {
-    const geo = this._trackGeo(new THREE.RingGeometry(1.25, 1.62, 24));
+    const geo = this._trackGeo(new THREE.RingGeometry(1.4, 1.52, 40));
     geo.rotateX(-Math.PI / 2);
     const ring = new THREE.Mesh(geo, this._materials.combatRing);
     ring.visible = false;
@@ -889,68 +839,28 @@ export class UnitRenderer {
     return { hpBarGroup, hpFill, hpFillMat, combatRing };
   }
 
-  /**
-   * Vorallokierter 3D-Marschpfeil (Ribbon-BufferGeometry + Pfeilspitze + Zielring).
-   * Keine Allokationen pro Frame!
-   * @param {'land' | 'sea'} domain
-   */
-  _createMarchArrowRig(domain) {
-    const group = new THREE.Group();
-    group.visible = false;
-    group.renderOrder = 9;
-
-    const maxVerts = MAX_ARROW_POINTS * 2;
-    const maxIndices = (MAX_ARROW_POINTS - 1) * 6;
-    const positions = new Float32Array(maxVerts * 3);
-    const indices = new Uint16Array(maxIndices);
-
-    for (let i = 0; i < MAX_ARROW_POINTS - 1; i++) {
-      const v = i * 2;
-      const idx = i * 6;
-      indices[idx] = v;
-      indices[idx + 1] = v + 1;
-      indices[idx + 2] = v + 2;
-      indices[idx + 3] = v + 1;
-      indices[idx + 4] = v + 3;
-      indices[idx + 5] = v + 2;
+  /** Gemeinsame Textur, Materialien (Band + Vollfarbe) und Spitze aller Marschlinien. */
+  _createPathAssets() {
+    this._pathTexture = createPathTexture();
+    this._pathHeadGeo = this._trackGeo(createPathHeadGeometry());
+    this._pathPoints = new Float32Array(MAX_ARROW_POINTS * 2);
+    for (const [key, color] of Object.entries(PATH_COLORS)) {
+      const options = { color, transparent: true, side: THREE.DoubleSide, depthWrite: false };
+      this._materials[key] = new THREE.MeshBasicMaterial({ ...options, opacity: 0.9, map: this._pathTexture });
+      this._materials[`${key}Solid`] = new THREE.MeshBasicMaterial({ ...options, opacity: 0.92 });
     }
+    this._pathHeight = (x, z) =>
+      Math.max(this._surfaceHeight(x, z), this._mapGrid.waterSurfaceY + this._pathWaterOffset);
+    this._pathWaterOffset = 0;
+  }
 
-    const ribbonGeo = this._trackGeo(new THREE.BufferGeometry());
-    const posAttr = new THREE.BufferAttribute(positions, 3);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
-    ribbonGeo.setAttribute('position', posAttr);
-    ribbonGeo.setIndex(new THREE.BufferAttribute(indices, 1));
-    ribbonGeo.setDrawRange(0, 0);
-
-    const ribbonMat = domain === 'sea' ? this._materials.arrowSea : this._materials.arrowLand;
-    const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
-    ribbonMesh.frustumCulled = false;
-    group.add(ribbonMesh);
-
-    // Pfeilspitze am Ziel
-    const coneGeo = this._trackGeo(new THREE.ConeGeometry(0.54, 1.25, 5));
-    coneGeo.rotateX(Math.PI / 2);
-    const headMesh = new THREE.Mesh(coneGeo, this._materials.arrowTipGold);
-    headMesh.castShadow = true;
-    group.add(headMesh);
-
-    // Dezenter Zielring am Endpunkt
-    const targetRingGeo = this._trackGeo(new THREE.RingGeometry(0.46, 0.72, 18));
-    targetRingGeo.rotateX(-Math.PI / 2);
-    const targetRingMesh = new THREE.Mesh(targetRingGeo, ribbonMat);
-    group.add(targetRingMesh);
-
-    this._rootGroup.add(group);
-
-    return {
-      group,
-      ribbonMesh,
-      ribbonGeo,
-      posAttr,
-      positions,
-      headMesh,
-      targetRingMesh,
-    };
+  /** Vorallokierte Marschlinie einer Einheit. */
+  _createMarchArrowRig() {
+    const rig = createPathLine(this._pathHeadGeo);
+    this._trackGeo(rig.lineGeometry);
+    this._trackGeo(rig.ringGeometry);
+    this._rootGroup.add(rig.group);
+    return rig;
   }
 
   /**
@@ -1014,9 +924,8 @@ export class UnitRenderer {
 
     if (visual.arrow) {
       this._rootGroup.remove(visual.arrow.group);
-      this._disposeTrackedGeo(visual.arrow.ribbonGeo);
-      this._disposeTrackedGeo(visual.arrow.headMesh?.geometry);
-      this._disposeTrackedGeo(visual.arrow.targetRingMesh?.geometry);
+      this._disposeTrackedGeo(visual.arrow.lineGeometry);
+      this._disposeTrackedGeo(visual.arrow.ringGeometry);
     }
 
     this._unitVisuals.delete(unitId);
@@ -1155,7 +1064,7 @@ export class UnitRenderer {
       // Marsch-/Abfangpfeile nur für steuerbare römische Einheiten (Legion & Flottille)
       const arrow =
         unit.type === 'legion' || unit.type === 'fleet'
-          ? this._createMarchArrowRig(unit.domain)
+          ? this._createMarchArrowRig()
           : null;
 
       this._unitVisuals.set(unit.id, {
@@ -1481,6 +1390,9 @@ export class UnitRenderer {
     let formingOverlayIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
     clothTime.value = this._simAnimTime;
+    // Winkel laufen zum Ziel (Spielzeit -> stehen bei Pause, Linie bleibt sichtbar)
+    this._pathTexture.offset.x = -((this._simAnimTime * 0.8) % 1);
+    this._pathWaterOffset = waterOffset;
     this._effects.begin(this._simAnimTime);
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
     this._layoutShipGroups(units, alpha);
@@ -1659,7 +1571,7 @@ export class UnitRenderer {
       const ringZ = wz + visual.bodyGroup.position.z;
       const landRadius = onWater ? 0 : this._landRadius(visual);
       if (isFighting && !onWater) {
-        this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.22, 0.16);
+        this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09);
       }
 
       // 3c) Schwebender kompakter HP-Balken (nur bei HP < maxHp oder aktivem Kampf)
@@ -1676,11 +1588,13 @@ export class UnitRenderer {
 
       // 4) 3D-Marsch-/Abfangpfeil entlang gecachtem A*-Pfad aktualisieren (sofort sichtbar, auch in Pause!)
       if (visual.arrow) {
-        this._updateMarchArrow(unit, visual, onWater ? waterOffset : 0);
+        // Die Linie setzt erst außerhalb von Schiff bzw. Truppe an
+        const gap = onWater ? (isEmbarked ? 1.5 : 1.9 * visual.ringScale) : landRadius + 0.15;
+        this._updateMarchArrow(unit, visual, gap);
       }
 
       if (activeSelectionSet.has(unit.id) && !onWater) {
-        this._showGroundRing(this._materials.selectionInner, ringX, ringZ, landRadius, 0.11);
+        this._showGroundRing(this._materials.selectionInner, ringX, ringZ, landRadius, 0.06);
       } else if (activeSelectionSet.has(unit.id)) {
         const ring = this._getOrCreateSelectionRing(selectionRingIdx++);
         ring.visible = true;
@@ -1691,7 +1605,7 @@ export class UnitRenderer {
 
       // 4b) Dezenter ruhender goldener Feldherrn-Innenring für Land-Einheiten mit unit.heroId
       if (!onWater && unit.domain === 'land' && unit.heroId) {
-        this._showGroundRing(this._materials.heroCommanderRing, ringX, ringZ, Math.max(0.45, landRadius - 0.18), 0.07);
+        this._showGroundRing(this._materials.heroCommanderRing, ringX, ringZ, Math.max(0.45, landRadius - 0.14), 0.045);
       }
 
       // 4c) Goldener Formierungs-Ring samt Resttage-Marke während state === 'forming'
@@ -1705,7 +1619,7 @@ export class UnitRenderer {
         const fPulse = 1 + Math.sin(this._simAnimTime * 5.2 + unit.id) * 0.08;
         overlay.ring.scale.set(fPulse, 1, fPulse);
         overlay.ring.visible = onWater;
-        if (!onWater) this._showGroundRing(this._materials.formingRing, ringX, ringZ, landRadius + 0.1, 0.13);
+        if (!onWater) this._showGroundRing(this._materials.formingRing, ringX, ringZ, landRadius + 0.1, 0.07);
         this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
       }
     }
@@ -1731,7 +1645,7 @@ export class UnitRenderer {
         hoveredEnemyVisual.worldX,
         hoveredEnemyVisual.worldZ,
         this._landRadius(hoveredEnemyVisual) + 0.1,
-        0.2
+        0.1
       );
     }
     for (let g = this._groundRingCount; g < this._groundRings.length; g++) {
@@ -1765,21 +1679,19 @@ export class UnitRenderer {
   }
 
   /**
-   * Aktualisiert den vorallokierten 3D-Marschpfeil-Buffer einer Einheit in-place (zero-GC).
+   * Aktualisiert die Marschlinie einer Einheit entlang des gecachten A*-Pfads (zero-GC).
    * @param {import('./unitTypes.js').UnitEntity} unit
-   * @param {{ arrow: ReturnType<UnitRenderer['_createMarchArrowRig']>, worldX: number, worldY: number, worldZ: number }} visual
-   * @param {number} [seaShift=0]
+   * @param {{ arrow: ReturnType<typeof createPathLine>, worldX: number, worldZ: number }} visual
+   * @param {number} startGap
    */
-  _updateMarchArrow(unit, visual, seaShift = 0) {
+  _updateMarchArrow(unit, visual, startGap) {
     const arrow = visual.arrow;
     const path = unit.path;
     const startIdx = unit.pathIndex;
-    const pathLen = path.length;
 
     if (
       (unit.state !== 'moving' && unit.state !== 'patrolling' && unit.state !== 'intercepting') ||
-      pathLen === 0 ||
-      startIdx >= pathLen
+      startIdx >= path.length
     ) {
       arrow.group.visible = false;
       return;
@@ -1789,115 +1701,41 @@ export class UnitRenderer {
     const halfW = grid.halfWidth;
     const halfH = grid.halfHeight;
     const cellSize = grid.cellSize;
-    const positions = arrow.positions;
 
     // Punktliste: Start = interpolierte Einheitenposition, dann verbleibende Wegpunkte
-    const remainingCount = pathLen - startIdx;
-    const totalPoints = Math.min(MAX_ARROW_POINTS, remainingCount + 1);
-    if (totalPoints < 2) {
-      arrow.group.visible = false;
-      return;
+    const points = this._pathPoints;
+    const count = Math.min(MAX_ARROW_POINTS, path.length - startIdx + 1);
+    points[0] = visual.worldX;
+    points[1] = visual.worldZ;
+    for (let p = 1; p < count; p++) {
+      const wp = path[startIdx + p - 1];
+      points[p * 2] = -halfW + (wp.col + 0.5) * cellSize;
+      points[p * 2 + 1] = -halfH + (wp.row + 0.5) * cellSize;
     }
 
-    let lastX = visual.worldX;
-    let lastY = visual.worldY + ARROW_HEIGHT_OFFSET;
-    let lastZ = visual.worldZ;
-    let prevX = lastX;
-    let prevZ = lastZ;
-
-    // Ribbon-Vertices paarweise (links/rechts der Tangente) füllen
-    for (let p = 0; p < totalPoints; p++) {
-      let cx;
-      let cz;
-      if (p === 0) {
-        cx = visual.worldX;
-        cz = visual.worldZ;
-      } else {
-        const wp = path[startIdx + p - 1];
-        cx = -halfW + (wp.col + 0.5) * cellSize;
-        cz = -halfH + (wp.row + 0.5) * cellSize;
-      }
-
-      const cy = grid.getTerrainHeight(cx, cz) + seaShift + ARROW_HEIGHT_OFFSET;
-
-      // Nächsten Punkt für Tangente bestimmen
-      let nx = cx;
-      let nz = cz;
-      if (p + 1 < totalPoints) {
-        const nextWp = path[startIdx + p];
-        nx = -halfW + (nextWp.col + 0.5) * cellSize;
-        nz = -halfH + (nextWp.row + 0.5) * cellSize;
-      }
-
-      let tx;
-      let tz;
-      if (p === 0) {
-        tx = nx - cx;
-        tz = nz - cz;
-      } else if (p === totalPoints - 1) {
-        tx = cx - prevX;
-        tz = cz - prevZ;
-      } else {
-        tx = nx - prevX;
-        tz = nz - prevZ;
-      }
-
-      const tLen = Math.hypot(tx, tz);
-      let perpX = 0;
-      let perpZ = ARROW_HALF_WIDTH;
-      if (tLen > 1e-5) {
-        perpX = (-tz / tLen) * ARROW_HALF_WIDTH;
-        perpZ = (tx / tLen) * ARROW_HALF_WIDTH;
-      }
-
-      const vBase = p * 6;
-      positions[vBase] = cx + perpX;
-      positions[vBase + 1] = cy;
-      positions[vBase + 2] = cz + perpZ;
-
-      positions[vBase + 3] = cx - perpX;
-      positions[vBase + 4] = cy;
-      positions[vBase + 5] = cz - perpZ;
-
-      if (p === totalPoints - 1) {
-        lastX = cx;
-        lastY = cy;
-        lastZ = cz;
-      } else {
-        prevX = cx;
-        prevZ = cz;
-      }
-    }
-
-    arrow.ribbonGeo.setDrawRange(0, (totalPoints - 1) * 6);
-    arrow.posAttr.needsUpdate = true;
-
-    // Pfeilspitze & Zielring am Endpunkt positionieren
-    const endDx = lastX - prevX;
-    const endDz = lastZ - prevZ;
-    arrow.headMesh.position.set(lastX, lastY + 0.06, lastZ);
-    if (Math.hypot(endDx, endDz) > 1e-4) {
-      arrow.headMesh.rotation.y = Math.atan2(endDx, endDz);
-    }
-
-    // Pfeilfarbe nach Befehlsart: Rot-Gold bei 'raze', Gold-Grün bei 'occupy',
-    // Orange-Rot bei Abfangkurs, sonst Standard Land/See
+    // Farbe nach Befehlsart: Rot bei 'raze', Grün bei 'occupy', Orange bei Abfangkurs
     const arrowStyle = getConquestArrowStyle(unit);
-    const activeMat =
+    const key =
       arrowStyle === 'raze'
-        ? this._materials.arrowConquestRaze
+        ? 'arrowConquestRaze'
         : arrowStyle === 'occupy'
-          ? this._materials.arrowConquestOccupy
+          ? 'arrowConquestOccupy'
           : arrowStyle === 'intercept'
-            ? this._materials.arrowIntercept
+            ? 'arrowIntercept'
             : unit.domain === 'sea'
-              ? this._materials.arrowSea
-              : this._materials.arrowLand;
-    arrow.ribbonMesh.material = activeMat;
-    arrow.targetRingMesh.material = activeMat;
+              ? 'arrowSea'
+              : 'arrowLand';
 
-    arrow.targetRingMesh.position.set(lastX, lastY - ARROW_HEIGHT_OFFSET + 0.18, lastZ);
-    arrow.group.visible = true;
+    arrow.show({
+      points,
+      count,
+      startGap,
+      camera: this._camera,
+      viewHeight: this._canvas.clientHeight,
+      height: this._pathHeight,
+      lineMaterial: this._materials[key],
+      solidMaterial: this._materials[`${key}Solid`],
+    });
   }
 
   /**
@@ -1910,7 +1748,7 @@ export class UnitRenderer {
     }
 
     if (!this._formingRingGeo) {
-      const ringGeo = new THREE.RingGeometry(1.16, 1.46, 28);
+      const ringGeo = new THREE.RingGeometry(1.34, 1.45, 40);
       ringGeo.rotateX(-Math.PI / 2);
       this._formingRingGeo = this._trackGeo(ringGeo);
     }
@@ -2031,6 +1869,7 @@ export class UnitRenderer {
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
     }
+    this._pathTexture.dispose();
     this._unitVisuals.clear();
   }
 }
