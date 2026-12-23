@@ -5,6 +5,7 @@ import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
+import { coveKeepOut } from '../map/pirateCove.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
@@ -128,6 +129,8 @@ export class UnitRenderer {
     this._hitboxes = [];
     /** @type {any[]} wiederverwendete Liste für die Schiffsgruppen */
     this._groupShips = [];
+    /** Ausweichposition an der Piraten-Insel (Zero-GC) */
+    this._coveSpot = { x: 0, z: 0 };
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
 
@@ -1174,7 +1177,8 @@ export class UnitRenderer {
         hpFill: attachments.hpFill,
         hpFillMat: attachments.hpFillMat,
         combatRing: attachments.combatRing,
-        yaw: unit.domain === 'sea' ? -0.45 : 0.25,
+        // Piraten liegen mit dem Bug aus der Bucht heraus
+        yaw: unit.type === 'pirate' ? Math.PI / 2 : unit.domain === 'sea' ? -0.45 : 0.25,
         arrow,
         worldX: world.x,
         worldY: y,
@@ -1468,6 +1472,7 @@ export class UnitRenderer {
     const halfW = grid.halfWidth;
     const halfH = grid.halfHeight;
     const cellSize = grid.cellSize;
+    const cove = grid.getPoi('pirateCove');
     const rotAlpha = 1 - Math.exp(-10 * Math.max(0, realDeltaTime));
 
     const activeSelectionSet = this._previewSelectedUnitIds || this._selectedUnitIds;
@@ -1529,6 +1534,12 @@ export class UnitRenderer {
         shipScale *= this._placeInGroup(visual, wx, wz, shipScale, groupBlend);
         px += visual.offX;
         pz += visual.offZ;
+        // Nur Darstellung: um die Piraten-Insel herum statt durch ihren Fels
+        if (cove) {
+          coveKeepOut(cove, px, pz, shipScale, this._coveSpot);
+          px = this._coveSpot.x;
+          pz = this._coveSpot.z;
+        }
       }
 
       visual.worldX = px;
@@ -1574,11 +1585,22 @@ export class UnitRenderer {
       }
 
       // 3) Weiche Drehung in Bewegungsrichtung (ohne Zittern in Pause)
-      const moveDx = unit.currPos.x - unit.prevPos.x;
-      const moveDz = unit.currPos.y - unit.prevPos.y;
+      let moveDx = unit.currPos.x - unit.prevPos.x;
+      let moveDz = unit.currPos.y - unit.prevPos.y;
+      // An der Piraten-Insel zeigt der Bug in die ausgewichene Fahrtrichtung
+      if (cove && unit.domain === 'sea' && (moveDx || moveDz)) {
+        const from = coveKeepOut(cove, wx, wz, shipScale, this._coveSpot);
+        const fx = from.x;
+        const fz = from.z;
+        const to = coveKeepOut(cove, wx + moveDx * 0.1, wz + moveDz * 0.1, shipScale, this._coveSpot);
+        moveDx = (to.x - fx) * 10;
+        moveDz = (to.z - fz) * 10;
+      }
       if (Math.hypot(moveDx, moveDz) > 1e-4) {
         const targetYaw = Math.atan2(moveDx, moveDz);
         visual.yaw += shortestAngleDelta(visual.yaw, targetYaw) * rotAlpha;
+      } else if (unit.type === 'pirate' && unit.state === 'idle' && cove && Math.hypot(wx - cove.x, wz - cove.z) < 0.5) {
+        visual.yaw += shortestAngleDelta(visual.yaw, Math.PI / 2) * rotAlpha * 0.2;
       } else if (
         (unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting') &&
         unit.path.length > unit.pathIndex
