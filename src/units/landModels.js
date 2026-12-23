@@ -1,13 +1,14 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { buildCenturia } from './centuriaModel.js';
 
 /**
  * Modulare 3D-Landformationen im stilisierten Low-Poly-Look (Zero-Build).
  *
  * Architektur analog zu `shipModels.js` für gezielte spätere Verfeinerung:
  * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
- *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (lockerer Keil, 4 Späher, rotes Vexillum-Fähnchen)
+ *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige Völker: einfacher Keil)
  *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (rechteckiger Sockel, Doppelreihe Scuta + Speere, Signum-Standarte)
  *   3) buildLegioModel(palette)    — Volles Großheer (breites Doppel-Karree / Schildwall, goldener Aquila + Begleit-Standarte)
  * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
@@ -27,15 +28,17 @@ import * as THREE from '../../vendor/three/three.module.min.js';
  * @property {THREE.Material} banner
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
+ * @property {boolean} roman römische Einheit (eigenes Zenturien-Modell)
  */
 
 /**
  * Erzeugt eine geteilte Material-Palette aus den Shared-Materials des UnitRenderer.
  * @param {Record<string, THREE.Material>} materials
  * @param {'senate' | 'personal' | string} [allegiance='senate']
+ * @param {string} [faction='rome']
  * @returns {LandPalette}
  */
-export function createLandPalette(materials, allegiance = 'senate') {
+export function createLandPalette(materials, allegiance = 'senate', faction = 'rome') {
   const isPersonal = allegiance === 'personal';
   return {
     base: materials.woodDark,
@@ -47,6 +50,7 @@ export function createLandPalette(materials, allegiance = 'senate') {
     banner: materials.romanRed,
     personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
     isPersonal,
+    roman: faction === 'rome',
   };
 }
 
@@ -66,14 +70,33 @@ function makePart(geo, mat, castShadow = true) {
 }
 
 /**
- * 1) Zenturie — Späh- & Wachtrupp:
+ * 1) Zenturie — Späh- & Wachtrupp. Rom nutzt vier leicht gerüstete Bürgerkrieger (`centuriaModel.js`),
+ *    die übrigen Völker vorerst den einfachen Keil.
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildCenturiaModel(palette) {
+  if (!palette.roman) return buildSimpleCenturia(palette);
+  const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
+  const red = hex(palette.shield);
+  const group = buildCenturia(red, palette.isPersonal ? hex(palette.personalAccent) : red);
+  group.userData.landClass = 'centuria';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+  // Mit dem Kameraabstand mitwachsen, damit der kleine Trupp nie verschwindet
+  group.userData.maxGrowth = 2;
+  return group;
+}
+
+/**
+ * Einfache Zenturie (nicht-römische Völker):
  *    Schlanker Keilsockel, lockere Spähformation (4 Krieger mit kleinen Rundschilden & Wurfspeeren),
  *    markantes einzelnes rotes Vexillum-Fähnchen an Querstange (kein Adler).
  *
  * @param {LandPalette} palette
  * @returns {THREE.Group}
  */
-export function buildCenturiaModel(palette) {
+function buildSimpleCenturia(palette) {
   const group = new THREE.Group();
   group.userData.landClass = 'centuria';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';

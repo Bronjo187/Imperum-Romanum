@@ -6,6 +6,7 @@ import { buildShipModel, createShipPalette, disposeShipModel } from './shipModel
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
+import { disposeCenturiaKits } from './centuriaModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 
 const MAX_ARROW_POINTS = 512;
@@ -572,12 +573,12 @@ export class UnitRenderer {
    * @param {string | null} [landClass='legio']
    * @param {'senate' | 'personal' | string} [allegiance='senate']
    */
-  _createLegionVisual(unitId, landClass = 'legio', allegiance = 'senate') {
+  _createLegionVisual(unitId, landClass = 'legio', allegiance = 'senate', faction = 'rome') {
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    const palette = createLandPalette(this._materials, allegiance);
+    const palette = createLandPalette(this._materials, allegiance, faction);
     const landSubModel = buildLandModel(landClass || 'legio', palette);
     body.add(landSubModel);
 
@@ -1137,7 +1138,7 @@ export class UnitRenderer {
       disposeLandModel(visual.landSubModel);
     }
 
-    const palette = createLandPalette(this._materials, targetAllegiance);
+    const palette = createLandPalette(this._materials, targetAllegiance, unit.faction);
     const nextSubModel = buildLandModel(targetClass, palette);
     visual.bodyGroup.add(nextSubModel);
     visual.landSubModel = nextSubModel;
@@ -1185,7 +1186,7 @@ export class UnitRenderer {
       if (unit.type === 'fleet') {
         built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
       } else if (unit.type === 'legion' || unit.type === 'italianArmy') {
-        built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance);
+        built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance, unit.faction);
       } else if (unit.type === 'caravan') {
         built = this._createCaravanVisual();
       } else if (unit.type === 'pirate') {
@@ -1511,6 +1512,13 @@ export class UnitRenderer {
           else if (shipClass === 'quinquereme') maxGrowth = docked ? 1.4 : 1.3;
           scale *= Math.min(maxGrowth, Math.max(1, far));
         }
+        // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
+        const landGrowth = visual.landSubModel?.userData.maxGrowth;
+        if (landGrowth && !isEmbarked) {
+          if (garrisoned) scale = 0.42;
+          const far = this._camera.position.distanceTo(visual.group.position) / 30;
+          scale *= Math.min(garrisoned ? 1.5 : landGrowth, Math.max(1, far));
+        }
         visual.bodyGroup.scale.setScalar(scale);
         standZ = garrisoned ? 0.9 : 0;
         // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
@@ -1559,6 +1567,11 @@ export class UnitRenderer {
 
       // Ruder und Segel (Spielzeit -> friert bei Pause ein)
       visual.shipSubModel?.userData.animate?.(this._simAnimTime + unit.id, Math.hypot(moveDx, moveDz) > 1e-4);
+
+      visual.landSubModel?.userData.animate?.(
+        this._simAnimTime + unit.id,
+        !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4
+      );
 
       // 3b) Kampf-Animation & pulsierender Gefechtsring (strikt über gameDeltaTime -> friert bei Pause ein!)
       const isFighting = unit.combatState === 'fighting';
@@ -1916,6 +1929,7 @@ export class UnitRenderer {
     disposeLiburnaKits();
     disposeTriremeKits();
     disposeQuinqueremeKits();
+    disposeCenturiaKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
