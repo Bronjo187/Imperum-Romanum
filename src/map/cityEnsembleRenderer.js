@@ -55,6 +55,36 @@ function createGeometries() {
   };
 }
 
+/** Weicher, atmender Schaumsaum um ein im Wasser stehendes Bauteil (Instanz-Skalierung = Außenmaß). */
+function createFoamMaterial(time) {
+  const material = new THREE.MeshBasicMaterial({ color: '#dfe9e4', transparent: true, depthWrite: false });
+  material.customProgramCacheKey = () => 'chronicle-mole-foam-v1';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFoamLocal, vFoamSize, vFoamWorld;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vFoamSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));
+        vFoamLocal = position.xz * vFoamSize;
+        vFoamWorld = (instanceMatrix * vec4(position, 1.0)).xz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vFoamLocal, vFoamSize, vFoamWorld;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Abgerundetes Rechteck um das Bauteil, nach außen auslaufend
+        vec2 q = abs(vFoamLocal) - (vFoamSize * 0.5 - 0.08);
+        float out_ = length(max(q, 0.0));
+        float ripple = sin(vFoamWorld.x * 23.0 + uTime * 1.7) * sin(vFoamWorld.y * 19.0 - uTime * 1.3);
+        diffuseColor.a *= (1.0 - smoothstep(0.015, 0.075 + ripple * 0.012, out_)) * (0.55 + ripple * 0.15);`
+      );
+  };
+  return material;
+}
+
 /** Rom-besetzte Städte erhalten die römische Architektur. */
 function cultureOf(city) {
   if (city.id === 'rome' || (city.occupied && city.faction === 'rome')) return 'rome';
@@ -106,7 +136,8 @@ export class CityEnsembleRenderer {
    * @param {import('./riverTerrain.js').TerrainSurface} params.surface sichtbare Geländeoberfläche
    * @param {import('./riverTerrain.js').RiverTerrain} params.riverTerrain
    */
-  constructor({ scene, mapGrid, surface, riverTerrain }) {
+  constructor({ scene, mapGrid, surface, riverTerrain, seaTime }) {
+    this._seaTime = seaTime;
     this._surface = surface;
     this._rivers = riverTerrain;
     this._scene = scene;
@@ -115,6 +146,8 @@ export class CityEnsembleRenderer {
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this._tmp = new THREE.Matrix4();
     this._geometries = createGeometries();
+    this._geometries.foam = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this._foamMaterial = createFoamMaterial(seaTime);
     this._material = new THREE.MeshStandardMaterial({
       flatShading: true,
       roughness: 0.62,
@@ -453,6 +486,12 @@ export class CityEnsembleRenderer {
     d.scale.set(sx, sy, sz);
     d.updateMatrix();
     this._parts[type].push({ owner, matrix: d.matrix.clone(), color, float });
+    // Molen, Kaimauern und Hafenbecken, die im Wasser stehen, erhalten einen Schaumsaum
+    const waterY = this._grid.waterSurfaceY;
+    if (!float && (type === 'box' || type === 'cyl') && y < waterY - 0.05 && y + sy > waterY && Math.max(sx, sz) >= 0.07) {
+      this._add('foam', owner, x, waterY + 0.012, z, sx + 0.16, 1, sz + 0.16, '#ffffff', rotY, true);
+      this._parts.foam[this._parts.foam.length - 1].phase = 0;
+    }
   }
 
   /** Höhe der sichtbaren Oberfläche. */
@@ -1274,12 +1313,12 @@ export class CityEnsembleRenderer {
       if (list.length === 0) continue;
       const mesh = new THREE.InstancedMesh(
         this._geometries[type],
-        type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
+        type === 'foam' ? this._foamMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
         list.length
       );
       mesh.name = `CityEnsemble_${type}`;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = type !== 'foam';
+      mesh.receiveShadow = type !== 'foam';
       // Instanzen wechseln die Sichtbarkeit -> keine veraltete Bounding-Sphere fürs Culling nutzen
       mesh.frustumCulled = false;
 

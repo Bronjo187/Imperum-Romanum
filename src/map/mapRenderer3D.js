@@ -9,6 +9,8 @@ import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
 import { applySurfaceShading } from './surfaceShading.js';
+import { createSeaDepthTexture, createSeaMesh, injectSeaShader } from './seaShading.js';
+import { createDioramaFrame, createDioramaWall } from './dioramaPlinth.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
@@ -42,9 +44,6 @@ const CITY_FACTION_PALETTE = Object.freeze({
 /**
  * Deterministischer Pseudo-Zufallswert [0..1] für reproduzierbare Low-Poly-Details.
  */
-const FOAM_WIDTH = 0.55;
-const FOAM_LIFT = 0.012;
-
 function seededRand(a, b, seed = 1) {
   let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) >>> 0;
@@ -108,9 +107,9 @@ export class MapRenderer3D {
     this._pointerNdc = new THREE.Vector2();
     this._waterSimTime = 0;
     this._waterOffset = 0;
-    this._foamTime = { value: 0 };
-    /** @type {THREE.Mesh | null} */
-    this._foamMesh = null;
+    /** Simulationszeit & Tidenhub für alle Wasser-Shader. */
+    this._seaTime = { value: 0 };
+    this._seaTide = { value: 0 };
 
     /** @type {THREE.Mesh | null} */
     this._terrainMesh = null;
@@ -123,7 +122,7 @@ export class MapRenderer3D {
 
     this._logicOverlayVisible = false;
     this._lastRenderStats = { drawCalls: 0, triangles: 0 };
-    /** @type {Array<{ material: THREE.Material, mode: 'terrain' | 'water' | 'river' | 'prop' }>} */
+    /** @type {Array<{ material: THREE.Material, mode: 'terrain' | 'water' | 'river' | 'prop' | 'skirt' }>} */
     this._fogMaterialTargets = [];
     /** @type {Array<{ id: string, group: THREE.Group, col: number, row: number, baseY: number, isSea: boolean }>} */
     this._poiLandmarks = [];
@@ -153,6 +152,7 @@ export class MapRenderer3D {
       mapGrid: this._mapGrid,
       surface: this._surface,
       riverTerrain: this._riverTerrain,
+      seaTime: this._seaTime,
     });
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
@@ -227,85 +227,7 @@ export class MapRenderer3D {
   }
 
   _buildDioramaPlinth() {
-    const w = this._mapGrid.worldWidth;
-    const h = this._mapGrid.worldHeight;
-    const group = new THREE.Group();
-
-    // Innerer dunkler Tischsockel unter dem Meeresboden
-    const baseGeo = new THREE.BoxGeometry(w + 3.6, 4.2, h + 3.6);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: '#2c221b',
-      roughness: 0.48,
-      metalness: 0.0,
-    });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.set(0, -4.6, 0);
-    baseMesh.receiveShadow = true;
-    group.add(baseMesh);
-
-    // Gestufter Kalkstein- & Bronze-Dioramarahmen an den 4 Außenkanten
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: '#46372b',
-      roughness: 0.48,
-      metalness: 0.0,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: '#c79b4b',
-      roughness: 0.32,
-      metalness: 0.85,
-    });
-    const wood = { set: this._pbr.walnut, scale: 0.22, normalStrength: 0.5 };
-    applySurfaceShading(baseMat, wood);
-    applySurfaceShading(rimMat, wood);
-    applySurfaceShading(trimMat, { set: this._pbr.brass, scale: 0.5, normalStrength: 0.35 });
-
-    const thickness = 1.8;
-    const rimHeight = 3.2;
-    const rimY = -1.35;
-    const halfRimX = w * 0.5 + thickness * 0.5;
-    const halfRimZ = h * 0.5 + thickness * 0.5;
-    const dummy = new THREE.Object3D();
-
-    // 4 Rahmen-Seiten als 1 InstancedMesh (spart 3 Draw-Calls)
-    const rimInstanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), rimMat, 4);
-    const rimSpecs = [
-      { pos: [0, rimY, -halfRimZ], scale: [w + thickness * 2, rimHeight, thickness] },
-      { pos: [0, rimY, halfRimZ], scale: [w + thickness * 2, rimHeight, thickness] },
-      { pos: [-halfRimX, rimY, 0], scale: [thickness, rimHeight, h] },
-      { pos: [halfRimX, rimY, 0], scale: [thickness, rimHeight, h] },
-    ];
-    for (let i = 0; i < rimSpecs.length; i++) {
-      dummy.position.set(rimSpecs[i].pos[0], rimSpecs[i].pos[1], rimSpecs[i].pos[2]);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(rimSpecs[i].scale[0], rimSpecs[i].scale[1], rimSpecs[i].scale[2]);
-      dummy.updateMatrix();
-      rimInstanced.setMatrixAt(i, dummy.matrix);
-    }
-    rimInstanced.instanceMatrix.needsUpdate = true;
-    group.add(rimInstanced);
-
-    // 4 Messing-Zierkanten als 1 InstancedMesh — exakt bündig auf Stoß an allen 4 Ecken (kein Überstand)
-    const trimW = 0.45;
-    const trimH = 0.24;
-    const trimY = 0.28;
-    const trimInstanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), trimMat, 4);
-    const trimSpecs = [
-      { pos: [0, trimY, -halfRimZ], scale: [2 * halfRimX + trimW, trimH, trimW] },
-      { pos: [0, trimY, halfRimZ], scale: [2 * halfRimX + trimW, trimH, trimW] },
-      { pos: [-halfRimX, trimY, 0], scale: [trimW, trimH, 2 * halfRimZ - trimW] },
-      { pos: [halfRimX, trimY, 0], scale: [trimW, trimH, 2 * halfRimZ - trimW] },
-    ];
-    for (let i = 0; i < trimSpecs.length; i++) {
-      dummy.position.set(trimSpecs[i].pos[0], trimSpecs[i].pos[1], trimSpecs[i].pos[2]);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(trimSpecs[i].scale[0], trimSpecs[i].scale[1], trimSpecs[i].scale[2]);
-      dummy.updateMatrix();
-      trimInstanced.setMatrixAt(i, dummy.matrix);
-    }
-    trimInstanced.instanceMatrix.needsUpdate = true;
-    group.add(trimInstanced);
-
-    this.scene.add(group);
+    this.scene.add(createDioramaFrame({ grid: this._mapGrid, walnut: this._pbr.walnut, brass: this._pbr.brass }));
   }
 
   _buildTerrainMesh() {
@@ -544,21 +466,7 @@ export class MapRenderer3D {
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
 
-    // Schaum dort, wo eine Facette die Wasserlinie kreuzt (nicht im höher liegenden Flussbett)
-    const foamVerts = [];
-    const foamEdge = [];
-    const gPos = geometry.attributes.position;
-    const level = grid.waterSurfaceY;
-    for (let i = 0; i < gPos.count; i += 3) {
-      const a = gPos.getY(i);
-      const b = gPos.getY(i + 1);
-      const c = gPos.getY(i + 2);
-      if (Math.min(a, b, c) >= level || Math.max(a, b, c) <= level) continue;
-      const q = this._riverTerrain.query(gPos.getX(i), gPos.getZ(i));
-      if (q && q.edge < q.bankW && q.strength > 0.5) continue;
-      this._appendShoreSegment(gPos, geometry.attributes.normal, i, foamVerts, foamEdge);
-    }
-    // Erst nach dem Uferschaum (der braucht die harten Facetten-Normalen)
+    this._seaDepth = createSeaDepthTexture(geometry.attributes.position.array, grid, this._riverTerrain);
     softenNormals(geometry);
     this._groundColors = this._indexGroundColors(geometry);
 
@@ -575,7 +483,6 @@ export class MapRenderer3D {
     mesh.name = 'MediterraneanTerrain';
     this._terrainMesh = mesh;
     this.scene.add(mesh);
-    this._buildShoreFoam(foamVerts, foamEdge);
   }
 
   /** Grobes Raster der Bodenfarben, damit Gras die Farbe seines Untergrunds annimmt. */
@@ -704,373 +611,17 @@ export class MapRenderer3D {
     return this._surface.heightAt(x, z);
   }
 
-  /**
-   * Schneidet eine Terrain-Facette mit der Wasserlinie und legt seewärts einen schmalen Streifen an.
-   * Die horizontale Facettennormale zeigt bei einem Höhenfeld bergab, also aufs Wasser hinaus.
-   */
-  _appendShoreSegment(fPos, fNorm, i, verts, edge) {
-    const level = this._mapGrid.waterSurfaceY;
-    const pts = [];
-    for (let k = 0; k < 3; k++) {
-      const a = i + k;
-      const b = i + ((k + 1) % 3);
-      const ya = fPos.getY(a) - level;
-      const yb = fPos.getY(b) - level;
-      if (ya < 0 === yb < 0) continue;
-      const t = ya / (ya - yb);
-      pts.push([
-        fPos.getX(a) + (fPos.getX(b) - fPos.getX(a)) * t,
-        fPos.getZ(a) + (fPos.getZ(b) - fPos.getZ(a)) * t,
-      ]);
-    }
-    const len = Math.hypot(fNorm.getX(i), fNorm.getZ(i));
-    if (pts.length !== 2 || len < 1e-4) return;
-    const ox = (fNorm.getX(i) / len) * FOAM_WIDTH;
-    const oz = (fNorm.getZ(i) / len) * FOAM_WIDTH;
-    const [p, q] = pts;
-    const quad = [
-      [p[0], p[1], 0], [q[0], q[1], 0], [q[0] + ox, q[1] + oz, 1],
-      [p[0], p[1], 0], [q[0] + ox, q[1] + oz, 1], [p[0] + ox, p[1] + oz, 1],
-    ];
-    for (const [x, z, e] of quad) {
-      verts.push(x, 0, z);
-      edge.push(e);
-    }
-  }
-
-  /** Animierte Uferschaum-Linie (1 Draw-Call); uTime läuft ausschließlich über updateWater. */
-  _buildShoreFoam(verts, edge) {
-    if (verts.length === 0) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1));
-    const mat = new THREE.MeshBasicMaterial({
-      color: '#e4f3f0',
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = 'ShoreFoam';
-    mesh.position.y = this._mapGrid.waterSurfaceY + FOAM_LIFT;
-    mesh.renderOrder = 4;
-    this._foamMesh = mesh;
-    this.scene.add(mesh);
-  }
-
-  /** Ergänzt den Schaum-Shader, ohne die zuvor injizierte Kriegsnebel-Logik zu ersetzen. */
-  _injectFoamShader(material) {
-    const fogCompile = material.onBeforeCompile;
-    material.customProgramCacheKey = () => 'chronicle-foam-v1';
-    material.onBeforeCompile = (shader, renderer) => {
-      fogCompile.call(material, shader, renderer);
-      shader.uniforms.uTime = this._foamTime;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>
-        attribute float aEdge;
-        varying float vEdge;
-        varying vec2 vFoamXZ;`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vEdge = aEdge;
-        vFoamXZ = position.xz;`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
-        uniform float uTime;
-        varying float vEdge;
-        varying vec2 vFoamXZ;`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        float wobble = sin(vFoamXZ.x * 2.3 + uTime * 1.1) * sin(vFoamXZ.y * 2.9 - uTime * 0.8);
-        float line = 1.0 - smoothstep(0.08, 0.34, vEdge + wobble * 0.1);
-        float wave = fract(vEdge * 1.1 - uTime * 0.32 + wobble * 0.18);
-        float surf = smoothstep(0.0, 0.14, wave) * (1.0 - smoothstep(0.14, 0.34, wave)) * (1.0 - vEdge);
-        diffuseColor.a *= clamp(line * (0.6 + 0.2 * wobble) + surf * 0.55, 0.0, 0.85);`);
-    };
-    material.needsUpdate = true;
-  }
-
-  /**
-   * Schließt alle 4 Außenkanten des Dioramas lückenlos mit einer geologischen
-   * Querschnittswand (Sandstein-/Erdschichten unter Land, Tiefseeschicht unter Wasser)
-   * bis tief in den dunklen Holzsockel — als 1 zusammengeführtes Mesh (1 Draw-Call).
-   */
   _buildDioramaSkirts() {
-    const grid = this._mapGrid;
-    const cols = grid.cols;
-    const rows = grid.rows;
-    const halfW = grid.halfWidth;
-    const halfH = grid.halfHeight;
-    const waterY = grid.waterSurfaceY;
-    const bottomY = -3.1;
-
-    const totalSegments = cols * 2 + rows * 2;
-    const vertsPerSegment = 3 * 6; // 3 geologische Bänder × 2 Dreiecke × 3 Vertices
-    const positions = new Float32Array(totalSegments * vertsPerSegment * 3);
-    const colors = new Float32Array(totalSegments * vertsPerSegment * 3);
-
-    const cNaTopSand = new THREE.Color('#d4a86a');
-    const cNaTopOchre = new THREE.Color('#bc7f48');
-    const cNaMidRock = new THREE.Color('#8e5633');
-    const cEuTopSoil = new THREE.Color('#7a6248');
-    const cEuTopStone = new THREE.Color('#847b6e');
-    const cEuMidRock = new THREE.Color('#5a4b3d');
-    const cDeepBaseRock = new THREE.Color('#37271c');
-
-    const cSeaEdgeShallow = new THREE.Color('#2d829e');
-    const cSeaEdgeDeep = new THREE.Color('#174c6e');
-    const cSeaBedRock = new THREE.Color('#2a3a45');
-    const cSeaBaseDark = new THREE.Color('#292019');
-
-    const tmpTop = new THREE.Color();
-    const tmpMid = new THREE.Color();
-    const tmpBot = new THREE.Color();
-
-    let vCursor = 0;
-
-    /**
-     * Schreibt ein vertikal orientiertes Quad (CCW von außen betrachtet) mit Vertex-Farbe.
-     * (x0, z0) liegt von außen gesehen links, (x1, z1) rechts.
-     */
-    const pushQuad = (x0, z0, x1, z1, yTop0, yTop1, yBot0, yBot1, col) => {
-      // Dreieck 1: TopLeft -> BotLeft -> BotRight
-      positions[vCursor * 3] = x0;
-      positions[vCursor * 3 + 1] = yTop0;
-      positions[vCursor * 3 + 2] = z0;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-
-      positions[vCursor * 3] = x0;
-      positions[vCursor * 3 + 1] = yBot0;
-      positions[vCursor * 3 + 2] = z0;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-
-      positions[vCursor * 3] = x1;
-      positions[vCursor * 3 + 1] = yBot1;
-      positions[vCursor * 3 + 2] = z1;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-
-      // Dreieck 2: TopLeft -> BotRight -> TopRight
-      positions[vCursor * 3] = x0;
-      positions[vCursor * 3 + 1] = yTop0;
-      positions[vCursor * 3 + 2] = z0;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-
-      positions[vCursor * 3] = x1;
-      positions[vCursor * 3 + 1] = yBot1;
-      positions[vCursor * 3 + 2] = z1;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-
-      positions[vCursor * 3] = x1;
-      positions[vCursor * 3 + 1] = yTop1;
-      positions[vCursor * 3 + 2] = z1;
-      colors[vCursor * 3] = col.r;
-      colors[vCursor * 3 + 1] = col.g;
-      colors[vCursor * 3 + 2] = col.b;
-      vCursor += 1;
-    };
-
-    /**
-     * Erzeugt 3 geologische Querschnittsbänder für ein Außenkanten-Segment.
-     */
-    const pushEdgeSegment = (vx0, vz0, vx1, vz1, cellCol, cellRow) => {
-      const x0 = -halfW + vx0 * grid.cellSize;
-      const z0 = -halfH + vz0 * grid.cellSize;
-      const x1 = -halfW + vx1 * grid.cellSize;
-      const z1 = -halfH + vz1 * grid.cellSize;
-
-      const raw0 = grid.getVertexElevation(vx0, vz0);
-      const raw1 = grid.getVertexElevation(vx1, vz1);
-      const cIdx = grid.index(cellCol, cellRow);
-      const tid = grid.terrain[cIdx];
-      const isNA = grid.isNorthAfrica[cIdx] === 1;
-      const isLandSeg = raw0 > waterY || raw1 > waterY || (tid !== TERRAIN_ID.DEEP_SEA && tid !== TERRAIN_ID.COASTAL_SEA);
-      const jitter = (seededRand(cellCol, cellRow, 913) - 0.5) * 0.04;
-
-      if (isLandSeg) {
-        const y0 = Math.max(waterY, raw0);
-        const y1 = Math.max(waterY, raw1);
-        const m10 = Math.max(-0.35, y0 - 0.52);
-        const m11 = Math.max(-0.35, y1 - 0.52);
-        const m20 = -0.95;
-        const m21 = -0.95;
-
-        if (isNA) {
-          tmpTop.copy(tid === TERRAIN_ID.DUNES ? cNaTopSand : cNaTopOchre);
-          tmpMid.copy(cNaMidRock);
-        } else {
-          tmpTop.copy(tid === TERRAIN_ID.MOUNTAIN ? cEuTopStone : cEuTopSoil);
-          tmpMid.copy(cEuMidRock);
-        }
-        tmpBot.copy(cDeepBaseRock);
-        tmpTop.offsetHSL(0, 0.01, jitter);
-        tmpMid.offsetHSL(0, 0, jitter * 0.7);
-
-        pushQuad(x0, z0, x1, z1, y0, y1, m10, m11, tmpTop);
-        pushQuad(x0, z0, x1, z1, m10, m11, m20, m21, tmpMid);
-        pushQuad(x0, z0, x1, z1, m20, m21, bottomY, bottomY, tmpBot);
-      } else {
-        const bed0 = Math.max(-2.35, Math.min(waterY - 0.16, raw0));
-        const bed1 = Math.max(-2.35, Math.min(waterY - 0.16, raw1));
-        const sub0 = Math.max(bottomY + 0.3, bed0 - 0.48);
-        const sub1 = Math.max(bottomY + 0.3, bed1 - 0.48);
-
-        const shallowT = tid === TERRAIN_ID.COASTAL_SEA ? 0.65 : 0.15;
-        tmpTop.copy(cSeaEdgeDeep).lerp(cSeaEdgeShallow, shallowT);
-        tmpMid.copy(cSeaBedRock);
-        tmpBot.copy(cSeaBaseDark);
-        tmpTop.offsetHSL(0, 0.01, jitter * 0.5);
-
-        pushQuad(x0, z0, x1, z1, waterY, waterY, bed0, bed1, tmpTop);
-        pushQuad(x0, z0, x1, z1, bed0, bed1, sub0, sub1, tmpMid);
-        pushQuad(x0, z0, x1, z1, sub0, sub1, bottomY, bottomY, tmpBot);
-      }
-    };
-
-    // 1) Südwand (z = +halfH, Normal +Z): West -> Ost
-    for (let ix = 0; ix < cols; ix++) {
-      pushEdgeSegment(ix, rows, ix + 1, rows, ix, rows - 1);
-    }
-    // 2) Nordwand (z = -halfH, Normal -Z): Ost -> West
-    for (let ix = cols - 1; ix >= 0; ix--) {
-      pushEdgeSegment(ix + 1, 0, ix, 0, ix, 0);
-    }
-    // 3) Westwand (x = -halfW, Normal -X): Nord -> Süd
-    for (let iz = 0; iz < rows; iz++) {
-      pushEdgeSegment(0, iz, 0, iz + 1, 0, iz);
-    }
-    // 4) Ostwand (x = +halfW, Normal +X): Süd -> Nord
-    for (let iz = rows - 1; iz >= 0; iz--) {
-      pushEdgeSegment(cols, iz + 1, cols, iz, cols - 1, iz);
-    }
-
-    const skirtGeo = new THREE.BufferGeometry();
-    skirtGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    skirtGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    skirtGeo.computeVertexNormals();
-
-    const skirtMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.88,
-      metalness: 0.04,
-    });
-    this._fogMaterialTargets.push({ material: skirtMat, mode: 'terrain' });
-    this._skirtMaterial = skirtMat;
-
-    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-    skirtMesh.receiveShadow = true;
-    skirtMesh.castShadow = true;
-    skirtMesh.name = 'DioramaGeologicalSkirts';
-    this.scene.add(skirtMesh);
+    const wall = createDioramaWall(this._mapGrid);
+    this._skirtMaterial = /** @type {THREE.MeshStandardMaterial} */ (wall.material);
+    this._fogMaterialTargets.push({ material: this._skirtMaterial, mode: 'skirt' });
+    this.scene.add(wall);
   }
 
   _buildWaterMesh() {
-    const grid = this._mapGrid;
-    const segX = 64;
-    const segZ = 70;
-    // Minimal eingerückt, damit das Wasser-Mesh niemals durch die Querschnittswände flimmert
-    const geo = new THREE.PlaneGeometry(grid.worldWidth - 0.06, grid.worldHeight - 0.06, segX, segZ);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const ix = i % (segX + 1);
-      const iz = Math.floor(i / (segX + 1));
-      if (ix > 0 && ix < segX && iz > 0 && iz < segZ) {
-        pos.setX(i, pos.getX(i) + (seededRand(ix, iz, 301) - 0.5) * 0.65);
-        pos.setZ(i, pos.getZ(i) + (seededRand(ix, iz, 307) - 0.5) * 0.65);
-      }
-    }
-
-    const faceted = geo.toNonIndexed();
-    geo.dispose();
-
-    const fPos = faceted.attributes.position;
-    const colors = new Float32Array(fPos.count * 4);
-
-    const cDeep = new THREE.Color('#174c6e');
-    const cMid = new THREE.Color('#206789');
-    const cTurquoise = new THREE.Color('#2d829e');
-    const cShallow = new THREE.Color('#4a9fae');
-    const tmp = new THREE.Color();
-
-    const coastAt = (col, row) => {
-      const c = Math.max(0, Math.min(grid.cols - 1, col));
-      const r = Math.max(0, Math.min(grid.rows - 1, row));
-      return grid.coastDistance[grid.index(c, r)];
-    };
-    const sampleCoast = (x, z) => {
-      const u = (x + grid.halfWidth) / grid.cellSize - 0.5;
-      const v = (z + grid.halfHeight) / grid.cellSize - 0.5;
-      const c = Math.floor(u);
-      const r = Math.floor(v);
-      const fx = u - c;
-      const fz = v - r;
-      const top = coastAt(c, r) * (1 - fx) + coastAt(c + 1, r) * fx;
-      const bottom = coastAt(c, r + 1) * (1 - fx) + coastAt(c + 1, r + 1) * fx;
-      return top * (1 - fz) + bottom * fz;
-    };
-
-    for (let i = 0; i < fPos.count; i++) {
-      const x = fPos.getX(i);
-      const z = fPos.getZ(i);
-      const coast = sampleCoast(x, z);
-
-      // Flachwasser transluzent, Tiefsee nahezu deckend
-      let alpha = 0.92;
-      if (coast > -1.6) {
-        const shallow = Math.max(0, Math.min(1, (coast + 1.6) / 1.4));
-        tmp.copy(cTurquoise).lerp(cShallow, shallow);
-        alpha = 0.78 - shallow * 0.22;
-      } else if (coast > -5.5) {
-        const t = (-coast - 1.6) / 3.9;
-        tmp.copy(cTurquoise).lerp(cMid, t);
-        alpha = 0.78 + t * 0.14;
-      } else {
-        tmp.copy(cMid).lerp(cDeep, Math.min(1, (-coast - 5.5) / 14));
-      }
-      const glint = (seededRand(Math.round(x), Math.round(z), 503) - 0.5) * 0.03;
-      tmp.offsetHSL(0, 0.02, glint);
-
-      // Alle Vertices bleiben zueinander perfekt eben (y = 0 im lokalen Mesh-Raum) -> keine wandernden Sechsecke!
-      fPos.setY(i, 0);
-      colors[i * 4] = tmp.r;
-      colors[i * 4 + 1] = tmp.g;
-      colors[i * 4 + 2] = tmp.b;
-      colors[i * 4 + 3] = alpha;
-    }
-
-    faceted.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-    faceted.computeVertexNormals();
-
-    const waterMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      transparent: true,
-      roughness: 0.22,
-      metalness: 0.12,
-    });
-    this._fogMaterialTargets.push({ material: waterMat, mode: 'water' });
-
-    const mesh = new THREE.Mesh(faceted, waterMat);
-    mesh.position.y = grid.waterSurfaceY;
-    mesh.receiveShadow = true;
-    mesh.name = 'MediterraneanWater';
-    this._waterMesh = mesh;
-    this.scene.add(mesh);
+    this._waterMesh = createSeaMesh(this._mapGrid);
+    this._fogMaterialTargets.push({ material: this._waterMesh.material, mode: 'water' });
+    this.scene.add(this._waterMesh);
   }
 
   /**
@@ -2535,9 +2086,9 @@ export class MapRenderer3D {
     this._waterSimTime += gameDeltaTime;
     this._waterOffset = Math.sin(this._waterSimTime * 1.45) * 0.055;
     this._waterMesh.position.y = this._mapGrid.waterSurfaceY + this._waterOffset;
-    this._foamTime.value = this._waterSimTime;
+    this._seaTime.value = this._waterSimTime;
+    this._seaTide.value = this._waterOffset;
     this._clouds.uCloudOffset.value.set((this._waterSimTime * 0.0065) % 1, (this._waterSimTime * -0.0028) % 1);
-    if (this._foamMesh) this._foamMesh.position.y = this._waterMesh.position.y + FOAM_LIFT;
 
     // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
     this._cityEnsembles.updateBoats(this._waterSimTime, this._waterOffset);
@@ -2561,12 +2112,14 @@ export class MapRenderer3D {
       const target = this._fogMaterialTargets[i];
       fogRenderer.applyToMaterial(target.material, target.mode);
     }
-    this._riverRenderer?.injectFlow(this._foamTime);
+    this._riverRenderer?.injectFlow(this._seaTime);
+    injectSeaShader(this._waterMesh.material, {
+      depth: this._seaDepth,
+      grid: this._mapGrid,
+      time: this._seaTime,
+      tide: this._seaTide,
+    });
     this._shadeLandscape();
-    if (this._foamMesh) {
-      fogRenderer.applyToMaterial(this._foamMesh.material, 'water');
-      this._injectFoamShader(this._foamMesh.material);
-    }
   }
 
   /**
