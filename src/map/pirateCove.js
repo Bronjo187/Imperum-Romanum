@@ -5,7 +5,7 @@
  * Feuerstelle, Bewuchs, Wimpel und Brandungssaum. Rein optisch.
  *
  * Die Start-Kachel der Piraten (Ursprung der Gruppe) bleibt offenes Wasser vor der Buchtöffnung
- * (nach Osten); die Insel liegt westlich daneben. `coveKeepOut` führt Schiffe außen herum.
+ * (nach Osten); westlich wächst die Bucht an Sardiniens Ostküste an. `coveKeepOut` führt Schiffe außen herum.
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -13,14 +13,13 @@ import { HarborGeometry, jitter } from './harborGeometry.js';
 import { applyWind } from './windCloth.js';
 import { merge } from '../units/shipParts.js';
 
-/** Inselmitte relativ zur Start-Kachel. */
+/** Mitte der Bucht relativ zur Start-Kachel. */
 const ISLE_X = -1.6;
 const ISLE_Z = -0.35;
-const MOUTH_ANGLE = Math.atan2(-ISLE_Z, -ISLE_X);
 
 /**
- * Schiebt die Darstellung eines Schiffs aus der Insel heraus (stetig; zur Buchtöffnung hin enger).
- * Die Spiellogik bleibt unberührt.
+ * Schiebt die Darstellung eines Schiffs nach Osten aus der Halbinsel heraus (stetig; im Westen
+ * liegt Sardinien, dorthin gibt es kein Ausweichen). Die Spiellogik bleibt unberührt.
  *
  * @param {{ x: number, z: number }} cove Weltposition der Start-Kachel
  * @param {number} x
@@ -32,17 +31,12 @@ export function coveKeepOut(cove, x, z, scale, out) {
   out.x = x;
   out.z = z;
   const cx = cove.x + ISLE_X;
-  const cz = cove.z + ISLE_Z;
-  const dx = x - cx;
-  const dz = z - cz;
-  const d = Math.hypot(dx, dz);
-  if (d > 3.8 || d < 1e-4) return out;
-  const mouth = Math.max(0, Math.cos(Math.atan2(dz, dx) - MOUTH_ANGLE));
-  // Große (herausgezoomte) Schiffe brauchen mehr Abstand, außer in der offenen Buchteinfahrt
-  const radius = 2.6 - 1.0 * mouth ** 4 + Math.max(0, scale - 0.46) * 1.3 * (1 - mouth ** 4);
-  if (d >= radius) return out;
-  out.x = cx + (dx / d) * radius;
-  out.z = cz + (dz / d) * radius;
+  const dz = Math.abs(z - (cove.z + ISLE_Z));
+  if (dz >= 3.4 || x < cx - 4) return out;
+  // Vor der Buchteinfahrt liegt das Schiff genau auf seiner Kachel; große Schiffe halten sonst mehr Abstand
+  const reach = -ISLE_X + (0.4 + Math.max(0, scale - 0.46) * 1.3) * THREE.MathUtils.smoothstep(dz, 0.5, 1.2);
+  const edge = cx + THREE.MathUtils.lerp(reach, -4, THREE.MathUtils.smoothstep(dz, 2.3, 3.4));
+  if (x < edge) out.x = edge;
   return out;
 }
 
@@ -63,6 +57,12 @@ const ROCKS = [
   [-1.45, -1.5, 0.2, 0.2, 0.2],
   [1.02, 1.42, 0.14, 0.14, 0.13],
   [-2.15, 0.85, 0.17, 0.16, 0.16],
+  // Felsenhals, mit dem die Bucht an Sardiniens Küste hängt
+  [-2.2, -0.45, 0.66, 1.15, 0.7],
+  [-2.3, 0.5, 0.62, 0.95, 0.66],
+  [-2.0, -1.2, 0.52, 0.8, 0.46],
+  [-1.95, 1.2, 0.48, 0.6, 0.44],
+  [-2.8, 0.0, 0.6, 1.1, 0.85],
 ];
 
 /** Sandflächen: [x, z, Radius x, Radius z, Höhe] */

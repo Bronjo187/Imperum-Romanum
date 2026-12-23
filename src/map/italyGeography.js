@@ -684,9 +684,9 @@ export const MAP_POI_DEFINITIONS = Object.freeze({
   pirateCove: Object.freeze({
     id: 'pirateCove',
     name: 'Piratenbucht',
-    subtitle: 'Versteck im Tyrrhenischen Meer',
+    subtitle: 'Versteck an Sardiniens Ostküste',
     domain: 'sea',
-    geo: Object.freeze([10.35, 39.32]),
+    geo: Object.freeze([9.86, 39.59]),
   }),
   barbarianCamp: Object.freeze({
     id: 'barbarianCamp',
