@@ -39,6 +39,8 @@ export class HotkeyController {
   _handleKeyDown(event) {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (this._isEditableTarget(event.target)) return;
+    // In einem Fenster gehört die Leertaste dem fokussierten Knopf, nicht der Pause.
+    if (event.code === 'Space' && event.target instanceof Element && event.target.closest('.modal-layer')) return;
 
     // Leertaste -> Manuelle Pause umschalten (kein Auto-Repeat-Flackern)
     if (event.code === 'Space') {

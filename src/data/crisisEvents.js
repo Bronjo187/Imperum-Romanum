@@ -251,15 +251,15 @@ export const CAUSAL_CRISIS_EVENTS = Object.freeze({
     category: 'SENATSBESCHLUSS · HEERESAUSHEBUNG',
     title: 'Dilectus – Erste Heeresaushebung',
     description:
-      'Ein italischer Nachbar macht mobil oder ein Casus Belli gegen Latiums Rivalen verlangt nach bewaffneter Durchsetzung. Rom verfügt noch über keine Feldarmee — der Senat muss über den ersten Dilectus entscheiden.',
+      'Der Streit mit den Nachbarn spitzt sich zu, und Rom hat noch kein Heer. Soll der Senat die ersten Soldaten einberufen?',
     choices: Object.freeze([
       Object.freeze({
         id: 'proclaim_dilectus',
         stance: 'militarists',
-        tag: 'Option A · Senatsbeschluss',
-        label: 'Dilectus im Senat durchsetzen',
+        tag: 'Senatsbeschluss',
+        label: 'Heer ausheben',
         description:
-          'Erfordert Senatsmehrheit (≥ 16 Sitze, Nicht-Republik) oder Redeeinsatz (aktive Rede bzw. 15 Gold). Schaltet das Bürgeraufgebot (Zenturien & Kaserne Stufe I) frei.',
+          'Schaltet Zenturien und die Kaserne (Stufe I) frei. Die erste Zenturie steht sofort in Rom.',
         effects: Object.freeze({ militarists: 4 }),
         action: 'PROCLAIM_DILECTUS',
         toastText: 'Dilectus beschlossen: Das römische Bürgeraufgebot (Zenturien & Kaserne I) ist freigeschaltet.',
@@ -267,10 +267,10 @@ export const CAUSAL_CRISIS_EVENTS = Object.freeze({
       Object.freeze({
         id: 'postpone_dilectus',
         stance: 'optimates',
-        tag: 'Option B · Vertagen',
-        label: 'Heeresaushebung vertagen',
+        tag: 'Vertagen',
+        label: 'Noch warten',
         description:
-          'Die Aushebung wird vertagt — Roms Feldarmee bleibt vorerst gesperrt, die Optimaten begrüßen die Zurückhaltung.',
+          'Rom bleibt vorerst ohne Heer. Die Frage kommt später wieder.',
         effects: Object.freeze({ optimates: 3 }),
         action: 'POSTPONE_DILECTUS',
         toastText: 'Dilectus vertagt: Heeresaushebung bleibt vorerst gesperrt.',
