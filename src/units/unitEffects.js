@@ -9,6 +9,7 @@ import { ParticleField } from '../map/particleFx.js';
 
 /** Maße der Schiffsmodelle bei Maßstab 1: Bug, halbe Breite am Bug, Heck. */
 const HULLS = {
+  pirate: { bow: 1.2, beam: 0.2, stern: -1.3 },
   liburna: { bow: 1.2, beam: 0.2, stern: -1.3 },
   trireme: { bow: 1.4, beam: 0.24, stern: -1.5 },
   quinquereme: { bow: 1.75, beam: 0.36, stern: -1.8 },
