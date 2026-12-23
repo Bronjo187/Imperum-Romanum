@@ -170,7 +170,7 @@ function bootstrap() {
     eventBus,
     host: document.getElementById('modal-stack-host') || document.body,
   });
-  new UiAudio({ eventBus });
+  new UiAudio({ eventBus, host: document.getElementById('settings-menu') ?? document.body });
 
   const hotkeys = new HotkeyController({
     timeSystem,

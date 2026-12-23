@@ -400,29 +400,48 @@
             <span class="campaign-plaque-dot" aria-hidden="true"></span>
             <span id="hud-res-italy-label">Akt I · Italien (0/3)</span>
           </button>
-          <button
-            id="btn-toggle-borders"
-            type="button"
-            class="dev-chip is-active"
-            aria-pressed="true"
-            title="3D-Reichsgrenzen ein- oder ausblenden"
-          >
-            <span class="dev-border-dot" aria-hidden="true"></span>
-            <span id="val-borders-label">Grenzen: AN</span>
+          <button type="button" class="dev-chip settings-toggle" popovertarget="settings-menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+              <circle cx="16" cy="7" r="2" />
+              <circle cx="8" cy="17" r="2" />
+            </svg>
+            <span>Einstellungen</span>
           </button>
-          <button
-            id="btn-toggle-edge-scroll"
-            type="button"
-            class="dev-chip is-active"
-            aria-pressed="true"
-            title="Kamera-Randscrollen (HOI4-Edge-Scroll) ein- oder ausschalten"
-          >
-            <span id="val-edge-scroll-label">Rand-Scrollen: AN</span>
-          </button>
+          <div id="settings-menu" class="settings-menu" popover aria-label="Einstellungen">
+            <button
+              id="btn-toggle-borders"
+              type="button"
+              class="dev-chip is-active"
+              aria-pressed="true"
+              title="3D-Reichsgrenzen ein- oder ausblenden"
+            >
+              <span class="dev-border-dot" aria-hidden="true"></span>
+              <span id="val-borders-label">Grenzen: AN</span>
+            </button>
+            <button
+              id="btn-toggle-edge-scroll"
+              type="button"
+              class="dev-chip is-active"
+              aria-pressed="true"
+              title="Kamera-Randscrollen (HOI4-Edge-Scroll) ein- oder ausschalten"
+            >
+              <span id="val-edge-scroll-label">Rand-Scrollen: AN</span>
+            </button>
+            <button
+              type="button"
+              class="dev-chip"
+              data-btn-reset-cam
+              title="3D-Kamera zurücksetzen"
+            >
+              Kamera-Reset
+            </button>
+          </div>
           <button
             id="btn-dev-fog-top"
             type="button"
             class="dev-chip is-active"
+            hidden
             aria-pressed="true"
             title="3D-Kriegsnebel umschalten (Taste F — nicht-destruktiv)"
           >
@@ -440,14 +459,6 @@
           >
             <span class="dev-ui-dot" aria-hidden="true"></span>
             <span>Entwickler-UI</span>
-          </button>
-          <button
-            type="button"
-            class="dev-chip"
-            data-btn-reset-cam
-            title="3D-Kamera zurücksetzen"
-          >
-            Kamera-Reset
           </button>
         </div>
 

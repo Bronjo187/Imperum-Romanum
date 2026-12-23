@@ -461,7 +461,7 @@ export class ResearchTreeModal {
       <div class="rf-modal">
         <header class="rf-header">
           <h3 class="rf-title">Reformen &amp; Forschung</h3>
-          <span class="rf-medallion" data-tip="Höchste ausgebaute Akademie im Reich und aktuelle Verkürzung der Forschungszeit.">${esc(akadLabel)}</span>
+          ${akadLvl > 0 || reductionPct > 0 ? `<span class="rf-medallion" data-tip="Höchste ausgebaute Akademie im Reich und aktuelle Verkürzung der Forschungszeit.">${esc(akadLabel)}</span>` : ''}
           <button type="button" class="rf-close" data-rt-close aria-label="Schließen" data-tip="Schließen (Esc)">✕</button>
         </header>
         <div class="rf-band ${active ? 'is-running' : ''}">${bandHtml}</div>
@@ -530,7 +530,6 @@ export class ResearchTreeModal {
       : node.level === 1
         ? 'sofort'
         : formatDays(node.effectiveDurationDays);
-    const bonusNote = reductionPct > 0 ? `−${reductionPct} %` : '0 %';
 
     const checkHtml = node.requirements.length
       ? node.requirements
@@ -581,7 +580,7 @@ export class ResearchTreeModal {
             <div class="rf-subhead">Effekte &amp; Freischaltungen</div>
             <ul class="rf-bonus">${bonusHtml}</ul>
           </div>
-          <div class="rf-duration">Forschungsdauer: <strong>${esc(durationText)}</strong> · Basis ${formatDays(node.baseDurationDays)} · Akademie ${bonusNote} · 0 Gold</div>
+          <div class="rf-duration">Forschungsdauer: <strong>${esc(durationText)}</strong>${reductionPct > 0 ? ` · Basis ${formatDays(node.baseDurationDays)} · Akademie −${reductionPct} %` : ''} · 0 Gold</div>
         </section>
         <section class="rf-col-action">
           <div>
