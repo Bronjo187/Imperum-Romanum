@@ -1,11 +1,11 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { merge, rod, sheet, stem } from './shipParts.js';
+import { merge, rod, sheet } from './shipParts.js';
 
 /**
- * Liburne (schneller Küstenaufklärer): schlanker Plankenrumpf mit Rammsporn, lange Riemen,
- * hohe Gitterreling auf ausladendem Ruderkasten, großes Rahsegel, Artemon, Tabernaculum auf erhöhtem Heck und eingerollter Achtersteven.
+ * Liburne (schneller Küstenaufklärer): schlanker Plankenrumpf mit stumpfen Enden, geraden Steven, kurzem Sporn, lange Riemen,
+ * hohe Gitterreling auf ausladendem Ruderkasten, großes Rahsegel, Artemon, Tabernaculum auf erhöhtem Heck.
  * Bug zeigt nach +Z, Wasserlinie bei y = 0.
  *
  * Geometrien und Material werden je Segelfarbe einmal gebaut und von allen Liburnen geteilt
@@ -20,14 +20,16 @@ const OARS_PER_SIDE = 22;
 /** @type {Map<string, any>} */
 const kits = new Map();
 
-/** Halbe Rumpfbreite, Deckskante und Kiel an der Längsposition z. */
+const STERN_Z = -1.14;
+const BOW_Z = 1.14;
+
+/** Halbe Rumpfbreite, Deckskante und Kiel an der Längsposition z (stumpfe Enden). */
 function section(z) {
-  const t = z > 0 ? z / 1.24 : z / 1.18;
-  const a = Math.min(1, Math.abs(t));
+  const a = Math.min(1, Math.abs(z) / BOW_Z);
   return {
-    w: Math.max(0.018, HALF_BEAM * Math.pow(1 - Math.pow(a, 2.4), 0.75)),
-    top: DECK_Y + 0.08 * a ** 4,
-    keel: -0.1 + 0.11 * a ** 5,
+    w: HALF_BEAM * (1 - 0.42 * a ** 4),
+    top: DECK_Y + 0.05 * a ** 4,
+    keel: -0.1 + 0.06 * a ** 6,
   };
 }
 
@@ -47,7 +49,7 @@ function lattice(parts, bays, at, height) {
 
 function buildHull(accent) {
   const parts = [];
-  const zAt = (t) => -1.18 + t * 2.42;
+  const zAt = (t) => STERN_Z + t * (BOW_Z - STERN_Z);
 
   // Planken: jeder Gang eine eigene Farbbahn, Bergholz dunkel, schmaler Farbstrich in Fraktionsfarbe
   const bands = [
@@ -124,20 +126,24 @@ function buildHull(accent) {
     for (const z of [-1.0, -0.58]) parts.push(rod([x, 0.28, z], [x, 0.445, z], 0.018, '#5c3018'));
   }
 
-  // Vorsteven, eingerollter Achtersteven
-  parts.push(stem([[0, 0.02, 1.13], [0, 0.3, 1.25], [0, 0.56, 1.28], [0, 0.64, 1.21]], 0.055, 0.024, '#4a2d1a'));
-  parts.push(
-    stem(
-      [[0, 0.08, -1.08], [0, 0.4, -1.25], [0, 0.74, -1.33], [0, 0.98, -1.24], [0, 0.99, -1.08], [0, 0.87, -1.06], [0, 0.85, -1.15]],
-      0.085,
-      0.022,
-      '#5c3a22'
-    )
-  );
+  // Flacher Abschluss an Bug und Heck in denselben Plankengängen
+  for (const z of [STERN_Z, BOW_Z]) {
+    const end = section(z);
+    for (const [u0, u1, color] of bands) {
+      parts.push(
+        sheet(2, 1, (t, c) => {
+          const u = u0 + (u1 - u0) * t;
+          const x = (2 * c - 1) * end.w * Math.pow(Math.sin((u * Math.PI) / 2), 0.7);
+          return [x, end.keel + (end.top - end.keel) * Math.pow(u, 1.35), z];
+        }, color)
+      );
+    }
+  }
 
-  // Rammsporn (Bronze) mit Manschette
-  parts.push(rod([0, 0.02, 1.13], [0, 0.015, 1.52], 0.07, '#b8863b', 10, 0.008));
-  parts.push(rod([0, 0.022, 1.11], [0, 0.02, 1.2], 0.085, '#8f6630', 10, 0.062));
+  // Gerade Steven wie beim Vorbild, ohne Schnecke, und ein kurzer stumpfer Sporn
+  parts.push(rod([0, -0.04, BOW_Z + 0.02], [0, 0.42, BOW_Z + 0.03], 0.045, '#4a2d1a', 7, 0.032));
+  parts.push(rod([0, -0.02, STERN_Z - 0.02], [0, 0.48, STERN_Z - 0.05], 0.055, '#4a2d1a', 7, 0.036));
+  parts.push(rod([0, 0, BOW_Z], [0, 0, BOW_Z + 0.17], 0.07, '#8f6630', 10, 0.035));
 
   // Tabernaculum: großes Tonnendach mit Rippen auf der Heckplattform
   const vault = (t, c, z0, z1, r) => {
@@ -156,14 +162,14 @@ function buildHull(accent) {
 
   // Rahmen um die erleuchteten Öffnungen am Bug
   for (const side of [-1, 1]) {
-    for (const y of [0.13, 0.245]) parts.push(rod(windowAt(side, 0.66, y), windowAt(side, 0.9, y), 0.013, '#d9d0bc', 4));
-    for (const z of [0.66, 0.78, 0.9]) parts.push(rod(windowAt(side, z, 0.13), windowAt(side, z, 0.245), 0.011, '#d9d0bc', 4));
+    for (const y of [0.13, 0.245]) parts.push(rod(windowAt(side, 0.76, y), windowAt(side, 1.0, y), 0.013, '#d9d0bc', 4));
+    for (const z of [0.76, 0.88, 1.0]) parts.push(rod(windowAt(side, z, 0.13), windowAt(side, z, 0.245), 0.011, '#d9d0bc', 4));
   }
 
   // Mast, Tauwerk und Vormast für das Artemon
   parts.push(rod([0, 0.26, 0.04], [0, 2.02, 0.04], 0.04, '#8a6238', 8, 0.022));
-  parts.push(rod([0, 1.98, 0.04], [0, 0.62, 1.26], 0.004, '#3b2b1c', 3));
-  parts.push(rod([0, 1.98, 0.04], [0, 0.95, -1.2], 0.004, '#3b2b1c', 3));
+  parts.push(rod([0, 1.98, 0.04], [0, 0.41, BOW_Z + 0.03], 0.004, '#3b2b1c', 3));
+  parts.push(rod([0, 1.98, 0.04], [0, 0.47, STERN_Z - 0.05], 0.004, '#3b2b1c', 3));
   for (const x of [-RAIL_X, RAIL_X]) parts.push(rod([0, 1.9, 0.04], [x, 0.45, -0.2], 0.004, '#3b2b1c', 3));
   parts.push(rod([0, 0.3, 0.82], [0, 1.0, 1.38], 0.028, '#8a6238', 6, 0.015));
 
@@ -181,7 +187,7 @@ function windowAt(side, z, y) {
 function buildWindows() {
   return merge(
     [-1, 1].map((side) =>
-      sheet(3, 1, (t, c) => windowAt(side, 0.66 + 0.24 * t, 0.13 + 0.115 * c), '#ffc45e')
+      sheet(3, 1, (t, c) => windowAt(side, 0.76 + 0.24 * t, 0.13 + 0.115 * c), '#ffc45e')
     )
   );
 }
