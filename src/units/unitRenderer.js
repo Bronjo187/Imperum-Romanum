@@ -9,10 +9,13 @@ import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
-import { groundParts } from './groundFigures.js';
-import { createGroundRing } from './groundRing.js';
-import { CARTHAGE_LAND_CLASSES, buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
+import { disposeSkirmisherKit } from './skirmisherModel.js';
 import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
+import { disposeSacredBandKits } from './sacredBandModel.js';
+import { groundParts } from './groundFigures.js';
+import { LAND_WEIGHT_STATS } from './unitTypes.js';
+import { createGroundRing } from './groundRing.js';
+import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
@@ -60,6 +63,18 @@ function shortestAngleDelta(from, to) {
  * - Wiederverwendbare Scratch-Objekte & vorallokierte Marschpfeil-Buffer (0 Allokationen pro Frame).
  * - Sauberes dispose() für alle erstellten GPU-Geometrien & Materialien.
  */
+/**
+ * Truppenklasse für die Darstellung. Karthagische Startheere haben keine `landClass` und
+ * bekommen das Modell passend zu ihrer Sollstärke (`maxHp`); die Spiellogik bleibt unberührt.
+ * @param {import('./unitTypes.js').UnitEntity} unit
+ */
+function visualLandClass(unit) {
+  if (unit.landClass) return unit.landClass;
+  if (unit.type !== 'carthageArmy') return 'legio';
+  if (unit.maxHp <= LAND_WEIGHT_STATS[1].maxHp) return 'centuria';
+  return unit.maxHp <= LAND_WEIGHT_STATS[3].maxHp ? 'cohors' : 'legio';
+}
+
 export class UnitRenderer {
   /**
    * @param {object} params
@@ -865,70 +880,6 @@ export class UnitRenderer {
   }
 
   /**
-   * 4) Karthagisches Heer in Tyrischem Purpur:
-   *    weißen Leinen-Tuniken, Bronze-Rundschilden & Purpur-Standarte.
-   * @param {number} unitId
-   */
-  _createCarthageArmyVisual(unitId) {
-    const g = this._sharedGeos;
-    const m = this._materials;
-    const root = new THREE.Group();
-    const body = new THREE.Group();
-    root.add(body);
-
-    const band = new THREE.Group();
-    body.add(band);
-
-    const w1 = new THREE.Mesh(g.barbBody, m.carthageCloth);
-    w1.position.set(-0.28, 0.56, -0.06);
-    w1.castShadow = true;
-    const w2 = new THREE.Mesh(g.barbBody, m.carthagePurple);
-    w2.position.set(0.28, 0.56, -0.02);
-    w2.castShadow = true;
-    band.add(w1, w2);
-
-    const s1 = new THREE.Mesh(g.barbShield, m.carthageBronze);
-    s1.position.set(-0.42, 0.58, 0.36);
-    const s2 = new THREE.Mesh(g.barbShield, m.carthageCloth);
-    s2.position.set(0, 0.62, 0.44);
-    const s3 = new THREE.Mesh(g.barbShield, m.carthageBronze);
-    s3.position.set(0.42, 0.58, 0.36);
-    s1.castShadow = true;
-    s2.castShadow = true;
-    s3.castShadow = true;
-    band.add(s1, s2, s3);
-
-    const sp1 = new THREE.Mesh(g.barbSpear, m.woodWarm);
-    sp1.position.set(-0.48, 1.15, -0.14);
-    sp1.rotation.z = 0.12;
-    sp1.castShadow = true;
-    const sp2 = new THREE.Mesh(g.barbSpear, m.carthageBronze);
-    sp2.position.set(0.46, 1.24, -0.18);
-    sp2.rotation.z = -0.06;
-    sp2.castShadow = true;
-    band.add(sp1, sp2);
-
-    const flag = new THREE.Mesh(g.barbFlag, m.carthageFlag);
-    flag.userData.standard = true;
-    flag.position.set(0.84, 1.94, -0.18);
-    flag.castShadow = true;
-    band.add(flag);
-    // Zwei Krieger mit ihrer Ausrüstung, jeder auf seiner eigenen Geländehöhe
-    for (const part of [w1, s1, s2, sp1]) part.userData.anchor = [-0.28, 0];
-    for (const part of [w2, s3, sp2, flag]) part.userData.anchor = [0.28, 0];
-    groundParts(band, 0.2);
-    band.userData.ringRadius = 1.05;
-
-    const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
-    hitbox.position.set(0, 1.45, 0);
-    hitbox.userData.unitId = unitId;
-    hitbox.userData.isEnemy = true;
-    root.add(hitbox);
-
-    return { root, body, hitbox, warband: band };
-  }
-
-  /**
    * 5) Punische Kriegsflotte (Quinquereme): warmes Zedernholz, Bronze-Rammsporn,
    *    helles Segel mit markantem Purpur-Band.
    * @param {number} unitId
@@ -1163,7 +1114,7 @@ export class UnitRenderer {
    * @param {import('./unitTypes.js').UnitEntity} unit
    */
   _swapLandSubModel(visual, unit) {
-    const targetClass = unit.landClass || 'legio';
+    const targetClass = visualLandClass(unit);
     const targetAllegiance = unit.allegiance === 'personal' ? 'personal' : 'senate';
     if (
       visual.landSubModel &&
@@ -1200,15 +1151,7 @@ export class UnitRenderer {
       const unit = units[i];
       if (!unit.alive) continue;
 
-      let existingVisual = this._unitVisuals.get(unit.id);
-      // Karthago: Wechsel zwischen Submodell und einfachem Trupp baut die Darstellung neu auf
-      if (
-        existingVisual?.unitType === 'carthageArmy' &&
-        Boolean(existingVisual.landSubModel) !== CARTHAGE_LAND_CLASSES.has(unit.landClass)
-      ) {
-        this._removeUnitVisual(unit.id);
-        existingVisual = undefined;
-      }
+      const existingVisual = this._unitVisuals.get(unit.id);
       if (existingVisual) {
         if (existingVisual.shipSubModel) {
           const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
@@ -1218,7 +1161,7 @@ export class UnitRenderer {
           }
         }
         if (existingVisual.landSubModel) {
-          const targetLandClass = unit.landClass || 'legio';
+          const targetLandClass = visualLandClass(unit);
           const targetAllegiance = unit.allegiance === 'personal' ? 'personal' : 'senate';
           if (
             existingVisual.landSubModel.userData.landClass !== targetLandClass ||
@@ -1241,11 +1184,9 @@ export class UnitRenderer {
         built = this._createPirateVisual(unit.id);
       } else if (unit.type === 'barbarian') {
         built = this._createBarbarianVisual(unit.id);
-      } else if (unit.type === 'carthageArmy' && CARTHAGE_LAND_CLASSES.has(unit.landClass)) {
-        built = this._createLegionVisual(unit.id, unit.landClass, unit.allegiance, unit.faction);
-        built.hitbox.userData.isEnemy = true;
       } else if (unit.type === 'carthageArmy') {
-        built = this._createCarthageArmyVisual(unit.id);
+        built = this._createLegionVisual(unit.id, visualLandClass(unit), unit.allegiance, unit.faction);
+        built.hitbox.userData.isEnemy = true;
       } else if (unit.type === 'carthageFleet') {
         built = this._createCarthageFleetVisual(unit.id, unit.shipClass || 'quinquereme');
       } else {
@@ -2138,7 +2079,9 @@ export class UnitRenderer {
     disposeCenturiaKits();
     disposeManipelKits();
     disposeLegionKits();
+    disposeSkirmisherKit();
     disposeCarthagePhalanxKits();
+    disposeSacredBandKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
