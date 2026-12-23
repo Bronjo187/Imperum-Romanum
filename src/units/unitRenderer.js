@@ -41,6 +41,18 @@ const SHIP_OPEN_DIST = 3.5;
 /** Herausgezoomt wachsen Schiffe mit, damit sie auf der Karte erkennbar bleiben. */
 const SHIP_ZOOM_REF = 40;
 const SHIP_ZOOM_MAX = 2;
+/**
+ * Landtruppen: in der Stadt klein und vor der Mauer, ab `TOWN_OUT` volle Größe – dazwischen gleitend.
+ * Städte näher als `TOWN_MERGE` (Karthago–Utica) bilden ein gemeinsames Gebiet, sonst würde eine
+ * Truppe auf dem Weg dazwischen kurz aufquellen und gleich wieder schrumpfen.
+ */
+const TOWN_IN = 0.75;
+const TOWN_OUT = 2.8;
+const TOWN_MERGE = 4;
+const TOWN_GARRISON_SCALE = 0.25;
+const TOWN_MAX_GROWTH = 1.5;
+const TOWN_STAND_Z = 0.9;
+const TOWN_STANDARD_SCALE = 0.6;
 /** Schiffe näher als dieser Abstand (Tiles) bilden eine Gruppe und fächern sich auf. */
 const GROUP_RADIUS = 0.9;
 /** Liegeplätze einer Gruppe: Mitte, dann zwei Sechseck-Ringe (Abstand = 1). */
@@ -137,6 +149,8 @@ export class UnitRenderer {
     this._groupShips = [];
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
+    /** @type {Array<[number, number, number, number]> | null} Strecken der Stadtgebiete (x1, z1, x2, z2) */
+    this._townAreas = null;
 
     /** @type {Set<number>} */
     this._selectedUnitIds = new Set();
@@ -1259,13 +1273,34 @@ export class UnitRenderer {
     });
   }
 
-  _isNear(places, x, z, radius) {
-    for (let i = 0; i < places.length; i++) {
-      const dx = x - places[i].x;
-      const dz = z - places[i].z;
-      if (dx * dx + dz * dz < radius * radius) return true;
+  _buildTownAreas() {
+    const cities = this._mapGrid.getAllCities();
+    /** @type {Array<[number, number, number, number]>} */
+    const areas = [];
+    for (let i = 0; i < cities.length; i++) {
+      const a = cities[i];
+      areas.push([a.x, a.z, a.x, a.z]);
+      for (let k = i + 1; k < cities.length; k++) {
+        const b = cities[k];
+        if (Math.hypot(a.x - b.x, a.z - b.z) < TOWN_MERGE) areas.push([a.x, a.z, b.x, b.z]);
+      }
     }
-    return false;
+    return areas;
+  }
+
+  /** Anteil „in der Stadt“: 1 im Stadtgebiet, 0 draußen, dazwischen stetig (ohne Sprung). */
+  _townWeight(x, z) {
+    const areas = (this._townAreas ??= this._buildTownAreas());
+    let nearest = TOWN_OUT;
+    for (let i = 0; i < areas.length; i++) {
+      const [x1, z1, x2, z2] = areas[i];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = dx * dx + dz * dz;
+      const t = len ? Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / len)) : 0;
+      nearest = Math.min(nearest, Math.hypot(x - x1 - dx * t, z - z1 - dz * t));
+    }
+    return 1 - THREE.MathUtils.smoothstep(nearest, TOWN_IN, TOWN_OUT);
   }
 
   /** Größe eines Schiffs aus Hafennähe und Kameraabstand (stetig, ohne Sprung). */
@@ -1462,28 +1497,44 @@ export class UnitRenderer {
       }
 
       // Miniatur-Maßstab: In Städten stehende Truppen verkleinern; Garnisonen treten
-      // zusätzlich vor die Mauer (Logik bleibt).
+      // zusätzlich vor die Mauer (Logik bleibt). Alles gleitet mit dem Abstand zur Stadt.
       let standZ = 0;
       if (visual.bodyGroup) {
-        const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7);
-        let scale = unit.domain === 'sea' ? shipScale : garrisoned ? 0.25 : 1;
-        // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
-        const landGrowth = visual.landSubModel?.userData.maxGrowth;
-        if (landGrowth && !isEmbarked) {
-          if (garrisoned) scale = visual.landSubModel.userData.garrisonScale ?? 0.42;
-          const far = this._camera.position.distanceTo(visual.group.position) / 30;
-          scale *= Math.min(garrisoned ? 1.5 : landGrowth, Math.max(1, far));
+        // Ein- und Ausschiffen blendet kurz über, statt die Größe umzuschalten
+        const target = isEmbarked ? 1 : 0;
+        visual.boarded ??= target;
+        visual.boarded += (target - visual.boarded) * groupBlend;
+        if (Math.abs(target - visual.boarded) < 0.005) visual.boarded = target;
+        const boarded = visual.boarded;
+
+        let scale = shipScale;
+        let town = 0;
+        if (unit.domain !== 'sea') {
+          town = this._townWeight(wx, wz);
+          const landData = visual.landSubModel?.userData;
+          // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
+          const landGrowth = landData?.maxGrowth;
+          const garrisonScale = landGrowth ? landData.garrisonScale ?? 0.42 : TOWN_GARRISON_SCALE;
+          let landScale = THREE.MathUtils.lerp(1, garrisonScale, town);
+          if (landGrowth) {
+            const far = this._camera.position.distanceTo(visual.group.position) / 30;
+            const maxGrowth = THREE.MathUtils.lerp(landGrowth, TOWN_MAX_GROWTH, town);
+            landScale *= Math.min(maxGrowth, Math.max(1, far));
+          }
+          scale = THREE.MathUtils.lerp(landScale, 1, boarded);
+          town *= 1 - boarded;
         }
         // Breite Verbände passen an Bord nur verkleinert auf das Fährdeck
         const embarkedScale = visual.landSubModel?.userData.embarkedScale;
-        if (embarkedScale) visual.landSubModel.scale.setScalar(isEmbarked ? embarkedScale : 1);
+        if (embarkedScale) visual.landSubModel.scale.setScalar(THREE.MathUtils.lerp(1, embarkedScale, boarded));
         visual.bodyGroup.scale.setScalar(scale);
-        standZ = garrisoned ? 0.9 : 0;
+        standZ = TOWN_STAND_Z * town;
         // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
-        if (visual.standardsSmall !== garrisoned || visual.standardsModel !== visual.landSubModel) {
-          visual.standardsSmall = garrisoned;
+        const standards = THREE.MathUtils.lerp(1, TOWN_STANDARD_SCALE, town);
+        if (visual.standardScale !== standards || visual.standardsModel !== visual.landSubModel) {
+          visual.standardScale = standards;
           visual.standardsModel = visual.landSubModel;
-          this._scaleStandards(visual.bodyGroup, garrisoned ? 0.6 : 1);
+          this._scaleStandards(visual.bodyGroup, standards);
         }
       }
 
