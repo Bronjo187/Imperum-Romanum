@@ -1,7 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { merge, paint, rod, sheet, stem } from './shipParts.js';
+import { buildRostrum, merge, paint, rod, sheet, stem } from './shipParts.js';
 
 /**
  * Piratenschiff (Lembos/Myoparo): flacher, offener Einreiher mit geteertem Rumpf, kurzem Sporn,
@@ -187,9 +187,18 @@ function buildHull() {
   );
   parts.push(ball(0, 0.77, 1.1, 0.034, 0.034, 0.034, BLOOD));
 
-  // Kurzer eiserner Rammsporn
-  parts.push(rod([0, 0.01, 1.1], [0, 0.005, 1.5], 0.072, '#6f757e', 10, 0.008));
-  parts.push(rod([0, 0.015, 1.09], [0, 0.012, 1.2], 0.09, '#4d5159', 10, 0.064));
+  // Kurzer eiserner Rammsporn, aus Kiel und Steven herauswachsend
+  parts.push(...buildRostrum({
+    bow: 1.13,
+    tip: 1.42,
+    r: 0.066,
+    colors: ['#6f757e', '#8b929c', '#474b53'],
+    wale: (side, z) => {
+      const s = section(z);
+      const u = Math.max(0, (0.065 - s.keel) / (s.top - s.keel)) ** (1 / 1.35);
+      return skin(side, z, u, 0.007);
+    },
+  }));
 
   // Heck: hochgezogener Steven, der sich in Federn fächert (Aplustre)
   parts.push(stem([[0, -0.02, -1.12], [0, 0.3, -1.3], [0, 0.62, -1.4], [0, 0.88, -1.4]], 0.072, 0.05, '#3a2619'));

@@ -1,7 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { buildSail, merge, paint, rod, sheet, stem } from './shipParts.js';
+import { buildRostrum, buildSail, merge, paint, rod, sheet, stem } from './shipParts.js';
 
 /**
  * Trireme (Allround-Kriegsschiff): hochbordiger Rumpf in Fraktionsfarbe mit dunklem Unterwasserteil,
@@ -189,11 +189,10 @@ function buildHull(accent) {
   knob.translate(0, 0.65, 1.31);
   parts.push(paint(knob, BRONZE));
 
-  // Rammsporn (Rostrum) mit Flossen, Manschette und kleinem Obersporn
-  parts.push(rod([0, 0.025, 1.34], [0, 0.015, 1.92], 0.085, BRONZE, 12, 0.01));
-  parts.push(rod([0, 0.03, 1.32], [0, 0.026, 1.45], 0.108, '#8f6630', 12, 0.076));
-  for (const y of [-0.03, 0.07]) parts.push(rod([0, y, 1.4], [0, 0.02, 1.8], 0.022, '#d0a054', 5, 0.006));
-  parts.push(rod([0, 0.21, 1.39], [0, 0.2, 1.62], 0.038, BRONZE, 8, 0.008));
+  // Rammsporn, der aus Kiel und Vordersteven herauswächst, darüber der kleine Obersporn
+  parts.push(...buildRostrum({ bow: 1.4, tip: 1.78, r: 0.085, wale: (side, z) => skin(side, z, heightToU(z, 0.085), 0.008) }));
+  parts.push(rod([0, 0.21, 1.41], [0, 0.205, 1.58], 0.045, BRONZE, 8, 0.022));
+  parts.push(rod([0, 0.205, 1.58], [0, 0.204, 1.62], 0.022, BRONZE, 8, 0.004));
 
   // Aplustre: kräftiger Steven, der sich in drei nach innen geschwungene Federn fächert
   parts.push(stem([[0, 0.06, -1.33], [0, 0.34, -1.5], [0, 0.62, -1.58], [0, 0.86, -1.59]], 0.092, 0.072, shade(0.9)));

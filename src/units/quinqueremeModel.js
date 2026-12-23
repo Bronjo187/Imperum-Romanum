@@ -1,7 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { buildSail, merge, paint, rod, sheet, stem } from './shipParts.js';
+import { buildRostrum, buildSail, merge, paint, rod, sheet, stem } from './shipParts.js';
 
 /**
  * Quinquereme (schweres Großschiff): langer, flacher Holzrumpf mit ocker-roten Zierleisten, Auge,
@@ -159,12 +159,10 @@ function buildHull(parts, accent) {
   parts.push(stem([[0, 0.02, 1.7], [0, 0.36, 1.84], [0, 0.64, 1.88], [0, 0.8, 1.76], [0, 0.74, 1.66]], 0.07, 0.035, accent));
   parts.push(ball(0, 0.74, 1.66, 0.052, BRONZE));
 
-  // Rammsporn: Manschette und drei Spitzen übereinander, dazu ein kleiner Obersporn
-  parts.push(rod([0, 0.035, 1.62], [0, 0.035, 1.87], 0.135, '#a87632', 12, 0.095));
-  parts.push(rod([0, 0.035, 1.84], [0, 0.035, 2.4], 0.058, BRONZE, 8, 0.008));
-  for (const y of [-0.055, 0.125]) parts.push(rod([0, y, 1.82], [0, y, 2.28], 0.04, '#e3b45c', 6, 0.006));
-  parts.push(rod([0, 0.08, 1.9], [0, -0.02, 1.9], 0.05, '#e3b45c', 8));
-  parts.push(rod([0, 0.27, 1.8], [0, 0.26, 2.08], 0.045, BRONZE, 8, 0.01));
+  // Rammsporn, der aus Kiel und Vordersteven herauswächst, darüber der kleine Obersporn
+  parts.push(...buildRostrum({ bow: 1.74, tip: 2.19, r: 0.115, wale: (side, z) => skin(side, z, heightToU(z, 0.1), 0.01) }));
+  parts.push(rod([0, 0.27, 1.76], [0, 0.262, 2.0], 0.05, BRONZE, 8, 0.026));
+  parts.push(rod([0, 0.262, 2.0], [0, 0.26, 2.05], 0.026, BRONZE, 8, 0.005));
 
   // Hochgezogenes, nach vorn eingerolltes Heck
   parts.push(stem([[0, 0.05, -1.72], [0, 0.4, -1.92], [0, 0.78, -2.0], [0, 1.08, -2.0]], 0.12, 0.095, accent));
