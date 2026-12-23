@@ -367,9 +367,9 @@ const LIGHT = `
   // Die gestreckten Lichtstriche nur aus der Ferne; nah wären es weiße Schmierer
   outgoingLight += vec3(1.0, 0.92, 0.74) * glint * (0.02 + 0.02 * seaCalm + spark * 0.14 * seaCalm * (1.0 - seaNear));
   // Nah: kleine Glanzlichter auf den Wellenrücken
-  float twinkle = smoothstep(0.52, 0.74, seaNoise(seaXZ * 7.0 + vec2(uTime * 0.5, -uTime * 0.35)).b);
+  float twinkle = smoothstep(0.52, 0.74, seaNoise(seaXZ * 13.0 + vec2(uTime * 0.5, -uTime * 0.35)).b);
   float ridge = smoothstep(0.2, 0.42, seaCrest);
-  outgoingLight += vec3(1.0, 0.93, 0.78) * seaNear * (ridge * twinkle * 0.09 + glint * 0.08);
+  outgoingLight += vec3(1.0, 0.93, 0.78) * seaNear * (ridge * twinkle * 0.045 + glint * 0.018);
 
   // Brandung: unruhiger, vor- und zurücklaufender Saum plus anrollende Wellenlinien
   float shoreD = seaData.g + uTide * 2.4;
