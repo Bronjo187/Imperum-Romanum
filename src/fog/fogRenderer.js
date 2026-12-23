@@ -164,7 +164,7 @@ export class FogRenderer {
    * Injiziert den 1:1 Welt-XZ Kriegsnebel-Shader in bestehende Three.js-Materialien.
    *
    * @param {THREE.Material} material
-   * @param {'terrain' | 'water' | 'river' | 'prop'} mode
+   * @param {'terrain' | 'water' | 'river' | 'prop' | 'skirt'} mode
    */
   applyToMaterial(material, mode) {
     const uniforms = this._sharedUniforms;
@@ -201,6 +201,20 @@ export class FogRenderer {
           float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, fogExploredV), uFogEnabled);
           float parchmentY = 0.34 + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.05${riverExtra};
           transformed.y = mix(parchmentY, transformed.y, fogRevealV);`
+        );
+      } else if (mode === 'skirt') {
+        // Querschnittswand: nur die Oberkante folgt der Pergament-Ebene, der Fuß bleibt stehen
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec4 fogWPos = modelMatrix * vec4(transformed, 1.0);
+          vFogWorldXZ = fogWPos.xz;
+          vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
+          float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, texture2D(uFogTex, vFogUv).r), uFogEnabled);
+          float parchmentY = 0.34 + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.05;
+          // Oberkanten (ab Meeresspiegel) schließen bündig an das Pergament an
+          float hiddenY = transformed.y > 0.11 ? parchmentY : transformed.y;
+          transformed.y = mix(hiddenY, transformed.y, fogRevealV);`
         );
       } else if (mode === 'water') {
         shader.vertexShader = shader.vertexShader.replace(
@@ -332,7 +346,7 @@ export class FogRenderer {
             gl_FragColor.rgb = blended;
           }`
         );
-      } else {
+      } else if (mode === 'prop') {
         // mode === 'prop' (Gebirge, Schneegipfel, Bäume)
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <dithering_fragment>',

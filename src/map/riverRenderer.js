@@ -51,8 +51,8 @@ export class RiverRenderer {
     const positions = [];
     const colors = [];
     const flow = [];
-    const cDeep = new THREE.Color('#2d829e');
-    const cShallow = new THREE.Color('#4a9fae');
+    const cDeep = new THREE.Color('#2a6c80');
+    const cShallow = new THREE.Color('#4c9093');
 
     for (const { river, samples } of this._profiles.values()) {
       const rows = samples.map((s) => {
@@ -100,8 +100,8 @@ export class RiverRenderer {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        roughness: 0.22,
-        metalness: 0.12,
+        roughness: 0.42,
+        metalness: 0,
       })
     );
     mesh.name = 'ItalianRivers';
@@ -119,7 +119,7 @@ export class RiverRenderer {
     const material = this.material;
     if (!material) return;
     const fogCompile = material.onBeforeCompile;
-    material.customProgramCacheKey = () => 'chronicle-river-flow-v1';
+    material.customProgramCacheKey = () => 'chronicle-river-flow-v2';
     material.onBeforeCompile = (shader, renderer) => {
       fogCompile.call(material, shader, renderer);
       shader.uniforms.uTime = time;
@@ -127,13 +127,30 @@ export class RiverRenderer {
         .replace('#include <common>', '#include <common>\nattribute vec2 aFlow;\nvarying vec2 vFlow;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vFlow;')
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          varying vec2 vFlow;
+          float flowNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)),
+              dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
+            return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+          }`
+        )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          float bend = sin(vFlow.x * 1.7 - uTime * 0.5) * 0.12;
-          float streak = sin((vFlow.y + bend) * 13.0) * sin(vFlow.x * 3.1 - uTime * 1.6 + vFlow.y * 2.0);
-          diffuseColor.rgb += vec3(0.05, 0.07, 0.07) * smoothstep(0.35, 0.95, streak) * (1.0 - vFlow.y * vFlow.y);`
+          // Lange, stromab wandernde Strömungslinien (x = Lauflänge, y = Querposition)
+          float bend = sin(vFlow.x * 1.3 - uTime * 0.4) * 0.14;
+          float lane = (vFlow.y + bend) * 4.2;
+          float streak = smoothstep(0.58, 0.86, flowNoise(vec2(vFlow.x * 1.5 - uTime * 1.5, lane)))
+                       + 0.6 * smoothstep(0.62, 0.9, flowNoise(vec2(vFlow.x * 2.6 - uTime * 2.1, lane * 1.7 + 9.0)));
+          float calm = 1.0 - smoothstep(0.08, 0.3, fwidth(vFlow.x));
+          diffuseColor.rgb += vec3(0.11, 0.14, 0.13) * streak * calm * (1.0 - vFlow.y * vFlow.y);`
         );
     };
     material.needsUpdate = true;
