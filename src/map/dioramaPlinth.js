@@ -5,18 +5,22 @@ import { TERRAIN_ID } from './terrainTypes.js';
 import { applySurfaceShading } from './surfaceShading.js';
 
 /**
- * Römischer Kartentisch: geologische Querschnittswand direkt unter den Kartenkanten, darunter ein
- * profilierter Walnussrahmen mit Marmor-Einlage, Messingbeschlägen und Himmelsrichtungs-Plaketten.
+ * Römischer Kartentisch: profilierter Walnussrahmen mit Marmor-Einlage, Messingbeschlägen und
+ * Himmelsrichtungs-Plaketten. Der Rahmen fasst das Meer wie eine Wanne; nur höher liegendes Land
+ * zeigt darüber seine Erdkante.
  */
 
-/** Unterkante der Querschnittswand = Oberseite des Holzrahmens. */
+/** Unterkante der Erdwand (im Rahmen verborgen). */
 const WALL_BOTTOM = -3.1;
+
+/** Oberseite des Rahmens: über Flut (0.175) und Pergament-Ebene (0.39), so bleibt das Wasser seitlich unsichtbar. */
+const LEDGE_Y = 0.4;
 
 /** Rahmenprofil [Abstand nach außen, Höhe]; Punkte doppelt nutzen weiche Übergänge. */
 const WOOD_PROFILE = [
-  [-0.3, -3.1], [2.95, -3.1], [3.18, -3.14], [3.34, -3.26], [3.4, -3.44], [3.36, -3.62],
-  [3.12, -3.72], [2.98, -3.86], [3.0, -4.04], [3.2, -4.14], [3.52, -4.26], [3.72, -4.46],
-  [3.78, -4.72], [3.78, -5.12], [3.66, -5.3], [3.4, -5.36],
+  [-0.05, -0.2], [-0.05, 0.36], [0.02, 0.4], [2.95, 0.4], [3.18, 0.36], [3.34, 0.24], [3.4, 0.06], [3.36, -0.12],
+  [3.12, -0.22], [2.98, -0.36], [2.98, -1.9], [3.0, -2.08], [3.2, -2.18], [3.52, -2.3], [3.72, -2.5],
+  [3.78, -2.76], [3.78, -3.16], [3.66, -3.34], [3.4, -3.4],
 ];
 
 /**
@@ -158,7 +162,7 @@ function createPlaqueGeometry(halfW, halfH) {
     const v1 = 1 - i / PLAQUES.length;
     const v0 = v1 - 1 / PLAQUES.length;
     for (const [lx, lz, u, v] of [[-w, -d, 0, v1], [w, -d, 1, v1], [-w, d, 0, v0], [w, d, 1, v0]]) {
-      out.positions.push(x + lx * cos + lz * sin, WALL_BOTTOM + 0.05, z - lx * sin + lz * cos);
+      out.positions.push(x + lx * cos + lz * sin, LEDGE_Y + 0.05, z - lx * sin + lz * cos);
       out.uvs.push(u, v);
     }
     out.indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
@@ -191,7 +195,7 @@ export function createDioramaFrame({ grid, walnut, brass }) {
   add(toGeometry(wood), woodMat);
 
   const marble = emptyMesh();
-  sweep(marble, halfW, halfH, [[0.62, -3.085], [2.38, -3.085]]);
+  sweep(marble, halfW, halfH, [[0.62, LEDGE_Y + 0.015], [2.38, LEDGE_Y + 0.015]]);
   add(
     toGeometry(marble),
     new THREE.MeshStandardMaterial({ map: createMarbleTexture(), roughness: 0.34, side: THREE.DoubleSide })
@@ -199,11 +203,13 @@ export function createDioramaFrame({ grid, walnut, brass }) {
 
   const metal = emptyMesh();
   // Zierleisten beiderseits des Marmors und am unteren Wulst
-  sweep(metal, halfW, halfH, [[0.42, -3.09], [0.5, -3.05], [0.58, -3.05], [0.66, -3.09]]);
-  sweep(metal, halfW, halfH, [[2.34, -3.09], [2.42, -3.05], [2.5, -3.05], [2.58, -3.09]]);
-  sweep(metal, halfW, halfH, [[3.79, -4.8], [3.84, -4.86], [3.84, -4.98], [3.79, -5.04]]);
+  const fillet = (o) => [[o, LEDGE_Y + 0.01], [o + 0.08, LEDGE_Y + 0.05], [o + 0.16, LEDGE_Y + 0.05], [o + 0.24, LEDGE_Y + 0.01]];
+  sweep(metal, halfW, halfH, fillet(0.42));
+  sweep(metal, halfW, halfH, fillet(2.34));
+  sweep(metal, halfW, halfH, [[3.79, -2.84], [3.84, -2.9], [3.84, -3.02], [3.79, -3.08]]);
   // Eckbeschläge: deckende Winkel auf dem Sims und um das Profil
-  sweep(metal, halfW, halfH, [[0.2, -3.08], [0.3, -3.02], ...WOOD_PROFILE.slice(1).map(([o, y]) => [o + 0.06, y + 0.03])], 4.2);
+  const corner = WOOD_PROFILE.slice(3).map(([o, y]) => [o + 0.06, y + 0.03]);
+  sweep(metal, halfW, halfH, [[0.2, LEDGE_Y + 0.02], [0.3, LEDGE_Y + 0.08], ...corner], 4.2);
   const metalMat = new THREE.MeshStandardMaterial({
     color: '#b08a48',
     roughness: 0.36,
@@ -232,8 +238,8 @@ const seeded = (a, b) => {
 };
 
 /**
- * Schließt alle vier Kartenkanten mit Erd-, Kalkstein- und Basaltschichten (unter dem Meer
- * zusätzlich mit dem Wasserquerschnitt). Die Schichtgrenzen verlaufen stetig um die ganze Karte.
+ * Schließt die Kartenkanten dort, wo Land liegt, mit Erd-, Kalkstein- und Basaltschichten.
+ * Reine Meeresabschnitte bleiben offen, sie liegen vollständig hinter dem Rahmen.
  *
  * @param {import('./mapGrid.js').MapGrid} grid
  * @returns {THREE.Mesh}
@@ -244,19 +250,16 @@ export function createDioramaWall(grid) {
   const colors = [];
 
   const palette = (hex) => new THREE.Color(hex);
-  const cWaterTop = palette('#3d8b96');
-  const cWaterLow = palette('#15435f');
   const cSoil = palette('#6e5238');
   const cSoilDesert = palette('#b98a55');
   const cStone = palette('#857a68');
-  const cSilt = palette('#8a7a5c');
   const cLime = palette('#b3a488');
   const cLimeLow = palette('#8f8069');
   const cBasalt = palette('#47413d');
   const cBasaltLow = palette('#2b2624');
   const tmp = new THREE.Color();
 
-  /** Spalte aus 4 Bändern an einem Kantenvertex: [oben, …, unten] mit zugehörigen Farben. */
+  /** Spalte aus 3 Bändern an einem Kantenvertex: [oben, …, unten] mit zugehörigen Farben. */
   const column = (vx, vz, along) => {
     const x = -halfW + vx * grid.cellSize;
     const z = -halfH + vz * grid.cellSize;
@@ -264,18 +267,16 @@ export function createDioramaWall(grid) {
     const cell = grid.index(Math.min(cols - 1, vx), Math.min(rows - 1, vz));
     const sea = raw <= waterY;
     const top = sea ? waterY : raw;
-    const bed = sea ? Math.max(-1.45, Math.min(waterY - 0.14, raw)) : top;
-    const soil = Math.max(-1.6, sea ? bed - 0.2 : Math.min(top - 0.55, -0.15 + Math.sin(along * 0.19) * 0.12));
+    const soil = Math.max(-1.6, Math.min(top - 0.55, -0.15 + Math.sin(along * 0.19) * 0.12));
     const lime = -2.2 + Math.sin(along * 0.11) * 0.2 + Math.sin(along * 0.37 + 2) * 0.08;
     const shade = 0.94 + seeded(vx, vz) * 0.12;
-    const earth = sea ? cSilt : grid.isNorthAfrica[cell] ? cSoilDesert : grid.terrain[cell] === TERRAIN_ID.MOUNTAIN ? cStone : cSoil;
+    const earth = grid.isNorthAfrica[cell] ? cSoilDesert : grid.terrain[cell] === TERRAIN_ID.MOUNTAIN ? cStone : cSoil;
     return {
       x,
       z,
       sea,
       bands: [
-        [top, bed, sea ? cWaterTop : earth, sea ? cWaterLow : earth],
-        [bed, soil, earth, earth],
+        [top, soil, earth, earth],
         [soil, lime, cLime, cLimeLow],
         [lime, WALL_BOTTOM, cBasalt, cBasaltLow],
       ],
@@ -294,7 +295,8 @@ export function createDioramaWall(grid) {
     const a = column(ax, az, along);
     along += grid.cellSize;
     const b = column(bx, bz, along);
-    for (let i = 0; i < 4; i++) {
+    if (a.sea && b.sea) return;
+    for (let i = 0; i < a.bands.length; i++) {
       const [aTop, aBot, aHi, aLo] = a.bands[i];
       const [bTop, bBot, bHi, bLo] = b.bands[i];
       // Dreiecke CCW von außen (a links, b rechts)
