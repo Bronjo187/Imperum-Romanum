@@ -3,90 +3,291 @@
 import { Vector2 } from '../../vendor/three/three.module.min.js';
 
 /**
- * "Gemalter" Boden: weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
+ * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
  * Farbwolken direkt in Weltkoordinaten (keine Textur, keine sichtbare Wiederholung).
  */
+
+/** Weiches 2D-Rauschen 0..1 für Uferlinie und Farbverläufe. */
+function valueNoise(x, z) {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  let tx = x - x0;
+  let tz = z - z0;
+  tx *= tx * (3 - 2 * tx);
+  tz *= tz * (3 - 2 * tz);
+  const top = hash2(x0, z0) * (1 - tx) + hash2(x0 + 1, z0) * tx;
+  const bottom = hash2(x0, z0 + 1) * (1 - tx) + hash2(x0 + 1, z0 + 1) * tx;
+  return top * (1 - tz) + bottom * tz;
+}
 
 /** Nordafrika liegt geschlossen im Südwesten der Karte; dort wird alles weich gerundet. */
 export const isDesertAt = (x, z) => x < -8 && z > 43.5;
 
-/**
- * Verteilt die Facettenfarben auf gemeinsame Eckpunkte und liefert zugleich
- * weiche Normalen mit nur noch leichter Facettenwirkung.
- * Land und Meeresboden werden getrennt gemittelt, damit die Küste klar bleibt.
- *
- * @param {Float32Array} positions nicht-indizierte Dreiecke
- * @param {Float32Array} colors eine Farbe je Ecke (wird überschrieben)
- * @param {number} waterY
- * @param {number} [passes]
- */
-export function blendVertexColors(positions, colors, waterY, passes = 2) {
-  const count = positions.length / 3;
-  const ids = new Int32Array(count);
-  const lookup = new Map();
-  for (let i = 0; i < count; i++) {
-    const key = `${positions[i * 3].toFixed(3)},${positions[i * 3 + 2].toFixed(3)}`;
-    let id = lookup.get(key);
-    if (id === undefined) {
-      id = lookup.size;
-      lookup.set(key, id);
-    }
-    ids[i] = id;
-  }
-
-  const land = new Uint8Array(count / 3);
-  for (let f = 0; f < land.length; f++) {
-    const y = (positions[f * 9 + 1] + positions[f * 9 + 4] + positions[f * 9 + 7]) / 3;
-    land[f] = y > waterY ? 1 : 0;
-  }
-
-  const sum = new Float32Array(lookup.size * 8);
-  const original = colors.slice();
-  // Sand wird öfter verwischt, damit keine Farbkacheln stehen bleiben
-  for (let pass = 0; pass < passes + 4; pass++) {
-    sum.fill(0);
-    for (let f = 0; f < land.length; f++) {
-      const o = f * 9;
-      const r = (colors[o] + colors[o + 3] + colors[o + 6]) / 3;
-      const g = (colors[o + 1] + colors[o + 4] + colors[o + 7]) / 3;
-      const b = (colors[o + 2] + colors[o + 5] + colors[o + 8]) / 3;
-      for (let k = 0; k < 3; k++) {
-        const s = ids[f * 3 + k] * 8 + land[f] * 4;
-        sum[s] += r;
-        sum[s + 1] += g;
-        sum[s + 2] += b;
-        sum[s + 3] += 1;
-      }
-    }
-    for (let i = 0; i < count; i++) {
-      const s = ids[i] * 8 + land[(i / 3) | 0] * 4;
-      if (pass >= passes && !isDesertAt(positions[i * 3], positions[i * 3 + 2])) continue;
-      for (let c = 0; c < 3; c++) colors[i * 3 + c] = sum[s + c] / sum[s + 3];
-    }
-  }
-  // Hochgebirge behält überwiegend seine Facettenfarben, sonst verschwimmen Grate und Schnee zu Nebel
-  for (let i = 0; i < count; i++) {
-    const keep = 0.8 * highness(positions[i * 3 + 1]);
-    if (keep <= 0) continue;
-    for (let c = 0; c < 3; c++) colors[i * 3 + c] += (original[i * 3 + c] - colors[i * 3 + c]) * keep;
-  }
-}
+const smooth = (a, b, v) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 /** 0 im Tief- und Hügelland, 1 im Hochgebirge. */
 const highness = (y) => Math.max(0, Math.min(1, (y - 2.3) / 1.1));
 
+const vertexKey = (p, i) => `${p[i].toFixed(3)},${p[i + 2].toFixed(3)}`;
+
+/** Gemittelte Flächennormale je gemeinsamem Eckpunkt. */
+function cornerNormals(positions) {
+  const sums = new Map();
+  for (let i = 0; i < positions.length; i += 9) {
+    const ax = positions[i + 3] - positions[i];
+    const ay = positions[i + 4] - positions[i + 1];
+    const az = positions[i + 5] - positions[i + 2];
+    const bx = positions[i + 6] - positions[i];
+    const by = positions[i + 7] - positions[i + 1];
+    const bz = positions[i + 8] - positions[i + 2];
+    const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    for (let k = 0; k < 9; k += 3) {
+      const id = vertexKey(positions, i + k);
+      let s = sums.get(id);
+      if (!s) sums.set(id, (s = [0, 0, 0]));
+      s[0] += n[0];
+      s[1] += n[1];
+      s[2] += n[2];
+    }
+  }
+  for (const s of sums.values()) {
+    const len = Math.hypot(s[0], s[1], s[2]) || 1;
+    s[0] /= len;
+    s[1] /= len;
+    s[2] /= len;
+  }
+  return sums;
+}
+
 /**
- * Mischt Facetten-Normalen mit den gemittelten Normalen der Nachbarn.
- * @param {import('../../vendor/three/three.module.min.js').BufferGeometry} geometry nicht-indiziert, mit Normalen
- * @param {number} [facet] Anteil der harten Facettennormale im Flachland (im Gebirge höher)
+ * Verfeinert Land und Küste und rundet die Form (reine Optik): Phong-Tessellation wölbt die
+ * Flächen zwischen den unveränderten Gelände-Ecken, leichtes Rauschen macht die Uferlinie
+ * unregelmäßig. Alle Punkte auf gemeinsamen Kanten werden identisch berechnet (keine Risse);
+ * tiefer Meeresboden und Kartenrand bleiben exakt.
+ *
+ * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+ * @param {number} waterY
+ * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 am Kartenrand
+ * @returns {number[]}
  */
-export function softenNormals(geometry, facet = 0.28) {
+export function refineTerrain(positions, waterY, weight) {
+  const N = 3;
+  const normals = cornerNormals(positions);
+  const out = [];
+  for (let i = 0; i < positions.length; i += 9) {
+    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= -0.25) {
+      for (let k = 0; k < 9; k++) out.push(positions[i + k]);
+      continue;
+    }
+    const corner = [0, 3, 6].map((k) => normals.get(vertexKey(positions, i + k)));
+    const point = (u, v) => {
+      const w = [(N - u - v) / N, u / N, v / N];
+      const mix = (c) => positions[i + c] * w[0] + positions[i + 3 + c] * w[1] + positions[i + 6 + c] * w[2];
+      const x = mix(0);
+      const y = mix(1);
+      const z = mix(2);
+      let dx = 0;
+      let dy = 0;
+      let dz = 0;
+      for (let k = 0; k < 3; k++) {
+        const n = corner[k];
+        const o = i + k * 3;
+        const d = (x - positions[o]) * n[0] + (y - positions[o + 1]) * n[1] + (z - positions[o + 2]) * n[2];
+        dx -= w[k] * d * n[0];
+        dy -= w[k] * d * n[1];
+        dz -= w[k] * d * n[2];
+      }
+      const bend = Math.min(0.85, 0.16 / (Math.hypot(dx, dy, dz) || 1));
+      const shore = 1 - smooth(0.12, 0.45, Math.abs(y - waterY));
+      const s = smooth(-0.25, 0.1, y) * weight(x, z);
+      return [
+        x + (dx * bend + (valueNoise(x * 1.9 + 3.1, z * 1.9) - 0.5) * 0.3 * shore) * s,
+        y + (dy * bend + (valueNoise(x * 2.7, z * 2.7 + 11.3) - 0.5) * 0.11 * shore) * s,
+        z + (dz * bend + (valueNoise(x * 1.9, z * 1.9 + 7.7) - 0.5) * 0.3 * shore) * s,
+      ];
+    };
+    forEachSubTriangle(N, point, (p) => out.push(p[0], p[1], p[2]));
+  }
+  return out;
+}
+
+/** Zerlegt ein Dreieck in N² Teile; `point(u, v)` liefert die Stützpunkte. */
+function forEachSubTriangle(N, point, emit) {
+  const rows = [];
+  for (let u = 0; u <= N; u++) {
+    rows.push([]);
+    for (let v = 0; v <= N - u; v++) rows[u].push(point(u, v));
+  }
+  for (let u = 0; u < N; u++) {
+    for (let v = 0; v < N - u; v++) {
+      emit(rows[u][v]);
+      emit(rows[u + 1][v]);
+      emit(rows[u][v + 1]);
+      if (u + v < N - 1) {
+        emit(rows[u + 1][v]);
+        emit(rows[u + 1][v + 1]);
+        emit(rows[u][v + 1]);
+      }
+    }
+  }
+}
+
+/**
+ * Gemalte Bodenfarben als weiches Raster: Die Farben der Gelände-Facetten werden getrennt nach
+ * Land und Meeresboden gerastert und verwischt, dann mit verzogenen Koordinaten abgetastet.
+ * So verlaufen die Übergänge unregelmäßig und unabhängig von den Dreiecken.
+ *
+ * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+ * @param {ArrayLike<number>} colors eine Farbe je Ecke (je Facette gleich)
+ * @param {{ halfWidth: number, halfHeight: number, waterSurfaceY: number }} map
+ * @returns {(x: number, y: number, z: number, out: number[]) => number[]}
+ */
+export function createSoftColors(positions, colors, map) {
+  const RES = 3;
+  const width = Math.ceil(map.halfWidth * 2 * RES);
+  const height = Math.ceil(map.halfHeight * 2 * RES);
+  // Je Schicht (Meer, Land): r, g, b, Deckung
+  const layers = [new Float32Array(width * height * 4), new Float32Array(width * height * 4)];
+  for (let i = 0; i < positions.length; i += 9) {
+    const ax = (positions[i] + map.halfWidth) * RES - 0.5;
+    const az = (positions[i + 2] + map.halfHeight) * RES - 0.5;
+    const bx = (positions[i + 3] + map.halfWidth) * RES - 0.5;
+    const bz = (positions[i + 5] + map.halfHeight) * RES - 0.5;
+    const cx = (positions[i + 6] + map.halfWidth) * RES - 0.5;
+    const cz = (positions[i + 8] + map.halfHeight) * RES - 0.5;
+    const det = (ax - cx) * (bz - cz) - (bx - cx) * (az - cz);
+    if (Math.abs(det) < 1e-9) continue;
+    const land = (positions[i + 1] + positions[i + 4] + positions[i + 7]) / 3 > map.waterSurfaceY;
+    const layer = layers[land ? 1 : 0];
+    const x1 = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx)));
+    const z1 = Math.min(height - 1, Math.floor(Math.max(az, bz, cz)));
+    for (let z = Math.max(0, Math.ceil(Math.min(az, bz, cz))); z <= z1; z++) {
+      for (let x = Math.max(0, Math.ceil(Math.min(ax, bx, cx))); x <= x1; x++) {
+        const u = ((x - cx) * (bz - cz) - (bx - cx) * (z - cz)) / det;
+        const v = ((ax - cx) * (z - cz) - (x - cx) * (az - cz)) / det;
+        if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) continue;
+        const o = (z * width + x) * 4;
+        layer[o] = colors[i];
+        layer[o + 1] = colors[i + 1];
+        layer[o + 2] = colors[i + 2];
+        layer[o + 3] = 1;
+      }
+    }
+  }
+  // Zweimal Box-Weichzeichner; die Deckung wandert mit, so greift die Farbe über den Rand hinaus
+  for (const layer of layers) {
+    const tmp = new Float32Array(layer.length);
+    const pass = (src, dst, step, count, lines, lineStep) => {
+      for (let l = 0; l < lines; l++) {
+        for (let i = 0; i < count; i++) {
+          for (let c = 0; c < 4; c++) {
+            let sum = 0;
+            for (let k = -2; k <= 2; k++) {
+              sum += src[(l * lineStep + Math.max(0, Math.min(count - 1, i + k)) * step) * 4 + c];
+            }
+            dst[(l * lineStep + i * step) * 4 + c] = sum / 5;
+          }
+        }
+      }
+    };
+    for (let r = 0; r < 2; r++) {
+      pass(layer, tmp, 1, width, height, width);
+      pass(tmp, layer, width, height, width, 1);
+    }
+  }
+
+  const read = (layer, fx, fz, out) => {
+    const x = Math.max(0, Math.min(width - 1.001, fx));
+    const z = Math.max(0, Math.min(height - 1.001, fz));
+    const x0 = Math.floor(x);
+    const z0 = Math.floor(z);
+    const tx = x - x0;
+    const tz = z - z0;
+    const o = (z0 * width + x0) * 4;
+    for (let c = 0; c < 4; c++) {
+      const top = layer[o + c] * (1 - tx) + layer[o + 4 + c] * tx;
+      const bottom = layer[o + width * 4 + c] * (1 - tx) + layer[o + width * 4 + 4 + c] * tx;
+      out[c] = top * (1 - tz) + bottom * tz;
+    }
+    return out;
+  };
+  const sea = [0, 0, 0, 0];
+  const ground = [0, 0, 0, 0];
+
+  return (x, y, z, out) => {
+    const wx = x + (valueNoise(x * 0.9, z * 0.9) - 0.5) * 1.1 + (valueNoise(x * 2.6, z * 2.6) - 0.5) * 0.3;
+    const wz = z + (valueNoise(x * 0.9 + 19, z * 0.9 + 7) - 0.5) * 1.1 + (valueNoise(x * 2.6 + 5, z * 2.6 + 13) - 0.5) * 0.3;
+    const fx = (wx + map.halfWidth) * RES - 0.5;
+    const fz = (wz + map.halfHeight) * RES - 0.5;
+    read(layers[0], fx, fz, sea);
+    read(layers[1], fx, fz, ground);
+    let t = smooth(map.waterSurfaceY - 0.3, map.waterSurfaceY - 0.05, y);
+    if (ground[3] < 1e-4) t = 0;
+    else if (sea[3] < 1e-4) t = 1;
+    for (let c = 0; c < 3; c++) {
+      out[c] = (sea[c] / (sea[3] || 1)) * (1 - t) + (ground[c] / (ground[3] || 1)) * t;
+    }
+    return out;
+  };
+}
+
+/**
+ * Macht aus den wenigen großen Flächen eines Bergmassivs eine zerklüftete Felsform: fein geteilt,
+ * mit Graten und Rinnen, Farben und Normalen über die Ecken geglättet.
+ *
+ * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+ * @param {ArrayLike<number>} colors eine Farbe je Ecke
+ */
+export function craggyRidge(positions, colors) {
+  const N = 4;
+  const corner = new Map();
+  for (let i = 0; i < positions.length; i += 3) {
+    const key = positions.slice(i, i + 3).join();
+    let s = corner.get(key);
+    if (!s) corner.set(key, (s = [0, 0, 0, 0]));
+    s[0] += colors[i];
+    s[1] += colors[i + 1];
+    s[2] += colors[i + 2];
+    s[3] += 1;
+  }
+  const outPos = [];
+  const outCol = [];
+  for (let i = 0; i < positions.length; i += 9) {
+    const c = [0, 3, 6].map((k) => corner.get(positions.slice(i + k, i + k + 3).join()));
+    const point = (u, v) => {
+      const w = [(N - u - v) / N, u / N, v / N];
+      const mix = (k) => positions[i + k] * w[0] + positions[i + 3 + k] * w[1] + positions[i + 6 + k] * w[2];
+      const x = mix(0);
+      const y = mix(1);
+      const z = mix(2);
+      const amount = smooth(-0.1, 0.5, y);
+      const ridge = valueNoise(x * 5 + y * 2, z * 7) * 0.65 + valueNoise(x * 11 + 9, z * 13 + y * 6) * 0.35;
+      const out = 1 + (ridge - 0.5) * 0.34 * amount;
+      const col = [0, 1, 2].map((k) => c.reduce((sum, s, j) => sum + (s[k] / s[3]) * w[j], 0));
+      return [x * out, y + (ridge - 0.5) * 0.16 * amount, z * out, ...col];
+    };
+    forEachSubTriangle(N, point, (p) => {
+      outPos.push(p[0], p[1], p[2]);
+      outCol.push(p[3], p[4], p[5]);
+    });
+  }
+  return { positions: outPos, colors: outCol };
+}
+
+/**
+ * Glättet die Normalen über gemeinsame Ecken; nur im Hochgebirge bleibt ein Hauch Kantigkeit.
+ * @param {import('../../vendor/three/three.module.min.js').BufferGeometry} geometry nicht-indiziert, mit Normalen
+ */
+export function softenNormals(geometry) {
   const pos = geometry.attributes.position.array;
   const nor = geometry.attributes.normal.array;
   const sums = new Map();
   const keys = [];
   for (let i = 0; i < pos.length; i += 3) {
-    const key = `${pos[i].toFixed(3)},${pos[i + 2].toFixed(3)}`;
+    const key = vertexKey(pos, i);
     keys.push(key);
     let s = sums.get(key);
     if (!s) sums.set(key, (s = [0, 0, 0]));
@@ -97,7 +298,7 @@ export function softenNormals(geometry, facet = 0.28) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    const f = isDesertAt(pos[i], pos[i + 2]) ? 0 : facet + (0.9 - facet) * highness(pos[i + 1]);
+    const f = 0.35 * highness(pos[i + 1]);
     for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
   }
   geometry.attributes.normal.needsUpdate = true;
@@ -129,11 +330,11 @@ function crag(x, z) {
  * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 an Gebirgspässen
  */
 export function roughenPeaks(positions, colors, weight) {
-  const N = 4;
+  const N = 2;
   const outPos = [];
   const outCol = [];
   for (let i = 0; i < positions.length; i += 9) {
-    // Wüste nie hier unterteilen (rundet roundDunes): sonst passen die Kanten nicht zusammen
+    // Die Wüste bekommt keine Grate
     if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5 || isDesertAt(positions[i], positions[i + 2])) {
       for (let k = 0; k < 9; k++) {
         outPos.push(positions[i + k]);
@@ -152,84 +353,6 @@ export function roughenPeaks(positions, colors, weight) {
         const ridge = crag(x * 1.3 + z * 0.4, z * 1.3 - x * 0.4) * 0.7 + crag(x * 3.1 + 17, z * 3.1 + 5) * 0.3;
         y += (ridge - 0.62) * 1.25 * amount;
       }
-      return [x, y, z, mix(colors, 0), mix(colors, 1), mix(colors, 2)];
-    };
-    const emit = (...tri) => {
-      for (const p of tri) {
-        outPos.push(p[0], p[1], p[2]);
-        outCol.push(p[3], p[4], p[5]);
-      }
-    };
-    for (let u = 0; u < N; u++) {
-      for (let v = 0; v < N - u; v++) {
-        emit(point(u, v), point(u + 1, v), point(u, v + 1));
-        if (u + v < N - 1) emit(point(u + 1, v), point(u + 1, v + 1), point(u, v + 1));
-      }
-    }
-  }
-  return { positions: outPos, colors: outCol };
-}
-
-/**
- * Rundet die Dünen (reine Optik): unterteilt die Wüstenfacetten und hebt die neuen Punkte
- * auf eine gewölbte Fläche (Phong-Tessellation, nur in y). Am Wasser und am Kartenrand
- * bleibt alles exakt, damit weder Risse noch Spalten zum Sockel entstehen.
- *
- * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
- * @param {ArrayLike<number>} colors
- * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 am Kartenrand
- */
-export function roundDunes(positions, colors, weight) {
-  const N = 4;
-  const key = (i) => `${positions[i].toFixed(3)},${positions[i + 2].toFixed(3)}`;
-  const normals = new Map();
-  for (let i = 0; i < positions.length; i += 9) {
-    const ax = positions[i + 3] - positions[i];
-    const ay = positions[i + 4] - positions[i + 1];
-    const az = positions[i + 5] - positions[i + 2];
-    const bx = positions[i + 6] - positions[i];
-    const by = positions[i + 7] - positions[i + 1];
-    const bz = positions[i + 8] - positions[i + 2];
-    const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
-    for (let k = 0; k < 9; k += 3) {
-      const id = key(i + k);
-      let s = normals.get(id);
-      if (!s) normals.set(id, (s = [0, 0, 0]));
-      s[0] += n[0];
-      s[1] += n[1];
-      s[2] += n[2];
-    }
-  }
-
-  const outPos = [];
-  const outCol = [];
-  for (let i = 0; i < positions.length; i += 9) {
-    const top = Math.max(positions[i + 1], positions[i + 4], positions[i + 7]);
-    if (top <= 0.3 || !isDesertAt(positions[i], positions[i + 2])) {
-      for (let k = 0; k < 9; k++) {
-        outPos.push(positions[i + k]);
-        outCol.push(colors[i + k]);
-      }
-      continue;
-    }
-    const corner = [0, 3, 6].map((k) => normals.get(key(i + k)));
-    const point = (u, v) => {
-      const w = [(N - u - v) / N, u / N, v / N];
-      const mix = (a, c) => a[i + c] * w[0] + a[i + 3 + c] * w[1] + a[i + 6 + c] * w[2];
-      const x = mix(positions, 0);
-      let y = mix(positions, 1);
-      const z = mix(positions, 2);
-      let lift = 0;
-      for (let k = 0; k < 3; k++) {
-        const n = corner[k];
-        if (Math.abs(n[1]) < 1e-6) continue;
-        // Abstand zur Tangentialebene der Ecke, in y-Richtung gemessen
-        const o = i + k * 3;
-        const plane = positions[o + 1] - (n[0] * (x - positions[o]) + n[2] * (z - positions[o + 2])) / n[1];
-        lift += w[k] * (plane - y);
-      }
-      const amount = Math.max(0, Math.min(1, (y - 0.3) / 0.5)) * weight(x, z);
-      y += Math.max(-0.3, Math.min(0.3, lift * 0.75)) * amount;
       return [x, y, z, mix(colors, 0), mix(colors, 1), mix(colors, 2)];
     };
     const emit = (...tri) => {
@@ -314,7 +437,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v13`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v14`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -374,13 +497,21 @@ export function applyPaintedGround(material, towns) {
             diffuseColor.rgb = mix(diffuseColor.rgb, cliff, desert * smoothstep(0.9, 0.62, up) * smoothstep(0.6, 1.2, vSurfPos.y));
           }
 
+          // Sandsaum je Pixel nach Höhe über dem Wasser: unregelmäßig statt entlang der Dreiecke
+          float shore = vSurfPos.y + (paintNoise(p * 1.4 + 3.3) - 0.5) * 0.16 + (paintNoise(p * 4.6) - 0.5) * 0.05;
+          float beach = (1.0 - smoothstep(0.17, 0.27, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
+          vec3 sandTone = mix(vec3(0.50, 0.40, 0.22), vec3(0.64, 0.52, 0.30), smoothstep(0.3, 0.7, wide));
+          diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab), beach);
+
           // Hochgebirge: Grate, Rinnen und unregelmäßige Schneegrenze je Pixel statt je Dreieck
           float high = smoothstep(2.5, 3.5, vSurfPos.y);
           if (high > 0.0) {
-            float h0 = paintRidge(p * 1.9 + warp * 1.6);
+            // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
+            float h0 = paintRidge(p * 1.9 + warp * 1.6 + vec2(1.3, -0.9) * vSurfPos.y);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
             vec3 rock = mix(vec3(0.105, 0.088, 0.075), vec3(0.27, 0.225, 0.175), smoothstep(0.15, 0.9, h0));
-            rock *= (0.88 + 0.24 * strata) * (0.9 + 0.2 * paintNoise(p * 4.0));
+            float crack = paintRidge(vec2(p.x + p.y, vSurfPos.y * 1.7) * 2.1 + warp * 2.0);
+            rock *= (0.88 + 0.24 * strata) * (0.9 + 0.2 * paintNoise(p * 4.0)) * (0.78 + 0.34 * crack);
             // Schnee nur in den Alpen (Norden)
             float line = vSurfPos.y + (h0 - 0.5) * 0.8 + (wide - 0.5) * 0.8 + (paintNoise(p * 3.1) - 0.5) * 0.4 - (1.0 - wn.y) * 1.2;
             float cap = smoothstep(4.85, 5.05, line) * step(vSurfPos.z, -28.0);
