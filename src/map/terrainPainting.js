@@ -249,6 +249,60 @@ export function roundDunes(positions, colors, weight) {
 }
 
 /**
+ * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
+ * (Vertex-Shader) teilen sie, damit jeder Halm die Farbe seines Untergrunds trägt.
+ * Braucht `uniform vec2 uTowns[townCount]`.
+ * @param {number} townCount
+ */
+export function paintColorGlsl(townCount) {
+  return `
+  float paintHash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float paintNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(paintHash(i), paintHash(i + vec2(1.0, 0.0)), f.x),
+               mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  vec3 paintTone(vec3 color, float wide, float dab, float patchy, float land) {
+    vec3 tone = mix(vec3(0.82, 0.94, 0.96), vec3(1.2, 1.07, 0.8), smoothstep(0.26, 0.74, wide));
+    tone *= mix(vec3(0.9, 0.93, 0.94), vec3(1.07, 1.05, 1.0), patchy);
+    return color * mix(vec3(1.0), tone * (0.94 + 0.12 * dab), land);
+  }
+  // Flickenteppich aus Feldern im flachen, grünen Tiefland
+  vec3 paintFields(vec3 color, vec2 p, vec2 warp, float y, float up) {
+    vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * (p + warp * 0.7);
+    vec2 cell = q * vec2(0.95, 1.5);
+    // Je Ackerreihe versetzt und ungleich breit, damit kein Schachbrett entsteht
+    float row = floor(cell.y);
+    cell.x = cell.x * (0.7 + 0.6 * paintHash(vec2(row, 9.0))) + paintHash(vec2(row, 4.0)) * 7.0;
+    float pick = paintHash(floor(cell) + 3.7);
+    vec2 inset = min(fract(cell), 1.0 - fract(cell));
+    float townDist = 1e3;
+    for (int i = 0; i < ${townCount}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    // Felderring um jede Stadt, dazu einzelne Äcker im Umland
+    float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
+      1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
+    float field = farmed * smoothstep(0.03, 0.09, min(inset.x, inset.y))
+      * smoothstep(0.96, 0.99, up) * smoothstep(0.3, 0.45, y) * (1.0 - smoothstep(1.1, 1.4, y))
+      * smoothstep(1.1, 1.35, color.g / max(color.r, 0.001)) * step(0.16, pick);
+    vec3 crop = pick < 0.5 ? vec3(0.44, 0.34, 0.09) : pick < 0.72 ? vec3(0.09, 0.19, 0.035)
+      : pick < 0.86 ? vec3(0.24, 0.15, 0.065) : vec3(0.23, 0.33, 0.07);
+    float furrow = 1.0 + 0.09 * sin((pick > 0.6 ? q.x : q.y) * 38.0);
+    return mix(color, crop * furrow, field * 0.75);
+  }
+  // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
+  vec3 paintNatural(vec3 color) {
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    return mix(color, vec3(luma), 0.16) * vec3(1.04, 0.91, 0.86);
+  }`;
+}
+
+/**
  * Ergänzt das Gelände-Material um Farbwolken, Hang- und Höhentönung.
  * Verkettet vorhandene Injektionen (Kriegsnebel); braucht `vSurfPos` aus applySurfaceShading
  * und muss daher DANACH aufgerufen werden.
@@ -260,7 +314,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v12`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v13`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -269,18 +323,7 @@ export function applyPaintedGround(material, towns) {
         '#include <clipping_planes_pars_fragment>',
         `#include <clipping_planes_pars_fragment>
         uniform vec2 uTowns[${towns.length}];
-        float paintHash(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-        float paintNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(paintHash(i), paintHash(i + vec2(1.0, 0.0)), f.x),
-                     mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
+        ${paintColorGlsl(towns.length)}
         float paintRidge(vec2 p) {
           float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
           float b = 1.0 - abs(paintNoise(p * 2.3 + 7.7) * 2.0 - 1.0);
@@ -298,9 +341,7 @@ export function applyPaintedGround(material, towns) {
           float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
           float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
           float land = smoothstep(0.12, 0.35, vSurfPos.y);
-          vec3 tone = mix(vec3(0.82, 0.94, 0.96), vec3(1.2, 1.07, 0.8), smoothstep(0.26, 0.74, wide));
-          tone *= mix(vec3(0.9, 0.93, 0.94), vec3(1.07, 1.05, 1.0), patchy);
-          diffuseColor.rgb *= mix(vec3(1.0), tone * (0.94 + 0.12 * dab), land);
+          diffuseColor.rgb = paintTone(diffuseColor.rgb, wide, dab, patchy, land);
           // Hänge: warmer, blasser Stein mit weicher Schichtung
           float up = inverseTransformDirection(normal, viewMatrix).y;
           float slope = smoothstep(0.82, 0.55, up + warp.x * 0.12) * smoothstep(0.7, 1.4, vSurfPos.y);
@@ -309,30 +350,10 @@ export function applyPaintedGround(material, towns) {
           vec3 stone = mix(vec3(0.21, 0.17, 0.125), vec3(0.34, 0.29, 0.215), strata);
           diffuseColor.rgb = mix(diffuseColor.rgb, stone, slope * 0.55 * (1.0 - snow));
 
-          // Flickenteppich aus Feldern im flachen, grünen Tiefland
-          vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * (p + warp * 0.7);
-          vec2 cell = q * vec2(0.95, 1.5);
-          // Je Ackerreihe versetzt und ungleich breit, damit kein Schachbrett entsteht
-          float row = floor(cell.y);
-          cell.x = cell.x * (0.7 + 0.6 * paintHash(vec2(row, 9.0))) + paintHash(vec2(row, 4.0)) * 7.0;
-          float pick = paintHash(floor(cell) + 3.7);
-          vec2 inset = min(fract(cell), 1.0 - fract(cell));
-          float townDist = 1e3;
-          for (int i = 0; i < ${towns.length}; i++) townDist = min(townDist, distance(p, uTowns[i]));
-          // Felderring um jede Stadt, dazu einzelne Äcker im Umland
-          float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
-            1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
-          float field = farmed * smoothstep(0.03, 0.09, min(inset.x, inset.y))
-            * smoothstep(0.96, 0.99, up) * smoothstep(0.3, 0.45, vSurfPos.y) * (1.0 - smoothstep(1.1, 1.4, vSurfPos.y))
-            * smoothstep(1.1, 1.35, diffuseColor.g / max(diffuseColor.r, 0.001)) * step(0.16, pick);
-          vec3 crop = pick < 0.5 ? vec3(0.44, 0.34, 0.09) : pick < 0.72 ? vec3(0.09, 0.19, 0.035)
-            : pick < 0.86 ? vec3(0.24, 0.15, 0.065) : vec3(0.23, 0.33, 0.07);
-          float furrow = 1.0 + 0.09 * sin((pick > 0.6 ? q.x : q.y) * 38.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, crop * furrow, field * 0.75);
+          diffuseColor.rgb = paintFields(diffuseColor.rgb, p, warp, vSurfPos.y, up);
 
           // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
-          float luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          vec3 natural = mix(diffuseColor.rgb, vec3(luma), 0.16) * vec3(1.04, 0.91, 0.86);
+          vec3 natural = paintNatural(diffuseColor.rgb);
           // Nordafrika (im Südwesten der Karte) behält seine warmen Töne
           float desert = step(vSurfPos.x, -8.0) * smoothstep(43.5, 45.5, vSurfPos.z);
           diffuseColor.rgb = mix(diffuseColor.rgb, natural, land * (1.0 - desert));

@@ -1,0 +1,619 @@
+// @ts-check
+
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { TERRAIN_ID } from './terrainTypes.js';
+import { createFloraGeometry } from './floraModels.js';
+import { createFish, createFoamRing, createGrassBladeTuft, createGull, createShrub } from './detailModels.js';
+import { paintColorGlsl } from './terrainPainting.js';
+import { applySurfaceShading } from './surfaceShading.js';
+
+/**
+ * Nahzoom-Details (Gras, Macchia, Schilf, Uferfelsen, Kiesel, Gischt, Fische, Möwen).
+ *
+ * Rein optisch. Die Landschaft wird in Kacheln erst dann berechnet, wenn die Kamera nah
+ * herankommt, und in feste InstancedMesh-Puffer rund um den Blickpunkt kopiert. In der
+ * Fernansicht sind alle Meshes unsichtbar (keine Draw-Calls, keine Dreiecke).
+ * Sichtbarkeit läuft über die Echtzeit-Kamera, Bewegung über die Simulationszeit.
+ */
+
+/** Ab FAR beginnen die Details zu wachsen, ab NEAR sind sie voll da. */
+const LOD_FAR = 18;
+const LOD_NEAR = 8;
+const CHUNK = 4;
+const MAX_RADIUS = 18;
+/** Höchstens so viele neue Kacheln je Frame, damit das Heranzoomen nicht ruckelt. */
+const CHUNKS_PER_FRAME = 3;
+
+/** Obergrenze je Ebene (Instanzen im Umkreis). */
+const CAPACITY = Object.freeze({ grass: 30000, shrub: 2600, rock: 2600, pebble: 3200, foam: 700 });
+
+function hash(a, b, seed) {
+  let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+const smooth = (a, b, x) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Wachsen/Schrumpfen je Instanz (kein Aufploppen) und optional Wind. */
+const GROW_PARS = `
+  uniform vec2 uFocus;
+  uniform float uDetail, uRadius, uTime;
+  float detailGrow(vec3 origin) {
+    return uDetail * (1.0 - smoothstep(uRadius * 0.68, uRadius, distance(origin.xz, uFocus)));
+  }`;
+
+export class DetailLod {
+  /**
+   * @param {object} params
+   * @param {THREE.Scene} params.scene
+   * @param {import('./mapGrid.js').MapGrid} params.grid
+   * @param {(x: number, z: number) => number} params.surfaceHeight mind. Meeresspiegel
+   * @param {(x: number, z: number, out: THREE.Color) => THREE.Color} params.groundColor
+   * @param {import('./riverTerrain.js').RiverTerrain} params.rivers
+   * @param {import('./cityEnsembleRenderer.js').CityEnsembleRenderer} params.cities
+   * @param {{ value: number }} params.time Simulationszeit (steht bei Pause)
+   * @param {{ value: number }} params.tide
+   */
+  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide }) {
+    this._grid = grid;
+    this._height = surfaceHeight;
+    this._groundColor = groundColor;
+    this._rivers = rivers;
+    this._cities = cities;
+    this._towns = grid.getAllCities();
+    this._uniforms = {
+      uFocus: { value: new THREE.Vector2() },
+      uDetail: { value: 0 },
+      uRadius: { value: MAX_RADIUS },
+      uTime: time,
+      uTide: tide,
+      uTowns: { value: this._towns.map((t) => new THREE.Vector2(t.x, t.z)) },
+    };
+    /** Blend-Faktor 0 (Übersicht) .. 1 (Nahzoom). */
+    this.factor = 0;
+    /** @type {Map<number, Record<string, { matrix: Float32Array, color: Float32Array, count: number }>>} */
+    this._chunks = new Map();
+    this._signature = '';
+    this._wanted = [];
+    this._scratch = {
+      dummy: new THREE.Object3D(),
+      color: new THREE.Color(),
+      up: new THREE.Vector3(0, 1, 0),
+      normal: new THREE.Vector3(),
+      slope: new THREE.Quaternion(),
+    };
+    /** @type {Array<{ material: THREE.Material, mode: 'prop' | 'water' }>} */
+    this.fogTargets = [];
+    this._layers = this._createLayers(scene);
+    this._animals = [this._createFishSchools(scene), this._createGulls(scene)].filter(Boolean);
+  }
+
+  _createLayers(scene) {
+    const standard = (extra = {}) =>
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, ...extra });
+    const layer = (name, geometry, material, { castShadow = false, mode = 'prop' } = {}) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY[name]);
+      mesh.name = `Detail_${name}`;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY[name] * 3), 3);
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = mode === 'prop';
+      scene.add(mesh);
+      this.fogTargets.push({ material, mode: /** @type {'prop' | 'water'} */ (mode) });
+      return mesh;
+    };
+
+    const foam = new THREE.MeshBasicMaterial({
+      color: '#dfe9e4',
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+    });
+    const meshes = {
+      grass: layer('grass', createGrassBladeTuft(), standard()),
+      shrub: layer('shrub', createShrub(), standard()),
+      rock: layer('rock', createFloraGeometry('rock', 138), standard({ roughness: 0.86 }), { castShadow: true }),
+      pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
+      foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
+    };
+    meshes.foam.renderOrder = 2;
+    // Der Schatten der Felsen schrumpft mit ihnen
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    this._injectGrow(depth, {});
+    meshes.rock.customDepthMaterial = depth;
+    return meshes;
+  }
+
+  /**
+   * @param {THREE.Material} material
+   * @param {{ wind?: number, paint?: boolean, foam?: boolean }} opts
+   */
+  _injectGrow(material, { wind = 0, paint = false, foam = false }) {
+    const compile = material.onBeforeCompile;
+    const baseKey = material.customProgramCacheKey();
+    const towns = this._towns.length;
+    material.customProgramCacheKey = () => `${baseKey}|detail-${wind}-${paint}-${foam}`;
+    material.onBeforeCompile = (shader, renderer) => {
+      compile.call(material, shader, renderer);
+      Object.assign(shader.uniforms, this._uniforms);
+      let pars = GROW_PARS;
+      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`;
+      if (foam) pars += '\nuniform float uTide;';
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${pars}`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec3 detailOrigin = instanceMatrix[3].xyz;
+          ${foam ? 'transformed.xz *= 1.0 + 0.16 * sin(uTime * 1.7 + detailOrigin.x * 5.0 + detailOrigin.z * 3.0);' : ''}
+          ${
+            wind
+              ? `float sway = sin(uTime * 2.1 + detailOrigin.x * 1.7 + detailOrigin.z * 1.3)
+                   + 0.5 * sin(uTime * 3.4 + detailOrigin.x * 4.1 - detailOrigin.z * 2.2);
+                 transformed.x += sway * ${wind.toFixed(2)} * transformed.y * transformed.y * 8.0;`
+              : ''
+          }
+          ${paint ? '// Auf Feldern stehen nur kurze Stoppeln\n          transformed.y *= 1.0 - 0.55 * detailCrop;' : ''}
+          transformed *= detailGrow(detailOrigin);
+          ${foam ? 'transformed.y += uTide / max(length(instanceMatrix[1].xyz), 0.001);' : ''}`
+        );
+      if (paint) {
+        // Exakt dieselbe Farbwolke und Feldereinteilung wie der Boden darunter
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <color_vertex>',
+          `#include <color_vertex>
+          {
+            vec3 o = instanceMatrix[3].xyz;
+            vec2 p = o.xz;
+            vec2 warp = vec2(paintNoise(p * 0.55), paintNoise(p * 0.55 + 17.3)) - 0.5;
+            float wide = paintNoise(p * 0.16 + warp * 0.9);
+            float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
+            float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
+            vec3 ground = paintTone(instanceColor, wide, dab, patchy, smoothstep(0.12, 0.35, o.y));
+            vec3 sown = paintFields(ground, p, warp, o.y, 1.0);
+            detailCrop = step(0.02, distance(sown, ground));
+            ground = paintNatural(sown);
+            vColor.rgb = ground * color.rgb;
+          }`
+        );
+      }
+    };
+  }
+
+  /** Uniform mit dem Blend-Faktor (für das Felsdetail des Geländes). */
+  get detailUniform() {
+    return this._uniforms.uDetail;
+  }
+
+  /**
+   * Nach der Kriegsnebel-Injektion aufrufen.
+   * @param {{ uCloudMap: { value: any }, uCloudOffset: { value: any } }} clouds
+   */
+  finishShaders(clouds) {
+    const { grass, shrub, rock, pebble, foam } = this._layers;
+    this._injectGrow(grass.material, { wind: 0.16, paint: true });
+    this._injectGrow(shrub.material, { wind: 0.035 });
+    this._injectGrow(rock.material, {});
+    this._injectGrow(pebble.material, {});
+    this._injectGrow(foam.material, { foam: true });
+    for (const mesh of [grass, shrub, rock, pebble]) applySurfaceShading(mesh.material, { clouds });
+    // Erst nach dem Nebel einhängen, damit er die endgültige Position der Tiere sieht
+    for (const mesh of this._animals) {
+      const material = /** @type {THREE.Material} */ (mesh.material);
+      material.userData.injectMotion();
+      applySurfaceShading(material, { clouds });
+    }
+  }
+
+  /**
+   * Echtzeit-Update (auch in Pause). Ohne Allokationen, solange sich die Kachelmenge nicht ändert.
+   * @param {number} distance Kameraabstand zum Blickpunkt
+   * @param {number} x Blickpunkt
+   * @param {number} z
+   * @param {number} yaw
+   */
+  update(distance, x, z, yaw) {
+    const factor = 1 - smooth(LOD_NEAR, LOD_FAR, distance);
+    this.factor = factor;
+    this._uniforms.uDetail.value = factor;
+    const active = factor > 0.001;
+    for (const mesh of this._animals) mesh.visible = active;
+    const layers = this._layers;
+    if (!active) {
+      for (const name in layers) layers[name].visible = false;
+      return;
+    }
+
+    // Blickpunkt etwas nach hinten verschieben: dort reicht das Bild weiter
+    const radius = Math.min(MAX_RADIUS, 8 + distance * 0.7);
+    const fx = x - Math.sin(yaw) * distance * 0.35;
+    const fz = z - Math.cos(yaw) * distance * 0.35;
+    this._uniforms.uFocus.value.set(fx, fz);
+    this._uniforms.uRadius.value = radius;
+
+    const grid = this._grid;
+    const reach = radius + CHUNK * 0.75;
+    const c0 = Math.max(0, Math.floor((fx - reach + grid.halfWidth) / CHUNK));
+    const c1 = Math.min(Math.ceil(grid.worldWidth / CHUNK) - 1, Math.floor((fx + reach + grid.halfWidth) / CHUNK));
+    const r0 = Math.max(0, Math.floor((fz - reach + grid.halfHeight) / CHUNK));
+    const r1 = Math.min(Math.ceil(grid.worldHeight / CHUNK) - 1, Math.floor((fz + reach + grid.halfHeight) / CHUNK));
+    const wanted = this._wanted;
+    wanted.length = 0;
+    let budget = CHUNKS_PER_FRAME;
+    let checksum = 0;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const dx = (c + 0.5) * CHUNK - grid.halfWidth - fx;
+        const dz = (r + 0.5) * CHUNK - grid.halfHeight - fz;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        const key = r * 1000 + c;
+        if (!this._chunks.has(key)) {
+          if (budget <= 0) continue;
+          budget--;
+          this._chunks.set(key, this._buildChunk(c, r));
+        }
+        wanted.push(key);
+        checksum = (Math.imul(checksum, 31) + key) | 0;
+      }
+    }
+    const signature = wanted.length * 4294967296 + checksum;
+    if (signature !== this._signature) {
+      this._signature = signature;
+      this._fill(wanted);
+    }
+    for (const name in layers) layers[name].visible = layers[name].count > 0;
+  }
+
+  _fill(keys) {
+    for (const name in this._layers) {
+      const mesh = this._layers[name];
+      const matrices = /** @type {Float32Array} */ (mesh.instanceMatrix.array);
+      const colors = /** @type {Float32Array} */ (mesh.instanceColor.array);
+      let count = 0;
+      for (let i = 0; i < keys.length; i++) {
+        const part = this._chunks.get(keys[i])[name];
+        const n = Math.min(part.count, CAPACITY[name] - count);
+        if (n <= 0) continue;
+        matrices.set(n === part.count ? part.matrix : part.matrix.subarray(0, n * 16), count * 16);
+        colors.set(n === part.count ? part.color : part.color.subarray(0, n * 3), count * 3);
+        count += n;
+      }
+      mesh.count = count;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceColor.clearUpdateRanges();
+      if (count === 0) continue;
+      mesh.instanceMatrix.addUpdateRange(0, count * 16);
+      mesh.instanceColor.addUpdateRange(0, count * 3);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  _isWater(x, z) {
+    return this._height(x, z) <= this._grid.waterSurfaceY + 0.002;
+  }
+
+  _nearHarbor(x, z, pad) {
+    const harbors = this._cities.harbors;
+    for (let i = 0; i < harbors.length; i++) {
+      const h = harbors[i];
+      if (Math.hypot(x - h.x, z - h.z) < (h.cothon ? 2.4 : 0.9) + pad) return true;
+    }
+    return false;
+  }
+
+  _townDistance(x, z) {
+    let best = Infinity;
+    for (let i = 0; i < this._towns.length; i++) {
+      best = Math.min(best, Math.hypot(x - this._towns[i].x, z - this._towns[i].z));
+    }
+    return best;
+  }
+
+  /** Frei von Mauern, Häusern, Wegen und Häfen? */
+  _isFree(x, z) {
+    return (
+      this._townDistance(x, z) > 0.74 &&
+      !this._cities.isOccupied(x, z) &&
+      this._cities.roadDistance(x, z) > 0.13 &&
+      !this._nearHarbor(x, z, 0)
+    );
+  }
+
+  /** Berechnet alle Details einer Kachel (einmalig, deterministisch). */
+  _buildChunk(col, row) {
+    const grid = this._grid;
+    const lists = {};
+    for (const name in CAPACITY) lists[name] = { matrix: [], color: [], count: 0 };
+    const { dummy, color, up, normal, slope } = this._scratch;
+    // `tilt` legt die Instanz an den Hang an, damit nichts darüber schwebt
+    const add = (name, x, y, z, sx, sy, rot, tint, tilt = false) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, rot, 0);
+      if (tilt) {
+        normal.set(this._height(x - 0.12, z) - this._height(x + 0.12, z), 0.24, this._height(x, z - 0.12) - this._height(x, z + 0.12));
+        dummy.quaternion.premultiply(slope.setFromUnitVectors(up, normal.normalize()));
+      }
+      dummy.scale.set(sx, sy, sx);
+      dummy.updateMatrix();
+      const list = lists[name];
+      for (let i = 0; i < 16; i++) list.matrix.push(dummy.matrix.elements[i]);
+      list.color.push(tint.r, tint.g, tint.b);
+      list.count++;
+    };
+    const x0 = col * CHUNK - grid.halfWidth;
+    const z0 = row * CHUNK - grid.halfHeight;
+    const level = grid.waterSurfaceY;
+
+    // Gras, Schilf und Macchia auf einem leicht verwürfelten Raster
+    const STEP = 0.19;
+    const n = Math.round(CHUNK / STEP);
+    const step = CHUNK / n;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const a = col * n + i;
+        const b = row * n + j;
+        const x = x0 + (i + 0.1 + hash(a, b, 5) * 0.8) * step;
+        const z = z0 + (j + 0.1 + hash(a, b, 7) * 0.8) * step;
+        const gx = Math.floor((x + grid.halfWidth) / grid.cellSize);
+        const gz = Math.floor((z + grid.halfHeight) / grid.cellSize);
+        if (gx < 0 || gz < 0 || gx >= grid.cols || gz >= grid.rows) continue;
+        const idx = grid.index(gx, gz);
+        const tid = grid.terrain[idx];
+        const green =
+          tid === TERRAIN_ID.PLAINS || tid === TERRAIN_ID.HILLS || tid === TERRAIN_ID.FOREST || tid === TERRAIN_ID.OASIS;
+        if (!green) continue;
+        const coast = grid.coastDistance[idx];
+        const river = this._rivers.query(x, z);
+        const edge = river ? river.edge : 9;
+        const reed = edge > 0.01 && edge < 0.14 && hash(a, b, 11) < 0.55;
+        // Wiesen in Flecken, dazwischen lockerer Bewuchs
+        const meadow = hash(Math.floor(x * 1.3 + 500), Math.floor(z * 1.3 + 500), 13);
+        const wantsGrass = reed || (edge > 0.14 && hash(a, b, 17) < 0.25 + meadow * 0.75);
+        const macchia = coast >= 0.7 && coast < 2.6 ? 0.05 : 0.008;
+        const wantsShrub = edge > 0.2 && hash(a, b, 19) < macchia;
+        if (!wantsGrass && !wantsShrub) continue;
+        const y = this._height(x, z);
+        if (y < level + 0.07 || y > 2.7) continue;
+        if (Math.abs(this._height(x + 0.2, z) - y) > 0.2 || Math.abs(this._height(x, z + 0.2) - y) > 0.2) continue;
+        if (!this._isFree(x, z)) continue;
+        const rot = hash(a, b, 23) * Math.PI * 2;
+        this._groundColor(x, z, color);
+        // Sandstrand bleibt kahl bis auf einzelne Büschel
+        if (color.r > color.g * 1.12 && !reed && hash(a, b, 29) < 0.85) continue;
+        if (wantsShrub) {
+          const size = 0.26 + hash(a, b, 31) * 0.34;
+          color.setHSL(0.19 + hash(a, b, 37) * 0.07, 0.3, 0.27 + hash(a, b, 41) * 0.1, THREE.SRGBColorSpace);
+          add('shrub', x, y - 0.012, z, size, size * (0.8 + hash(a, b, 43) * 0.5), rot, color);
+        } else {
+          const size = 0.7 + hash(a, b, 47) * 0.55;
+          add('grass', x, y - 0.008, z, size, reed ? size * 2.1 : size * (0.75 + meadow * 0.5), rot, color);
+        }
+      }
+    }
+
+    // Gerundete Felsbrocken, die aus steilen Hängen hervortreten
+    const rot = (a, b, k) => hash(a, b, 141 + k) * 6.28;
+    const CRAG = 0.55;
+    const q = Math.round(CHUNK / CRAG);
+    const crag = CHUNK / q;
+    for (let i = 0; i < q; i++) {
+      for (let j = 0; j < q; j++) {
+        const a = col * q + i;
+        const b = row * q + j;
+        const x = x0 + (i + hash(a, b, 111)) * crag;
+        const z = z0 + (j + hash(a, b, 113)) * crag;
+        const y = this._height(x, z);
+        if (y < 0.9) continue;
+        const gx = this._height(x + 0.3, z) - this._height(x - 0.3, z);
+        const gz = this._height(x, z + 0.3) - this._height(x, z - 0.3);
+        const steep = smooth(0.14, 0.55, Math.hypot(gx, gz));
+        // Felsige Bänder statt gleichmäßiger Streuung
+        const band = hash(Math.floor(x / 1.8 + 200), Math.floor(z / 1.8 + 200), 117);
+        if (hash(a, b, 119) > steep * (band > 0.55 ? 0.62 : 0.08) || !this._isFree(x, z)) continue;
+        const size = 0.2 + hash(a, b, 121) * 0.34;
+        color.set(hash(a, b, 123) < 0.4 ? '#7d705d' : '#6d665c').multiplyScalar(0.8 + hash(a, b, 127) * 0.35);
+        add('rock', x, y - size * 0.13, z, size, size * (0.55 + hash(a, b, 129) * 0.4), hash(a, b, 131) * 6.28, color, true);
+        // Kleiner Nachbarbrocken und Geröll am Fuß: liest sich als Felsnase, nicht als Einzelstein
+        for (let k = 0; k < 3; k++) {
+          const px = x + (hash(a, b, 133 + k) - 0.5) * 0.55;
+          const pz = z + (hash(a, b, 137 + k) - 0.5) * 0.55;
+          if (!this._isFree(px, pz)) continue;
+          const part = size * (k === 0 ? 0.6 : 0.3);
+          const name = k === 0 ? 'rock' : 'pebble';
+          add(name, px, this._height(px, pz) - 0.02, pz, k === 0 ? part : 0.5 + part, k === 0 ? part : 0.5, rot(a, b, k), color, true);
+        }
+      }
+    }
+
+    // Uferfelsen, Kiesel und Gischt entlang der Küstenlinie
+    const SHORE = 0.34;
+    const m = Math.round(CHUNK / SHORE);
+    const shore = CHUNK / m;
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) {
+        const a = col * m + i;
+        const b = row * m + j;
+        const x = x0 + (i + hash(a, b, 53)) * shore;
+        const z = z0 + (j + hash(a, b, 59)) * shore;
+        const wet = this._isWater(x, z);
+        const r = 0.28;
+        const sides =
+          Number(this._isWater(x + r, z)) + Number(this._isWater(x - r, z)) +
+          Number(this._isWater(x, z + r)) + Number(this._isWater(x, z - r));
+        if (wet ? sides === 4 : sides === 0) continue;
+        if ((this._rivers.query(x, z)?.edge ?? 9) < 0.35) continue;
+        if (this._nearHarbor(x, z, 0.35) || this._townDistance(x, z) < 0.9) continue;
+        if (this._cities.roadDistance(x, z) < 0.2) continue;
+        const rise = Math.max(
+          this._height(x + 1.1, z), this._height(x - 1.1, z),
+          this._height(x, z + 1.1), this._height(x, z - 1.1)
+        ) - level;
+        const cliff = smooth(0.35, 1.1, rise);
+        // Felsige Abschnitte wechseln mit offenen Stränden
+        const stretch = hash(Math.floor(x / 2.4 + 100), Math.floor(z / 2.4 + 100), 61);
+        const y = this._height(x, z);
+        const rot = hash(a, b, 67) * Math.PI * 2;
+        const light = 0.8 + hash(a, b, 71) * 0.35;
+        if (hash(a, b, 73) < cliff * 0.55 + (stretch > 0.68 ? 0.24 : 0.025)) {
+          const size = 0.18 + hash(a, b, 79) * 0.24 + cliff * hash(a, b, 83) * 0.3;
+          color.set('#857a6a').multiplyScalar(light);
+          add('rock', x, (wet ? level : y) - size * 0.05, z, size, size * (0.75 + cliff * 0.7), rot, color);
+          if (wet) add('foam', x, level + 0.008, z, size * 0.42, 1, rot, color.set('#ffffff'));
+        }
+        for (let k = 0; k < 2; k++) {
+          if (hash(a, b, 89 + k) > 0.45) continue;
+          const px = x + (hash(a, b, 97 + k) - 0.5) * 0.4;
+          const pz = z + (hash(a, b, 101 + k) - 0.5) * 0.4;
+          if (this._isWater(px, pz)) continue;
+          color.set(hash(a, b, 103 + k) < 0.5 ? '#a89a82' : '#877d70').multiplyScalar(light);
+          add('pebble', px, this._height(px, pz) - 0.008, pz, 0.28 + hash(a, b, 107 + k) * 0.5, 0.4, rot + k, color);
+        }
+      }
+    }
+
+    const out = {};
+    for (const name in lists) {
+      out[name] = {
+        matrix: new Float32Array(lists[name].matrix),
+        color: new Float32Array(lists[name].color),
+        count: lists[name].count,
+      };
+    }
+    return out;
+  }
+
+  /** Freie Wasserkreise nahe einem Ankerpunkt (spiralförmig gesucht). */
+  _findPools(anchor, count, orbit) {
+    const pools = [];
+    for (let ring = 0.6; ring < 7 && pools.length < count; ring += 0.35) {
+      const steps = Math.ceil(ring * 9);
+      for (let k = 0; k < steps && pools.length < count; k++) {
+        const a = (k / steps) * Math.PI * 2 + ring;
+        const x = anchor.x + Math.cos(a) * ring;
+        const z = anchor.z + Math.sin(a) * ring;
+        if (Math.abs(x) > this._grid.halfWidth - 1.5 || Math.abs(z) > this._grid.halfHeight - 1.5) continue;
+        if (pools.some((p) => Math.hypot(p.x - x, p.z - z) < orbit * 3)) continue;
+        let free = this._isWater(x, z) && !this._nearHarbor(x, z, 0);
+        for (let s = 0; s < 12 && free; s++) {
+          const t = (s / 12) * Math.PI * 2;
+          free = this._isWater(x + Math.cos(t) * (orbit + 0.22), z + Math.sin(t) * (orbit + 0.22));
+        }
+        if (free) pools.push({ x, z });
+      }
+    }
+    return pools;
+  }
+
+  _anchor(cityId) {
+    return this._cities.harbors.find((h) => h.cityId === cityId) || this._towns.find((t) => t.id === cityId);
+  }
+
+  _createFishSchools(scene) {
+    const campania = { x: 9, z: 10 };
+    const anchors = [this._anchor('rome'), campania, this._anchor('syracuse'), this._anchor('carthage'), this._anchor('tarentum')];
+    const orbit = [];
+    const fish = [];
+    let seed = 0;
+    for (const anchor of anchors) {
+      if (!anchor) continue;
+      for (const pool of this._findPools(anchor, 4, 0.45)) {
+        seed++;
+        const speed = (0.35 + hash(seed, 1, 201) * 0.25) * (seed % 2 ? 1 : -1);
+        for (let i = 0; i < 16; i++) {
+          orbit.push(pool.x, pool.z, 0.2 + hash(seed, i, 203) * 0.25, speed);
+          // Phase dicht beieinander: ein Schwarm, keine gleichmäßige Kette
+          fish.push(seed * 2.1 + hash(seed, i, 207) * 1.7, hash(seed, i, 209) - 0.5, hash(seed, i, 211), 0.085 + hash(seed, i, 213) * 0.045);
+        }
+      }
+    }
+    return this._createSwimmers(scene, 'fish', createFish(), orbit, fish, {
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      roughness: 0.38,
+      metalness: 0.25,
+    });
+  }
+
+  _createGulls(scene) {
+    const orbit = [];
+    const birds = [];
+    ['rome', 'syracuse', 'carthage', 'tarentum'].forEach((id, h) => {
+      const anchor = this._anchor(id);
+      if (!anchor) return;
+      for (let i = 0; i < 4; i++) {
+        orbit.push(anchor.x, anchor.z, 0.8 + hash(h, i, 301) * 1.3, (0.3 + hash(h, i, 303) * 0.2) * (i % 2 ? 1 : -1));
+        birds.push(hash(h, i, 307) * 6.28, hash(h, i, 309) - 0.5, hash(h, i, 311), 0.17 + hash(h, i, 313) * 0.04);
+      }
+    });
+    return this._createSwimmers(scene, 'gull', createGull(), orbit, birds, { roughness: 0.8 });
+  }
+
+  /** Kreisende Tiere: die Bewegung entsteht vollständig im Vertex-Shader. */
+  _createSwimmers(scene, kind, geometry, orbit, traits, params) {
+    const count = orbit.length / 4;
+    if (count === 0) return null;
+    geometry.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(new Float32Array(orbit), 4));
+    geometry.setAttribute('aTrait', new THREE.InstancedBufferAttribute(new Float32Array(traits), 4));
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, ...params });
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < count; i++) mesh.setMatrixAt(i, identity);
+    mesh.name = `Detail_${kind}`;
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    this.fogTargets.push({ material, mode: 'water' });
+
+    const bird = kind === 'gull';
+    const uniforms = { ...this._uniforms, uLevel: { value: this._grid.waterSurfaceY } };
+    material.userData.injectMotion = () => {
+      const compile = material.onBeforeCompile;
+      const baseKey = material.customProgramCacheKey();
+      material.customProgramCacheKey = () => `${baseKey}|swim-${kind}`;
+      material.onBeforeCompile = (shader, renderer) => {
+        compile.call(material, shader, renderer);
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nattribute vec4 aOrbit, aTrait;\nuniform float uTime, uTide, uDetail, uLevel;'
+          )
+          .replace(
+            '#include <beginnormal_vertex>',
+            `#include <beginnormal_vertex>
+            float swimA = aTrait.x + uTime * aOrbit.w;
+            float swimR = aOrbit.z + aTrait.y * ${bird ? '0.3' : '0.16'} + sin(uTime * 0.7 + aTrait.z * 9.0) * 0.04;
+            vec2 swimDir = vec2(-sin(swimA), cos(swimA)) * sign(aOrbit.w);
+            mat3 swimRot = mat3(swimDir.x, 0.0, swimDir.y, 0.0, 1.0, 0.0, -swimDir.y, 0.0, swimDir.x);
+            objectNormal = swimRot * objectNormal;`
+          )
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            ${
+              bird
+                ? 'transformed.y += abs(transformed.z) * (0.25 + 0.5 * sin(uTime * 6.0 + aTrait.x * 3.0) * smoothstep(-0.2, 0.6, sin(uTime * 0.9 + aTrait.z * 6.0)));'
+                : 'transformed.z += sin(uTime * 9.0 + aTrait.x * 5.0 + transformed.x * 5.0) * max(0.0, 0.2 - transformed.x) * 0.16;'
+            }
+            transformed = swimRot * (transformed * aTrait.w * uDetail);
+            transformed.xz += aOrbit.xy + vec2(cos(swimA), sin(swimA)) * swimR;
+            transformed.y += ${bird ? '1.15 + aTrait.z * 0.6 + sin(uTime * 0.6 + aTrait.x) * 0.1' : 'uLevel + uTide + 0.014'};`
+          );
+      };
+    };
+    return mesh;
+  }
+}

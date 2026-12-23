@@ -415,6 +415,15 @@ const BUILDERS = { stone, rock, cypress, pine: umbrellaPine, olive, oak: broadle
 const VARIANTS = 3;
 
 /**
+ * Einzelnes Pflanzen-/Stein-Modell (für die Nahzoom-Ebenen).
+ * @param {FloraKind} kind
+ * @param {number} [seed]
+ */
+export function createFloraGeometry(kind, seed = 101) {
+  return BUILDERS[kind](seed);
+}
+
+/**
  * Setzt je Art bis zu drei Formvarianten als InstancedMesh in die Szene.
  *
  * @param {THREE.Scene} scene

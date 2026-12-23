@@ -156,6 +156,7 @@ export class MapModule {
    */
   updateCamera(realDeltaTime) {
     this.cameraController.update(realDeltaTime);
+    this.renderer3D.updateDetail(this.cameraController.view);
   }
 
   /**
