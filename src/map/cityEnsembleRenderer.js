@@ -22,6 +22,8 @@ const WALL_RADIUS = 0.52;
 const WALL_SIDES = 10;
 /** Tiefe des Steinsockels unter jedem Mauer-, Turm- und Gebäudeteil. */
 const SOCKET = 0.25;
+/** Häfen mit Leuchtfeuer: Ostia (bei Rom), Tarent und Syrakus; Karthago im Kothon. */
+const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse']);
 const ROOFS = ['#b84a32', '#c85a3a', '#9e3b26'];
 const CROPS = ['#c8a54e', '#bb9743', '#d2b260'];
 
@@ -185,6 +187,10 @@ export class CityEnsembleRenderer {
     });
     /** @type {Set<string>} */
     this._visible = new Set(['rome', 'portusOstiae']);
+    /** Ankerpunkte für Rauch, Feuer und Lichter (siehe cityEffects.js). */
+    this.effects = [];
+    /** Zählt hoch, sobald sich Anker oder Sichtbarkeit ändern. */
+    this.effectVersion = 0;
     this._cities = mapGrid.getAllCities().filter((c) => c.type !== 'camp');
     this._camps = mapGrid.getAllCities().filter((c) => c.type === 'camp');
     this._signatures = new Int32Array(this._cities.length);
@@ -221,10 +227,19 @@ export class CityEnsembleRenderer {
     if (this._visible.has(ownerId) === visible) return;
     if (visible) this._visible.add(ownerId);
     else this._visible.delete(ownerId);
+    this.effectVersion++;
     this._detail.invalidate();
     const items = this._owners.get(ownerId);
     if (!items) return;
     for (let i = 0; i < items.length; i++) this._apply(items[i], visible);
+  }
+
+  isShown(ownerId) {
+    return this._visible.has(ownerId);
+  }
+
+  _effect(kind, owner, x, y, z) {
+    this.effects.push({ kind, owner, x, y, z });
   }
 
   /** Baut die Dioramen neu, sobald sich Ausbaustufen oder Besitzer geändert haben. */
@@ -277,6 +292,8 @@ export class CityEnsembleRenderer {
 
     this._occupied.length = 0;
     this._trails.length = 0;
+    this.effects.length = 0;
+    this.effectVersion++;
     this._detail.clear();
     for (let i = 0; i < this._cities.length; i++) {
       this._signatures[i] = signatureOf(this._cities[i]);
@@ -601,6 +618,11 @@ export class CityEnsembleRenderer {
     };
 
     this._layoutTemple(culture, put, top);
+    for (const side of [-0.075, 0.075]) {
+      put('cyl', side, 0.15, top, 0.016, 0.034, 0.016, '#8a6a3c');
+      const [x, z] = at(side, 0.15);
+      this._effect('torch', id, x, top + 0.044, z);
+    }
     this._nearOnly(() => {
       layoutTempleDetail(culture, put, top);
       layoutForum(this, id, put, top, seed);
@@ -778,6 +800,7 @@ export class CityEnsembleRenderer {
     const fy = this._height(cx, cz + 0.11);
     this._add('cyl', id, cx, fy - 0.02, cz + 0.11, 0.07, 0.032, 0.07, '#4a4038');
     this._add('cone', id, cx, fy + 0.012, cz + 0.11, 0.035, 0.055, 0.035, '#ff9b2f');
+    this._effect('campfire', id, cx, fy + 0.045, cz + 0.11);
     const px = cx + 0.11;
     const py = this._height(px, cz + 0.05);
     this._add('cyl', id, px, py, cz + 0.05, 0.012, 0.3, 0.012, '#5d4129');
@@ -829,7 +852,10 @@ export class CityEnsembleRenderer {
         let base = 0;
         for (const t of [0.3, 0.7]) {
           const [x, z] = lerp(t);
-          base = Math.max(base, this._footed('box', id, x, z, 0.05, 0.115, 0.065, style.tower, rot) - 0.115);
+          const pillar = this._footed('box', id, x, z, 0.05, 0.115, 0.065, style.tower, rot);
+          base = Math.max(base, pillar - 0.115);
+          const out = 0.045 / (Math.hypot(x - cx, z - cz) || 1);
+          this._effect('torch', id, x + (x - cx) * out, pillar - 0.035, z + (z - cz) * out);
         }
         const [mx, mz] = lerp(0.5);
         this._nearOnly(() => gateDetail(this, id, mx, mz, base, len * 0.4, rot, style.tower));
@@ -997,6 +1023,16 @@ export class CityEnsembleRenderer {
       const rot = -a + Math.PI / 2 + (rand(seed, i, 17) - 0.5) * 0.9;
       const y = this._footed('box', id, x, z, w, body, d, style.house[i % 2], rot);
       houses.push({ x, z, w, d });
+      const developed = city.type === 'capital' || densityOf(city) > 0;
+      if (developed && n % 4 === 1) this._effect('hearth', id, x, y + 0.045, z);
+      if (n % 3 === 0) {
+        // Fensterchen auf der zur Stadtmitte gewandten Seite
+        const nx = Math.sin(rot);
+        const nz = Math.cos(rot);
+        const face = nx * (city.x - x) + nz * (city.z - z) < 0 ? -1 : 1;
+        const out = face * (d / 2 + 0.008);
+        this._effect('window', id, x + nx * out, y - body * 0.45, z + nz * out);
+      }
       this._nearOnly(() => houseFront(this, id, x, y - body, z, w, body, d, rot, seed + i));
       if (culture === 'punic') {
         this._add('box', id, x, y, z, w + 0.008, 0.012, d + 0.008, '#c59a62', rot);
@@ -1327,6 +1363,7 @@ export class CityEnsembleRenderer {
     this._add('cyl', id, end.x, quayTop, end.z, 0.075, 0.14, 0.075, h.punic ? '#e4ce9f' : '#f2ece0');
     this._add('cyl', id, end.x, quayTop + 0.14, end.z, 0.095, 0.018, 0.095, '#9e3b26');
     this._add('cone', id, end.x, quayTop + 0.158, end.z, 0.05, 0.065, 0.05, '#ffb627');
+    if (BEACON_CITIES.has(h.cityId)) this._effect('beacon', id, end.x, quayTop + 0.2, end.z);
 
     // 1–2 vor Anker liegende Schiffe (ca. 0.35× Weltkarten-Größe), längs zum Steg
     const boats = h.cityId === 'syracuse' ? 1 : 2;
@@ -1399,6 +1436,13 @@ export class CityEnsembleRenderer {
     this._add('cyl', id, ox, top, oz, 0.14, 0.09, 0.14, '#e4ce9f');
     this._add('cyl', id, ox, top + 0.09, oz, 0.17, 0.015, 0.17, '#6e2c4a');
     this._add('dome', id, ox, top + 0.105, oz, 0.11, 0.055, 0.11, '#e2b24a');
+
+    // Leuchtturm an der Hafeneinfahrt
+    const [lx, lz] = at(-0.31, 0.49);
+    this._add('cyl', id, lx, top, lz, 0.085, 0.17, 0.085, '#e4ce9f');
+    this._add('cyl', id, lx, top + 0.17, lz, 0.105, 0.018, 0.105, '#6e2c4a');
+    this._add('cone', id, lx, top + 0.188, lz, 0.05, 0.06, 0.05, '#ffb627');
+    this._effect('beacon', id, lx, top + 0.235, lz);
 
     for (let b = 0; b < 2; b++) {
       const [x, z] = at(b ? -0.27 : 0.27, 0.94);
