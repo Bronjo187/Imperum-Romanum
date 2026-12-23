@@ -2,6 +2,8 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
+import { applyWind } from '../map/windCloth.js';
+import { clothTime } from './clothTime.js';
 
 /**
  * Volle römische Legion (Stärke 4/4): breiter, geschlossener Block aus 34 Legionären, in der Mitte der
@@ -11,7 +13,7 @@ import { merge, paint, rod, sheet } from './shipParts.js';
  * Gleicher Figurenmaßstab wie Zenturie und Manipel. Blickrichtung +Z, Boden bei y = 0, rechte Hand auf -X.
  *
  * Geometrien und Materialien werden je Farbpaar geteilt; die Männer sind instanziert
- * (9 Meshes pro Legion). Freigabe über `disposeLegionKits()`.
+ * (10 Meshes pro Legion). Freigabe über `disposeLegionKits()`.
  */
 
 /** Wie bei Zenturie und Manipel, damit die Figuren gleich groß sind. */
@@ -314,14 +316,17 @@ function buildBearer(red) {
     blob(POLE_X, 0.6, POLE_Z, 0.032, 0.03, 0.032, SKIN, { w: 6, h: 5 }),
     blob(POLE_X, 0.76, POLE_Z, 0.032, 0.03, 0.032, SKIN, { w: 6, h: 5 }),
     rod([POLE_X, 0.02, POLE_Z], [POLE_X, EAGLE_Y - 0.12, POLE_Z], 0.026, WOOD, 8, 0.022),
-    // Kleines Fahnentuch unter dem Adler: trägt die Fraktionsfarbe über die Köpfe
-    sheet(5, 10, (r, c) => [
-      POLE_X + (c - 0.5) * 0.44,
-      EAGLE_Y - 0.3 - r * 0.42,
-      POLE_Z + 0.035 + Math.sin(c * 9 + r * 2) * 0.018 * r,
-    ], red),
   ];
   return merge(parts);
+}
+
+/** Kleines Fahnentuch unter dem Adler: trägt die Fraktionsfarbe über die Köpfe und weht. */
+function buildCloth(red) {
+  return sheet(8, 10, (r, c) => [
+    POLE_X + (c - 0.5) * 0.44,
+    EAGLE_Y - 0.3 - r * 0.42,
+    POLE_Z + 0.035 + Math.sin(c * 9 + r * 2) * 0.018 * r,
+  ], red);
 }
 
 /** Goldener Adler mit erhobenen Schwingen, Kranz und Beschlägen der Stange. */
@@ -406,6 +411,13 @@ function getKit(red, rim) {
       hold: buildArm(false),
       ready: buildArm(true),
       bearer: buildBearer(red),
+      cloth: buildCloth(red),
+      wind: applyWind(material({ roughness: 0.66, metalness: 0.12 }), clothTime, {
+        anchor: 'span',
+        start: EAGLE_Y - 0.3,
+        size: 0.42,
+        amplitude: 0.05,
+      }),
       eagle: buildEagle(),
     };
     kits.set(key, kit);
@@ -471,7 +483,7 @@ export function buildLegion(red, rim) {
   const moving = [legs, torsos, armor, shields, holds, readies];
 
   const bearer = new THREE.Group();
-  for (const [geo, material] of [[kit.bearer, kit.soft], [kit.eagle, kit.gold]]) {
+  for (const [geo, material] of [[kit.bearer, kit.soft], [kit.cloth, kit.wind], [kit.eagle, kit.gold]]) {
     const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

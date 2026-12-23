@@ -10,6 +10,9 @@ import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
+import { UnitEffects } from './unitEffects.js';
+import { applyWind } from '../map/windCloth.js';
+import { clothTime } from './clothTime.js';
 
 const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
@@ -98,6 +101,11 @@ export class UnitRenderer {
     /** @type {THREE.BufferGeometry[]} */
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
+    this._effects = new UnitEffects(this._rootGroup, mapGrid);
+    // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Sockel färbt)
+    const flagShape = /** @type {const} */ ({ anchor: 'left', start: -0.36, size: 0.72, amplitude: 0.085 });
+    this._materials.barbFlag = applyWind(this._materials.barbBanner.clone(), clothTime, flagShape);
+    this._materials.carthageFlag = applyWind(this._materials.carthagePurple.clone(), clothTime, flagShape);
 
     // Wiederverwendbarer Pool goldener Auswahlringe für Einzel- & Mehrfachauswahl (0 GC pro Frame)
     /** @type {THREE.Group[]} */
@@ -430,7 +438,7 @@ export class UnitRenderer {
     const barbShield = this._trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 8));
     barbShield.rotateX(Math.PI / 2);
     const barbSpear = this._trackGeo(new THREE.CylinderGeometry(0.03, 0.035, 1.95, 5));
-    const barbFlag = this._trackGeo(new THREE.PlaneGeometry(0.72, 0.46));
+    const barbFlag = this._trackGeo(new THREE.PlaneGeometry(0.72, 0.46, 10, 3));
 
     // Großzügige Klick-Hitboxen für sichtbare Feinde (Rechtsklick-Angriff)
     const pirateHitbox = this._trackGeo(new THREE.BoxGeometry(2.4, 3.0, 3.2));
@@ -625,7 +633,7 @@ export class UnitRenderer {
     hitbox.userData.unitId = unitId;
     root.add(hitbox);
 
-    return { root, body, hitbox, embarkBoat, landSubModel };
+    return { root, body, hitbox, embarkBoat, landSubModel, ferrySail: boatSail };
   }
 
   /**
@@ -706,7 +714,7 @@ export class UnitRenderer {
     sail.castShadow = true;
     body.add(sail);
 
-    return { root, body, hitbox: null };
+    return { root, body, hitbox: null, sail };
   }
 
   /**
@@ -760,7 +768,7 @@ export class UnitRenderer {
     hitbox.userData.isEnemy = true;
     root.add(hitbox);
 
-    return { root, body, hitbox };
+    return { root, body, hitbox, sail, sailBand: band };
   }
 
   /**
@@ -813,7 +821,7 @@ export class UnitRenderer {
     sp2.castShadow = true;
     body.add(sp1, sp2);
 
-    const flag = new THREE.Mesh(g.barbFlag, m.barbBanner);
+    const flag = new THREE.Mesh(g.barbFlag, m.barbFlag);
     flag.userData.standard = true;
     flag.position.set(0.84, 1.92, -0.18);
     flag.castShadow = true;
@@ -875,7 +883,7 @@ export class UnitRenderer {
     sp2.castShadow = true;
     body.add(sp1, sp2);
 
-    const flag = new THREE.Mesh(g.barbFlag, m.carthagePurple);
+    const flag = new THREE.Mesh(g.barbFlag, m.carthageFlag);
     flag.userData.standard = true;
     flag.position.set(0.84, 1.94, -0.18);
     flag.castShadow = true;
@@ -1234,6 +1242,9 @@ export class UnitRenderer {
         shipSubModel: built.shipSubModel || null,
         landSubModel: built.landSubModel || null,
         embarkBoat: built.embarkBoat || null,
+        sail: built.sail || null,
+        sailBand: built.sailBand || null,
+        ferrySail: built.ferrySail || null,
         hitbox: built.hitbox,
         hpBarGroup: attachments.hpBarGroup,
         hpFill: attachments.hpFill,
@@ -1456,6 +1467,8 @@ export class UnitRenderer {
     let heroRingIdx = 0;
     let formingOverlayIdx = 0;
     const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
+    clothTime.value = this._simAnimTime;
+    this._effects.begin(this._simAnimTime);
 
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
@@ -1473,6 +1486,7 @@ export class UnitRenderer {
         if (visual.arrow) visual.arrow.group.visible = false;
         visual.hpBarGroup.visible = false;
         visual.combatRing.visible = false;
+        visual.fxX = undefined;
         continue;
       }
 
@@ -1578,6 +1592,17 @@ export class UnitRenderer {
         !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4
       );
 
+      // Segel der einfachen Boote atmen im Wind
+      const breath = Math.sin(this._simAnimTime * 1.7 + unit.id);
+      if (visual.sail) {
+        visual.sail.scale.z = 1 + breath * 0.14;
+        if (visual.sailBand) visual.sailBand.position.z = 0.16 + 0.32 * visual.sail.scale.z;
+      }
+      if (visual.ferrySail) visual.ferrySail.rotation.y = breath * 0.07;
+
+      // Bugwelle bzw. Marschstaub
+      this._effects.track(visual, unit, Math.hypot(moveDx, moveDz) > 1e-4, onWater);
+
       // 3b) Kampf-Animation & pulsierender Gefechtsring (strikt über gameDeltaTime -> friert bei Pause ein!)
       const isFighting = unit.combatState === 'fighting';
       if (isFighting) {
@@ -1638,6 +1663,8 @@ export class UnitRenderer {
         this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
       }
     }
+
+    this._effects.end();
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
@@ -1926,6 +1953,7 @@ export class UnitRenderer {
     }
     this._formingOverlays.length = 0;
 
+    this._effects.dispose();
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();

@@ -4,6 +4,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { MOUNTAIN_RANGES, MOUNTAIN_PASSES } from './italyGeography.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
+import { CityEffects } from './cityEffects.js';
+import { applyWind } from './windCloth.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
@@ -157,6 +159,11 @@ export class MapRenderer3D {
       riverTerrain: this._riverTerrain,
       seaTime: this._seaTime,
     });
+    this._isCityRevealed = (city) =>
+      this._fogOff || !this._fogView || this._fogView.isTileExplored('rome', city.col, city.row);
+    this._cityEffects = new CityEffects(this.scene, this._cityEnsembles, this._mapGrid.getAllCities(), (x, z) =>
+      this._surfaceHeight(x, z)
+    );
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
@@ -1497,7 +1504,7 @@ export class MapRenderer3D {
         // Kleines Fraktions-Banner neben dem Forum
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.46, 5), woodMat);
         pole.position.set(0.13, 0.26, 0.04);
-        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.09), this._getCityBannerMaterial(city.faction));
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.09, 8, 3), this._getCityBannerMaterial(city.faction));
         flag.position.set(0.21, 0.44, 0.04);
         g.add(pole, flag);
 
@@ -1622,12 +1629,12 @@ export class MapRenderer3D {
     const poleGeo = new THREE.CylinderGeometry(0.055, 0.065, 2.35, 6);
     const crossGeo = new THREE.BoxGeometry(0.95, 0.08, 0.08);
     const finialGeo = new THREE.OctahedronGeometry(0.16, 0);
-    const bannerGeo = new THREE.PlaneGeometry(0.86, 0.96);
-    const goldBandGeo = new THREE.PlaneGeometry(0.88, 0.14);
+    // Bereits an ihren Platz verschoben, damit beide Tücher dieselbe Windwelle tragen
+    const bannerGeo = new THREE.PlaneGeometry(0.86, 0.96, 6, 10).translate(0, 1.58, 0);
+    const goldBandGeo = new THREE.PlaneGeometry(0.88, 0.14, 6, 2).translate(0, 1.15, 0);
 
     const scorchGeo = new THREE.CircleGeometry(1.18, 12);
     const rubbleGeo = new THREE.BoxGeometry(0.36, 0.24, 0.32);
-    const smokeGeo = new THREE.ConeGeometry(0.45, 1.35, 7);
 
     const goldMat = new THREE.MeshStandardMaterial({
       color: '#eab308',
@@ -1663,12 +1670,9 @@ export class MapRenderer3D {
       roughness: 0.95,
       flatShading: true,
     });
-    const smokeMat = new THREE.MeshBasicMaterial({
-      color: '#44403c',
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-    });
+    const hanging = /** @type {const} */ ({ anchor: 'top', start: 2.06, size: 0.96, amplitude: 0.09 });
+    applyWind(romanRedMat, this._seaTime, hanging);
+    const bandMat = applyWind(goldTrimMat.clone(), this._seaTime, hanging);
 
     const dummy = new THREE.Object3D();
 
@@ -1690,9 +1694,9 @@ export class MapRenderer3D {
       const finial = new THREE.Mesh(finialGeo, goldMat);
       finial.position.y = 2.44;
       const cloth = new THREE.Mesh(bannerGeo, romanRedMat);
-      cloth.position.set(0, 1.58, 0.04);
-      const goldTrim = new THREE.Mesh(goldBandGeo, goldTrimMat);
-      goldTrim.position.set(0, 1.15, 0.05);
+      cloth.position.set(0, 0, 0.04);
+      const goldTrim = new THREE.Mesh(goldBandGeo, bandMat);
+      goldTrim.position.set(0, 0, 0.05);
       const romanRing = new THREE.Mesh(
         new THREE.RingGeometry(1.18, 1.42, 20),
         goldTrimMat
@@ -1733,10 +1737,6 @@ export class MapRenderer3D {
       rubble.instanceMatrix.needsUpdate = true;
       razedGroup.add(rubble);
 
-      const smoke = new THREE.Mesh(smokeGeo, smokeMat);
-      smoke.position.set(0.08, 0.78, -0.05);
-      razedGroup.add(smoke);
-
       razedGroup.visible = false;
       this.scene.add(razedGroup);
 
@@ -1767,6 +1767,7 @@ export class MapRenderer3D {
         roughness: 0.62,
         side: THREE.DoubleSide,
       });
+      applyWind(mat, this._seaTime, { anchor: 'left', start: -0.075, size: 0.15, amplitude: 0.014 });
       this._cityBannerMaterials.set(key, mat);
     }
     return mat;
@@ -1843,6 +1844,9 @@ export class MapRenderer3D {
         poi.group.position.y = poi.baseY + this._waterOffset;
       }
     }
+    this._fogView = fogOfWar;
+    this._fogOff = devFogDisabled;
+    this._cityEffects.update(this._seaTime.value, this._isCityRevealed);
   }
 
   /** @returns {boolean} */
