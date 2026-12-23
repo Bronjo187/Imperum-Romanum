@@ -11,9 +11,10 @@ import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
 import { disposeSkirmisherKit } from './skirmisherModel.js';
+import { buildBarbarians, disposeBarbarianKit } from './barbarianModel.js';
+import { ParticleField } from '../map/particleFx.js';
 import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
 import { disposeSacredBandKits } from './sacredBandModel.js';
-import { groundParts } from './groundFigures.js';
 import { LAND_WEIGHT_STATS } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
 import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
@@ -159,9 +160,10 @@ export class UnitRenderer {
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
     this._effects = new UnitEffects(this._rootGroup, mapGrid);
+    // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
+    this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
     // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Figuren färbt)
     const flagShape = /** @type {const} */ ({ anchor: 'left', start: -0.36, size: 0.72, amplitude: 0.085 });
-    this._materials.barbFlag = applyWind(this._materials.barbBanner.clone(), clothTime, flagShape);
     this._materials.carthageFlag = applyWind(this._materials.carthagePurple.clone(), clothTime, flagShape);
 
     // Wiederverwendbarer Pool goldener Auswahlringe für Einzel- & Mehrfachauswahl (0 GC pro Frame)
@@ -302,19 +304,6 @@ export class UnitRenderer {
         roughness: 0.45,
         metalness: 0.55,
       }),
-      barbGreen: new THREE.MeshStandardMaterial({
-        color: '#2f5732',
-        flatShading: true,
-        roughness: 0.82,
-        metalness: 0.04,
-      }),
-      barbBanner: new THREE.MeshStandardMaterial({
-        color: '#3f783d',
-        flatShading: true,
-        roughness: 0.78,
-        metalness: 0.04,
-        side: THREE.DoubleSide,
-      }),
       hitbox: new THREE.MeshBasicMaterial({
         visible: false,
       }),
@@ -415,13 +404,6 @@ export class UnitRenderer {
     caravanSail.computeVertexNormals();
     const caravanCrate = this._trackGeo(new THREE.BoxGeometry(0.32, 0.26, 0.32));
 
-    // Barbaren-Kriegstrupp (Krieger + Rundschilde + Speere + Banner)
-    const barbBody = this._trackGeo(new THREE.CylinderGeometry(0.24, 0.3, 0.72, 6));
-    const barbShield = this._trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 8));
-    barbShield.rotateX(Math.PI / 2);
-    const barbSpear = this._trackGeo(new THREE.CylinderGeometry(0.03, 0.035, 1.95, 5));
-    const barbFlag = this._trackGeo(new THREE.PlaneGeometry(0.72, 0.46, 10, 3));
-
     // Großzügige Klick-Hitboxen für sichtbare Feinde (Rechtsklick-Angriff)
     const pirateHitbox = this._trackGeo(new THREE.BoxGeometry(2.4, 3.0, 3.2));
     const barbHitbox = this._trackGeo(new THREE.CylinderGeometry(1.5, 1.5, 2.9, 8));
@@ -437,10 +419,6 @@ export class UnitRenderer {
       caravanSail,
       caravanCrate,
       pirateHitbox,
-      barbBody,
-      barbShield,
-      barbSpear,
-      barbFlag,
       barbHitbox,
     };
   }
@@ -704,8 +682,7 @@ export class UnitRenderer {
   }
 
   /**
-   * 3) Barbaren-Kriegstrupp: waldgrün-braune Krieger mit Rundschilden,
-   *    Speeren und Stammes-Standarte (klarer Farbkontrast zur römischen Legion).
+   * 3) Barbaren-Plünderer: fünf Männer mit eigenem Werkzeug samt Feuer und Beute (siehe barbarianModel.js).
    * @param {number} unitId
    */
   _createBarbarianVisual(unitId) {
@@ -715,51 +692,8 @@ export class UnitRenderer {
     const body = new THREE.Group();
     root.add(body);
 
-    const band = new THREE.Group();
+    const band = buildBarbarians();
     body.add(band);
-
-    // 2 stilisierte Kriegerkörper
-    const w1 = new THREE.Mesh(g.barbBody, m.woodDark);
-    w1.position.set(-0.28, 0.56, -0.08);
-    w1.castShadow = true;
-    const w2 = new THREE.Mesh(g.barbBody, m.barbGreen);
-    w2.position.set(0.28, 0.56, -0.02);
-    w2.castShadow = true;
-    band.add(w1, w2);
-
-    // 3 kleine Rundschilde vorn (+Z)
-    const s1 = new THREE.Mesh(g.barbShield, m.woodWarm);
-    s1.position.set(-0.42, 0.58, 0.36);
-    const s2 = new THREE.Mesh(g.barbShield, m.ironDark);
-    s2.position.set(0, 0.62, 0.44);
-    const s3 = new THREE.Mesh(g.barbShield, m.woodWarm);
-    s3.position.set(0.42, 0.58, 0.36);
-    s1.castShadow = true;
-    s2.castShadow = true;
-    s3.castShadow = true;
-    band.add(s1, s2, s3);
-
-    // 2 schräge Speere + Stammes-Standarte
-    const sp1 = new THREE.Mesh(g.barbSpear, m.woodWarm);
-    sp1.position.set(-0.48, 1.15, -0.14);
-    sp1.rotation.z = 0.14;
-    sp1.castShadow = true;
-    const sp2 = new THREE.Mesh(g.barbSpear, m.woodWarm);
-    sp2.position.set(0.46, 1.22, -0.18);
-    sp2.rotation.z = -0.08;
-    sp2.castShadow = true;
-    band.add(sp1, sp2);
-
-    const flag = new THREE.Mesh(g.barbFlag, m.barbFlag);
-    flag.userData.standard = true;
-    flag.position.set(0.84, 1.92, -0.18);
-    flag.castShadow = true;
-    band.add(flag);
-    // Zwei Krieger mit ihrer Ausrüstung, jeder auf seiner eigenen Geländehöhe
-    for (const part of [w1, s1, s2, sp1]) part.userData.anchor = [-0.28, 0];
-    for (const part of [w2, s3, sp2, flag]) part.userData.anchor = [0.28, 0];
-    groundParts(band, 0.2);
-    band.userData.ringRadius = 1.05;
 
     const hitbox = new THREE.Mesh(g.barbHitbox, m.hitbox);
     hitbox.position.set(0, 1.45, 0);
@@ -1394,6 +1328,8 @@ export class UnitRenderer {
     this._pathTexture.offset.x = -((this._simAnimTime * 0.8) % 1);
     this._pathWaterOffset = waterOffset;
     this._effects.begin(this._simAnimTime);
+    this._flames.restart();
+    this._flames.time.value = this._simAnimTime;
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
     this._layoutShipGroups(units, alpha);
 
@@ -1468,9 +1404,9 @@ export class UnitRenderer {
         const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7);
         let scale = unit.domain === 'sea' ? shipScale : garrisoned ? 0.25 : 1;
         // Kleine Landtrupps: gleiche Mindestgröße; in Städten weniger stark verkleinert als große Verbände
-        const landGrowth = visual.landSubModel?.userData.maxGrowth;
+        const landGrowth = (visual.landSubModel || visual.warband)?.userData.maxGrowth;
         if (landGrowth && !isEmbarked) {
-          if (garrisoned) scale = visual.landSubModel.userData.garrisonScale ?? 0.42;
+          if (garrisoned) scale = visual.landSubModel?.userData.garrisonScale ?? 0.42;
           const far = this._camera.position.distanceTo(visual.group.position) / 30;
           scale *= Math.min(garrisoned ? 1.5 : landGrowth, Math.max(1, far));
         }
@@ -1566,6 +1502,7 @@ export class UnitRenderer {
         !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4,
         onWater ? null : this._ground
       );
+      model?.userData.emit?.(this._flames);
       // Landtruppen: alle Bodenringe folgen dem Gelände
       const ringX = wx + visual.bodyGroup.position.x;
       const ringZ = wz + visual.bodyGroup.position.z;
@@ -1625,6 +1562,7 @@ export class UnitRenderer {
     }
 
     this._effects.end();
+    this._flames.commit();
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
@@ -1850,6 +1788,7 @@ export class UnitRenderer {
     this._formingOverlays.length = 0;
 
     this._effects.dispose();
+    this._flames.dispose();
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();
@@ -1863,6 +1802,7 @@ export class UnitRenderer {
     disposeManipelKits();
     disposeLegionKits();
     disposeSkirmisherKit();
+    disposeBarbarianKit();
     disposeCarthagePhalanxKits();
     disposeSacredBandKits();
 
