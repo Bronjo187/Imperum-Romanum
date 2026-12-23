@@ -1,13 +1,14 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { buildLiburna } from './liburnaModel.js';
 
 /**
  * Modulare 3D-Schiffssilhouetten im stilisierten Low-Poly-Look (Zero-Build).
  *
  * Architektur zum einfachen späteren Verfeinern:
  * - Jede Schiffsklasse besitzt eine eigene, klar strukturierte Builder-Funktion:
- *   1) buildLiburnaModel(palette)     — Schneller Aufklärer (schmal, dreieckiges Lateinersegel)
+ *   1) buildLiburnaModel(palette)     — Schneller Aufklärer (siehe liburnaModel.js)
  *   2) buildTriremeModel(palette)     — Klassisches Allround-Kriegsschiff (breites Rahsegel, Apostis, Aplustre)
  *   3) buildQuinqueremeModel(palette) — Schweres Schlachtschiff (Kampfturm, 2 Masten, Heckkastell + Standarte)
  * - Koordinatensystem: Bug zeigt nach +Z, Heck nach -Z, oben ist +Y, Backbord/Steuerbord sind ±X.
@@ -104,44 +105,6 @@ function createBillowedSquareSailGeo(width, height, bulgeDepth) {
 }
 
 /**
- * Erzeugt ein klar erkennbares, leicht gewölbtes dreieckiges Lateinersegel (Liburne).
- * @param {number} lengthZ
- * @param {number} heightY
- * @returns {THREE.BufferGeometry}
- */
-function createLateenTriangleSailGeo(lengthZ, heightY) {
-  // 3 Eckpunkte + 1 leicht nach außen gewölbter Mittelpunkt für plastische Low-Poly-Segelform
-  const bowZ = lengthZ * 0.54;
-  const sternZ = -lengthZ * 0.46;
-  const peakZ = -lengthZ * 0.32;
-  const footY = 0.0;
-  const peakY = heightY;
-  const midZ = (bowZ + sternZ + peakZ) / 3;
-  const midY = (footY + footY + peakY) / 3;
-  const bellyX = 0.22;
-
-  const positions = new Float32Array([
-    // Dreieck 1: Bug -> Heck -> Mitte
-    0, footY, bowZ,
-    0, footY, sternZ,
-    bellyX, midY, midZ,
-    // Dreieck 2: Heck -> Spitze -> Mitte
-    0, footY, sternZ,
-    0, peakY, peakZ,
-    bellyX, midY, midZ,
-    // Dreieck 3: Spitze -> Bug -> Mitte
-    0, peakY, peakZ,
-    0, footY, bowZ,
-    bellyX, midY, midZ,
-  ]);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
  * Erzeugt Ruderreihen als einzelnes InstancedMesh (1 Draw-Call für alle Ruder).
  * @param {object} cfg
  * @param {number} cfg.perSide
@@ -224,93 +187,15 @@ function createShieldRow({ perSide, startZ, spacingZ, offsetX, y, radius, mat })
 }
 
 /**
- * 1) LIBURNE — Schneller Aufklärer & Piratenjäger:
- * - Sehr schmaler, gestreckter, flacher Rumpf mit spitzem Bug & kurzem Sporn
- * - Markantestes Merkmal: leicht schräger Mast mit dreieckigem Lateinersegel + dünnem roten Saum
- * - Offenes niedriges Deck ohne Türme, kurze feine Ruderreihe, schlankes niedriges Heck
+ * 1) LIBURNE — Schneller Küstenaufklärer, Aufbau in `liburnaModel.js`.
+ * Nur die Segel-/Streifenfarbe hängt von der Fraktion ab.
  *
  * @param {ShipPalette} palette
  * @returns {THREE.Group}
  */
 export function buildLiburnaModel(palette) {
-  const ship = new THREE.Group();
-  ship.name = 'ShipModel_Liburna';
-  ship.userData.shipClass = 'liburna';
-
-  // Schmaler, gestreckter, flacher Rumpf
-  const hull = makePart(new THREE.BoxGeometry(0.54, 0.22, 1.92), palette.hullDark);
-  hull.position.set(0, 0.11, 0);
-  ship.add(hull);
-
-  // Offenes, niedriges Deck
-  const deck = makePart(new THREE.BoxGeometry(0.44, 0.05, 1.72), palette.hullWarm, false);
-  deck.position.set(0, 0.24, -0.02);
-  ship.add(deck);
-
-  // Feiner roter Akzentstreifen entlang der flachen Bordwand
-  const trim = makePart(new THREE.BoxGeometry(0.58, 0.055, 1.8), palette.accent, false);
-  trim.position.set(0, 0.2, 0.02);
-  ship.add(trim);
-
-  // Spitzer Bug (+Z)
-  const bowGeo = new THREE.ConeGeometry(0.31, 0.9, 4);
-  bowGeo.rotateX(Math.PI / 2);
-  bowGeo.rotateZ(Math.PI / 4);
-  const bow = makePart(bowGeo, palette.hullDark);
-  bow.position.set(0, 0.12, 1.38);
-  ship.add(bow);
-
-  // Kurzer, spitzer Bronze-/Gold-Sporn
-  const ramGeo = new THREE.ConeGeometry(0.09, 0.48, 4);
-  ramGeo.rotateX(Math.PI / 2);
-  const ram = makePart(ramGeo, palette.metal);
-  ram.position.set(0, 0.1, 1.82);
-  ship.add(ram);
-
-  // Schlankes, niedriges Heck (-Z)
-  const stern = makePart(new THREE.BoxGeometry(0.32, 0.24, 0.36), palette.hullWarm);
-  stern.position.set(0, 0.22, -1.04);
-  stern.rotation.x = -0.22;
-  ship.add(stern);
-
-  // Einzelner, leicht schräger Mast
-  const mast = makePart(new THREE.CylinderGeometry(0.04, 0.055, 1.95, 6), palette.hullWarm);
-  mast.position.set(0, 1.15, 0.12);
-  mast.rotation.x = 0.12;
-  ship.add(mast);
-
-  // Schräge Lateiner-Spier (Rah) für das Dreieckssegel
-  const spar = makePart(new THREE.CylinderGeometry(0.03, 0.032, 2.35, 5), palette.hullWarm, false);
-  spar.position.set(0, 1.46, 0.18);
-  spar.rotation.x = 0.92;
-  ship.add(spar);
-
-  // Markantes dreieckiges Lateinersegel (längs zum Rumpf ausgerichtet, sofort erkennbar)
-  const lateenSail = makePart(createLateenTriangleSailGeo(2.05, 1.72), palette.sail);
-  lateenSail.position.set(0, 0.62, 0.12);
-  ship.add(lateenSail);
-
-  // Dünner roter Saum an der Unterkante des Dreieckssegels
-  const hem = makePart(new THREE.BoxGeometry(0.06, 0.09, 1.96), palette.accent, false);
-  hem.position.set(0.03, 0.64, 0.18);
-  ship.add(hem);
-
-  // Kurze, feine Ruderreihe je Seite (5 Ruder)
-  ship.add(
-    createOarBank({
-      perSide: 5,
-      startZ: 0.56,
-      spacingZ: 0.28,
-      offsetX: 0.52,
-      y: 0.14,
-      length: 0.56,
-      thickness: 0.032,
-      rows: 1,
-      mat: palette.hullWarm,
-    })
-  );
-
-  return ship;
+  const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.accent);
+  return buildLiburna(`#${accent.color.getHexString()}`);
 }
 
 /**
