@@ -102,6 +102,7 @@
  * @property {boolean} isEmbarked
  * @property {number} embarkedTransports
  * @property {number} embarkReadyAtTick
+ * @property {boolean} [aiRepairing] KI-Flotte fährt bzw. liegt zur Reparatur im Hafen
  * @property {boolean} embarkingAtPort
  * @property {CombatState} combatState
  * @property {number | null} interceptTargetId
