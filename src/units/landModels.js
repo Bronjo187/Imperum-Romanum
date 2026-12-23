@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
+import { buildManipel } from './manipelModel.js';
 
 /**
  * Modulare 3D-Landformationen im stilisierten Low-Poly-Look (Zero-Build).
@@ -9,7 +10,7 @@ import { buildCenturia } from './centuriaModel.js';
  * Architektur analog zu `shipModels.js` für gezielte spätere Verfeinerung:
  * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
  *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige Völker: einfacher Keil)
- *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (rechteckiger Sockel, Doppelreihe Scuta + Speere, Signum-Standarte)
+ *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (römisch: `manipelModel.js`; übrige Völker: Block mit Signum)
  *   3) buildLegioModel(palette)    — Volles Großheer (breites Doppel-Karree / Schildwall, goldener Aquila + Begleit-Standarte)
  * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
  * - Materialien werden über `palette` geteilt (keine neuen Material-Instanzen pro Einheit -> niedrige Draw-Calls).
@@ -28,7 +29,7 @@ import { buildCenturia } from './centuriaModel.js';
  * @property {THREE.Material} banner
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
- * @property {boolean} roman römische Einheit (eigenes Zenturien-Modell)
+ * @property {boolean} roman römische Einheit (eigene Zenturien- und Manipel-Modelle)
  */
 
 /**
@@ -177,14 +178,33 @@ function buildSimpleCenturia(palette) {
 }
 
 /**
- * 2) Kohorte — Mittlerer Kampfverband:
+ * 2) Kohorte — Mittlerer Kampfverband (2/4 und 3/4). Rom nutzt die schwer gerüstete Manipel-Doppelreihe
+ *    (`manipelModel.js`), die übrigen Völker vorerst den einfachen Block.
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+export function buildCohorsModel(palette) {
+  if (!palette.roman) return buildSimpleCohors(palette);
+  const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
+  const red = hex(palette.shield);
+  const group = buildManipel(red, palette.isPersonal ? hex(palette.personalAccent) : red);
+  group.userData.landClass = 'cohors';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
+  // Gleiches Mitwachsen wie die Zenturie, damit die Figuren stets gleich groß sind
+  group.userData.maxGrowth = 2;
+  return group;
+}
+
+/**
+ * Einfache Kohorte (nicht-römische Völker):
  *    Solider rechteckiger Formations-Sockel, dichte Doppelreihe aus römischen Scuta (#a82020)
  *    mit Bronze-Schildbuckel und schrägen Speeren, markante Signum-Standarte (gestapelte Phalerae).
  *
  * @param {LandPalette} palette
  * @returns {THREE.Group}
  */
-export function buildCohorsModel(palette) {
+function buildSimpleCohors(palette) {
   const group = new THREE.Group();
   group.userData.landClass = 'cohors';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
@@ -440,7 +460,9 @@ export function buildLandModel(landClass, palette) {
 export function disposeLandModel(modelGroup) {
   if (!modelGroup) return;
   modelGroup.traverse((child) => {
-    const mesh = /** @type {THREE.Mesh} */ (child);
+    const mesh = /** @type {THREE.InstancedMesh} */ (child);
+    // Eigene Instanz-Puffer freigeben (Geometrie und Material bleiben geteilt)
+    if (mesh.isInstancedMesh) mesh.dispose();
     if (mesh.isMesh && mesh.userData && mesh.userData.disposeGeo && mesh.geometry) {
       mesh.geometry.dispose();
     }

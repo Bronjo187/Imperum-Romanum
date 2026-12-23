@@ -7,6 +7,7 @@ import { disposeLiburnaKits } from './liburnaModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
+import { disposeManipelKits } from './manipelModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 
 const MAX_ARROW_POINTS = 512;
@@ -1930,6 +1931,7 @@ export class UnitRenderer {
     disposeTriremeKits();
     disposeQuinqueremeKits();
     disposeCenturiaKits();
+    disposeManipelKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();

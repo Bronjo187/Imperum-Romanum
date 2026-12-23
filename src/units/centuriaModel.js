@@ -41,7 +41,7 @@ const FIGURES = [
 /** @type {Map<string, any>} */
 const kits = new Map();
 
-function ball(x, y, z, rx, ry, rz, color, rotX = 0, rotZ = 0) {
+export function ball(x, y, z, rx, ry, rz, color, rotX = 0, rotZ = 0) {
   const geo = new THREE.SphereGeometry(1, 12, 9);
   geo.scale(rx, ry, rz);
   geo.rotateX(rotX);
@@ -50,7 +50,7 @@ function ball(x, y, z, rx, ry, rz, color, rotX = 0, rotZ = 0) {
   return paint(geo, color);
 }
 
-function ring(y, radius, tube, color, squash = 1, x = 0, z = 0) {
+export function ring(y, radius, tube, color, squash = 1, x = 0, z = 0) {
   const geo = new THREE.TorusGeometry(radius, tube, 6, 20);
   geo.rotateX(Math.PI / 2);
   geo.scale(1, 1, squash);
@@ -59,7 +59,7 @@ function ring(y, radius, tube, color, squash = 1, x = 0, z = 0) {
 }
 
 /** Bein ab der Hüfte (Ursprung) mit Knie, Wade, Fuß und Sandalenriemen. */
-function buildLeg() {
+export function buildLeg() {
   return merge([
     rod([0, 0.02, 0], [0, -0.215, 0.012], 0.056, SKIN, 9, 0.038),
     ball(0, -0.215, 0.012, 0.039, 0.042, 0.04, SKIN),
