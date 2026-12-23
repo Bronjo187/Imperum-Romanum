@@ -7,7 +7,7 @@ export const CAMERA_LIMITS = Object.freeze({
   MAX_X: 50,
   MIN_Z: -54,
   MAX_Z: 60,
-  MIN_DISTANCE: 1.8,
+  MIN_DISTANCE: 2.3,
   /** Unterhalb dieses Abstands folgt der Blickpunkt weich der Geländehöhe. */
   CLOSE_DISTANCE: 9,
   MAX_DISTANCE: 145,
@@ -19,6 +19,9 @@ export const CAMERA_LIMITS = Object.freeze({
   /** Neigung, zu der die Kamera im Nahbereich sanft hinkippt (flacher = mehr Silhouette). */
   NEAR_PITCH: 0.56,
   DAMPING: 10.5,
+  /** Schwenktempo (Tasten & Bildschirmrand): Sockel + Anteil je Zoom-Abstand, in Welt-Einheiten/s. */
+  PAN_SPEED_BASE: 1.5,
+  PAN_SPEED_PER_DISTANCE: 0.75,
   EDGE_SCROLL_MARGIN_PX: 168,
   EDGE_SCROLL_SPEED_MULT: 1.05,
   EDGE_SCROLL_CURVE_POWER: 1.15,
@@ -411,7 +414,10 @@ export class CameraController3D {
       const scale = len > 1 ? 1 / len : 1;
       const nf = forward * scale;
       const nr = right * scale;
-      const speed = (24 + this._target.distance * 0.52) * realDeltaTime;
+      // Skaliert mit dem sichtbaren Zoom: nah langsam und genau, weit weg zügig
+      const speed =
+        (CAMERA_LIMITS.PAN_SPEED_BASE + this._current.distance * CAMERA_LIMITS.PAN_SPEED_PER_DISTANCE) *
+        realDeltaTime;
 
       const sinY = Math.sin(this._current.yaw);
       const cosY = Math.cos(this._current.yaw);
