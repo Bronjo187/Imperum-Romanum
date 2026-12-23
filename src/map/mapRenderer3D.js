@@ -23,7 +23,7 @@ import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
 import { ViewCuller } from './viewCulling.js';
 import { ShadowCache } from './shadowCache.js';
-import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, craggyRidge, createSoftColors, isDesertAt, refineTerrain, roughenPeaks, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -185,6 +185,7 @@ export class MapRenderer3D {
     this._territoryBorderRenderer = new TerritoryBorderRenderer({
       mapGrid: this._mapGrid,
       scene: this.scene,
+      surfaceHeight: (x, z) => this._surfaceHeight(x, z),
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
@@ -292,7 +293,7 @@ export class MapRenderer3D {
       pos.setXYZ(i, vx, finalY, vz);
     }
 
-    // 2) Nicht-indiziertes Mesh für gestochen scharfe Civ-6-Low-Poly-Facetten
+    // 2) Nicht-indiziertes Mesh: je Facette eine Grundfarbe, die gleich weich verwischt wird
     const faceted = plane.toNonIndexed();
     plane.dispose();
     faceted.computeVertexNormals();
@@ -306,7 +307,6 @@ export class MapRenderer3D {
     const cShallowSand = new THREE.Color('#2d829e');
     const cBeach = new THREE.Color('#d9c496');
     const cCoastGrass = new THREE.Color('#6f9948');
-    const cWetSand = new THREE.Color('#d9c496');
     const cPlainsFertile = new THREE.Color('#5ca63b');
     const cPlainsLush = new THREE.Color('#70b543');
     const cPlainsSun = new THREE.Color('#9bc555');
@@ -422,8 +422,8 @@ export class MapRenderer3D {
           color.copy(cAlpValley).lerp(cRockWarm, 0.45 + midT * 0.55);
         }
       } else if (coastDist < 1.15 && cy < 0.62) {
-        // Sonnige mediterrane Sand- und Kalksteinküste
-        color.copy(cBeach).lerp(cCoastGrass, Math.max(0, Math.min(1, (cy - 0.2) / 0.16)));
+        // Küstengras; den Sandsaum darunter malt der Boden-Shader
+        color.copy(cCoastGrass).lerp(cBeach, 0.18);
       } else if (tid === TERRAIN_ID.FOREST) {
         color.copy(cForest).lerp(cPlainsLush, 0.18 + moisture * 0.28);
       } else if (tid === TERRAIN_ID.HILLS) {
@@ -472,17 +472,6 @@ export class MapRenderer3D {
         color.lerp(cRockWarm, cliffT);
       }
 
-      coveGroundColor(grid.getPoi('pirateCove'), cx, cz, cy, color);
-
-      // Feuchter Sandsaum: jede Facette, die das Band Wasserlinie ±0.04 schneidet
-      const y0 = fPos.getY(i);
-      const y1 = fPos.getY(i + 1);
-      const y2 = fPos.getY(i + 2);
-      const minY = Math.min(y0, y1, y2);
-      const maxY = Math.max(y0, y1, y2);
-      if (minY <= grid.waterSurfaceY + 0.04 && maxY >= grid.waterSurfaceY - 0.04) {
-        color.copy(cWetSand);
-      }
       color.offsetHSL(0, 0.03, shadeJitter);
 
       for (let k = 0; k < 3; k++) {
@@ -492,8 +481,7 @@ export class MapRenderer3D {
       }
     }
 
-    blendVertexColors(fPos.array, colors, grid.waterSurfaceY);
-    const geometry = this._carveRiverValleys(fPos.array, colors);
+    const geometry = this._shapeTerrain(fPos.array, colors);
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
 
@@ -530,19 +518,40 @@ export class MapRenderer3D {
     };
   }
 
+  /** Rundet Land und Küste, malt die weichen Farben auf und formt Flusstäler und Grate. */
+  _shapeTerrain(base, baseColors) {
+    const map = this._mapGrid;
+    // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
+    const positions = refineTerrain(base, map.waterSurfaceY, (x, z) =>
+      Math.max(0, Math.min(1, Math.min(map.halfWidth - Math.abs(x), map.halfHeight - Math.abs(z)) - 1))
+    );
+    const sample = createSoftColors(base, baseColors, map);
+    const colors = new Float32Array(positions.length);
+    const cove = map.getPoi('pirateCove');
+    const rgb = [0, 0, 0];
+    const color = new THREE.Color();
+    for (let i = 0; i < positions.length; i += 3) {
+      sample(positions[i], positions[i + 1], positions[i + 2], rgb);
+      color.setRGB(rgb[0], rgb[1], rgb[2]);
+      coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
+      color.toArray(colors, i);
+    }
+    return this._carveRiverValleys(positions, colors);
+  }
+
   /**
    * Unterteilt die Facetten entlang der Flüsse fein und formt darin Bett und Böschung.
    * Facetten außerhalb der Flusstäler bleiben unverändert.
    */
   _carveRiverValleys(src, srcColors) {
-    const N = 5;
+    // Die Grundfläche ist schon gedrittelt, zusammen also sechsmal so fein wie die Kacheln
+    const N = 2;
     const rivers = this._riverTerrain;
     const positions = [];
     const colors = [];
     const cBed = new THREE.Color('#6f9c93');
     const cWet = new THREE.Color('#a8996f');
     const cSand = new THREE.Color('#cdb988');
-    const base = new THREE.Color();
     const color = new THREE.Color();
 
     for (let i = 0; i < src.length; i += 9) {
@@ -558,7 +567,6 @@ export class MapRenderer3D {
         continue;
       }
 
-      base.setRGB(srcColors[i], srcColors[i + 1], srcColors[i + 2]);
       // Stützpunkte liegen auf gemeinsamen Kanten identisch -> keine Risse zu Nachbarfacetten
       let affected = false;
       const grid = [];
@@ -568,7 +576,7 @@ export class MapRenderer3D {
           const w = N - u - v;
           const p = [0, 1, 2].map((k) => (src[i + k] * w + src[i + 3 + k] * u + src[i + 6 + k] * v) / N);
           const q = rivers.query(p[0], p[2]);
-          color.copy(base);
+          color.setRGB(...[0, 1, 2].map((k) => (srcColors[i + k] * w + srcColors[i + 3 + k] * u + srcColors[i + 6 + k] * v) / N));
           if (q) {
             affected = true;
             // Weicher Verlauf Bett -> nasser Saum -> Sand -> Wiese
@@ -604,15 +612,10 @@ export class MapRenderer3D {
       }
     }
 
-    const map = this._mapGrid;
     const peaks = roughenPeaks(positions, colors, (x, z) => this._peakRoughness(x, z));
-    // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
-    const rough = roundDunes(peaks.positions, peaks.colors, (x, z) =>
-      Math.max(0, Math.min(1, Math.min(map.halfWidth - Math.abs(x), map.halfHeight - Math.abs(z)) - 1))
-    );
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(rough.positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(rough.colors, 3));
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(peaks.positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(peaks.colors, 3));
     geo.computeVertexNormals();
     return geo;
   }
@@ -677,7 +680,7 @@ export class MapRenderer3D {
 
   /**
    * Erzeugt eine prozedurale, längliche Civ-6-/Alpen-Gebirgsmassiv-Geometrie mit
-   * mehrgipfligem Grat (statt enger Kegelspitzen), facettierten Felsrippen und
+   * mehrgipfligem Grat (statt enger Kegelspitzen), zerklüfteten Felsrippen und
    * eingebrannten Höhen-/Neigungs-Farben (Talgrün -> Fels -> Schneegrat).
    * @param {{ withSnow: boolean, volcanic?: boolean }} opts
    */
@@ -808,7 +811,12 @@ export class MapRenderer3D {
       }
     }
 
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const rock = craggyRidge(positions, colors);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(rock.positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(rock.colors, 3));
+    geo.deleteAttribute('normal');
+    geo.computeVertexNormals();
+    softenNormals(geo);
     return geo;
   }
 
@@ -937,8 +945,7 @@ export class MapRenderer3D {
     const geo = this._createSculptedRidgeGeometry({ withSnow: true });
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.78,
+      roughness: 0.82,
       metalness: 0.0,
     });
     this._peakMaterial = mat;

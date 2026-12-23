@@ -28,14 +28,19 @@ export const FACTION_BORDER_STYLES = Object.freeze({
  * - Dirty-Prüfung über `territory.version`, `fog.version` & `devFogDisabled` (Zero-GC bei Stillstand).
  * - Sauberes `dispose()` alter Geometrien bei jeder Aktualisierung (z. B. nach Stadteroberung).
  */
+/** Teilbänder je Kachelkante. */
+const STEPS = 4;
+
 export class TerritoryBorderRenderer {
   /**
    * @param {object} params
    * @param {import('./mapGrid.js').MapGrid} params.mapGrid
    * @param {THREE.Scene} params.scene
+   * @param {(x: number, z: number) => number} [params.surfaceHeight] Höhe der sichtbaren Oberfläche
    */
-  constructor({ mapGrid, scene }) {
+  constructor({ mapGrid, scene, surfaceHeight }) {
     this._mapGrid = mapGrid;
+    this._height = surfaceHeight || ((x, z) => mapGrid.getTerrainHeight(x, z));
     this._scene = scene;
 
     this._group = new THREE.Group();
@@ -124,7 +129,7 @@ export class TerritoryBorderRenderer {
 
   /**
    * Erzeugt genau eine zusammengefasste Relief-Band-Geometrie für alle sichtbaren
-   * Grenzsegmente einer Fraktion (2 Untersegmente je Kante für saubere Hang-Anpassung).
+   * Grenzsegmente einer Fraktion (4 Untersegmente je Kante für saubere Hang-Anpassung).
    *
    * @param {Array<{ x1: number, y1: number, x2: number, y2: number }>} segments
    * @param {{ width: number, yOffset: number }} style
@@ -164,40 +169,16 @@ export class TerritoryBorderRenderer {
       const az = pA.z - tz * cornerExtend;
       const bx = pB.x + tx * cornerExtend;
       const bz = pB.z + tz * cornerExtend;
-      const mx = (pA.x + pB.x) * 0.5;
-      const mz = (pA.z + pB.z) * 0.5;
-
-      // 3 Stützpunkte (A -> M -> B), jeder sauber auf getTerrainHeight() + yOffset
-      const yA = grid.getTerrainHeight(ax, az) + yOff;
-      const yM = grid.getTerrainHeight(mx, mz) + yOff;
-      const yB = grid.getTerrainHeight(bx, bz) + yOff;
-
-      // Erstes Teilband: A -> M (2 Dreiecke)
-      const aLx = ax + nx, aLz = az + nz;
-      const aRx = ax - nx, aRz = az - nz;
-      const mLx = mx + nx, mLz = mz + nz;
-      const mRx = mx - nx, mRz = mz - nz;
-      const bLx = bx + nx, bLz = bz + nz;
-      const bRx = bx - nx, bRz = bz - nz;
-
-      positions.push(
-        aLx, yA, aLz,
-        aRx, yA, aRz,
-        mLx, yM, mLz,
-
-        mLx, yM, mLz,
-        aRx, yA, aRz,
-        mRx, yM, mRz,
-
-        // Zweites Teilband: M -> B (2 Dreiecke)
-        mLx, yM, mLz,
-        mRx, yM, mRz,
-        bLx, yB, bLz,
-
-        bLx, yB, bLz,
-        mRx, yM, mRz,
-        bRx, yB, bRz
-      );
+      // Kurze Teilbänder, links und rechts einzeln auf die sichtbare Oberfläche gesetzt
+      let prev = null;
+      for (let k = 0; k <= STEPS; k++) {
+        const x = ax + ((bx - ax) * k) / STEPS;
+        const z = az + ((bz - az) * k) / STEPS;
+        const left = [x + nx, this._height(x + nx, z + nz) + yOff, z + nz];
+        const right = [x - nx, this._height(x - nx, z - nz) + yOff, z - nz];
+        if (prev) positions.push(...prev.left, ...prev.right, ...left, ...left, ...prev.right, ...right);
+        prev = { left, right };
+      }
     }
 
     if (positions.length === 0) return null;
