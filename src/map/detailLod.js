@@ -25,7 +25,7 @@ const MAX_RADIUS = 18;
 const CHUNKS_PER_FRAME = 3;
 
 /** Obergrenze je Ebene (Instanzen im Umkreis). */
-const CAPACITY = Object.freeze({ grass: 30000, shrub: 2600, rock: 2600, pebble: 3200, foam: 700 });
+const CAPACITY = Object.freeze({ grass: 26000, shrub: 2600, rock: 2600, pebble: 3200, foam: 700 });
 
 function hash(a, b, seed) {
   let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
@@ -38,6 +38,17 @@ const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/** Glattes Wertrauschen 0..1 für unregelmäßig geformte Wiesenflecken. */
+function noise(x, z, seed) {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  const tx = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
+  const tz = (z - z0) * (z - z0) * (3 - 2 * (z - z0));
+  const top = hash(x0, z0, seed) * (1 - tx) + hash(x0 + 1, z0, seed) * tx;
+  const bottom = hash(x0, z0 + 1, seed) * (1 - tx) + hash(x0 + 1, z0 + 1, seed) * tx;
+  return top * (1 - tz) + bottom * tz;
+}
 
 /** Wachsen/Schrumpfen je Instanz (kein Aufploppen) und optional Wind. */
 const GROW_PARS = `
@@ -69,6 +80,8 @@ export class DetailLod {
     this._uniforms = {
       uFocus: { value: new THREE.Vector2() },
       uDetail: { value: 0 },
+      /** Nur ganz nah: 0..1 für die Fische. */
+      uNearView: { value: 0 },
       uRadius: { value: MAX_RADIUS },
       uTime: time,
       uTide: tide,
@@ -120,7 +133,7 @@ export class DetailLod {
       depthWrite: false,
     });
     const meshes = {
-      grass: layer('grass', createGrassBladeTuft(), standard()),
+      grass: layer('grass', createGrassBladeTuft(), standard({ side: THREE.DoubleSide })),
       shrub: layer('shrub', createShrub(), standard()),
       rock: layer('rock', createFloraGeometry('rock', 138), standard({ roughness: 0.86 }), { castShadow: true }),
       pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
@@ -163,7 +176,7 @@ export class DetailLod {
                  transformed.x += sway * ${wind.toFixed(2)} * transformed.y * transformed.y * 8.0;`
               : ''
           }
-          ${paint ? '// Auf Feldern stehen nur kurze Stoppeln\n          transformed.y *= 1.0 - 0.55 * detailCrop;' : ''}
+          ${paint ? '// Äcker bleiben glatt\n          transformed *= 1.0 - detailCrop;' : ''}
           transformed *= detailGrow(detailOrigin);
           ${foam ? 'transformed.y += uTide / max(length(instanceMatrix[1].xyz), 0.001);' : ''}`
         );
@@ -183,6 +196,9 @@ export class DetailLod {
             vec3 sown = paintFields(ground, p, warp, o.y, 1.0);
             detailCrop = step(0.02, distance(sown, ground));
             ground = paintNatural(sown);
+            // Jedes Büschel etwas heller, dunkler, trockener oder frischer
+            float mood = paintNoise(p * 2.7 + 13.0);
+            ground *= mix(vec3(0.84, 0.9, 0.9), vec3(1.14, 1.08, 0.92), mood) * (0.93 + 0.14 * paintHash(p));
             vColor.rgb = ground * color.rgb;
           }`
         );
@@ -202,17 +218,51 @@ export class DetailLod {
   finishShaders(clouds) {
     const { grass, shrub, rock, pebble, foam } = this._layers;
     this._injectGrow(grass.material, { wind: 0.16, paint: true });
+    // Halme von beiden Seiten wie den Boden beleuchten (keine dunklen Rückseiten)
+    const compile = grass.material.onBeforeCompile;
+    grass.material.onBeforeCompile = (shader, renderer) => {
+      compile.call(grass.material, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'
+      );
+    };
     this._injectGrow(shrub.material, { wind: 0.035 });
     this._injectGrow(rock.material, {});
     this._injectGrow(pebble.material, {});
     this._injectGrow(foam.material, { foam: true });
     for (const mesh of [grass, shrub, rock, pebble]) applySurfaceShading(mesh.material, { clouds });
+    const far = this._distantGrass;
+    if (far) {
+      const base = far.onBeforeCompile;
+      const key = far.customProgramCacheKey();
+      far.customProgramCacheKey = () => `${key}|distant-grass`;
+      far.onBeforeCompile = (shader, renderer) => {
+        base.call(far, shader, renderer);
+        Object.assign(shader.uniforms, this._uniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>\n${GROW_PARS}`)
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - detailGrow(instanceMatrix[3].xyz);');
+      };
+      applySurfaceShading(far, { clouds });
+    }
     // Erst nach dem Nebel einhängen, damit er die endgültige Position der Tiere sieht
     for (const mesh of this._animals) {
       const material = /** @type {THREE.Material} */ (mesh.material);
       material.userData.injectMotion();
       applySurfaceShading(material, { clouds });
     }
+  }
+
+  /**
+   * Material für die großen, immer sichtbaren Büschel der Fernansicht: Sie weichen im
+   * Nahbereich der feinen Wiese. Nach der Kriegsnebel-Injektion `finishShaders` aufrufen.
+   * @param {THREE.MeshStandardMaterial} source
+   */
+  adoptDistantGrass(source) {
+    this._distantGrass = source.clone();
+    this.fogTargets.push({ material: this._distantGrass, mode: 'prop' });
+    return this._distantGrass;
   }
 
   /**
@@ -226,6 +276,7 @@ export class DetailLod {
     const factor = 1 - smooth(LOD_NEAR, LOD_FAR, distance);
     this.factor = factor;
     this._uniforms.uDetail.value = factor;
+    this._uniforms.uNearView.value = 1 - smooth(5, 10, distance);
     const active = factor > 0.001;
     for (const mesh of this._animals) mesh.visible = active;
     const layers = this._layers;
@@ -356,7 +407,7 @@ export class DetailLod {
     const level = grid.waterSurfaceY;
 
     // Gras, Schilf und Macchia auf einem leicht verwürfelten Raster
-    const STEP = 0.19;
+    const STEP = 0.17;
     const n = Math.round(CHUNK / STEP);
     const step = CHUNK / n;
     for (let i = 0; i < n; i++) {
@@ -377,9 +428,9 @@ export class DetailLod {
         const river = this._rivers.query(x, z);
         const edge = river ? river.edge : 9;
         const reed = edge > 0.01 && edge < 0.14 && hash(a, b, 11) < 0.55;
-        // Wiesen in Flecken, dazwischen lockerer Bewuchs
-        const meadow = hash(Math.floor(x * 1.3 + 500), Math.floor(z * 1.3 + 500), 13);
-        const wantsGrass = reed || (edge > 0.14 && hash(a, b, 17) < 0.25 + meadow * 0.75);
+        // Dichte, weich begrenzte Wiesenflecken; dazwischen bleibt der Boden ruhig
+        const meadow = smooth(0.46, 0.66, noise(x * 0.9, z * 0.9, 13) * 0.68 + noise(x * 2.4, z * 2.4, 14) * 0.32);
+        const wantsGrass = reed || (edge > 0.14 && meadow > 0.03 && hash(a, b, 17) < meadow * 1.4);
         const macchia = coast >= 0.7 && coast < 2.6 ? 0.05 : 0.008;
         const wantsShrub = edge > 0.2 && hash(a, b, 19) < macchia;
         if (!wantsGrass && !wantsShrub) continue;
@@ -396,8 +447,9 @@ export class DetailLod {
           color.setHSL(0.19 + hash(a, b, 37) * 0.07, 0.3, 0.27 + hash(a, b, 41) * 0.1, THREE.SRGBColorSpace);
           add('shrub', x, y - 0.012, z, size, size * (0.8 + hash(a, b, 43) * 0.5), rot, color);
         } else {
-          const size = 0.7 + hash(a, b, 47) * 0.55;
-          add('grass', x, y - 0.008, z, size, reed ? size * 2.1 : size * (0.75 + meadow * 0.5), rot, color);
+          // Zum Fleckenrand hin kürzer: so läuft die Wiese weich aus
+          const size = (0.75 + hash(a, b, 47) * 0.45) * (reed ? 0.8 : 0.6 + meadow * 0.55);
+          add('grass', x, y - 0.006, z, size, reed ? size * 2 : size * (0.7 + meadow * 0.45), rot, color);
         }
       }
     }
@@ -519,6 +571,10 @@ export class DetailLod {
     return this._cities.harbors.find((h) => h.cityId === cityId) || this._towns.find((t) => t.id === cityId);
   }
 
+  /**
+   * Fische sollen eine Entdeckung sein: wenige kleine Schwärme abseits der Häfen, als dunkle,
+   * verschwommene Schatten unter der Oberfläche, mit seltenem Silberblitz. Erst ganz nah sichtbar.
+   */
   _createFishSchools(scene) {
     const campania = { x: 9, z: 10 };
     const anchors = [this._anchor('rome'), campania, this._anchor('syracuse'), this._anchor('carthage'), this._anchor('tarentum')];
@@ -527,22 +583,25 @@ export class DetailLod {
     let seed = 0;
     for (const anchor of anchors) {
       if (!anchor) continue;
-      for (const pool of this._findPools(anchor, 4, 0.45)) {
+      const pools = this._findPools(anchor, 8, 0.42).filter((p) => !this._nearHarbor(p.x, p.z, 1.3));
+      for (const pool of pools.slice(0, 2)) {
         seed++;
-        const speed = (0.35 + hash(seed, 1, 201) * 0.25) * (seed % 2 ? 1 : -1);
-        for (let i = 0; i < 16; i++) {
-          orbit.push(pool.x, pool.z, 0.2 + hash(seed, i, 203) * 0.25, speed);
-          // Phase dicht beieinander: ein Schwarm, keine gleichmäßige Kette
-          fish.push(seed * 2.1 + hash(seed, i, 207) * 1.7, hash(seed, i, 209) - 0.5, hash(seed, i, 211), 0.085 + hash(seed, i, 213) * 0.045);
+        const speed = (0.2 + hash(seed, 1, 201) * 0.12) * (seed % 2 ? 1 : -1);
+        for (let i = 0; i < 26; i++) {
+          // Zur Schwarmmitte hin dichter (zwei Zufallswerte gemittelt)
+          const along = (hash(seed, i, 207) + hash(seed, i, 208) - 1) * 0.95;
+          const across = hash(seed, i, 209) + hash(seed, i, 210) - 1;
+          orbit.push(pool.x, pool.z, 0.3, speed);
+          fish.push(seed * 2.1 + along, across, hash(seed, i, 211), 0.055 + hash(seed, i, 213) * 0.035);
         }
       }
     }
     return this._createSwimmers(scene, 'fish', createFish(), orbit, fish, {
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.5,
       depthWrite: false,
-      roughness: 0.38,
-      metalness: 0.25,
+      roughness: 0.7,
+      metalness: 0,
     });
   }
 
@@ -595,7 +654,8 @@ export class DetailLod {
             '#include <beginnormal_vertex>',
             `#include <beginnormal_vertex>
             float swimA = aTrait.x + uTime * aOrbit.w;
-            float swimR = aOrbit.z + aTrait.y * ${bird ? '0.3' : '0.16'} + sin(uTime * 0.7 + aTrait.z * 9.0) * 0.04;
+            float swimR = aOrbit.z + aTrait.y * ${bird ? '0.3' : '0.17'} + sin(uTime * 0.7 + aTrait.z * 9.0) * 0.035;
+            ${bird ? '' : '// Der Schwarm zieht keine saubere Kreisbahn\n            swimR *= 1.0 + 0.28 * sin(swimA * 2.0 + aOrbit.x);'}
             vec2 swimDir = vec2(-sin(swimA), cos(swimA)) * sign(aOrbit.w);
             mat3 swimRot = mat3(swimDir.x, 0.0, swimDir.y, 0.0, 1.0, 0.0, -swimDir.y, 0.0, swimDir.x);
             objectNormal = swimRot * objectNormal;`
@@ -608,9 +668,28 @@ export class DetailLod {
                 ? 'transformed.y += abs(transformed.z) * (0.25 + 0.5 * sin(uTime * 6.0 + aTrait.x * 3.0) * smoothstep(-0.2, 0.6, sin(uTime * 0.9 + aTrait.z * 6.0)));'
                 : 'transformed.z += sin(uTime * 9.0 + aTrait.x * 5.0 + transformed.x * 5.0) * max(0.0, 0.2 - transformed.x) * 0.16;'
             }
-            transformed = swimRot * (transformed * aTrait.w * uDetail);
+            ${
+              bird
+                ? ''
+                : `// Einzelne Fische tauchen ab und wieder auf; selten blitzt eine Flanke silbern
+            vSwim.x = 0.55 + 0.45 * sin(uTime * 0.55 + aTrait.z * 40.0);
+            vSwim.y = pow(max(0.0, sin(uTime * 1.1 + aTrait.z * 87.0 + aTrait.x)), 40.0);`
+            }
+            transformed = swimRot * (transformed * aTrait.w * ${bird ? 'uDetail' : '1.0'});
             transformed.xz += aOrbit.xy + vec2(cos(swimA), sin(swimA)) * swimR;
-            transformed.y += ${bird ? '1.15 + aTrait.z * 0.6 + sin(uTime * 0.6 + aTrait.x) * 0.1' : 'uLevel + uTide + 0.014'};`
+            ${bird ? '' : '// Wellenbrechung: die Umrisse zittern wie unter Wasser\n            transformed.xz += 0.006 * vec2(sin(transformed.z * 90.0 + uTime * 2.3), sin(transformed.x * 80.0 - uTime * 2.0));'}
+            transformed.y += ${bird ? '1.15 + aTrait.z * 0.6 + sin(uTime * 0.6 + aTrait.x) * 0.1' : 'uLevel + uTide + 0.012'};`
+          );
+        if (bird) return;
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSwim;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uNearView;\nvarying vec2 vSwim;')
+          .replace(
+            '#include <opaque_fragment>',
+            `diffuseColor.a = opacity * vSwim.x * uNearView;
+            outgoingLight += vec3(0.5, 0.68, 0.72) * vSwim.y;
+            diffuseColor.a = max(diffuseColor.a, vSwim.y * 0.85 * uNearView);
+            #include <opaque_fragment>`
           );
       };
     };

@@ -25,40 +25,51 @@ function toGeometry(positions, normals, colors) {
   return geo;
 }
 
-/** Büschel aus gebogenen, spitz zulaufenden Halmen; Normalen nach oben (leuchtet wie der Boden). */
+/**
+ * Weiches Grasbüschel: viele sehr feine, unterschiedlich weit übergeneigte Halme, die als
+ * flaches Polster auslaufen. Die Halmwurzel hat genau die Bodenfarbe, damit nichts "gesteckt" wirkt.
+ * Normalen nach oben (leuchtet wie der Boden); einseitige Dreiecke, Material beidseitig.
+ */
 export function createGrassBladeTuft(seed = 7) {
   const random = rng(seed);
   const p = [];
   const n = [];
   const c = [];
-  const push = (v, shade) => {
+  const push = (v, t) => {
     p.push(v[0], v[1], v[2]);
     n.push(0, 1, 0);
-    c.push(shade, shade, shade * 0.9);
+    // Halbschatten in der Mitte gibt dem Polster Tiefe, nur die Spitzen fangen Licht
+    const shade = 1 - 0.16 * Math.sin(Math.PI * t) + 0.24 * t * t;
+    c.push(shade, shade, shade * (1 - 0.14 * t));
   };
-  const tri = (a, b, d, sa, sb, sd) => {
-    push(a, sa), push(b, sb), push(d, sd);
-    push(a, sa), push(d, sd), push(b, sb);
-  };
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + random() * 0.9;
-    const d = 0.006 + random() * 0.05;
-    const bx = Math.cos(a) * d;
-    const bz = Math.sin(a) * d;
-    const sx = -Math.sin(a) * 0.0065;
-    const sz = Math.cos(a) * 0.0065;
-    const h = 0.05 + random() * 0.06;
-    const lean = 0.025 + random() * 0.05;
-    // Bogen: unten steil, oben nach außen geneigt
-    const mid = [bx + Math.cos(a) * lean * 0.3, h * 0.72, bz + Math.sin(a) * lean * 0.3];
-    const tip = [bx + Math.cos(a) * lean, h * (0.86 + random() * 0.14), bz + Math.sin(a) * lean];
-    const l = [bx - sx, 0, bz - sz];
-    const r = [bx + sx, 0, bz + sz];
-    const ml = [mid[0] - sx * 0.7, mid[1], mid[2] - sz * 0.7];
-    const mr = [mid[0] + sx * 0.7, mid[1], mid[2] + sz * 0.7];
-    tri(l, r, ml, 0.9, 0.9, 1.12);
-    tri(ml, r, mr, 1.12, 0.9, 1.12);
-    tri(ml, mr, tip, 1.12, 1.12, 1.3);
+  const BLADES = 24;
+  for (let i = 0; i < BLADES; i++) {
+    // Goldener Winkel: gleichmäßig verteilt, ohne erkennbaren Stern
+    const a = i * 2.4 + random() * 0.8;
+    const spread = Math.sqrt((i + 0.5) / BLADES);
+    const d = spread * 0.085;
+    const turn = a + (random() - 0.5) * 1.6;
+    const dx = Math.cos(turn);
+    const dz = Math.sin(turn);
+    const base = [Math.cos(a) * d, 0, Math.sin(a) * d];
+    const h = (0.075 - spread * 0.035) * (0.7 + random() * 0.6);
+    const lean = 0.026 + random() * 0.038 + spread * 0.02;
+    const w = 0.0042;
+    // Bogen: erst steil hoch, dann weit nach außen und wieder leicht hinab
+    const at = (t) => [base[0] + dx * lean * t * t, h * (1.9 * t - 0.98 * t * t), base[2] + dz * lean * t * t];
+    const side = (v, k) => [v[0] - dz * w * k, v[1], v[2] + dx * w * k];
+    // Drei Abschnitte, damit der Halm rund gebogen wirkt statt geknickt
+    const t1 = 0.36;
+    const t2 = 0.7;
+    const a1 = side(at(t1), 0.85);
+    const b1 = side(at(t1), -0.85);
+    const a2 = side(at(t2), 0.55);
+    const b2 = side(at(t2), -0.55);
+    push(side(base, 1), 0), push(side(base, -1), 0), push(a1, t1);
+    push(a1, t1), push(side(base, -1), 0), push(b1, t1);
+    push(a1, t1), push(b1, t1), push(a2, t2);
+    push(a2, t2), push(b1, t1), push(b2, t2);
+    push(a2, t2), push(b2, t2), push(at(1), 1);
   }
   return toGeometry(p, n, c);
 }
@@ -123,8 +134,9 @@ function fan(lists, points, normal, colorAt) {
 /** Silbrig-blauer Mittelmeerfisch, Kopf in +x, Länge ca. 1. */
 export function createFish() {
   const lists = { p: [], n: [], c: [] };
-  const back = new THREE.Color('#1f5578');
-  const belly = new THREE.Color('#bfe0ee');
+  // Von oben sieht man den dunklen Rücken: fast nur ein Schatten im Wasser
+  const back = new THREE.Color('#06222e');
+  const belly = new THREE.Color('#3d6a76');
   const shade = (x, y, z, out) => out.copy(belly).lerp(back, Math.max(0, Math.min(1, 1 - Math.abs(z) / 0.12)));
   const body = new THREE.SphereGeometry(0.5, 10, 6);
   body.scale(0.85, 0.22, 0.26);

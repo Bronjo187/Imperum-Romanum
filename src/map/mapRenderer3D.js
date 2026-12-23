@@ -1046,6 +1046,10 @@ export class MapRenderer3D {
       time: this._seaTime,
       tide: this._seaTide,
     });
+    const grassMaterial = this._details.adoptDistantGrass(this._getFloraMaterial());
+    for (const child of this.scene.children) {
+      if (child.name.startsWith('Flora_grass')) /** @type {THREE.Mesh} */ (child).material = grassMaterial;
+    }
     this._fogMaterialTargets.push(...this._details.fogTargets);
   }
 
