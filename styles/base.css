@@ -54,7 +54,13 @@ kbd {
 
 code,
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+em,
+i {
+  font-style: normal;
 }
 
 .app-shell {

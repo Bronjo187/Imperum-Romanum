@@ -1112,6 +1112,9 @@ export class UIManager {
       inspectorPanel.classList.remove('is-collapsed');
       inspectorPanel.setAttribute('aria-hidden', String(!this._isInspectorOpen));
     }
+    if (this._refs.devFogTopBtn) {
+      this._refs.devFogTopBtn.hidden = !this._isInspectorOpen;
+    }
     if (devUiBtn) {
       devUiBtn.classList.toggle('is-active', this._isInspectorOpen);
       devUiBtn.setAttribute('aria-pressed', String(this._isInspectorOpen));
