@@ -6861,3 +6861,22 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   border: 0;
   background: none;
 }
+
+/* Leistungsanzeige (Entwickler-UI) */
+.perf-overlay {
+  position: fixed;
+  left: 24px;
+  bottom: 72px;
+  z-index: 40;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(15, 21, 32, 0.85);
+  color: #fff8e7;
+  font: 12px/1.45 ui-monospace, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.perf-overlay[hidden] {
+  display: none;
+}

@@ -21,8 +21,10 @@ const LOD_FAR = 18;
 const LOD_NEAR = 8;
 const CHUNK = 4;
 const MAX_RADIUS = 18;
-/** Höchstens so viele neue Kacheln je Frame, damit das Heranzoomen nicht ruckelt. */
-const CHUNKS_PER_FRAME = 3;
+/** Rechenzeit je Bild für neue Kacheln (mindestens eine), damit das Heranzoomen nicht ruckelt. */
+const CHUNK_BUDGET_MS = 2;
+/** Spielraum um eine Kachel beim Sichttest (Pflanzenhöhe, Schatten der Felsen). */
+const VIEW_PAD = 1.5;
 
 /** Obergrenze je Ebene (Instanzen im Umkreis). */
 const CAPACITY = Object.freeze({ grass: 26000, shrub: 2600, rock: 2600, pebble: 3200, foam: 700 });
@@ -93,6 +95,7 @@ export class DetailLod {
     this._chunks = new Map();
     this._signature = '';
     this._wanted = [];
+    this._box = new THREE.Box3();
     this._scratch = {
       dummy: new THREE.Object3D(),
       color: new THREE.Color(),
@@ -206,6 +209,13 @@ export class DetailLod {
     };
   }
 
+  /** Fasst zusammen, was die Schatten der Nah-Felsen allein im Shader verändert. */
+  get shadowKey() {
+    if (!this._layers.rock.visible) return 0;
+    const { uDetail, uFocus, uRadius } = this._uniforms;
+    return Math.fround(uDetail.value * 1000 + uFocus.value.x * 13 + uFocus.value.y * 7 + uRadius.value);
+  }
+
   /** Uniform mit dem Blend-Faktor (für das Felsdetail des Geländes). */
   get detailUniform() {
     return this._uniforms.uDetail;
@@ -271,8 +281,9 @@ export class DetailLod {
    * @param {number} x Blickpunkt
    * @param {number} z
    * @param {number} yaw
+   * @param {THREE.Frustum | null} [frustum] nur Kacheln im Bild werden gezeichnet
    */
-  update(distance, x, z, yaw) {
+  update(distance, x, z, yaw, frustum = null) {
     const factor = 1 - smooth(LOD_NEAR, LOD_FAR, distance);
     this.factor = factor;
     this._uniforms.uDetail.value = factor;
@@ -300,7 +311,8 @@ export class DetailLod {
     const r1 = Math.min(Math.ceil(grid.worldHeight / CHUNK) - 1, Math.floor((fz + reach + grid.halfHeight) / CHUNK));
     const wanted = this._wanted;
     wanted.length = 0;
-    let budget = CHUNKS_PER_FRAME;
+    const start = performance.now();
+    let built = 0;
     let checksum = 0;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
@@ -309,9 +321,17 @@ export class DetailLod {
         if (dx * dx + dz * dz > reach * reach) continue;
         const key = r * 1000 + c;
         if (!this._chunks.has(key)) {
-          if (budget <= 0) continue;
-          budget--;
+          // Auch Kacheln knapp neben dem Bild vorbereiten: beim Schwenken liegen sie bereit
+          if (built > 0 && performance.now() - start >= CHUNK_BUDGET_MS) continue;
+          built++;
           this._chunks.set(key, this._buildChunk(c, r));
+        }
+        if (frustum) {
+          const x0 = c * CHUNK - grid.halfWidth;
+          const z0 = r * CHUNK - grid.halfHeight;
+          this._box.min.set(x0 - VIEW_PAD, -1, z0 - VIEW_PAD);
+          this._box.max.set(x0 + CHUNK + VIEW_PAD, 5, z0 + CHUNK + VIEW_PAD);
+          if (!frustum.intersectsBox(this._box)) continue;
         }
         wanted.push(key);
         checksum = (Math.imul(checksum, 31) + key) | 0;
