@@ -4,6 +4,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
+import { buildPirateShip, disposePirateKit } from './pirateModel.js';
+import { coveKeepOut } from '../map/pirateCove.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
@@ -127,6 +129,8 @@ export class UnitRenderer {
     this._hitboxes = [];
     /** @type {any[]} wiederverwendete Liste für die Schiffsgruppen */
     this._groupShips = [];
+    /** Ausweichposition an der Piraten-Insel (Zero-GC) */
+    this._coveSpot = { x: 0, z: 0 };
     /** @type {THREE.Mesh[]} */
     this._enemyHitboxes = [];
 
@@ -455,26 +459,6 @@ export class UnitRenderer {
     caravanSail.computeVertexNormals();
     const caravanCrate = this._trackGeo(new THREE.BoxGeometry(0.32, 0.26, 0.32));
 
-    // Piraten-Korsaren (schlankes dunkles Raubschiff)
-    const pirateHull = this._trackGeo(new THREE.BoxGeometry(0.72, 0.3, 1.85));
-    const pirateBow = this._trackGeo(new THREE.ConeGeometry(0.4, 0.82, 4));
-    pirateBow.rotateX(Math.PI / 2);
-    pirateBow.rotateZ(Math.PI / 4);
-    const pirateRam = this._trackGeo(new THREE.ConeGeometry(0.14, 0.75, 4));
-    pirateRam.rotateX(Math.PI / 2);
-    const pirateMast = this._trackGeo(new THREE.CylinderGeometry(0.045, 0.065, 2.15, 6));
-    const pirateYard = this._trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 1.48, 6));
-    pirateYard.rotateZ(Math.PI / 2);
-    const pirateSail = this._trackGeo(new THREE.PlaneGeometry(1.38, 1.2, 3, 3));
-    const psPos = pirateSail.attributes.position;
-    for (let i = 0; i < psPos.count; i++) {
-      const sy = psPos.getY(i);
-      const bulge = Math.cos((sy / 0.6) * (Math.PI * 0.48)) * 0.3;
-      psPos.setZ(i, bulge);
-    }
-    pirateSail.computeVertexNormals();
-    const pirateBand = this._trackGeo(new THREE.PlaneGeometry(1.36, 0.32, 3, 1));
-
     // Barbaren-Kriegstrupp (Krieger + Rundschilde + Speere + Banner)
     const barbBody = this._trackGeo(new THREE.CylinderGeometry(0.24, 0.3, 0.72, 6));
     const barbShield = this._trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 8));
@@ -496,13 +480,6 @@ export class UnitRenderer {
       caravanYard,
       caravanSail,
       caravanCrate,
-      pirateHull,
-      pirateBow,
-      pirateRam,
-      pirateMast,
-      pirateYard,
-      pirateSail,
-      pirateBand,
       pirateHitbox,
       barbBody,
       barbShield,
@@ -759,57 +736,24 @@ export class UnitRenderer {
   }
 
   /**
-   * 2) Piraten-Korsaren: schlankes dunkles Raubschiff (dunkles Holz,
-   *    schwarz-dunkelrotes Segel, spitzer Eisen-Rammsporn).
+   * 2) Piraten-Korsaren: flacher Einreiher mit dunklen Segeln (siehe pirateModel.js).
    * @param {number} unitId
    */
   _createPirateVisual(unitId) {
-    const g = this._sharedGeos;
-    const m = this._materials;
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    const hull = new THREE.Mesh(g.pirateHull, m.pirateHull);
-    hull.position.set(0, 0.15, 0);
-    hull.castShadow = true;
-    body.add(hull);
+    const shipSubModel = buildPirateShip();
+    body.add(shipSubModel);
 
-    const bow = new THREE.Mesh(g.pirateBow, m.pirateHull);
-    bow.position.set(0, 0.16, 1.28);
-    bow.castShadow = true;
-    body.add(bow);
-
-    const ram = new THREE.Mesh(g.pirateRam, m.ironDark);
-    ram.position.set(0, 0.13, 1.82);
-    ram.castShadow = true;
-    body.add(ram);
-
-    const mast = new THREE.Mesh(g.pirateMast, m.pirateHull);
-    mast.position.set(0, 1.3, 0.05);
-    mast.castShadow = true;
-    body.add(mast);
-
-    const yard = new THREE.Mesh(g.pirateYard, m.pirateHull);
-    yard.position.set(0, 2.1, 0.1);
-    body.add(yard);
-
-    const sail = new THREE.Mesh(g.pirateSail, m.pirateSail);
-    sail.position.set(0, 1.48, 0.16);
-    sail.castShadow = true;
-    body.add(sail);
-
-    const band = new THREE.Mesh(g.pirateBand, m.pirateCrimson);
-    band.position.set(0, 1.5, 0.48);
-    body.add(band);
-
-    const hitbox = new THREE.Mesh(g.pirateHitbox, m.hitbox);
+    const hitbox = new THREE.Mesh(this._sharedGeos.pirateHitbox, this._materials.hitbox);
     hitbox.position.set(0, 1.35, 0.1);
     hitbox.userData.unitId = unitId;
     hitbox.userData.isEnemy = true;
     root.add(hitbox);
 
-    return { root, body, hitbox, sail, sailBand: band };
+    return { root, body, hitbox, shipSubModel };
   }
 
   /**
@@ -1153,7 +1097,8 @@ export class UnitRenderer {
 
       const existingVisual = this._unitVisuals.get(unit.id);
       if (existingVisual) {
-        if (existingVisual.shipSubModel) {
+        // Piraten haben keine Schiffsklasse, ihr Modell wird nie getauscht
+        if (existingVisual.shipSubModel && unit.type !== 'pirate') {
           const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
           const targetClass = unit.shipClass || fallbackClass;
           if (existingVisual.shipSubModel.userData.shipClass !== targetClass) {
@@ -1226,14 +1171,14 @@ export class UnitRenderer {
         warband: built.warband || null,
         embarkBoat: built.embarkBoat || null,
         sail: built.sail || null,
-        sailBand: built.sailBand || null,
         ferrySail: built.ferrySail || null,
         hitbox: built.hitbox,
         hpBarGroup: attachments.hpBarGroup,
         hpFill: attachments.hpFill,
         hpFillMat: attachments.hpFillMat,
         combatRing: attachments.combatRing,
-        yaw: unit.domain === 'sea' ? -0.45 : 0.25,
+        // Piraten liegen mit dem Bug aus der Bucht heraus
+        yaw: unit.type === 'pirate' ? Math.PI / 2 : unit.domain === 'sea' ? -0.45 : 0.25,
         arrow,
         worldX: world.x,
         worldY: y,
@@ -1527,6 +1472,7 @@ export class UnitRenderer {
     const halfW = grid.halfWidth;
     const halfH = grid.halfHeight;
     const cellSize = grid.cellSize;
+    const cove = grid.getPoi('pirateCove');
     const rotAlpha = 1 - Math.exp(-10 * Math.max(0, realDeltaTime));
 
     const activeSelectionSet = this._previewSelectedUnitIds || this._selectedUnitIds;
@@ -1588,6 +1534,12 @@ export class UnitRenderer {
         shipScale *= this._placeInGroup(visual, wx, wz, shipScale, groupBlend);
         px += visual.offX;
         pz += visual.offZ;
+        // Nur Darstellung: um die Piraten-Insel herum statt durch ihren Fels
+        if (cove) {
+          coveKeepOut(cove, px, pz, shipScale, this._coveSpot);
+          px = this._coveSpot.x;
+          pz = this._coveSpot.z;
+        }
       }
 
       visual.worldX = px;
@@ -1633,11 +1585,22 @@ export class UnitRenderer {
       }
 
       // 3) Weiche Drehung in Bewegungsrichtung (ohne Zittern in Pause)
-      const moveDx = unit.currPos.x - unit.prevPos.x;
-      const moveDz = unit.currPos.y - unit.prevPos.y;
+      let moveDx = unit.currPos.x - unit.prevPos.x;
+      let moveDz = unit.currPos.y - unit.prevPos.y;
+      // An der Piraten-Insel zeigt der Bug in die ausgewichene Fahrtrichtung
+      if (cove && unit.domain === 'sea' && (moveDx || moveDz)) {
+        const from = coveKeepOut(cove, wx, wz, shipScale, this._coveSpot);
+        const fx = from.x;
+        const fz = from.z;
+        const to = coveKeepOut(cove, wx + moveDx * 0.1, wz + moveDz * 0.1, shipScale, this._coveSpot);
+        moveDx = (to.x - fx) * 10;
+        moveDz = (to.z - fz) * 10;
+      }
       if (Math.hypot(moveDx, moveDz) > 1e-4) {
         const targetYaw = Math.atan2(moveDx, moveDz);
         visual.yaw += shortestAngleDelta(visual.yaw, targetYaw) * rotAlpha;
+      } else if (unit.type === 'pirate' && unit.state === 'idle' && cove && Math.hypot(wx - cove.x, wz - cove.z) < 0.5) {
+        visual.yaw += shortestAngleDelta(visual.yaw, Math.PI / 2) * rotAlpha * 0.2;
       } else if (
         (unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting') &&
         unit.path.length > unit.pathIndex
@@ -1681,7 +1644,6 @@ export class UnitRenderer {
       const breath = Math.sin(this._simAnimTime * 1.7 + unit.id);
       if (visual.sail) {
         visual.sail.scale.z = 1 + breath * 0.14;
-        if (visual.sailBand) visual.sailBand.position.z = 0.16 + 0.32 * visual.sail.scale.z;
       }
       if (visual.ferrySail) visual.ferrySail.rotation.y = breath * 0.07;
 
@@ -2074,6 +2036,7 @@ export class UnitRenderer {
     }
     this._ownedGeometries.length = 0;
     disposeLiburnaKits();
+    disposePirateKit();
     disposeTriremeKits();
     disposeQuinqueremeKits();
     disposeCenturiaKits();

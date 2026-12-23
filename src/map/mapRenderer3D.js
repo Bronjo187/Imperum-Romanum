@@ -20,6 +20,7 @@ import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
+import { createPirateCove } from './pirateCove.js';
 import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
@@ -1574,39 +1575,23 @@ export class MapRenderer3D {
   }
 
   /**
-   * Dezente Low-Poly-POI-Marker für Piratenbucht (Fels + Flagge) und Barbarenlager (Palisade + Zelt).
+   * POI-Marker für Piratenbucht (Versteck-Insel) und Barbarenlager.
    * Bleiben im unerkundeten Pergament (Status 0) verborgen!
    */
   _buildSecondaryPoiMarkers() {
     const grid = this._mapGrid;
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#7a5230', flatShading: true, roughness: 0.84 });
-    const darkRockMat = new THREE.MeshStandardMaterial({ color: '#3b373b', flatShading: true, roughness: 0.9 });
-    const darkFlagMat = new THREE.MeshStandardMaterial({
-      color: '#7f1d1d',
-      flatShading: true,
-      roughness: 0.72,
-      side: THREE.DoubleSide,
-    });
-
-    // 1) Piratenbucht: dunkler Fels + kleine Piratenflagge
+    // 1) Piratenbucht: Versteck-Insel (siehe pirateCove.js)
     const cove = grid.getPoi('pirateCove');
     if (cove) {
-      const g = new THREE.Group();
-      const baseY = grid.waterSurfaceY + 0.02;
+      this._pirateCove = createPirateCove(this._seaTime);
+      const g = this._pirateCove.group;
+      const baseY = grid.waterSurfaceY;
       g.position.set(cove.x, baseY, cove.z);
-
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), darkRockMat);
-      rock.scale.set(1.2, 0.65, 1.0);
-      rock.position.y = 0.16;
-      rock.castShadow = true;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.45, 5), woodMat);
-      pole.position.set(0.15, 0.92, 0);
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.38), darkFlagMat);
-      flag.position.set(0.5, 1.4, 0);
-      g.add(rock, pole, flag);
       g.visible = false;
       this.scene.add(g);
-      this._poiLandmarks.push({ id: 'pirateCove', group: g, col: cove.col, row: cove.row, baseY, isSea: true });
+      for (const material of this._pirateCove.fogMaterials) this._fogMaterialTargets.push({ material, mode: 'prop' });
+      // isSea: false – die Insel steht fest, nur die Brandung geht mit der Tide
+      this._poiLandmarks.push({ id: 'pirateCove', group: g, col: cove.col, row: cove.row, baseY, isSea: false });
     }
 
     // 2) Barbarenlager: Anker für den Kriegsnebel (Geometrie im CityEnsembleRenderer)
@@ -2125,6 +2110,7 @@ export class MapRenderer3D {
 
     // Hafenschiffe wippen strikt über gameDeltaTime -> frieren bei Pause sofort ein
     this._cityEnsembles.updateBoats(this._waterSimTime, this._waterOffset);
+    this._pirateCove?.update(this._waterSimTime, this._waterOffset);
   }
 
   resize() {
