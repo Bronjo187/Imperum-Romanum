@@ -4,6 +4,9 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
 import { buildLegion } from './legionModel.js';
+import { buildSkirmishers } from './skirmisherModel.js';
+import { buildCarthagePhalanx } from './carthagePhalanxModel.js';
+import { buildSacredBand } from './sacredBandModel.js';
 import { groundParts } from './groundFigures.js';
 
 /**
@@ -11,9 +14,10 @@ import { groundParts } from './groundFigures.js';
  *
  * Architektur analog zu `shipModels.js` für gezielte spätere Verfeinerung:
  * - Jede Land-Truppenklasse besitzt eine eigene Builder-Funktion mit eigenständiger Geometrie:
- *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige Völker: einfacher Keil)
+ *   1) buildCenturiaModel(palette) — Späh- & Wachtrupp (römisch: `centuriaModel.js`; übrige: einfacher Keil)
  *   2) buildCohorsModel(palette)   — Mittlerer Kampfverband (römisch: `manipelModel.js`; übrige Völker: Block mit Signum)
  *   3) buildLegioModel(palette)    — Volles Großheer (römisch: `legionModel.js`; übrige Völker: einfaches Doppel-Karree mit Adler)
+ *   Karthago nutzt in allen drei Klassen eigene Modelle (`CARTHAGE_MODELS`).
  * - Koordinatensystem: Marschrichtung ist +Z, oben ist +Y, Flanken sind ±X.
  * - Materialien werden über `palette` geteilt (keine neuen Material-Instanzen pro Einheit -> niedrige Draw-Calls).
  * - Alle erzeugten Geometrien sind mit `userData.disposeGeo = true` markiert und werden per `disposeLandModel()`
@@ -32,6 +36,8 @@ import { groundParts } from './groundFigures.js';
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
  * @property {boolean} roman römische Einheit (eigene Zenturien-, Manipel- und Legionsmodelle)
+ * @property {boolean} punic karthagische Einheit (Modelle aus `CARTHAGE_MODELS`)
+ * @property {string} punicPurple Purpur der karthagischen Heiligen Schar (Hex-Farbe)
  */
 
 /**
@@ -54,6 +60,8 @@ export function createLandPalette(materials, allegiance = 'senate', faction = 'r
     personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
     isPersonal,
     roman: faction === 'rome',
+    punic: faction === 'carthage',
+    punicPurple: `#${/** @type {THREE.MeshStandardMaterial} */ (materials.carthagePurple).color.getHexString()}`,
   };
 }
 
@@ -461,6 +469,9 @@ function buildSimpleLegio(palette) {
  * @returns {THREE.Group}
  */
 export function buildLandModel(landClass, palette) {
+  if (palette.punic) {
+    return buildCarthageModel(landClass, palette);
+  }
   if (landClass === 'centuria') {
     return buildCenturiaModel(palette);
   }
@@ -468,6 +479,38 @@ export function buildLandModel(landClass, palette) {
     return buildCohorsModel(palette);
   }
   return buildLegioModel(palette);
+}
+
+/**
+ * Karthagische Modelle je Truppenklasse samt Größenregeln (gleiche Regeln wie bei Rom):
+ * numidische Plänkler (1/4), Phalanx-Doppelreihe (2/4 und 3/4), Heilige Schar (4/4).
+ */
+const CARTHAGE_MODELS = {
+  centuria: { build: () => buildSkirmishers(), size: { maxGrowth: 2 } },
+  cohors: {
+    build: (palette) =>
+      buildCarthagePhalanx(
+        palette.isPersonal
+          ? `#${/** @type {THREE.MeshStandardMaterial} */ (palette.personalAccent).color.getHexString()}`
+          : undefined
+      ),
+    size: { maxGrowth: 2 },
+  },
+  legio: {
+    build: (palette) => buildSacredBand(palette.punicPurple),
+    size: { maxGrowth: 1.6, garrisonScale: 0.32, embarkedScale: 0.7 },
+  },
+};
+
+/** @param {string} landClass @param {LandPalette} palette @returns {THREE.Group} */
+function buildCarthageModel(landClass, palette) {
+  const key = landClass === 'centuria' || landClass === 'cohors' ? landClass : 'legio';
+  const group = CARTHAGE_MODELS[key].build(palette);
+  Object.assign(group.userData, CARTHAGE_MODELS[key].size, {
+    landClass: key,
+    allegiance: palette.isPersonal ? 'personal' : 'senate',
+  });
+  return group;
 }
 
 /**

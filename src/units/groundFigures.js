@@ -30,6 +30,9 @@ const REACH = L1 + L2;
 /** Stärkste Beugung: kürzester Abstand Hüfte–Knöchel. */
 const MIN_REACH = 0.17;
 const HIP_X = 0.062;
+/** Höhe der Kniemitte und der Hüfte über dem Boden beim Knien. */
+const KNEE_H = 0.045;
+const KNEEL_HIP = KNEE_H + L1 * 0.98;
 
 /** Zulässige Abstände zur Truppenmitte, falls der eigene Standplatz im Wasser oder an einer Klippe liegt. */
 const PULL = [1, 0.82, 0.64, 0.46, 0.28, 0.12];
@@ -59,8 +62,10 @@ export function toAnkle(geo) {
 
 export class FigureGround {
   /**
-   * @param {Array<{ x: number, z: number, yaw: number, legL: number, legR: number }>} figures
+   * @param {Array<{ x: number, z: number, yaw: number, legL: number, legR: number,
+   *   lift?: number[], kneel?: boolean }>} figures
    *   Standplätze; `legL`/`legR` sind die Schrittstellung als Hüftwinkel (negativ = Fuß vorn).
+   *   `lift` hebt im Stand je Fuß an (Laufschritt), `kneel` setzt das rechte Knie auf den Boden.
    */
   constructor(figures) {
     this._figures = figures.map((f) => ({
@@ -210,13 +215,16 @@ export class FigureGround {
     const sin = Math.sin(f.yaw);
     const phase = this._time * 6 + (i % 2) * 0.3;
 
+    const kneeling = Boolean(f.kneel) && !this._marching;
     if (this._resample) f.spread = 1;
     for (let attempt = 0; attempt < 2; attempt++) {
       for (let side = 0; side < 2; side++) {
         let fz = f.stance[side] * f.spread;
-        let lift = 0;
+        let lift = f.lift?.[side] || 0;
+        if (kneeling) fz = side ? -0.21 : 0.17;
         if (this._marching) {
           const p = phase + side * Math.PI;
+          lift = 0;
           fz = Math.sin(p) * 0.13;
           lift = Math.max(0, Math.cos(p)) * 0.07;
         }
@@ -229,6 +237,11 @@ export class FigureGround {
           const toe = this._at(x + sin * 0.08, z + cos * 0.08);
           f.sole[side] = y + lift;
           f.pitch[side] = Math.max(-0.6, Math.min(0.6, -Math.atan((toe - y) / 0.08)));
+          // Kniend ruht der hintere Fuß aufgestellt auf den Zehen
+          if (kneeling && side) {
+            f.sole[side] = y + 0.025;
+            f.pitch[side] = 1.05;
+          }
         }
       }
       // Am steilen Hang stellt die Figur die Füße enger
@@ -246,6 +259,8 @@ export class FigureGround {
       highest = Math.max(highest, ankle);
     }
     hip = Math.max(hip + Math.min(0, bob), highest + MIN_REACH);
+    // Kniend: Die Hüfte sitzt eine Oberschenkellänge über dem aufgesetzten Knie
+    if (kneeling) hip = Math.max(f.sole[1] + KNEEL_HIP, f.sole[0] + ANKLE_H + MIN_REACH) + Math.min(0, bob);
 
     const man = this.man;
     man.x = f.spotX;
@@ -265,7 +280,9 @@ export class FigureGround {
       const l2 = L2 * stretch;
       const d = Math.min(dist, l1 + l2 - 1e-4);
       const bend = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))));
-      const thigh = Math.atan2(dz, -dy) + bend;
+      let thigh = Math.atan2(dz, -dy) + bend;
+      // Aufgesetztes Knie: Oberschenkel fast senkrecht, Unterschenkel liegt nach hinten
+      if (kneeling && side) thigh = Math.acos(Math.max(-1, Math.min(1, (hip - f.sole[side] - KNEE_H) / l1)));
       const kneeY = HIP_Y - Math.cos(thigh) * l1;
       const kneeZ = Math.sin(thigh) * l1;
       const ankleY = f.sole[side] + ANKLE_H - man.y;

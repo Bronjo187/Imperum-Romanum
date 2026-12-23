@@ -59,27 +59,27 @@ export function ring(y, radius, tube, color, squash = 1, x = 0, z = 0) {
 }
 
 /** Oberschenkel samt Knie; Ursprung an der Hüfte. */
-export function buildThigh() {
+export function buildThigh(skin = SKIN, top = 0.02, radius = 0.056) {
   return merge([
-    rod([0, 0.02, 0], [0, -0.215, 0.012], 0.056, SKIN, 9, 0.038),
-    ball(0, -0.215, 0.012, 0.039, 0.042, 0.04, SKIN),
+    rod([0, top, 0], [0, -0.215, 0.012], radius, skin, 9, 0.038),
+    ball(0, -0.215, 0.012, 0.039, 0.042, 0.04, skin),
   ]);
 }
 
 /** Unterschenkel mit Wade und Sandalenriemen; Ursprung am Knie. */
-export function buildShin() {
+export function buildShin(skin = SKIN) {
   return toKnee(merge([
-    rod([0, -0.215, 0.012], [0, -0.3, -0.006], 0.036, SKIN, 9, 0.043),
-    rod([0, -0.3, -0.006], [0, -0.425, 0], 0.043, SKIN, 9, 0.024),
+    rod([0, -0.215, 0.012], [0, -0.3, -0.006], 0.036, skin, 9, 0.043),
+    rod([0, -0.3, -0.006], [0, -0.425, 0], 0.043, skin, 9, 0.024),
     ring(-0.39, 0.028, 0.007, LEATHER),
     ring(-0.42, 0.029, 0.007, LEATHER),
   ]));
 }
 
 /** Fuß mit Sohle; Ursprung am Knöchel. */
-export function buildFoot() {
+export function buildFoot(skin = SKIN) {
   return toAnkle(merge([
-    ball(0, -0.437, 0.03, 0.034, 0.023, 0.066, SKIN),
+    ball(0, -0.437, 0.03, 0.034, 0.023, 0.066, skin),
     ball(0, -0.453, 0.033, 0.041, 0.011, 0.076, LEATHER),
   ]));
 }
