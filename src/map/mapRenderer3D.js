@@ -1959,12 +1959,12 @@ export class MapRenderer3D {
   }
 
   _buildHoverCursor() {
-    const geo = new THREE.RingGeometry(0.42, 0.62, 6);
+    const geo = new THREE.RingGeometry(0.54, 0.61, 6);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: '#f5c76b',
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.6,
       side: THREE.DoubleSide,
       depthTest: false,
     });

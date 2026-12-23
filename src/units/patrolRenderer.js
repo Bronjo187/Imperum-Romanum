@@ -53,7 +53,7 @@ export class PatrolRenderer {
     this._previewVisual = null;
 
     // Gemeinsame Bojen-Geometrie & -Material
-    this._buoyGeo = new THREE.RingGeometry(0.24, 0.44, 14);
+    this._buoyGeo = new THREE.RingGeometry(0.2, 0.26, 24);
     this._buoyGeo.rotateX(-Math.PI / 2);
     this._buoyMat = new THREE.MeshBasicMaterial({
       color: '#f5c76b',
@@ -244,7 +244,7 @@ export class PatrolRenderer {
     const fillMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.12,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -426,10 +426,10 @@ export class PatrolRenderer {
     // Aktive Zonen: sanftes Pulsieren über gameDeltaTime (friert bei Pause sauber ein)
     const simPulse = 0.5 + 0.5 * Math.sin(this._simAnimTime * 2.4);
     for (const visual of this._activeVisuals.values()) {
-      visual.fillMat.opacity = 0.18 + simPulse * 0.08;
-      visual.lineMat.opacity = 0.78 + simPulse * 0.2;
+      visual.fillMat.opacity = 0.09 + simPulse * 0.05;
+      visual.lineMat.opacity = 0.6 + simPulse * 0.18;
     }
-    this._buoyMat.opacity = 0.74 + simPulse * 0.24;
+    this._buoyMat.opacity = 0.6 + simPulse * 0.2;
 
     // Platzierungs-Vorschau: flüssiges Pulsieren über realDeltaTime (auch bei Pause!)
     const realPulse = 0.5 + 0.5 * Math.sin(this._realAnimTime * 4.5);
