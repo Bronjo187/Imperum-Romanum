@@ -36,8 +36,12 @@ const DARK = '#231d1a';
 /** Vordere Reihe mit leicht gesenkter Lanze, hintere (leicht versetzt) mit aufrechter. */
 const FRONT = [-0.6, -0.3, 0, 0.3, 0.6].map((x, i) => ({ x, z: 0.21, arm: 'level', shield: i % 3 }));
 const BACK = [-0.5, -0.2, 0.1, 0.4, 0.7].map((x, i) => ({ x, z: -0.25, arm: 'upright', shield: (i + 2) % 3 }));
+/** Abstände zwischen den Männern: Grundfläche wie die des römischen Manipels. */
+const SPREAD = 1.2;
 const MEN = [...FRONT, ...BACK].map((m, i) => ({
   ...m,
+  x: m.x * SPREAD,
+  z: m.z * SPREAD,
   tunic: i % 3 === 1 ? 1 : 0,
   yaw: ((i % 3) - 1) * 0.035,
   legL: -0.4 + (i % 2) * 0.06,

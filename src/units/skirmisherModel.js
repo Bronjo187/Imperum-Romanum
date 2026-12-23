@@ -34,6 +34,9 @@ const IRON = '#9aa1a8';
 const BRONZE = '#c9953f';
 const HAIR = '#1f1611';
 
+/** Abstände zwischen den Männern: Grundfläche wie die der römischen Zenturie. */
+const SPREAD = 0.8;
+
 /**
  * Standplatz, Haltung, Rumpfneigung und Aussehen je Mann.
  * `tint` tönt Haut und damit auch die instanzierten Beine leicht unterschiedlich.
@@ -44,7 +47,7 @@ const FIGURES = [
   { pose: 'kneel', x: 0.14, z: -0.02, yaw: -0.06, legL: -0.4, legR: 0.3, kneel: true, lean: 0.1, tunic: WHITE, hair: 'braids', tint: 1.1 },
   { pose: 'standard', x: 0.24, z: -0.64, yaw: 0.08, legL: -0.22, legR: 0.2, lean: 0, tunic: SAND, hair: 'topknot', beard: true, tint: 0.94 },
   { pose: 'aim', x: -0.66, z: -0.16, yaw: 0.3, legL: -0.46, legR: 0.4, lean: 0.04, tunic: SAND, hair: 'short', tint: 1.05 },
-];
+].map((f) => ({ ...f, x: f.x * SPREAD, z: f.z * SPREAD }));
 
 /** @type {any} */
 let kit = null;
@@ -315,6 +318,6 @@ export function buildSkirmishers() {
 
   animate(0, false, null);
   group.userData.animate = animate;
-  group.userData.ringRadius = 0.68;
+  group.userData.ringRadius = 0.6;
   return group;
 }
