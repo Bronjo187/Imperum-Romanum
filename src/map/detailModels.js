@@ -131,22 +131,12 @@ function fan(lists, points, normal, colorAt) {
   }
 }
 
-/** Silbrig-blauer Mittelmeerfisch, Kopf in +x, Länge ca. 1. */
+/**
+ * Fisch-Fläche (Kopf in +x, Länge ca. 1): nur ein flaches Rechteck. Die weiche, verschwommene
+ * Silhouette zeichnet der Shader, damit nichts wie auf dem Wasser liegend wirkt.
+ */
 export function createFish() {
-  const lists = { p: [], n: [], c: [] };
-  // Von oben sieht man den dunklen Rücken: fast nur ein Schatten im Wasser
-  const back = new THREE.Color('#06222e');
-  const belly = new THREE.Color('#3d6a76');
-  const shade = (x, y, z, out) => out.copy(belly).lerp(back, Math.max(0, Math.min(1, 1 - Math.abs(z) / 0.12)));
-  const body = new THREE.SphereGeometry(0.5, 10, 6);
-  body.scale(0.85, 0.22, 0.26);
-  body.translate(0.06, 0, 0);
-  append(lists, body, shade);
-  const up = [0, 1, 0];
-  fan(lists, [[-0.3, 0, 0], [-0.52, 0, 0.14], [-0.46, 0, 0.03], [-0.44, 0, 0], [-0.46, 0, -0.03], [-0.52, 0, -0.14]], up, shade);
-  fan(lists, [[0.14, -0.02, 0.1], [0.0, -0.02, 0.21], [0.02, -0.02, 0.09]], up, shade);
-  fan(lists, [[0.14, -0.02, -0.1], [0.02, -0.02, -0.09], [0.0, -0.02, -0.21]], up, shade);
-  return toGeometry(lists.p, lists.n, lists.c);
+  return new THREE.PlaneGeometry(1.3, 0.7).rotateX(-Math.PI / 2);
 }
 
 /**

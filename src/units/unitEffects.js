@@ -109,8 +109,13 @@ export class UnitEffects {
     const back = hull.stern * scale * 0.8;
     const jitter = (this._random() - 0.5) * hull.beam * scale;
     field.add(
-      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 2.8, t,
-      0.16 * scale, 0.4 * scale, '#c4dfe4', 0.16, FAR_WAKE, 0, 2
+      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 3.6, t,
+      0.14 * scale, 0.46 * scale, '#cfe6e8', 0.22, FAR_WAKE, 0, 2
+    );
+    // Schmaler, heller Schraubenstreifen direkt hinter dem Heck
+    field.add(
+      x + sin * back, y, z + cos * back, 0, 0, 0, 1.5, t,
+      0.2 * scale, 0.34 * scale, '#e8f4f2', 0.24, FAR_WAKE, 0, 2
     );
   }
 
