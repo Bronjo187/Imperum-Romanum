@@ -1,7 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { merge, paint, rod } from './shipParts.js';
+import { merge, paint, rod as beam } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds } from './groundFigures.js';
 import { ball, buildFoot, buildShin, buildThigh, ring } from './centuriaModel.js';
 
@@ -61,8 +61,11 @@ const LEFT_ARM = {
 /** @type {any} */
 let kit = null;
 
+/** Runder Stab; feiner unterteilt als im Schiffsbau, damit die Figuren nicht kantig wirken. */
+const rod = (a, b, r, color, sides = 8, rEnd = r) => beam(a, b, r, color, sides * 2, rEnd);
+
 /** Rotationskörper aus [Radius, Höhe]-Paaren. */
-function lathe(profile, color, segments = 9) {
+function lathe(profile, color, segments = 24) {
   return paint(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments), color);
 }
 
@@ -78,8 +81,7 @@ function amphora(x, y, z, size, rotZ = 0, rotX = 0) {
   const geo = merge([
     lathe(
       [[0.001, -0.17], [0.025, -0.16], [0.08, -0.05], [0.09, 0.04], [0.065, 0.11], [0.03, 0.13], [0.028, 0.19], [0.042, 0.21], [0.001, 0.212]],
-      CLAY,
-      10
+      CLAY
     ),
     rod([0.03, 0.18, 0], [0.075, 0.13, 0], 0.011, CLAY, 5),
     rod([0.075, 0.13, 0], [0.07, 0.07, 0], 0.011, CLAY, 5),
@@ -144,12 +146,14 @@ function buildTorso(f) {
   const [elbow, hand] = LEFT_ARM[f.pose];
   const parts = [
     // Knielanger, ausgefranster Kittel
-    lathe([[0.001, 0.33], [0.158, 0.31], [0.122, 0.43], [0.1, 0.5], [0.116, 0.6], [0.126, 0.67], [0.104, 0.724], [0.05, 0.758], [0.001, 0.762]], f.tunic, 9).scale(1, 1, 0.82),
+    // Unterseite als eigene Fläche, damit der Saum eine klare Kante behält statt bauchig zu wirken
+    lathe([[0.001, 0.33], [0.158, 0.31]], f.tunic).scale(1, 1, 0.82),
+    lathe([[0.158, 0.31], [0.122, 0.43], [0.1, 0.5], [0.116, 0.6], [0.126, 0.67], [0.104, 0.724], [0.05, 0.758], [0.001, 0.762]], f.tunic).scale(1, 1, 0.82),
     ring(0.5, 0.104, 0.017, LEATHER, 0.82),
     box(0.055, 0.075, 0.04, 0.105, 0.46, 0.055, LEATHER, 0.1, 0.5),
     // Schulterumhang
-    lathe([[0.172, 0.625], [0.15, 0.69], [0.096, 0.744], [0.046, 0.775]], f.cape, 11).scale(1, 1, 0.84),
-    lathe([[0.046, 0.772], [0.093, 0.74], [0.147, 0.687], [0.169, 0.625]], f.cape, 11).scale(1, 1, 0.84),
+    lathe([[0.172, 0.625], [0.15, 0.69], [0.096, 0.744], [0.046, 0.775]], f.cape).scale(1, 1, 0.84),
+    lathe([[0.046, 0.772], [0.093, 0.74], [0.147, 0.687], [0.169, 0.625]], f.cape).scale(1, 1, 0.84),
     ...head(f),
     ...limb([0.108, 0.71, 0], elbow, hand, f.tunic),
   ];
@@ -223,7 +227,7 @@ function buildCamp() {
 function getKit() {
   if (kit) return kit;
   kit = {
-    material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.06, side: THREE.DoubleSide, flatShading: true }),
+    material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.06, side: THREE.DoubleSide }),
     thigh: buildThigh('#4a3b2c', -0.05, 0.052),
     shin: buildShin('#55493a'),
     foot: buildFoot(LEATHER),
