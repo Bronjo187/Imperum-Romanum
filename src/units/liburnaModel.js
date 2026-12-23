@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { merge, rod, sheet, stem } from './shipParts.js';
 
 /**
  * Liburne (schneller Küstenaufklärer): schlanker Plankenrumpf mit Rammsporn, lange Riemen,
@@ -15,7 +16,6 @@ const HALF_BEAM = 0.23;
 const DECK_Y = 0.29;
 const RAIL_X = 0.35;
 const OARS_PER_SIDE = 22;
-const UP = new THREE.Vector3(0, 1, 0);
 
 /** @type {Map<string, any>} */
 const kits = new Map();
@@ -29,85 +29,6 @@ function section(z) {
     top: DECK_Y + 0.08 * a ** 4,
     keel: -0.1 + 0.11 * a ** 5,
   };
-}
-
-/** Färbt eine Geometrie einheitlich und bringt sie in das gemeinsame Attribut-Format. */
-function paint(geo, color) {
-  const flat = geo.index ? geo.toNonIndexed() : geo;
-  if (flat !== geo) geo.dispose();
-  flat.deleteAttribute('uv');
-  const c = new THREE.Color(color);
-  const colors = new Float32Array(flat.attributes.position.count * 3);
-  for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
-  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return flat;
-}
-
-function merge(parts) {
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color']) {
-    const data = new Float32Array(parts.reduce((n, p) => n + p.attributes[name].array.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-      data.set(part.attributes[name].array, offset);
-      offset += part.attributes[name].array.length;
-    }
-    out.setAttribute(name, new THREE.BufferAttribute(data, 3));
-  }
-  for (const part of parts) part.dispose();
-  out.computeBoundingSphere();
-  return out;
-}
-
-/** Runder Stab zwischen zwei Punkten. */
-function rod(a, b, r, color, sides = 5, rEnd = r) {
-  const from = new THREE.Vector3(...a);
-  const dir = new THREE.Vector3(...b).sub(from);
-  const len = dir.length();
-  const geo = new THREE.CylinderGeometry(rEnd, r, len, sides, 1);
-  geo.translate(0, len / 2, 0);
-  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
-  geo.translate(from.x, from.y, from.z);
-  return paint(geo, color);
-}
-
-/** Glatte Fläche aus Punktreihen (rows × cols). */
-function sheet(rows, cols, point, color) {
-  const pos = [];
-  const index = [];
-  for (let r = 0; r <= rows; r++) {
-    for (let c = 0; c <= cols; c++) pos.push(...point(r / rows, c / cols));
-  }
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const i = r * (cols + 1) + c;
-      index.push(i, i + cols + 1, i + 1, i + 1, i + cols + 1, i + cols + 2);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  return paint(geo, color);
-}
-
-/** Geschwungener, sich verjüngender Balken entlang einer Kurve. */
-function stem(points, r0, r1, color) {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const at = new THREE.Vector3();
-  const geo = new THREE.TubeGeometry(curve, 20, 1, 7, false);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i <= 20; i++) {
-    curve.getPointAt(i / 20, at);
-    const r = r0 + (r1 - r0) * (i / 20);
-    for (let k = 0; k <= 7; k++) {
-      const n = i * 8 + k;
-      v.fromBufferAttribute(pos, n).sub(at).multiplyScalar(r).add(at);
-      pos.setXYZ(n, v.x, v.y, v.z);
-    }
-  }
-  return paint(geo, color);
 }
 
 /** Gitterreling entlang einer Linie: Pfosten, Ober- und Untergurt, gekreuzte Streben. */
