@@ -5,6 +5,7 @@ import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
+import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 
 const MAX_ARROW_POINTS = 512;
@@ -1501,11 +1502,13 @@ export class UnitRenderer {
         const docked = unit.domain === 'sea' && this._isNear(this._mapGrid.getAllPorts(), wx, wz, 1.2);
         const garrisoned = !onWater && this._isNear(this._mapGrid.getAllCities(), wx, wz, 0.7);
         let scale = docked ? 0.35 : garrisoned ? 0.25 : 1;
-        // Liburne & Trireme: mit dem Kameraabstand sanft mitwachsen, damit sie erkennbar bleiben
+        // Kriegsschiffe: mit dem Kameraabstand sanft mitwachsen, damit sie erkennbar bleiben
         const shipClass = visual.shipSubModel?.userData.shipClass;
-        if ((shipClass === 'liburna' || shipClass === 'trireme') && !isEmbarked) {
+        if (shipClass && !isEmbarked) {
           const far = this._camera.position.distanceTo(visual.group.position) / 75;
-          const maxGrowth = shipClass === 'liburna' ? (docked ? 1.9 : 1.4) : docked ? 1.7 : 1.35;
+          let maxGrowth = docked ? 1.7 : 1.35;
+          if (shipClass === 'liburna') maxGrowth = docked ? 1.9 : 1.4;
+          else if (shipClass === 'quinquereme') maxGrowth = docked ? 1.4 : 1.3;
           scale *= Math.min(maxGrowth, Math.max(1, far));
         }
         visual.bodyGroup.scale.setScalar(scale);
@@ -1912,6 +1915,7 @@ export class UnitRenderer {
     this._ownedGeometries.length = 0;
     disposeLiburnaKits();
     disposeTriremeKits();
+    disposeQuinqueremeKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
