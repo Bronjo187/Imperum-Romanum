@@ -6,6 +6,7 @@ import { MOUNTAIN_RANGES, MOUNTAIN_PASSES } from './italyGeography.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { CityEffects } from './cityEffects.js';
 import { applyWind } from './windCloth.js';
+import { createRubbleGeometry, createScorchGeometry } from './ruins.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
@@ -1633,8 +1634,8 @@ export class MapRenderer3D {
     const bannerGeo = new THREE.PlaneGeometry(0.86, 0.96, 6, 10).translate(0, 1.58, 0);
     const goldBandGeo = new THREE.PlaneGeometry(0.88, 0.14, 6, 2).translate(0, 1.15, 0);
 
-    const scorchGeo = new THREE.CircleGeometry(1.18, 12);
-    const rubbleGeo = new THREE.BoxGeometry(0.36, 0.24, 0.32);
+    const scorchGeo = createScorchGeometry();
+    const rubbleGeo = createRubbleGeometry();
 
     const goldMat = new THREE.MeshStandardMaterial({
       color: '#eab308',
@@ -1659,22 +1660,11 @@ export class MapRenderer3D {
       metalness: 0.5,
       side: THREE.DoubleSide,
     });
-    const scorchMat = new THREE.MeshBasicMaterial({
-      color: '#1c1917',
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    });
-    const rubbleMat = new THREE.MeshStandardMaterial({
-      color: '#57534e',
-      roughness: 0.95,
-      flatShading: true,
-    });
+    const scorchMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+    const rubbleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     const hanging = /** @type {const} */ ({ anchor: 'top', start: 2.06, size: 0.96, amplitude: 0.09 });
     applyWind(romanRedMat, this._seaTime, hanging);
     const bandMat = applyWind(goldTrimMat.clone(), this._seaTime, hanging);
-
-    const dummy = new THREE.Object3D();
 
     for (let i = 0; i < cities.length; i++) {
       const city = cities[i];
@@ -1714,34 +1704,33 @@ export class MapRenderer3D {
       razedGroup.position.set(city.x, baseY, city.z);
       razedGroup.scale.setScalar(0.55);
 
-      const scorch = new THREE.Mesh(scorchGeo, scorchMat);
-      scorch.rotation.x = -Math.PI / 2;
-      scorch.position.y = 0.07;
-      razedGroup.add(scorch);
-
-      const rubble = new THREE.InstancedMesh(rubbleGeo, rubbleMat, 4);
-      const offsets = [
-        [-0.45, 0.12, -0.32, 0.3, 1.0],
-        [0.42, 0.11, -0.18, 1.1, 0.85],
-        [-0.18, 0.1, 0.44, 2.2, 0.9],
-        [0.28, 0.13, 0.36, 0.8, 0.75],
-      ];
-      for (let k = 0; k < offsets.length; k++) {
-        const [ox, oy, oz, rotY, sc] = offsets[k];
-        dummy.position.set(ox, oy, oz);
-        dummy.rotation.set(0.15 * k, rotY, 0.1 * (k - 1));
-        dummy.scale.set(sc, sc * 0.85, sc);
-        dummy.updateMatrix();
-        rubble.setMatrixAt(k, dummy.matrix);
-      }
-      rubble.instanceMatrix.needsUpdate = true;
-      razedGroup.add(rubble);
+      // Der Boden steigt und fällt: Brandfleck und Schutt an jedem Punkt aufs Gelände setzen
+      const scorch = new THREE.Mesh(this._drapeOnGround(scorchGeo, city.x, city.z, 0.55, baseY, 0.02), scorchMat);
+      const rubble = new THREE.Mesh(this._drapeOnGround(rubbleGeo, city.x, city.z, 0.55, baseY, -0.008), rubbleMat);
+      rubble.castShadow = true;
+      rubble.receiveShadow = true;
+      razedGroup.add(scorch, rubble);
 
       razedGroup.visible = false;
       this.scene.add(razedGroup);
 
       this._cityStatusMarkers.set(city.id, { romanBannerGroup, razedGroup });
     }
+    // Nur die angepassten Kopien bleiben in Gebrauch
+    scorchGeo.dispose();
+    rubbleGeo.dispose();
+  }
+
+  /** Kopie einer Geometrie, deren Höhen dem Gelände um (cx, cz) folgen (Gruppe mit Maßstab `scale`). */
+  _drapeOnGround(source, cx, cz, scale, baseY, lift) {
+    const geo = source.clone();
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const ground = this._surfaceHeight(cx + pos.getX(i) * scale, cz + pos.getZ(i) * scale);
+      pos.setY(i, pos.getY(i) + (ground - baseY + lift) / scale);
+    }
+    geo.computeBoundingSphere();
+    return geo;
   }
 
   /**
