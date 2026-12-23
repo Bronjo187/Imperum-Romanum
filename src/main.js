@@ -15,6 +15,7 @@ import { ResearchModule } from './gameplay/researchModule.js';
 import { FogOfWarModule } from './fog/fogOfWar.js';
 import { FogRenderer } from './fog/fogRenderer.js';
 import { UnitRenderer } from './units/unitRenderer.js';
+import { HarborZoneRenderer } from './map/harborZoneRenderer.js';
 import { PatrolRenderer } from './units/patrolRenderer.js';
 import { UnitInput } from './units/unitInput.js';
 import { HotkeyController } from './ui/hotkeyController.js';
@@ -123,6 +124,14 @@ function bootstrap() {
     fogRenderer,
   });
 
+  const harborZoneRenderer = new HarborZoneRenderer({
+    scene: mapModule.renderer3D.scene,
+    mapGrid: mapModule.grid,
+    gameState,
+    fogOfWar,
+    fogRenderer,
+  });
+
   const patrolRenderer = new PatrolRenderer({
     scene: mapModule.renderer3D.scene,
     mapGrid: mapModule.grid,
@@ -191,6 +200,7 @@ function bootstrap() {
     mapModule.updateCamera(realDeltaTime);
     fogRenderer.update();
     mapModule.updatePoiLandmarks(fogOfWar, fogRenderer.isDevFogDisabled);
+    harborZoneRenderer.update(waterOffset);
     patrolRenderer.update(realDeltaTime, gameDeltaTime, waterOffset);
     unitRenderer.update(realDeltaTime, waterOffset);
     uiManager.update(realDeltaTime);
