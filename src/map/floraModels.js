@@ -21,6 +21,12 @@ function rng(seed) {
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
+/**
+ * Nahzoom-Fassung: gleiche Form und gleiche Zufallsfolge wie das Fernmodell, aber rund,
+ * mit weichen Normalen und vielen kleinen Laubbüscheln. Nur während `createFloraGeometry` gesetzt.
+ */
+let HI = false;
+
 /** Sammelt Dreiecke mit Position, Normale und Farbe. */
 class Builder {
   constructor() {
@@ -54,6 +60,7 @@ class Builder {
 
 /** Verjüngtes Ast-/Stammstück zwischen zwei Punkten. */
 function limb(b, from, to, r0, r1, color, sides = 5) {
+  if (HI) sides = 9;
   const axis = to.clone().sub(from).normalize();
   const side = Math.abs(axis.y) < 0.95 ? V(0, 1, 0) : V(1, 0, 0);
   const u = side.cross(axis).normalize();
@@ -80,6 +87,13 @@ function limb(b, from, to, r0, r1, color, sides = 5) {
  * Facette gemischt) und Verlauf dunkle Unterseite -> helle Oberseite.
  */
 function blob(b, random, center, rx, ry, rz, color, { jitter = 0.42, detail = 1 } = {}) {
+  if (HI) {
+    // Gleich viele Zufallszahlen verbrauchen wie das Fernmodell, damit die Äste gleich bleiben
+    let seed = 0;
+    for (let i = 0; i < (detail === 0 ? 12 : 42); i++) seed = (seed * 31 + Math.floor(random() * 1e6)) | 0;
+    leafCrown(b, rng(seed), center, rx, ry, rz, color);
+    return;
+  }
   const ico = new THREE.IcosahedronGeometry(1, detail);
   const pos = ico.attributes.position;
   const moved = new Map();
@@ -114,10 +128,85 @@ function blob(b, random, center, rx, ry, rz, color, { jitter = 0.42, detail = 1 
   ico.dispose();
 }
 
+const HIGHLIGHT = new THREE.Color('#d9d27a');
+
+/** Weich schattierte, leicht verbeulte Kugel (gemeinsame Normalen, keine Facetten). */
+function puff(b, center, rx, ry, rz, color, detail, phase, hub = center) {
+  const ico = new THREE.IcosahedronGeometry(1, detail);
+  const pos = ico.attributes.position;
+  const low = color.clone().multiplyScalar(0.62);
+  const high = color.clone().lerp(HIGHLIGHT, 0.18);
+  const points = [];
+  const normals = [];
+  const colors = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const k = 1 + 0.2 * Math.sin(3.7 * x + phase) * Math.sin(4.3 * y + phase * 2) * Math.sin(3.1 * z - phase);
+    const v = V(x * rx * k, y * ry * k, z * rz * k).add(center);
+    points.push(v);
+    // Mischung aus Büschel- und Kronennormale: die Krone wirkt als ein weicher Körper
+    normals.push(V(x / rx, y / ry, z / rz).normalize().lerp(v.clone().sub(hub).normalize(), 0.7).normalize());
+    const t = Math.max(0, Math.min(1, y * 0.5 + 0.5));
+    colors.push(t < 0.55 ? low.clone().lerp(color, t / 0.55) : color.clone().lerp(high, (t - 0.55) / 0.45));
+  }
+  for (let i = 0; i < points.length; i += 3) {
+    b.tri(points[i], points[i + 1], points[i + 2], normals[i], normals[i + 1], normals[i + 2], colors[i], colors[i + 1], colors[i + 2]);
+  }
+  ico.dispose();
+}
+
+/** Unregelmäßige Krone: Kern, ineinander verschmolzene Büschel und ein zerzauster Blattrand. */
+function leafCrown(b, random, center, rx, ry, rz, color) {
+  puff(b, center, rx * 0.82, ry * 0.82, rz * 0.82, color, 1, random() * 6);
+  const count = 11;
+  for (let i = 0; i < count; i++) {
+    const y = 1 - ((i + 0.5) / count) * 1.75;
+    const a = i * 2.4 + random() * 0.9;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const reach = 0.56 + random() * 0.24;
+    const at = V(center.x + Math.cos(a) * ring * rx * reach, center.y + y * ry * reach, center.z + Math.sin(a) * ring * rz * reach);
+    const s = 0.34 + random() * 0.16;
+    const tone = color.clone().offsetHSL((random() - 0.5) * 0.025, 0, (random() - 0.5) * 0.035);
+    puff(b, at, rx * s, ry * s, rz * s, tone, 1, random() * 6, center);
+    leafFringe(b, random, at, rx * s, ry * s, rz * s, tone, center, 9);
+  }
+}
+
+/** Kleine Blätter, die aus einem Büschel herausstehen und die Kontur auflösen. */
+function leafFringe(b, random, at, rx, ry, rz, color, hub, count) {
+  for (let i = 0; i < count; i++) {
+    const y = random() * 1.8 - 0.8;
+    const a = random() * Math.PI * 2;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const out = V(Math.cos(a) * ring, y, Math.sin(a) * ring);
+    const p = V(at.x + out.x * rx, at.y + out.y * ry, at.z + out.z * rz);
+    const normal = p.clone().sub(hub).normalize();
+    const side = V(-out.z, random() - 0.5, out.x).normalize();
+    const up = V(0, 1, 0).addScaledVector(out, -out.y).normalize();
+    const lean = (random() - 0.5) * 1.6;
+    const along = up.clone().addScaledVector(side, lean).normalize();
+    const across = side.clone().addScaledVector(up, -lean).normalize();
+    const mid = p.clone().addScaledVector(out, 0.012);
+    const size = 0.016 + random() * 0.01;
+    const tone = color.clone().lerp(HIGHLIGHT, Math.max(0, y) * 0.3 * random()).multiplyScalar(0.92 + Math.max(0, y + 0.4) * 0.28);
+    // Rundliches Blatt, von beiden Seiten sichtbar
+    const [r0, r1, r2, r3] = [[0, 1.25], [0.95, 0], [0, -1.05], [-0.95, 0]].map(([u, v]) =>
+      mid.clone().addScaledVector(across, u * size).addScaledVector(along, v * size)
+    );
+    for (const [a1, a2, a3] of [[r0, r1, r2], [r0, r2, r3]]) {
+      b.tri(a1, a2, a3, normal, normal, normal, tone, tone, tone);
+      b.tri(a1, a3, a2, normal, normal, normal, tone, tone, tone);
+    }
+  }
+}
+
 /**
  * Abgerundeter, verwitterter Stein: sanfte Beulen statt Zacken, durchgehend weich schattiert.
  */
 function boulder(b, random, center, rx, ry, rz, color, detail) {
+  if (HI && detail < 3) detail = 3;
   const ico = new THREE.IcosahedronGeometry(1, detail);
   const pos = ico.attributes.position;
   const a = random() * 6;
@@ -167,6 +256,10 @@ function cypress(seed) {
   const height = 1.35 + random() * 0.25;
   const radius = 0.17 + random() * 0.04;
   const lean = (random() - 0.5) * 0.09;
+  if (HI) {
+    spindle(b, random, height, radius, lean, green);
+    return b.geometry();
+  }
   const grid = [];
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
@@ -194,6 +287,44 @@ function cypress(seed) {
     }
   }
   return b.geometry();
+}
+
+/** Weiche, leicht zerzauste Spindel: eine durchgehende, glatte Oberfläche mit senkrechten Zweigsträngen. */
+function spindle(b, random, height, radius, lean, green) {
+  const rings = 30;
+  const sides = 28;
+  const phase = random() * 6;
+  const grid = [];
+  const colors = [];
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    const profile = i === rings ? 0 : Math.pow(Math.sin(Math.PI * (0.11 + t * 0.89)), 0.8) * (1 - t * 0.28);
+    grid.push([]);
+    colors.push([]);
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2;
+      // Steigende Zweigstränge: leicht schräg gewunden, außen heller als in den Furchen
+      const strand = Math.sin(a * 7 + t * 9 + phase) * Math.sin(t * 34 + a * 3 + phase * 2);
+      const wobble = 0.5 * Math.sin(a * 3 - t * 17 + phase);
+      const r = radius * profile * (1 + strand * 0.13 + wobble * 0.08);
+      grid[i].push(V(lean * t * t + Math.cos(a) * r, 0.14 + t * height + strand * 0.014, Math.sin(a) * r));
+      colors[i].push(green.clone().multiplyScalar(0.8 + t * 0.45 + strand * 0.36).lerp(HIGHLIGHT, Math.max(0, strand) * 0.14));
+    }
+  }
+  const normal = (i, s) => {
+    const up = grid[Math.min(rings, i + 1)][s].clone().sub(grid[Math.max(0, i - 1)][s]);
+    const round = grid[i][(s + 1) % sides].clone().sub(grid[i][(s + sides - 1) % sides]);
+    const n = up.cross(round);
+    return n.lengthSq() < 1e-12 ? V(0, 1, 0) : n.normalize();
+  };
+  const normals = grid.map((ring, i) => ring.map((_, s) => normal(i, s)));
+  for (let i = 0; i < rings; i++) {
+    for (let s = 0; s < sides; s++) {
+      const n = (s + 1) % sides;
+      b.tri(grid[i][s], grid[i + 1][s], grid[i + 1][n], normals[i][s], normals[i + 1][s], normals[i + 1][n], colors[i][s], colors[i + 1][s], colors[i + 1][n]);
+      b.tri(grid[i][s], grid[i + 1][n], grid[i][n], normals[i][s], normals[i + 1][n], normals[i][n], colors[i][s], colors[i + 1][n], colors[i][n]);
+    }
+  }
 }
 
 /** Schirmpinie: hoher, gebogener Stamm mit Astgabeln und breiter, flacher Krone. */
@@ -264,19 +395,19 @@ function fir(seed) {
   const b = new Builder();
   const green = new THREE.Color('#2e5540');
   limb(b, V(0, 0, 0), V(0, 0.42, 0), 0.065, 0.04, BARK);
-  const tiers = 4;
-  const spikes = 7;
+  const tiers = HI ? 8 : 4;
+  const spikes = HI ? 13 : 7;
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
-    const y = 0.3 + i * 0.27;
+    const y = 0.3 + i * (HI ? 0.81 / (tiers - 1) : 0.27);
     const r = 0.4 * (1 - t * 0.66);
-    const apex = V(0, y + 0.4, 0);
+    const apex = V(0, y + (HI ? 0.32 : 0.4), 0);
     const turn = random() * Math.PI * 2;
     const rim = [];
     for (let k = 0; k < spikes * 2; k++) {
       const a = turn + (k / (spikes * 2)) * Math.PI * 2;
       const tip = k % 2 === 0;
-      const rr = r * (tip ? 0.92 + random() * 0.26 : 0.58);
+      const rr = r * (tip ? 0.92 + random() * 0.26 : HI ? 0.8 : 0.58);
       rim.push(V(Math.cos(a) * rr, y + (tip ? -0.04 : 0.07) + random() * 0.02, Math.sin(a) * rr));
     }
     const base = green.clone().multiplyScalar(0.72 + t * 0.4);
@@ -419,8 +550,13 @@ const VARIANTS = 3;
  * @param {FloraKind} kind
  * @param {number} [seed]
  */
-export function createFloraGeometry(kind, seed = 101) {
-  return BUILDERS[kind](seed);
+export function createFloraGeometry(kind, seed = 101, { hi = false } = {}) {
+  HI = hi;
+  try {
+    return BUILDERS[kind](seed);
+  } finally {
+    HI = false;
+  }
 }
 
 /**
@@ -440,6 +576,7 @@ export function addFlora(scene, kind, material, list, { castShadow = true } = {}
     if (items.length === 0) continue;
     const mesh = new THREE.InstancedMesh(BUILDERS[kind](101 + v * 37), material, items.length);
     mesh.name = `Flora_${kind}_${v}`;
+    mesh.userData.flora = { kind, seed: 101 + v * 37 };
     mesh.castShadow = castShadow;
     mesh.receiveShadow = !castShadow;
     for (let i = 0; i < items.length; i++) {

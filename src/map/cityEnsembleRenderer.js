@@ -2,6 +2,17 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { findPathAStar } from '../units/pathfinding.js';
+import {
+  CityDetail,
+  deriveDetail,
+  gateDetail,
+  houseFront,
+  layoutForum,
+  layoutQuarter,
+  layoutTempleDetail,
+  towerDetail,
+  wallStretch,
+} from './cityDetail.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
 export const CITY_CLEAR_RADIUS = 1.15;
@@ -148,6 +159,9 @@ export class CityEnsembleRenderer {
     this._geometries = createGeometries();
     this._geometries.foam = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this._foamMaterial = createFoamMaterial(seaTime);
+    /** Nahzoom-Schmuck: eigene Meshes, nur beim Heranzoomen sichtbar. */
+    this._detail = new CityDetail(scene, this._geometries);
+    this._nearMode = false;
     this._material = new THREE.MeshStandardMaterial({
       flatShading: true,
       roughness: 0.62,
@@ -204,6 +218,7 @@ export class CityEnsembleRenderer {
     if (this._visible.has(ownerId) === visible) return;
     if (visible) this._visible.add(ownerId);
     else this._visible.delete(ownerId);
+    this._detail.invalidate();
     const items = this._owners.get(ownerId);
     if (!items) return;
     for (let i = 0; i < items.length; i++) this._apply(items[i], visible);
@@ -217,6 +232,19 @@ export class CityEnsembleRenderer {
         return;
       }
     }
+  }
+
+  /** Echtzeit (auch in Pause): Nah-Details passend zum Kameraabstand einblenden. */
+  updateDetail(distance, x, z, realDeltaTime) {
+    this._detail.update(distance, x, z, realDeltaTime, this._visible);
+  }
+
+  /** Alles, was `build` anlegt, gehört zum Nahzoom. */
+  _nearOnly(build) {
+    const before = this._nearMode;
+    this._nearMode = true;
+    build();
+    this._nearMode = before;
   }
 
   /** Sanftes Wippen der Hafenschiffe (nur Instanz-Matrizen, keine Allokationen). */
@@ -246,6 +274,7 @@ export class CityEnsembleRenderer {
 
     this._occupied.length = 0;
     this._trails.length = 0;
+    this._detail.clear();
     for (let i = 0; i < this._cities.length; i++) {
       this._signatures[i] = signatureOf(this._cities[i]);
       this._layoutCity(this._cities[i]);
@@ -485,7 +514,18 @@ export class CityEnsembleRenderer {
     d.rotation.set(0, rotY, 0);
     d.scale.set(sx, sy, sz);
     d.updateMatrix();
-    this._parts[type].push({ owner, matrix: d.matrix.clone(), color, float });
+    const matrix = d.matrix.clone();
+    if (!float) {
+      deriveDetail(
+        (kind, ax, ay, az, bx, by, bz, tint, turn) => this._nearOnly(() => this._add(kind, owner, ax, ay, az, bx, by, bz, tint, turn)),
+        type, x, y, z, sx, sy, sz, color, rotY
+      );
+    }
+    if (this._nearMode) {
+      this._detail.add(type, owner, matrix, color);
+      return;
+    }
+    this._parts[type].push({ owner, matrix, color, float });
     // Molen, Kaimauern und Hafenbecken, die im Wasser stehen, erhalten einen Schaumsaum
     const waterY = this._grid.waterSurfaceY;
     if (!float && (type === 'box' || type === 'cyl') && y < waterY - 0.05 && y + sy > waterY && Math.max(sx, sz) >= 0.07) {
@@ -530,6 +570,7 @@ export class CityEnsembleRenderer {
     if (id === 'rome' && this.road && !gates.includes(this.road.gateIndex)) gates.push(this.road.gateIndex);
     // Winkel des Haupttors bestimmt die Ausrichtung von Tempel, Theater & Co.
     const front = ((gates[0] + 0.5) / WALL_SIDES) * Math.PI * 2;
+    this._detail.site(id, cx, cz);
 
     this._layoutWall(id, cx, cz, culture, style, gates);
     this._layoutTrails(city, gates);
@@ -557,6 +598,10 @@ export class CityEnsembleRenderer {
     };
 
     this._layoutTemple(culture, put, top);
+    this._nearOnly(() => {
+      layoutTempleDetail(culture, put, top);
+      layoutForum(this, id, put, top, seed);
+    });
 
     // Nebengebäude (Basilika / Stoa), max. 0.16 hoch
     const sides = city.type === 'capital' || densityOf(city) > 0 ? 2 : 1;
@@ -583,7 +628,21 @@ export class CityEnsembleRenderer {
     if (arena) this._layoutArena(id, cx, cz, monumentAngle);
     if (aqueduct) this._layoutAqueduct(id, cx, cz, front - Math.PI * 0.72);
 
-    this._layoutHouses(city, seed, culture, style, front, theatre || arena ? monumentAngle : null);
+    const monument = theatre || arena ? monumentAngle : null;
+    const houses = this._layoutHouses(city, seed, culture, style, front, monument);
+    this._nearOnly(() =>
+      layoutQuarter(this, city, {
+        seed,
+        culture,
+        style,
+        front,
+        gates,
+        gateAngles: gates.map((k) => ((k + 0.5) / WALL_SIDES) * Math.PI * 2),
+        monumentAngle: monument,
+        houses,
+        roofs: culture === 'samnite' ? SAMNITE_ROOFS : ROOFS,
+      })
+    );
     this._layoutCountryside(city, seed, gates);
   }
 
@@ -746,6 +805,7 @@ export class CityEnsembleRenderer {
         const top = Math.max(h0, h1) + 0.07;
         const w = len * (t1 - t0);
         this._add('box', id, mx, low, mz, w + 0.008, top - low, 0.036, style.wall, rot);
+        this._nearOnly(() => wallStretch(this, id, lerp, t0, t1, len, low, top, rot, style.wall));
         if (culture === 'samnite') {
           // Polygonalmauerwerk: versetzte, vorspringende Großquader
           for (let m = 0; m < 3; m++) {
@@ -769,6 +829,7 @@ export class CityEnsembleRenderer {
           base = Math.max(base, this._footed('box', id, x, z, 0.05, 0.115, 0.065, style.tower, rot) - 0.115);
         }
         const [mx, mz] = lerp(0.5);
+        this._nearOnly(() => gateDetail(this, id, mx, mz, base, len * 0.4, rot, style.tower));
         this._add('box', id, mx, base + 0.075, mz, len * 0.4 + 0.05, 0.04, 0.065, style.tower, rot);
         if (culture === 'punic') {
           this._add('box', id, mx, base + 0.115, mz, len * 0.4 + 0.06, 0.012, 0.075, '#6e2c4a', rot);
@@ -783,6 +844,7 @@ export class CityEnsembleRenderer {
 
       // Eck-Wachturm
       const top = this._footed('box', id, ax, az, 0.08, 0.125, 0.08, style.tower, rot);
+      this._nearOnly(() => towerDetail(this, id, ax, az, top, (k / WALL_SIDES) * Math.PI * 2, rot));
       if (culture === 'punic') {
         for (let m = 0; m < 4; m++) {
           const ox = (m & 1 ? 0.028 : -0.028);
@@ -923,6 +985,7 @@ export class CityEnsembleRenderer {
     slots.sort((p, q) => p.order - q.order);
 
     const count = Math.min(18, slots.length, 10 + densityOf(city));
+    const houses = [];
     for (let n = 0; n < count; n++) {
       const { i, a, x, z } = slots[n];
       const w = 0.072 + rand(seed, i, 7) * 0.022;
@@ -930,6 +993,8 @@ export class CityEnsembleRenderer {
       const body = 0.075 + rand(seed, i, 13) * 0.015;
       const rot = -a + Math.PI / 2 + (rand(seed, i, 17) - 0.5) * 0.9;
       const y = this._footed('box', id, x, z, w, body, d, style.house[i % 2], rot);
+      houses.push({ x, z, w, d });
+      this._nearOnly(() => houseFront(this, id, x, y - body, z, w, body, d, rot, seed + i));
       if (culture === 'punic') {
         this._add('box', id, x, y, z, w + 0.008, 0.012, d + 0.008, '#c59a62', rot);
         this._add('box', id, x, y + 0.012, z, w * 0.45, 0.028, d * 0.55, style.house[(i + 1) % 2], rot);
@@ -939,6 +1004,7 @@ export class CityEnsembleRenderer {
         this._add('gable', id, x, y, z, w + 0.014, 0.036 + rand(seed, i, 19) * 0.012, d + 0.018, roof, rot);
       }
     }
+    return houses;
   }
 
   // ------------------------------------------------------------------ Umland
@@ -1022,6 +1088,7 @@ export class CityEnsembleRenderer {
       const rot = -a;
       const [hx, hz] = spot(0.22, 0.82);
       let y = this._footed('box', id, hx, hz, 0.09, 0.07, 0.12, '#dcc9a0', rot);
+      this._nearOnly(() => houseFront(this, id, hx, y - 0.07, hz, 0.09, 0.07, 0.12, rot, seed + 5));
       this._add('gable', id, hx, y, hz, 0.14, 0.04, 0.11, '#9e3b26', rot + Math.PI / 2);
       const [bx, bz] = spot(0.33, 0.73);
       y = this._footed('box', id, bx, bz, 0.06, 0.055, 0.07, '#a9855a', rot);

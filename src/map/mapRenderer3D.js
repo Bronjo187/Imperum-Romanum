@@ -14,6 +14,7 @@ import { createDioramaFrame, createDioramaWall } from './dioramaPlinth.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
+import { FloraLod } from './floraLod.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { applyPaintedGround, blendVertexColors, isDesertAt, roughenPeaks, roundDunes, softenNormals } from './terrainPainting.js';
@@ -1051,14 +1052,18 @@ export class MapRenderer3D {
       if (child.name.startsWith('Flora_grass')) /** @type {THREE.Mesh} */ (child).material = grassMaterial;
     }
     this._fogMaterialTargets.push(...this._details.fogTargets);
+    this._floraLod = new FloraLod(this.scene, this._getFloraMaterial());
+    this._fogMaterialTargets.push(...this._floraLod.fogTargets);
   }
 
   /**
    * Echtzeit (auch in Pause): blendet die Details passend zum Kameraabstand ein.
    * @param {{ x: number, z: number, distance: number, yaw: number }} view
    */
-  updateDetail(view) {
+  updateDetail(view, realDeltaTime = 0) {
     this._details.update(view.distance, view.x, view.z, view.yaw);
+    this._floraLod.update(view.distance, view.x, view.z, realDeltaTime);
+    this._cityEnsembles.updateDetail(view.distance, view.x, view.z, realDeltaTime);
   }
 
   _isCityExclusionZone(x, z) {
@@ -2163,6 +2168,7 @@ export class MapRenderer3D {
     applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
     applyRockDetail(this._terrainMesh.material, detail);
     this._details.finishShaders(clouds);
+    this._floraLod.finishShaders();
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
