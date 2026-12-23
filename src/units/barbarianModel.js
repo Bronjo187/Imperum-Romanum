@@ -159,9 +159,21 @@ function buildTorso(f) {
     ...limb([0.108, 0.71, 0], elbow, hand, f.tunic),
   ];
   if (f.head === 'wild') {
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      parts.push(ball(Math.sin(a) * 0.092, 0.738, Math.cos(a) * 0.075, 0.04, 0.026, 0.04, FUR));
+    // Dichter Fellwulst mit drei Lagen kurzer, unterschiedlich langer Zotteln
+    parts.push(ring(0.748, 0.088, 0.022, '#75614a', 0.84));
+    for (let i = 0; i < 96; i++) {
+      const layer = i % 3;
+      const a = (i / 96) * Math.PI * 2;
+      const r = 0.078 + layer * 0.018;
+      const y = 0.775 - layer * 0.017;
+      const long = 0.022 + ((i * 7) % 5) * 0.004;
+      const x = Math.sin(a);
+      const z = Math.cos(a) * 0.84;
+      parts.push(rod(
+        [x * r, y, z * r],
+        [x * (r + long) + z * 0.008, y - long * 0.75, z * (r + long) - x * 0.008],
+        0.012, ['#88725a', '#75614a', '#65523e'][(i * 5) % 3], 3, 0.002
+      ));
     }
   }
   if (f.pose === 'horn') {
