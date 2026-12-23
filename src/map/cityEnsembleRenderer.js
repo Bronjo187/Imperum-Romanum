@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { findPathAStar } from '../units/pathfinding.js';
 import {
   CityDetail,
+  cropGeometry,
   deriveDetail,
   gateDetail,
   houseFront,
@@ -22,7 +23,7 @@ const WALL_SIDES = 10;
 /** Tiefe des Steinsockels unter jedem Mauer-, Turm- und Gebäudeteil. */
 const SOCKET = 0.25;
 const ROOFS = ['#b84a32', '#c85a3a', '#9e3b26'];
-const CROPS = ['#e0bc4f', '#d4a63c', '#c99a3e'];
+const CROPS = ['#c8a54e', '#bb9743', '#d2b260'];
 
 /** Deterministischer Pseudo-Zufallswert [0..1] (rein optisch, unabhängig von der Simulation). */
 function rand(a, b, seed) {
@@ -62,6 +63,7 @@ function createGeometries() {
     cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0),
     cone: new THREE.ConeGeometry(0.5, 1, 7).translate(0, 0.5, 0),
     crown: new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.5, 0),
+    crop: cropGeometry(),
     dome: new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1),
   };
 }
@@ -160,7 +162,8 @@ export class CityEnsembleRenderer {
     this._geometries.foam = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this._foamMaterial = createFoamMaterial(seaTime);
     /** Nahzoom-Schmuck: eigene Meshes, nur beim Heranzoomen sichtbar. */
-    this._detail = new CityDetail(scene, this._geometries);
+    this._detail = new CityDetail(scene, this._geometries, seaTime);
+    this._cropMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this._nearMode = false;
     this._material = new THREE.MeshStandardMaterial({
       flatShading: true,
@@ -1057,12 +1060,7 @@ export class CityEnsembleRenderer {
       this._occupied.push({ x, z, r: 0.3 });
 
       if (placed % 2 === 0) {
-        for (let f = -2; f <= 2; f++) {
-          const px = cx + Math.cos(a) * (0.86 + f * 0.043);
-          const pz = cz + Math.sin(a) * (0.86 + f * 0.043);
-          if (!free(px, pz)) continue;
-          this._add('box', id, px, this._height(px, pz) - 0.03, pz, 0.028, 0.052, 0.21, CROPS[(f + 2) % 3], -a);
-        }
+        this._layoutGrainField(id, cx, cz, a, seed + s, free);
       } else {
         for (let t = 0; t < 6; t++) {
           const r = 0.79 + (t % 2) * 0.14;
@@ -1105,6 +1103,49 @@ export class CityEnsembleRenderer {
         this._add('box', id, px, wy, pz, 0.028, 0.032, 0.01, '#4a3320', rot);
       }
     }
+  }
+
+  /**
+   * Kornfeld aus vielen weichen Polstern in Saatreihen, die dem Gelände folgen; nah stehen
+   * darauf Halme mit Ähren und am Rand ein paar Garben.
+   */
+  _layoutGrainField(id, cx, cz, a, seed, free) {
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const at = (radial, across) => [cx + cos * (0.86 + radial) - sin * across, cz + sin * (0.86 + radial) + cos * across];
+    for (let f = -2; f <= 2; f++) {
+      for (let g = -3; g <= 3; g++) {
+        const k = (f + 2) * 7 + g + 3;
+        // Leicht ausgefranste Ecken
+        if (Math.abs(f) === 2 && Math.abs(g) === 3 && rand(seed, k, 79) < 0.7) continue;
+        const [px, pz] = at(f * 0.052, g * 0.047 + (rand(seed, k, 83) - 0.5) * 0.006);
+        if (!free(px, pz)) continue;
+        const y = this._height(px, pz);
+        const turn = -a + (rand(seed, k, 87) < 0.5 ? Math.PI : 0);
+        // Stoppelboden unter den Reihen grenzt das Feld klar ab
+        this._add('box', id, px, y - 0.03, pz, 0.053, 0.033, 0.049, '#8c7138', -a);
+        this._add('crop', id, px, y, pz, 0.038, 0.013 + rand(seed, k, 89) * 0.003, 0.056, CROPS[(f + 2) % 3], turn);
+        this._nearOnly(() => {
+          // Drei Büschel entlang der Saatreihe
+          for (let n = -1; n <= 1; n++) {
+            const shift = (rand(seed, k * 3 + n, 91) - 0.5) * 0.01;
+            const x = px + shift * cos - n * 0.016 * sin;
+            const z = pz + shift * sin + n * 0.016 * cos;
+            this._add('wheat', id, x, this._height(x, z) + 0.005, z, 0.044, 0.032 + rand(seed, k + n, 95) * 0.008, 0.044,
+              CROPS[(f + 2) % 3], rand(seed, k * 3 + n, 97) * 6.28);
+          }
+        });
+      }
+    }
+    this._nearOnly(() => {
+      for (let n = 0; n < 4; n++) {
+        const [x, z] = at(-0.08 + n * 0.052, (n % 2 ? 0.188 : 0.2) * (seed % 2 ? 1 : -1));
+        if (!free(x, z)) continue;
+        const y = this._height(x, z) - 0.002;
+        this._add('sheaf', id, x, y, z, 0.03, 0.046, 0.03, '#c39f4c', n);
+        this._add('wheat', id, x, y + 0.034, z, 0.032, 0.022, 0.032, '#d2b260', n * 2);
+      }
+    });
   }
 
   /** Verhindert überlappende Parzellen (Winkelabstand zu früheren Kandidaten). */
@@ -1380,11 +1421,11 @@ export class CityEnsembleRenderer {
       if (list.length === 0) continue;
       const mesh = new THREE.InstancedMesh(
         this._geometries[type],
-        type === 'foam' ? this._foamMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
+        type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
         list.length
       );
       mesh.name = `CityEnsemble_${type}`;
-      mesh.castShadow = type !== 'foam';
+      mesh.castShadow = type !== 'foam' && type !== 'crop';
       mesh.receiveShadow = type !== 'foam';
       // Instanzen wechseln die Sichtbarkeit -> keine veraltete Bounding-Sphere fürs Culling nutzen
       mesh.frustumCulled = false;

@@ -611,9 +611,12 @@ export class DetailLod {
     ['rome', 'syracuse', 'carthage', 'tarentum'].forEach((id, h) => {
       const anchor = this._anchor(id);
       if (!anchor) return;
-      for (let i = 0; i < 4; i++) {
-        orbit.push(anchor.x, anchor.z, 0.8 + hash(h, i, 301) * 1.3, (0.3 + hash(h, i, 303) * 0.2) * (i % 2 ? 1 : -1));
-        birds.push(hash(h, i, 307) * 6.28, hash(h, i, 309) - 0.5, hash(h, i, 311), 0.17 + hash(h, i, 313) * 0.04);
+      // Vor dem Kai über dem Wasser kreisen, nicht mitten über den Dächern
+      const x = anchor.x + (anchor.sx || 0) * 0.9;
+      const z = anchor.z + (anchor.sz || 0) * 0.9;
+      for (let i = 0; i < 3; i++) {
+        orbit.push(x, z, 0.45 + hash(h, i, 301) * 0.75, (0.28 + hash(h, i, 303) * 0.2) * (i % 2 ? 1 : -1));
+        birds.push(hash(h, i, 307) * 6.28, hash(h, i, 309) - 0.5, hash(h, i, 311), 0.095 + hash(h, i, 313) * 0.025);
       }
     });
     return this._createSwimmers(scene, 'gull', createGull(), orbit, birds, { roughness: 0.8 });
@@ -665,7 +668,16 @@ export class DetailLod {
             `#include <begin_vertex>
             ${
               bird
-                ? 'transformed.y += abs(transformed.z) * (0.25 + 0.5 * sin(uTime * 6.0 + aTrait.x * 3.0) * smoothstep(-0.2, 0.6, sin(uTime * 0.9 + aTrait.z * 6.0)));'
+                ? `// Schultern schlagen, die Spitzen laufen nach; dazwischen lange Gleitphasen
+            float beat = smoothstep(-0.1, 0.55, sin(uTime * 0.8 + aTrait.z * 6.0));
+            float phase = uTime * 7.0 + aTrait.x * 3.0;
+            float span = abs(transformed.z);
+            float inner = clamp(span - 0.04, 0.0, 0.21);
+            float outer = max(span - 0.25, 0.0);
+            transformed.y += inner * mix(0.22, 0.2 + 0.55 * sin(phase), beat)
+              + outer * mix(-0.22, 0.75 * sin(phase - 1.0), beat);
+            // In die Kurve legen
+            transformed.y -= transformed.z * 0.28 * sign(aOrbit.w);`
                 : 'transformed.z += sin(uTime * 9.0 + aTrait.x * 5.0 + transformed.x * 5.0) * max(0.0, 0.2 - transformed.x) * 0.16;'
             }
             ${

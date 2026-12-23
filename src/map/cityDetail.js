@@ -160,6 +160,108 @@ function spindleGeometry() {
   return geo;
 }
 
+/** Weiches, unregelmäßiges Ährenpolster (Grundfläche 1×1, Höhe 1) mit Saatfurchen. */
+export function cropGeometry() {
+  const n = 4;
+  const position = [];
+  const color = [];
+  const index = [];
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= n; j++) {
+      const u = i / n - 0.5;
+      const v = j / n - 0.5;
+      // Lange Flanken in Reihenrichtung (v), damit benachbarte Polster eine Saatreihe bilden
+      const edge = Math.max(0, 1 - Math.max(Math.pow(Math.abs(u) * 2, 4), Math.pow(Math.abs(v) * 2, 10)));
+      const bump = rand(i, j, 7);
+      const y = edge > 0 ? Math.sqrt(edge) * (0.8 + bump * 0.3) : j === 0 || j === n ? 0.45 : -0.25;
+      position.push(u * 1.2 + (rand(i, j, 9) - 0.5) * 0.09, y, v * 1.2 + (rand(i, j, 11) - 0.5) * 0.09);
+      const shade = (0.72 + Math.max(edge, 0.3) * 0.34) * (0.92 + bump * 0.16);
+      color.push(shade, shade, shade * 0.95);
+      if (i < n && j < n) {
+        const a = i * (n + 1) + j;
+        index.push(a, a + 1, a + n + 2, a, a + n + 2, a + n + 1);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Halmbüschel mit hängenden Ähren; Normalen nach oben, beide Seiten als eigene Dreiecke. */
+function wheatGeometry() {
+  const position = [];
+  const normal = [];
+  const color = [];
+  const tri = (a, b, c, sa, sb, sc) => {
+    for (const [p, s] of [[a, sa], [b, sb], [c, sc], [a, sa], [c, sc], [b, sb]]) {
+      position.push(...p);
+      normal.push(0, 1, 0);
+      color.push(s, s, s * 0.92);
+    }
+  };
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.4;
+    const r = 0.58 * Math.sqrt((i + 0.5) / 18);
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const h = 0.72 + rand(i, 2, 13) * 0.28;
+    const dx = (rand(i, 3, 17) - 0.5) * 0.3;
+    const dz = (rand(i, 4, 19) - 0.5) * 0.3;
+    const sx = -Math.sin(a * 1.7);
+    const sz = Math.cos(a * 1.7);
+    const neck = [x + dx * 0.6, h * 0.76, z + dz * 0.6];
+    const tip = [x + dx * 1.2, h * 1.06, z + dz * 1.2];
+    tri([x - sx * 0.022, 0, z - sz * 0.022], [x + sx * 0.022, 0, z + sz * 0.022], neck, 0.62, 0.62, 0.95);
+    const mid = [x + dx * 0.9, h * 0.91, z + dz * 0.9];
+    const left = [mid[0] - sx * 0.075, mid[1], mid[2] - sz * 0.055];
+    const right = [mid[0] + sx * 0.075, mid[1], mid[2] + sz * 0.075];
+    tri(neck, right, tip, 1.05, 1.3, 1.45);
+    tri(neck, tip, left, 1.05, 1.45, 1.3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return geo;
+}
+
+/** Gebundene Garbe: unten ausgestellt, in der Mitte geschnürt, oben ein Ährenschopf. */
+function sheafGeometry() {
+  const profile = [[0.46, 0], [0.34, 0.3], [0.25, 0.52], [0.27, 0.6], [0.36, 0.82], [0.3, 0.94], [0, 1]];
+  const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getZ(i), pos.getX(i));
+    const k = 1 + 0.16 * Math.sin(a * 9 + pos.getY(i) * 6) * Math.abs(pos.getY(i) - 0.49) * 2;
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i), pos.getZ(i) * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Wind streicht in Wellen durchs Korn (Simulationszeit: steht bei Pause). */
+function addWind(material, time) {
+  const compile = material.onBeforeCompile;
+  const baseKey = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${baseKey}|wheat-wind`;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.uniforms.uWindTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float wave = sin(uWindTime * 1.6 + instanceMatrix[3].x * 14.0 + instanceMatrix[3].z * 9.0);
+        transformed.xz += vec2(0.2, 0.12) * wave * position.y * position.y;`
+      );
+  };
+}
+
 // ---------------------------------------------------------------- Zeichnen
 
 export class CityDetail {
@@ -167,7 +269,7 @@ export class CityDetail {
    * @param {THREE.Scene} scene
    * @param {Record<string, THREE.BufferGeometry>} base Geometrien der Städte
    */
-  constructor(scene, base) {
+  constructor(scene, base, time) {
     this._scene = scene;
     this._uniforms = { uSwap: { value: 0 } };
     const make = (params) => {
@@ -178,7 +280,11 @@ export class CityDetail {
     const flat = make({ flatShading: true, roughness: 0.66 });
     const smooth = make({ roughness: 0.9 });
     const tiles = make({ flatShading: true, vertexColors: true });
+    const straw = make({ vertexColors: true, roughness: 0.95, side: THREE.FrontSide });
+    addWind(straw, time);
     this._types = {
+      wheat: [wheatGeometry(), straw],
+      sheaf: [sheafGeometry(), smooth],
       box: [base.box, flat],
       cyl: [base.cyl, flat],
       gable: [base.gable, flat],

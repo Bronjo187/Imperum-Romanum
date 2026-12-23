@@ -149,24 +149,77 @@ export function createFish() {
   return toGeometry(lists.p, lists.n, lists.c);
 }
 
-/** Möwe mit geschwungenen, runden Schwingen (Kopf in +x, Spannweite ca. 1). */
+/**
+ * Silbermöwe (Kopf in +x, Spannweite 1): runder Rumpf, gelber Schnabel, Fächerschwanz und
+ * gewölbte, spitz auslaufende Schwingen mit grauem Rücken, weißer Unterseite und dunklen Spitzen.
+ */
 export function createGull() {
   const lists = { p: [], n: [], c: [] };
-  const white = new THREE.Color('#f1efe8');
-  const grey = new THREE.Color('#9aa3a8');
-  const dark = new THREE.Color('#2f3336');
-  const body = new THREE.SphereGeometry(0.5, 10, 6);
-  body.scale(0.42, 0.13, 0.13);
-  append(lists, body, (x, y, z, out) => out.copy(white));
-  const wing = (x, y, z, out) => {
-    const t = Math.abs(z) * 2;
-    return t > 0.82 ? out.copy(dark) : out.copy(white).lerp(grey, Math.min(1, t * 1.4));
-  };
-  for (const s of [1, -1]) {
-    fan(lists, [[0.08, 0, 0], [0.11, 0.02, 0.2 * s], [0.05, 0.02, 0.38 * s], [-0.07, 0.01, 0.5 * s],
-      [-0.08, 0.01, 0.4 * s], [-0.07, 0.01, 0.22 * s], [-0.09, 0, 0]], [0, 1, 0], wing);
+  const white = new THREE.Color('#e9e7e0');
+  const grey = new THREE.Color('#8d979e');
+  const dark = new THREE.Color('#2b2e31');
+  const beak = new THREE.Color('#d6a13c');
+
+  const body = new THREE.SphereGeometry(0.5, 12, 8);
+  const pos = body.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    // Tropfenform: vorne rund, nach hinten schlank
+    const t = pos.getX(i) + 0.5;
+    const taper = 0.45 + 0.55 * Math.min(1, t * 1.5);
+    pos.setXYZ(i, pos.getX(i) * 0.4, pos.getY(i) * 0.1 * taper, pos.getZ(i) * 0.105 * taper);
   }
-  fan(lists, [[-0.16, 0, 0], [-0.3, 0, 0.07], [-0.32, 0, 0], [-0.3, 0, -0.07]], [0, 1, 0], (x, y, z, out) => out.copy(white));
+  body.computeVertexNormals();
+  append(lists, body, (x, y, z, out) => out.copy(white).lerp(grey, y > 0.02 && x < 0.08 ? 0.75 : 0));
+
+  const head = new THREE.SphereGeometry(0.043, 10, 7);
+  head.translate(0.19, 0.022, 0);
+  append(lists, head, (x, y, z, out) => (x > 0.205 && y > 0.028 && Math.abs(z) > 0.028 ? out.copy(dark) : out.copy(white)));
+  const bill = new THREE.ConeGeometry(0.014, 0.07, 6);
+  bill.rotateZ(-Math.PI / 2);
+  bill.translate(0.26, 0.016, 0);
+  append(lists, bill, (x, y, z, out) => out.copy(beak));
+
+  // Schwinge: Querschnitte von der Schulter zur Spitze [z, Vorderkante, Hinterkante]
+  const stations = [
+    [0.03, 0.09, -0.08], [0.11, 0.105, -0.085], [0.2, 0.115, -0.07], [0.27, 0.105, -0.06],
+    [0.35, 0.065, -0.07], [0.43, 0.01, -0.09], [0.5, -0.085, -0.11],
+  ];
+  const tone = (z, chord, under) => {
+    if (z > 0.4) return dark;
+    if (chord === 2 && z < 0.34) return white;
+    return under ? white : grey;
+  };
+  const tri = (points, normal) => {
+    for (const [v, c] of points) {
+      lists.p.push(...v);
+      lists.n.push(...normal);
+      lists.c.push(c.r, c.g, c.b);
+    }
+  };
+  for (const side of [1, -1]) {
+    for (let k = 0; k < stations.length - 1; k++) {
+      for (const under of [false, true]) {
+        const row = ([z, lead, trail]) => {
+          const lift = under ? -0.006 : 0;
+          return [
+            [[lead, lift, z * side], tone(z, 0, under)],
+            [[(lead + trail) / 2 + 0.012, 0.014 * (1 - z * 2) + lift, z * side], tone(z, 1, under)],
+            [[trail, lift, z * side], tone(z, 2, under)],
+          ];
+        };
+        const a = row(stations[k]);
+        const b = row(stations[k + 1]);
+        const flip = (side > 0) !== under;
+        const normal = [0, under ? -1 : 1, 0];
+        for (let c = 0; c < 2; c++) {
+          const quad = [[a[c], b[c], b[c + 1]], [a[c], b[c + 1], a[c + 1]]];
+          for (const t of quad) tri(flip ? [t[0], t[2], t[1]] : t, normal);
+        }
+      }
+    }
+  }
+  fan(lists, [[-0.17, 0.004, 0], [-0.29, 0.004, 0.065], [-0.315, 0.004, 0.022], [-0.32, 0.004, -0.022], [-0.29, 0.004, -0.065]], [0, 1, 0],
+    (x, y, z, out) => out.copy(white));
   return toGeometry(lists.p, lists.n, lists.c);
 }
 
