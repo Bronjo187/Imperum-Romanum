@@ -13,6 +13,7 @@ import { buildLandModel, createLandPalette, disposeLandModel } from './landModel
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
+import { seaSwell } from '../map/seaShading.js';
 
 const MAX_ARROW_POINTS = 512;
 const ARROW_HALF_WIDTH = 0.25;
@@ -95,6 +96,7 @@ export class UnitRenderer {
     this._scratchProj = new THREE.Vector3();
     this._animTime = 0;
     this._simAnimTime = 0;
+    this._swell = { h: 0, sx: 0, sz: 0 };
 
     // Gemeinsame Materialien & wiederverwendbare Geometrien (0 Lecks bei Respawns!)
     this._materials = this._createSharedMaterials();
@@ -1573,10 +1575,16 @@ export class UnitRenderer {
       // (Trireme, Karawane, Piraten & eingeschiffte Legionen) über gameDeltaTime; friert bei Pause sauber ein
       if (onWater) {
         const deckLift = isEmbarked ? 0.22 : 0;
+        // Das Schiff reitet auf derselben Dünung, die auch gezeichnet wird: Heben, Rollen, Stampfen
+        const swell = seaSwell(wx, wz, this._simAnimTime, this._swell);
+        const sin = Math.sin(visual.yaw);
+        const cos = Math.cos(visual.yaw);
         visual.bodyGroup.position.y =
-          deckLift + Math.sin(this._simAnimTime * 2.6 + unit.id) * 0.055;
-        visual.bodyGroup.rotation.z = Math.cos(this._simAnimTime * 2.1 + unit.id) * 0.06;
-        visual.bodyGroup.rotation.x = Math.sin(this._simAnimTime * 1.7 + unit.id * 1.3) * 0.038;
+          deckLift + swell.h * 0.06 + Math.sin(this._simAnimTime * 2.6 + unit.id) * 0.018;
+        visual.bodyGroup.rotation.z =
+          (swell.sx * cos - swell.sz * sin) * 0.1 + Math.cos(this._simAnimTime * 2.1 + unit.id) * 0.02;
+        visual.bodyGroup.rotation.x =
+          -(swell.sx * sin + swell.sz * cos) * 0.07 + Math.sin(this._simAnimTime * 1.7 + unit.id * 1.3) * 0.012;
       } else {
         // Garnison vor der Mauer auf die dortige Geländehöhe setzen
         visual.bodyGroup.position.y = standZ ? grid.getTerrainHeight(wx, wz + standZ) - wy : 0;

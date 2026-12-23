@@ -119,7 +119,7 @@ export class RiverRenderer {
     const material = this.material;
     if (!material) return;
     const fogCompile = material.onBeforeCompile;
-    material.customProgramCacheKey = () => 'chronicle-river-flow-v2';
+    material.customProgramCacheKey = () => 'chronicle-river-flow-v3';
     material.onBeforeCompile = (shader, renderer) => {
       fogCompile.call(material, shader, renderer);
       shader.uniforms.uTime = time;
@@ -150,6 +150,10 @@ export class RiverRenderer {
           float streak = smoothstep(0.58, 0.86, flowNoise(vec2(vFlow.x * 1.5 - uTime * 1.5, lane)))
                        + 0.6 * smoothstep(0.62, 0.9, flowNoise(vec2(vFlow.x * 2.6 - uTime * 2.1, lane * 1.7 + 9.0)));
           float calm = 1.0 - smoothstep(0.08, 0.3, fwidth(vFlow.x));
+          // Feine Kräuselwellen: helle und dunkle Querrippen, die schneller als die Schlieren treiben
+          float ripple = flowNoise(vec2(vFlow.x * 7.0 - uTime * 3.2, vFlow.y * 3.0 + bend * 6.0)) - 0.5;
+          ripple *= 1.0 - smoothstep(0.02, 0.09, fwidth(vFlow.x));
+          diffuseColor.rgb *= 1.0 + ripple * 0.3;
           diffuseColor.rgb += vec3(0.11, 0.14, 0.13) * streak * calm * (1.0 - vFlow.y * vFlow.y);`
         );
     };

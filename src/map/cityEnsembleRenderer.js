@@ -1,5 +1,7 @@
 // @ts-check
 
+import { HarborGeometry, createBoatHull, createBoatSail, jitter } from './harborGeometry.js';
+import { seaSwell } from './seaShading.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { findPathAStar } from '../units/pathfinding.js';
 import {
@@ -67,6 +69,8 @@ function createGeometries() {
     crown: new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.5, 0),
     crop: cropGeometry(),
     dome: new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1),
+    hull: createBoatHull(),
+    sail: createBoatSail(),
   };
 }
 
@@ -118,6 +122,18 @@ const CULTURES = Object.freeze({
   // Bergvolk: grauer Polygonalkalk, dunkle Holzdächer
   samnite: { wall: '#b4b0a2', tower: '#9d998c', house: ['#d3cbb6', '#bfb7a1'] },
 });
+
+/** Hafenbaustoffe: römischer Travertin, heller griechischer Kalk, punischer Sandstein. */
+const HARBOR_STYLES = Object.freeze({
+  rome: { wall: '#b6a37f', cap: '#d8cbaa', pave: '#bfae8a', tower: '#eee6d4', accent: '#9e3b26' },
+  greek: { wall: '#c2bca8', cap: '#e4decb', pave: '#c9c2ac', tower: '#f4f0e4', accent: '#3f5f7a' },
+  punic: { wall: '#bd945f', cap: '#dcbf8c', pave: '#c8a674', tower: '#e4ce9f', accent: '#6e2c4a' },
+  etruscan: { wall: '#a39275', cap: '#c4b594', pave: '#ad9d7d', tower: '#e6d9bd', accent: '#9e3b26' },
+  samnite: { wall: '#97948a', cap: '#b8b5a8', pave: '#a5a194', tower: '#d8d3c4', accent: '#80573a' },
+});
+for (const style of Object.values(HARBOR_STYLES)) {
+  Object.assign(style, { wet: '#57533f', ledge: '#7c7a5c', rock: '#8d8471', sand: '#b9a478' });
+}
 
 const SAMNITE_ROOFS = ['#6e4a35', '#5c5140', '#80573a'];
 
@@ -185,6 +201,13 @@ export class CityEnsembleRenderer {
       roughness: 0.75,
       side: THREE.DoubleSide,
     });
+    this._quayMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.82,
+      side: THREE.DoubleSide,
+    });
+    this._swell = { h: 0, sx: 0, sz: 0 };
     /** @type {Set<string>} */
     this._visible = new Set(['rome', 'portusOstiae']);
     /** Ankerpunkte für Rauch, Feuer und Lichter (siehe cityEffects.js). */
@@ -271,7 +294,9 @@ export class CityEnsembleRenderer {
       const f = this._floating[i];
       if (!this._visible.has(f.owner)) continue;
       this._tmp.copy(f.item.matrix);
-      this._tmp.elements[13] += waterOffset + Math.sin(simTime * 2.4 + f.phase) * 0.008;
+      // Auf derselben Dünung wippen, die das Meer zeichnet
+      const swell = seaSwell(this._tmp.elements[12], this._tmp.elements[14], simTime, this._swell);
+      this._tmp.elements[13] += waterOffset + swell.h * 0.016 + Math.sin(simTime * 2.4 + f.phase) * 0.003;
       f.item.mesh.setMatrixAt(f.item.index, this._tmp);
       f.item.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -288,6 +313,11 @@ export class CityEnsembleRenderer {
       mesh.dispose();
     }
     this._meshes = [];
+    for (const type of Object.keys(this._geometries)) {
+      if (!type.startsWith('quay:')) continue;
+      this._geometries[type].dispose();
+      delete this._geometries[type];
+    }
     this._parts = Object.fromEntries(Object.keys(this._geometries).map((k) => [k, []]));
 
     this._occupied.length = 0;
@@ -545,7 +575,7 @@ export class CityEnsembleRenderer {
       this._detail.add(type, owner, matrix, color);
       return;
     }
-    this._parts[type].push({ owner, matrix, color, float });
+    (this._parts[type] ||= []).push({ owner, matrix, color, float });
     // Molen, Kaimauern und Hafenbecken, die im Wasser stehen, erhalten einen Schaumsaum
     const waterY = this._grid.waterSurfaceY;
     if (!float && (type === 'box' || type === 'cyl') && y < waterY - 0.05 && y + sy > waterY && Math.max(sx, sz) >= 0.07) {
@@ -1295,104 +1325,265 @@ export class CityEnsembleRenderer {
     for (let o = -0.5; o <= 0.5; o += 0.1) {
       for (const inland of [0, 0.06, 0.12]) {
         const y = this._height(h.x - h.sz * o - h.sx * inland, h.z + h.sx * o - h.sz * inland);
-        top = Math.max(top, Math.min(y + 0.025, this._grid.waterSurfaceY + 0.3));
+        top = Math.max(top, Math.min(y + 0.025, this._grid.waterSurfaceY + 0.24));
       }
     }
     return top;
   }
 
-  /** Kaimauer entlang der Uferlinie mit Steg, Pollern, Amphoren, Leuchtfeuer und Schiffen. */
+  /** Baustoffe des Hafens nach Kultur der Stadt. */
+  _harborStyle(h) {
+    const city = this._cities.find((c) => c.id === h.cityId);
+    const culture = h.punic ? 'punic' : city ? cultureOf(city) : 'etruscan';
+    return HARBOR_STYLES[culture] || HARBOR_STYLES.etruscan;
+  }
+
+  /**
+   * Gewachsener Kai: geschwungene, gestufte Mauer entlang der Uferlinie, deren Enden in den
+   * Strand auslaufen, mit Deckplatten, Uferfelsen, Plankensteg, Leuchtfeuer, Weg und Booten.
+   */
   _layoutQuay(h) {
     const id = h.owner;
+    const style = this._harborStyle(h);
     const waterY = this._grid.waterSurfaceY;
     const tx = -h.sz;
     const tz = h.sx;
-    const points = [-0.45, 0, 0.45].map((o) => {
-      const x = h.x + h.sx * 0.45 + tx * o;
-      const z = h.z + h.sz * 0.45 + tz * o;
-      const hit = this._march(x, z, -h.sx, -h.sz);
-      // Seitliche Punkte höchstens leicht gegenüber der Mitte abwinkeln
-      const depth = hit ? (hit.x - h.x) * h.sx + (hit.z - h.z) * h.sz : 0;
-      const bend = Math.max(-0.14, Math.min(0.14, depth));
-      return { x: h.x + tx * o + h.sx * (bend + 0.04), z: h.z + tz * o + h.sz * (bend + 0.04) };
-    });
     const quayTop = this._quayTop(h);
     const low = waterY - SOCKET;
-    for (let i = 0; i < 2; i++) {
-      const a = points[i];
-      const b = points[i + 1];
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      const rot = -Math.atan2(b.z - a.z, b.x - a.x);
-      const mx = (a.x + b.x) / 2;
-      const mz = (a.z + b.z) / 2;
-      this._add('box', id, mx, low, mz, len + 0.03, quayTop - low, 0.19, i ? '#bfb6a4' : '#b0a794', rot);
-      this._add('box', id, mx, quayTop, mz, len + 0.04, 0.012, 0.205, '#e6dfcd', rot);
-      for (let k = 0; k < 3; k++) {
-        const t = (k + 0.5) / 3;
-        const x = a.x + (b.x - a.x) * t + h.sx * 0.06;
-        const z = a.z + (b.z - a.z) * t + h.sz * 0.06;
-        this._add('cyl', id, x, quayTop, z, 0.022, 0.035, 0.022, '#5d4129');
+    const g = new HarborGeometry(h.x, h.z);
+    const world = (a, o) => [h.x + tx * a + h.sx * o, h.z + tz * a + h.sz * o];
+    const point = (a, o, y, c) => {
+      const [x, z] = world(a, o);
+      return { p: [x, y, z], c };
+    };
+
+    // Uferverlauf abtasten, damit die Mauer der Küste folgt
+    const half = 0.62;
+    const bends = [-half, -half / 2, 0, half / 2, half].map((a) => {
+      const [x, z] = world(a, 0.45);
+      const hit = this._march(x, z, -h.sx, -h.sz);
+      const depth = hit ? (hit.x - h.x) * h.sx + (hit.z - h.z) * h.sz : 0;
+      return Math.max(-0.12, Math.min(0.12, depth));
+    });
+    const front = (a) => {
+      const f = Math.max(0, Math.min(3.999, (a / half + 1) * 2));
+      const i = Math.floor(f);
+      const t = (f - i) * (f - i) * (3 - 2 * (f - i));
+      return bends[i] + (bends[i + 1] - bends[i]) * t + 0.075 - 0.19 * Math.pow(Math.abs(a / half), 4);
+    };
+    const taper = (a) => {
+      const t = Math.max(0, Math.min(1, (Math.abs(a / half) - 0.66) / 0.34));
+      return 1 - t * t * (3 - 2 * t);
+    };
+    const topAt = (a) => waterY + 0.035 + (quayTop - waterY - 0.035) * taper(a);
+    const depthAt = (a) => 0.05 + 0.11 * taper(a);
+
+    const rows = [];
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * 2 * half - half;
+      const f = front(a);
+      const top = topAt(a);
+      const ledge = Math.min(waterY + 0.04, top - 0.012);
+      const step = Math.min(waterY + 0.098, top - 0.012);
+      const back = f - depthAt(a);
+      const [gx, gz] = world(a, back - 0.07);
+      const ground = Math.min(this._height(gx, gz), top + 0.05);
+      const [ex, ez] = world(a, back - 0.17);
+      rows.push([
+        point(a, f + 0.1, low, style.wet),
+        point(a, f + 0.082, ledge, style.ledge),
+        point(a, f + 0.038, ledge + 0.003, style.wall),
+        point(a, f + 0.032, step, style.cap),
+        point(a, f + 0.004, step, style.wall),
+        point(a, f, top - 0.012, style.cap),
+        point(a, f - 0.035, top, style.pave),
+        point(a, back, top - 0.002, style.sand),
+        point(a, back - 0.07, Math.max(ground + 0.008, waterY + 0.012), style.sand),
+        point(a, back - 0.17, Math.min(this._height(ex, ez), ground) - 0.02, style.sand),
+      ]);
+    }
+    g.sweep(rows, 0.1);
+
+    // Mauerwerk: versetzte Quaderlagen, Deckplatten und ein paar Pflastersteine
+    const along = (a) => {
+      const slope = (front(a + 0.02) - front(a - 0.02)) / 0.04;
+      return -Math.atan2(tz + h.sz * slope, tx + h.sx * slope);
+    };
+    const block = (a, o, y, w, height, d, color) => {
+      const [x, z] = world(a, o);
+      g.stone(x, y, z, w, height, d, along(a), color);
+    };
+    for (let a = -0.5; a <= 0.5; a += 0.058) {
+      const top = topAt(a);
+      block(a, front(a) - 0.012, top - 0.012, 0.055, 0.018, 0.04, style.cap);
+      // Zwei Stufen: Fußquader am Wasser, darüber die zurückgesetzte Mauer
+      if (top > waterY + 0.1) block(a + 0.029, front(a) + 0.024, waterY + 0.044, 0.053, 0.047, 0.028, style.wall);
+      let row = 0;
+      for (let y = waterY + 0.1; y + 0.02 < top - 0.01; y += 0.033, row++) {
+        block(a + (row % 2) * 0.029, front(a) - 0.001, y, 0.053, 0.029, 0.026, style.wall);
+      }
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = (jitter(i, 3) - 0.5) * 0.9;
+      block(a, front(a) - 0.05 - jitter(i, 5) * 0.08, topAt(a) - 0.008, 0.04 + jitter(i, 9) * 0.02, 0.011, 0.035, style.pave);
+    }
+    // Poller
+    for (const a of [-0.42, -0.22, -0.07, 0.11, 0.27]) {
+      const [x, z] = world(a, front(a) - 0.022);
+      const y = topAt(a);
+      g.lathe(x, z, [[0.012, y, '#4a3826'], [0.01, y + 0.026, '#4a3826'], [0.015, y + 0.032, '#5d4a34'], [0.009, y + 0.04, '#5d4a34']], 7);
+    }
+    // Uferfelsen: dicht an den auslaufenden Enden, vereinzelt am Mauerfuß
+    for (let i = 0; i < 46; i++) {
+      const end = i < 34;
+      const a = end
+        ? (i % 2 ? 1 : -1) * (half - 0.11 + jitter(i, 11) * 0.22)
+        : (jitter(i, 13) - 0.5) * 1.1;
+      const o = front(Math.max(-half, Math.min(half, a))) + (end ? 0.09 - jitter(i, 17) * 0.19 : 0.085 + jitter(i, 17) * 0.035);
+      const [x, z] = world(a, o);
+      const r = 0.016 + jitter(i, 19) * jitter(i, 19) * (end ? 0.05 : 0.025);
+      const y = Math.max(waterY - 0.006, Math.min(this._height(x, z), waterY + 0.1));
+      g.rock(x, y, z, r, i % 3 ? style.rock : style.ledge);
+      if (i % 4 === 0 && this._onWater(x, z)) {
+        this._add('foam', id, x, waterY + 0.014, z, r * 2 + 0.12, 1, r * 2 + 0.12, '#ffffff', i, true);
+        this._parts.foam[this._parts.foam.length - 1].phase = i;
       }
     }
 
-    // Holzsteg mit Pfählen
-    const mid = points[1];
-    const rot = -Math.atan2(h.sz, h.sx);
-    this._add('box', id, mid.x + h.sx * 0.27, waterY + 0.08, mid.z + h.sz * 0.27, 0.42, 0.025, 0.09, '#8a5f36', rot);
+    // Holzsteg: einzelne Planken auf runden Pfählen
+    const o0 = front(0) - 0.01;
+    const deck = waterY + 0.082;
+    const plankRot = -Math.atan2(tz, tx);
+    for (let k = 0; k < 14; k++) {
+      const [x, z] = world((jitter(k, 23) - 0.5) * 0.007, o0 + 0.03 + k * 0.031);
+      g.stone(x, deck + jitter(k, 29) * 0.003, z, 0.11 + jitter(k, 31) * 0.014, 0.014, 0.028, plankRot, '#8c6440');
+    }
+    for (let k = 0; k < 4; k++) {
+      for (const side of [-0.052, 0.052]) {
+        const [x, z] = world(side, o0 + 0.06 + k * 0.13);
+        const top = deck + 0.024 + jitter(k, side * 100) * 0.018;
+        g.lathe(x, z, [[0.012, low, '#3f2f20'], [0.012, top, '#5d4129'], [0.008, top + 0.007, '#6e5034']], 7);
+      }
+    }
+    // Trittstufen zum Wasser
     for (let k = 0; k < 3; k++) {
-      for (const side of [-0.05, 0.05]) {
-        const d = 0.16 + k * 0.15;
-        const x = mid.x + h.sx * d + tx * side;
-        const z = mid.z + h.sz * d + tz * side;
-        this._add('cyl', id, x, low, z, 0.022, waterY + 0.125 - low, 0.022, '#5d4129');
-      }
+      const [x, z] = world(-0.17, front(-0.17) + 0.05 + k * 0.024);
+      g.stone(x, waterY - 0.02, z, 0.08, 0.085 - k * 0.022, 0.028, plankRot, style.cap);
     }
 
-    // Amphoren-Stapel
+    // Amphoren und Ballen auf dem Kai
     for (let k = 0; k < 7; k++) {
-      const o = -0.27 + (k % 4) * 0.05 + (k > 3 ? 0.025 : 0);
-      const x = mid.x + tx * o - h.sx * (k > 3 ? 0.005 : 0.035);
-      const z = mid.z + tz * o - h.sz * (k > 3 ? 0.005 : 0.035);
-      this._add('crown', id, x, quayTop - 0.005, z, 0.042, 0.065, 0.042, '#c4703f');
-      this._add('cyl', id, x, quayTop + 0.052, z, 0.016, 0.022, 0.016, '#a9542c');
+      const a = -0.34 + (k % 4) * 0.043 + (k > 3 ? 0.021 : 0);
+      const [x, z] = world(a, front(a) - (k > 3 ? 0.085 : 0.115));
+      const y = topAt(a);
+      g.lathe(x, z, [[0.006, y, '#8f4a26'], [0.021, y + 0.022, '#b9663a'], [0.019, y + 0.04, '#c4703f'], [0.007, y + 0.052, '#a9542c'], [0.009, y + 0.064, '#a9542c']], 8);
+    }
+    for (let k = 0; k < 4; k++) {
+      const a = 0.16 + (k % 2) * 0.05 + (k > 1 ? 0.012 : 0);
+      block(a, front(a) - 0.09 - (k > 1 ? 0.042 : 0), topAt(a), 0.044, 0.03, 0.035, k % 2 ? '#b59a6b' : '#93774e');
     }
 
-    // Kleiner Leuchtfeuer-Turm
-    const end = points[2];
-    this._add('cyl', id, end.x, low, end.z, 0.12, quayTop + 0.025 - low, 0.12, '#a89b84');
-    this._add('cyl', id, end.x, quayTop, end.z, 0.075, 0.14, 0.075, h.punic ? '#e4ce9f' : '#f2ece0');
-    this._add('cyl', id, end.x, quayTop + 0.14, end.z, 0.095, 0.018, 0.095, '#9e3b26');
-    this._add('cone', id, end.x, quayTop + 0.158, end.z, 0.05, 0.065, 0.05, '#ffb627');
-    if (BEACON_CITIES.has(h.cityId)) this._effect('beacon', id, end.x, quayTop + 0.2, end.z);
+    // Leuchtfeuer auf rundem Steinsockel
+    const lightA = 0.43;
+    const [lx, lz] = world(lightA, front(lightA) - 0.035);
+    g.lathe(lx, lz, [
+      [0.1, low, style.wet],
+      [0.082, waterY + 0.05, style.wall],
+      [0.074, quayTop + 0.012, style.cap],
+      [0.058, quayTop + 0.026, style.tower],
+      [0.048, quayTop + 0.038, style.tower],
+      [0.035, quayTop + 0.135, style.accent],
+      [0.052, quayTop + 0.145, style.accent],
+      [0.049, quayTop + 0.163, '#3f3428'],
+    ]);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.7;
+      g.stone(lx + Math.cos(a) * 0.078, quayTop - 0.012, lz + Math.sin(a) * 0.078, 0.042, 0.03, 0.028, -a + Math.PI / 2, style.wall);
+    }
+    this._add('cone', id, lx, quayTop + 0.162, lz, 0.05, 0.065, 0.05, '#ffb627');
+    if (BEACON_CITIES.has(h.cityId)) this._effect('beacon', id, lx, quayTop + 0.2, lz);
 
-    // 1–2 vor Anker liegende Schiffe (ca. 0.35× Weltkarten-Größe), längs zum Steg
+    // Sandiger Weg vom Kai in Richtung Stadt (Rom hat bereits die Straße mit Brücke)
+    const city = this._cities.find((c) => c.id === h.cityId);
+    if (city && !(h.cityId === 'rome' && this.road)) this._harborPath(g, h, city, world(0, front(0) - 0.15), quayTop);
+
+    this._addHarborMesh(id, h, g);
+
+    // 1–2 vor Anker liegende Boote, längs zum Steg
+    const [mx, mz] = world(0, o0 - 0.02);
     const boats = h.cityId === 'syracuse' ? 1 : 2;
     for (let b = 0; b < boats; b++) {
-      const side = b ? -0.17 : 0.17;
-      const d = b ? 0.38 : 0.3;
-      this._boat(id, mid.x + h.sx * d + tx * side, mid.z + h.sz * d + tz * side, h.sx, h.sz, h.punic, b * 2.1);
+      const side = b ? -0.21 : 0.21;
+      const d = b ? 0.43 : 0.34;
+      this._boat(id, mx + h.sx * d + tx * side, mz + h.sz * d + tz * side, h.sx, h.sz, h.punic, b * 2.1);
     }
   }
 
+  /** Geschwungener Trampelpfad, der dem Gelände folgt und zur Stadt hin schmaler wird. */
+  _harborPath(g, h, city, start, quayTop) {
+    const [x0, z0] = start;
+    const dist = Math.hypot(city.x - x0, city.z - z0);
+    const reach = Math.min(0.9, Math.max(0, dist - 0.55));
+    if (reach < 0.15) return;
+    const bx = x0 - h.sx * reach * 0.5;
+    const bz = z0 - h.sz * reach * 0.5;
+    const ex = x0 + ((city.x - x0) / dist) * reach;
+    const ez = z0 + ((city.z - z0) / dist) * reach;
+    const rows = [];
+    let px = x0;
+    let pz = z0;
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      const x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * bx + t * t * ex;
+      const z = (1 - t) * (1 - t) * z0 + 2 * (1 - t) * t * bz + t * t * ez;
+      if (i > 0 && this._onWater(x, z)) break;
+      const dx = i ? x - px : -h.sx;
+      const dz = i ? z - pz : -h.sz;
+      const len = Math.hypot(dx, dz) || 1;
+      const width = (0.055 - 0.035 * t) * (0.85 + jitter(i, 41) * 0.3);
+      rows.push(
+        [-1, 0, 1].map((side) => {
+          const qx = x - (dz / len) * width * side;
+          const qz = z + (dx / len) * width * side;
+          const lift = side ? 0.006 : 0.012;
+          const y = this._height(qx, qz) + lift;
+          return { p: [qx, i === 0 ? Math.max(y, quayTop - 0.006) : y, qz], c: '#b8a075' };
+        })
+      );
+      px = x;
+      pz = z;
+    }
+    if (rows.length > 1) g.sweep(rows, 0.1);
+  }
+
+  /** Meldet die fertige Hafen-Geometrie als eigenes Teil (Sichtbarkeit je Hafen wie alles andere). */
+  _addHarborMesh(owner, h, builder) {
+    const type = `quay:${owner}`;
+    this._geometries[type] = builder.build();
+    this._add(type, owner, h.x, 0, h.z, 1, 1, 1, '#ffffff', 0, true);
+    this._parts[type][this._parts[type].length - 1].float = false;
+  }
+
   _boat(id, x, z, dx, dz, punic, phase) {
-    const y = this._grid.waterSurfaceY + 0.005;
+    const y = this._grid.waterSurfaceY + 0.002;
     const rot = Math.atan2(dx, dz);
     const part = (type, along, lift, w, h, d, color, turn = 0) => {
       this._add(type, id, x + dx * along, y + lift, z + dz * along, w, h, d, color, rot + turn, true);
       this._parts[type][this._parts[type].length - 1].phase = phase;
     };
-    part('box', 0, 0, 0.13, 0.065, 0.34, '#6e4526');
-    part('pyramid', 0.205, 0, 0.092, 0.075, 0.092, '#6e4526', Math.PI / 4);
-    part('box', -0.01, 0.065, 0.1, 0.012, 0.3, '#a9754a');
-    part('box', -0.16, 0.065, 0.09, 0.045, 0.06, '#7a4e2c');
-    part('cyl', 0.02, 0.065, 0.016, 0.21, 0.016, '#5d4129');
-    part('box', 0.035, 0.12, 0.19, 0.13, 0.012, punic ? '#7e2262' : '#f4ead2');
-    part('box', 0.038, 0.165, 0.192, 0.03, 0.014, punic ? '#e2b24a' : '#a52a22');
+    part('hull', 0, -0.014, 0.14, 0.075, 0.4, '#6e4526');
+    part('hull', 0, 0.026, 0.146, 0.022, 0.39, punic ? '#6e2c4a' : '#8c5a32');
+    part('hull', 0, 0.022, 0.105, 0.022, 0.34, '#b3855a');
+    part('cyl', 0.02, 0.03, 0.014, 0.21, 0.014, '#5d4129');
+    part('cyl', 0.022, 0.225, 0.19, 0.011, 0.011, '#5d4129');
+    part('sail', 0.028, 0.1, 0.17, 0.125, 0.04, punic ? '#8a3a6c' : '#efe4c8');
+    part('sail', 0.031, 0.15, 0.172, 0.028, 0.041, punic ? '#e2b24a' : '#a52a22');
   }
 
   /** Karthagos Doppelhafen: rechteckiges Handelsbecken + runder Kriegshafen mit Admiralitätsinsel. */
   _layoutCothon(h) {
     const id = h.owner;
+    const style = HARBOR_STYLES.punic;
     const waterY = this._grid.waterSurfaceY;
     const low = waterY - SOCKET;
     const top = waterY + 0.1;
@@ -1400,49 +1591,135 @@ export class CityEnsembleRenderer {
     const tz = h.sx;
     const rot = -Math.atan2(tz, tx);
     const at = (side, out) => [h.x + tx * side + h.sx * out, h.z + tz * side + h.sz * out];
-    const wall = (side, out, w, d, color = '#d2ac74') => {
-      const [x, z] = at(side, out);
-      this._add('box', id, x, low, z, w, top - low, d, color, rot);
+    const g = new HarborGeometry(h.x, h.z);
+
+    /** Steinmauer mit Fußstufe und runden Köpfen entlang eines Linienzugs. */
+    const wall = (points, width) => {
+      const normals = points.map((p, i) => {
+        const a = points[Math.max(0, i - 1)];
+        const b = points[Math.min(points.length - 1, i + 1)];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      });
+      g.sweep(
+        points.map(([x, z], i) => {
+          const [nx, nz] = normals[i];
+          const p = (o, y, c) => ({ p: [x + nx * o, y, z + nz * o], c });
+          const w = width / 2;
+          return [
+            p(-w - 0.022, low, style.wet),
+            p(-w - 0.012, waterY + 0.035, style.ledge),
+            p(-w, waterY + 0.04, style.wall),
+            p(-w, top - 0.012, style.cap),
+            p(-w * 0.6, top, style.pave),
+            p(w * 0.6, top, style.cap),
+            p(w, top - 0.012, style.wall),
+            p(w, waterY + 0.04, style.ledge),
+            p(w + 0.012, waterY + 0.035, style.wet),
+            p(w + 0.022, low, style.wet),
+          ];
+        })
+      );
+      for (let i = 1; i < points.length; i++) {
+        const [ax, az] = points[i - 1];
+        const [bx, bz] = points[i];
+        const length = Math.hypot(bx - ax, bz - az);
+        const count = Math.max(1, Math.round(length / 0.06));
+        for (let k = 0; k < count; k++) {
+          const t = (k + 0.5) / count;
+          for (const side of [-1, 1]) {
+            const [nx, nz] = normals[i];
+            g.stone(
+              ax + (bx - ax) * t + nx * side * (width / 2 - 0.012), top - 0.008, az + (bz - az) * t + nz * side * (width / 2 - 0.012),
+              (length / count) * 0.92, 0.016, 0.026, -Math.atan2(bz - az, bx - ax), style.cap
+            );
+          }
+        }
+      }
+      for (const [x, z] of [points[0], points[points.length - 1]]) {
+        g.lathe(x, z, [[width / 2 + 0.03, low, style.wet], [width / 2 + 0.012, waterY + 0.045, style.wall], [width / 2 + 0.006, top, style.cap], [width / 2 - 0.012, top + 0.008, style.cap]]);
+      }
     };
 
-    // Handelsbecken (0.62 × 0.46), Durchfahrt zum Kriegshafen
-    wall(0, 0.03, 0.68, 0.09, '#c59a62');
-    wall(-0.31, 0.26, 0.07, 0.46);
-    wall(0.31, 0.26, 0.07, 0.46);
-    wall(-0.2, 0.49, 0.27, 0.06);
-    wall(0.2, 0.49, 0.27, 0.06);
+    // Handelsbecken: eine Mauer mit gerundeten Ecken, vorne mit Einfahrt
+    const basin = [];
+    const corner = (cs, co, r, from) => {
+      for (let i = 0; i <= 5; i++) {
+        const a = from + (i / 5) * (Math.PI / 2);
+        basin.push(at(cs + Math.cos(a) * r, co + Math.sin(a) * r));
+      }
+    };
+    basin.push(at(-0.075, 0.49));
+    corner(-0.22, 0.4, 0.09, Math.PI / 2);
+    corner(-0.22, 0.12, 0.09, Math.PI);
+    corner(0.22, 0.12, 0.09, Math.PI * 1.5);
+    corner(0.22, 0.4, 0.09, 0);
+    basin.push(at(0.075, 0.49));
+    wall(basin, 0.075);
+
     for (let i = -2; i <= 2; i++) {
-      const [x, z] = at(i * 0.11, 0.02);
-      this._add('box', id, x, top, z, 0.08, 0.065, 0.06, '#e4ce9f', rot);
-      this._add('box', id, x, top + 0.065, z, 0.09, 0.012, 0.07, '#6e2c4a', rot);
+      const [x, z] = at(i * 0.11, 0.03);
+      this._add('box', id, x, top, z, 0.08, 0.06, 0.055, '#e4ce9f', rot);
+      this._add('gable', id, x, top + 0.06, z, 0.092, 0.03, 0.066, '#9e4a34', rot);
     }
 
     // Runder Kriegshafen mit Säulenhalle
     const [ox, oz] = at(0, 0.94);
     const back = Math.atan2(-h.sz, -h.sx);
-    const segments = 22;
-    for (let i = 0; i < segments; i++) {
-      const a = back + (i / segments) * Math.PI * 2;
-      if (i === 0 || i === 1 || i === segments - 1) continue;
-      const x = ox + Math.cos(a) * 0.43;
-      const z = oz + Math.sin(a) * 0.43;
-      this._add('box', id, x, low, z, 0.08, top - low, 0.13, '#d2ac74', -a);
-      const px = ox + Math.cos(a) * 0.4;
-      const pz = oz + Math.sin(a) * 0.4;
-      this._add('cyl', id, px, top, pz, 0.022, 0.08, 0.022, '#f2e6c8');
-      this._add('box', id, x, top + 0.08, z, 0.12, 0.018, 0.13, '#6e2c4a', -a);
+    const gap = (Math.PI * 2 * 1.5) / 22;
+    const arc = (radius, i, n) => {
+      const a = back + gap + (i / n) * (Math.PI * 2 - gap * 2);
+      return [ox + Math.cos(a) * radius, oz + Math.sin(a) * radius];
+    };
+    wall(Array.from({ length: 41 }, (_, i) => arc(0.44, i, 40)), 0.115);
+    for (let i = 0; i <= 18; i++) {
+      const [x, z] = arc(0.405, i, 18);
+      this._add('cyl', id, x, top, z, 0.02, 0.08, 0.02, '#f2e6c8');
     }
-    this._add('cyl', id, ox, low, oz, 0.3, top - low, 0.3, '#c59a62');
+    g.sweep(
+      Array.from({ length: 41 }, (_, i) =>
+        [[0.388, top + 0.08], [0.392, top + 0.089], [0.423, top + 0.102], [0.454, top + 0.089], [0.458, top + 0.08]].map(([r, y]) => {
+          const [x, z] = arc(r, i, 40);
+          return { p: [x, y, z], c: '#7d3b52' };
+        })
+      ),
+      0.16
+    );
+    g.lathe(ox, oz, [
+      [0.19, low, style.wet],
+      [0.165, waterY + 0.04, style.ledge],
+      [0.15, waterY + 0.045, style.wall],
+      [0.145, top - 0.012, style.cap],
+      [0.125, top, style.pave],
+    ], 20);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      g.stone(ox + Math.cos(a) * 0.137, top - 0.01, oz + Math.sin(a) * 0.137, 0.048, 0.018, 0.026, -a + Math.PI / 2, style.cap);
+    }
     this._add('cyl', id, ox, top, oz, 0.14, 0.09, 0.14, '#e4ce9f');
     this._add('cyl', id, ox, top + 0.09, oz, 0.17, 0.015, 0.17, '#6e2c4a');
     this._add('dome', id, ox, top + 0.105, oz, 0.11, 0.055, 0.11, '#e2b24a');
 
     // Leuchtturm an der Hafeneinfahrt
     const [lx, lz] = at(-0.31, 0.49);
-    this._add('cyl', id, lx, top, lz, 0.085, 0.17, 0.085, '#e4ce9f');
-    this._add('cyl', id, lx, top + 0.17, lz, 0.105, 0.018, 0.105, '#6e2c4a');
-    this._add('cone', id, lx, top + 0.188, lz, 0.05, 0.06, 0.05, '#ffb627');
+    g.lathe(lx, lz, [
+      [0.095, low, style.wet],
+      [0.072, waterY + 0.05, style.wall],
+      [0.066, top + 0.012, style.cap],
+      [0.052, top + 0.025, style.tower],
+      [0.038, top + 0.165, style.accent],
+      [0.056, top + 0.175, style.accent],
+      [0.052, top + 0.19, '#3f3428'],
+    ]);
+    this._add('cone', id, lx, top + 0.189, lz, 0.05, 0.06, 0.05, '#ffb627');
     this._effect('beacon', id, lx, top + 0.235, lz);
+
+    // Felsen rund um die Außenkante nehmen der Anlage die harte Linie
+    for (let i = 0; i < 30; i++) {
+      const [x, z] = i < 20 ? arc(0.515 + jitter(i, 51) * 0.035, jitter(i, 53) * 20, 20) : at((i % 2 ? 1 : -1) * (0.36 + jitter(i, 55) * 0.04), jitter(i, 57) * 0.5);
+      g.rock(x, Math.max(waterY - 0.004, Math.min(this._height(x, z), waterY + 0.08)), z, 0.016 + jitter(i, 59) * 0.03, style.rock);
+    }
+    this._addHarborMesh(id, h, g);
 
     for (let b = 0; b < 2; b++) {
       const [x, z] = at(b ? -0.27 : 0.27, 0.94);
@@ -1462,13 +1739,13 @@ export class CityEnsembleRenderer {
 
     for (const type of Object.keys(this._geometries)) {
       const list = this._parts[type];
-      if (list.length === 0) continue;
+      if (!list || list.length === 0) continue;
       const mesh = new THREE.InstancedMesh(
         this._geometries[type],
-        type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
+        type.startsWith('quay:') ? this._quayMaterial : type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
         list.length
       );
-      mesh.name = `CityEnsemble_${type}`;
+      mesh.name = `CityEnsemble_${type.replace(':', '_')}`;
       mesh.castShadow = type !== 'foam' && type !== 'crop';
       mesh.receiveShadow = type !== 'foam';
       // Instanzen wechseln die Sichtbarkeit -> keine veraltete Bounding-Sphere fürs Culling nutzen

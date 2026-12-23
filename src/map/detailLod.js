@@ -572,8 +572,8 @@ export class DetailLod {
   }
 
   /**
-   * Fische sollen eine Entdeckung sein: wenige kleine Schwärme abseits der Häfen, als dunkle,
-   * verschwommene Schatten unter der Oberfläche, mit seltenem Silberblitz. Erst ganz nah sichtbar.
+   * Fische sollen eine Entdeckung sein: wenige kleine Schwärme abseits der Häfen, als gedeckte,
+   * verschwommene Schatten unter der Oberfläche. Erst ganz nah sichtbar.
    */
   _createFishSchools(scene) {
     const campania = { x: 9, z: 10 };
@@ -598,9 +598,9 @@ export class DetailLod {
     }
     return this._createSwimmers(scene, 'fish', createFish(), orbit, fish, {
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.78,
       depthWrite: false,
-      roughness: 0.7,
+      roughness: 1,
       metalness: 0,
     });
   }
@@ -628,7 +628,7 @@ export class DetailLod {
     if (count === 0) return null;
     geometry.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(new Float32Array(orbit), 4));
     geometry.setAttribute('aTrait', new THREE.InstancedBufferAttribute(new Float32Array(traits), 4));
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, ...params });
+    const material = new THREE.MeshStandardMaterial({ vertexColors: kind === 'gull', ...params });
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     const identity = new THREE.Matrix4();
     for (let i = 0; i < count; i++) mesh.setMatrixAt(i, identity);
@@ -644,7 +644,7 @@ export class DetailLod {
     material.userData.injectMotion = () => {
       const compile = material.onBeforeCompile;
       const baseKey = material.customProgramCacheKey();
-      material.customProgramCacheKey = () => `${baseKey}|swim-${kind}`;
+      material.customProgramCacheKey = () => `${baseKey}|swim2-${kind}`;
       material.onBeforeCompile = (shader, renderer) => {
         compile.call(material, shader, renderer);
         Object.assign(shader.uniforms, uniforms);
@@ -656,7 +656,7 @@ export class DetailLod {
           .replace(
             '#include <beginnormal_vertex>',
             `#include <beginnormal_vertex>
-            float swimA = aTrait.x + uTime * aOrbit.w;
+            float swimA = aTrait.x + uTime * aOrbit.w${bird ? '' : ' * 0.8'};
             float swimR = aOrbit.z + aTrait.y * ${bird ? '0.3' : '0.17'} + sin(uTime * 0.7 + aTrait.z * 9.0) * 0.035;
             ${bird ? '' : '// Der Schwarm zieht keine saubere Kreisbahn\n            swimR *= 1.0 + 0.28 * sin(swimA * 2.0 + aOrbit.x);'}
             vec2 swimDir = vec2(-sin(swimA), cos(swimA)) * sign(aOrbit.w);
@@ -678,29 +678,51 @@ export class DetailLod {
               + outer * mix(-0.22, 0.75 * sin(phase - 1.0), beat);
             // In die Kurve legen
             transformed.y -= transformed.z * 0.28 * sign(aOrbit.w);`
-                : 'transformed.z += sin(uTime * 9.0 + aTrait.x * 5.0 + transformed.x * 5.0) * max(0.0, 0.2 - transformed.x) * 0.16;'
+                : ''
             }
             ${
               bird
                 ? ''
-                : `// Einzelne Fische tauchen ab und wieder auf; selten blitzt eine Flanke silbern
-            vSwim.x = 0.55 + 0.45 * sin(uTime * 0.55 + aTrait.z * 40.0);
-            vSwim.y = pow(max(0.0, sin(uTime * 1.1 + aTrait.z * 87.0 + aTrait.x)), 40.0);`
+                : `// Jeder Fisch steigt und sinkt langsam (0 = dicht unter der Oberfläche, 1 = tief)
+            float deep = 0.5 + 0.5 * sin(uTime * 0.35 + aTrait.z * 40.0);
+            vFish = vec4(transformed.x, transformed.z, deep, aTrait.x * 5.0 + aTrait.z * 11.0);`
             }
             transformed = swimRot * (transformed * aTrait.w * ${bird ? 'uDetail' : '1.0'});
             transformed.xz += aOrbit.xy + vec2(cos(swimA), sin(swimA)) * swimR;
-            ${bird ? '' : '// Wellenbrechung: die Umrisse zittern wie unter Wasser\n            transformed.xz += 0.006 * vec2(sin(transformed.z * 90.0 + uTime * 2.3), sin(transformed.x * 80.0 - uTime * 2.0));'}
+            ${bird ? '' : 'vFishWorld = transformed.xz;'}
             transformed.y += ${bird ? '1.15 + aTrait.z * 0.6 + sin(uTime * 0.6 + aTrait.x) * 0.1' : 'uLevel + uTide + 0.012'};`
           );
         if (bird) return;
-        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSwim;');
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          '#include <common>\nvarying vec4 vFish;\nvarying vec2 vFishWorld;'
+        );
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uNearView;\nvarying vec2 vSwim;')
+          .replace(
+            '#include <common>',
+            '#include <common>\nuniform float uNearView, uTime;\nvarying vec4 vFish;\nvarying vec2 vFishWorld;'
+          )
           .replace(
             '#include <opaque_fragment>',
-            `diffuseColor.a = opacity * vSwim.x * uNearView;
-            outgoingLight += vec3(0.5, 0.68, 0.72) * vSwim.y;
-            diffuseColor.a = max(diffuseColor.a, vSwim.y * 0.85 * uNearView);
+            `// Wellen an der Oberfläche brechen das Bild: die Umrisse wabern leicht
+            vec2 warp = vec2(sin(vFishWorld.y * 23.0 + uTime * 1.9), sin(vFishWorld.x * 19.0 - uTime * 1.6));
+            vec2 q = vFish.xy + warp * (0.014 + 0.022 * vFish.z);
+            // Schwanzschlag
+            q.y += sin(uTime * 5.0 + vFish.w + q.x * 5.0) * max(0.0, 0.2 - q.x) * 0.13;
+            float blur = 0.022 + 0.07 * vFish.z;
+            // Spindelförmiger Rumpf und gegabelte Schwanzflosse als Abstandsfelder
+            float u = clamp((q.x + 0.34) / 0.8, 0.0, 1.0);
+            float half_ = 0.125 * pow(sin(3.14159 * pow(u, 0.75)), 0.8) + 0.012;
+            float body = max(abs(q.y) - half_, max(-0.34 - q.x, q.x - 0.46));
+            float tailX = -0.3 - q.x;
+            float tail = max(max(abs(q.y) - tailX * 0.75 - 0.015, -tailX), max(tailX - 0.22, (tailX - 0.09) * 0.8 - abs(q.y)));
+            float mask = 1.0 - smoothstep(-blur, blur, min(body, tail));
+            // Gedeckte Farbe, mit der Tiefe immer mehr vom Wasser verschluckt
+            vec3 tone = mix(vec3(0.004, 0.028, 0.038), vec3(0.012, 0.14, 0.2), vFish.z * 0.6);
+            tone += vec3(0.012, 0.035, 0.04) * (1.0 - smoothstep(0.0, 0.07, abs(q.y))) * (1.0 - vFish.z);
+            float swell = sin(dot(vFishWorld, vec2(0.36, 0.933)) * 7.5 - uTime * 3.0);
+            outgoingLight = tone * (1.0 + 0.22 * swell);
+            diffuseColor.a = opacity * mask * (1.0 - 0.45 * vFish.z) * (0.92 + 0.08 * swell) * uNearView;
             #include <opaque_fragment>`
           );
       };

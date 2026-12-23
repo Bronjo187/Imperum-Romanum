@@ -24,7 +24,8 @@ const COLUMNS = {
   warband: { back: 0.9, width: 0.7 },
 };
 
-const WAKE_STEP = 0.09;
+const WAKE_STEP = 0.07;
+const MAX_WAKE_PER_FRAME = 8;
 const DUST_STEP = 0.18;
 const FAR_WAKE = 75;
 const FAR_DUST = 45;
@@ -36,7 +37,7 @@ export class UnitEffects {
    */
   constructor(parent, grid) {
     this._grid = grid;
-    this._field = new ParticleField(parent, { capacity: 2000, looping: false, name: 'UnitEffects' });
+    this._field = new ParticleField(parent, { capacity: 4000, looping: false, name: 'UnitEffects' });
     this._time = 0;
     this._seed = 0;
     this._dirty = false;
@@ -75,19 +76,22 @@ export class UnitEffects {
     const spacing = (onWater ? WAKE_STEP : DUST_STEP) * Math.max(0.4, scale);
     visual.fxTravel = (visual.fxTravel || 0) + step;
     if (visual.fxTravel < spacing) return;
+    const count = Math.min(MAX_WAKE_PER_FRAME, Math.floor(visual.fxTravel / spacing));
     visual.fxTravel %= spacing;
     const sin = Math.sin(visual.yaw);
     const cos = Math.cos(visual.yaw);
-    if (onWater) this._wake(visual, unit, sin, cos, scale);
-    else this._dust(visual, sin, cos, scale);
+    if (onWater) {
+      // Auch die seit dem letzten Bild übersprungene Strecke füllen, sonst wird die Spur getupft
+      for (let i = 0; i < count; i++) this._wake(visual, unit, sin, cos, scale, visual.fxTravel + i * spacing, i === 0);
+    } else this._dust(visual, sin, cos, scale);
     this._dirty = true;
   }
 
-  _wake(visual, unit, sin, cos, scale) {
+  _wake(visual, unit, sin, cos, scale, lag, splash) {
     const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
     const hull = HULLS[key] || HULLS.merchant;
-    const x = visual.worldX;
-    const z = visual.worldZ;
+    const x = visual.worldX - sin * lag;
+    const z = visual.worldZ - cos * lag;
     const y = visual.worldY + 0.035;
     const t = this._time;
     const field = this._field;
@@ -98,8 +102,9 @@ export class UnitEffects {
       const pz = z + cos * along - sin * out;
       // Schaum, der in V-Form nach außen läuft
       const drift = (0.2 + this._random() * 0.08) * scale * side;
-      field.add(px, y, pz, cos * drift, 0, -sin * drift, 1.9, t, 0.1 * scale, 0.24 * scale, '#dcecec', 0.3, FAR_WAKE, 0, 2);
+      field.add(px, y, pz, cos * drift, 0, -sin * drift, 1.9, t, 0.09 * scale, 0.22 * scale, '#dcecec', 0.13, FAR_WAKE, 0, 2);
       // Gischt, die am Bug hochspritzt und zurückfällt
+      if (!splash) continue;
       const up = (0.28 + this._random() * 0.2) * scale;
       field.add(
         px, y, pz, cos * drift * 1.6, up, -sin * drift * 1.6, 0.65, t,
@@ -109,8 +114,13 @@ export class UnitEffects {
     const back = hull.stern * scale * 0.8;
     const jitter = (this._random() - 0.5) * hull.beam * scale;
     field.add(
-      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 2.8, t,
-      0.16 * scale, 0.4 * scale, '#c4dfe4', 0.16, FAR_WAKE, 0, 2
+      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 3.6, t,
+      0.16 * scale, 0.42 * scale, '#cfe6e8', 0.09, FAR_WAKE, 0, 2
+    );
+    // Schmaler, heller Schraubenstreifen direkt hinter dem Heck
+    field.add(
+      x + sin * back, y, z + cos * back, 0, 0, 0, 1.5, t,
+      0.17 * scale, 0.28 * scale, '#e8f4f2', 0.11, FAR_WAKE, 0, 2
     );
   }
 
