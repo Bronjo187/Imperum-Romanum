@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
 import { buildLegion } from './legionModel.js';
+import { buildCarthagePhalanx } from './carthagePhalanxModel.js';
 import { groundParts } from './groundFigures.js';
 
 /**
@@ -32,7 +33,11 @@ import { groundParts } from './groundFigures.js';
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
  * @property {boolean} roman römische Einheit (eigene Zenturien-, Manipel- und Legionsmodelle)
+ * @property {string} faction
  */
+
+/** Klassen, für die Karthago ein eigenes Land-Submodell hat (sonst einfacher Kriegstrupp im Renderer). */
+export const CARTHAGE_LAND_CLASSES = new Set(['cohors']);
 
 /**
  * Erzeugt eine geteilte Material-Palette aus den Shared-Materials des UnitRenderer.
@@ -54,6 +59,7 @@ export function createLandPalette(materials, allegiance = 'senate', faction = 'r
     personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
     isPersonal,
     roman: faction === 'rome',
+    faction,
   };
 }
 
@@ -185,6 +191,7 @@ function buildSimpleCenturia(palette) {
  * @returns {THREE.Group}
  */
 export function buildCohorsModel(palette) {
+  if (palette.faction === 'carthage') return buildCarthageCohors(palette);
   if (!palette.roman) return buildSimpleCohors(palette);
   const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
   const red = hex(palette.shield);
@@ -192,6 +199,21 @@ export function buildCohorsModel(palette) {
   group.userData.landClass = 'cohors';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
   // Gleiches Mitwachsen wie die Zenturie, damit die Figuren stets gleich groß sind
+  group.userData.maxGrowth = 2;
+  return group;
+}
+
+/**
+ * Karthagische Kohorte (2/4 und 3/4): Phalanx-Doppelreihe (`carthagePhalanxModel.js`).
+ *
+ * @param {LandPalette} palette
+ * @returns {THREE.Group}
+ */
+function buildCarthageCohors(palette) {
+  const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.personalAccent);
+  const group = buildCarthagePhalanx(palette.isPersonal ? `#${accent.color.getHexString()}` : undefined);
+  group.userData.landClass = 'cohors';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
   group.userData.maxGrowth = 2;
   return group;
 }

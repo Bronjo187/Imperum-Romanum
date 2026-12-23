@@ -11,7 +11,8 @@ import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
 import { groundParts } from './groundFigures.js';
 import { createGroundRing } from './groundRing.js';
-import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
+import { CARTHAGE_LAND_CLASSES, buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
+import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
@@ -1199,7 +1200,15 @@ export class UnitRenderer {
       const unit = units[i];
       if (!unit.alive) continue;
 
-      const existingVisual = this._unitVisuals.get(unit.id);
+      let existingVisual = this._unitVisuals.get(unit.id);
+      // Karthago: Wechsel zwischen Submodell und einfachem Trupp baut die Darstellung neu auf
+      if (
+        existingVisual?.unitType === 'carthageArmy' &&
+        Boolean(existingVisual.landSubModel) !== CARTHAGE_LAND_CLASSES.has(unit.landClass)
+      ) {
+        this._removeUnitVisual(unit.id);
+        existingVisual = undefined;
+      }
       if (existingVisual) {
         if (existingVisual.shipSubModel) {
           const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
@@ -1232,6 +1241,9 @@ export class UnitRenderer {
         built = this._createPirateVisual(unit.id);
       } else if (unit.type === 'barbarian') {
         built = this._createBarbarianVisual(unit.id);
+      } else if (unit.type === 'carthageArmy' && CARTHAGE_LAND_CLASSES.has(unit.landClass)) {
+        built = this._createLegionVisual(unit.id, unit.landClass, unit.allegiance, unit.faction);
+        built.hitbox.userData.isEnemy = true;
       } else if (unit.type === 'carthageArmy') {
         built = this._createCarthageArmyVisual(unit.id);
       } else if (unit.type === 'carthageFleet') {
@@ -2126,6 +2138,7 @@ export class UnitRenderer {
     disposeCenturiaKits();
     disposeManipelKits();
     disposeLegionKits();
+    disposeCarthagePhalanxKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
