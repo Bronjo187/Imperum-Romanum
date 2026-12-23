@@ -9,6 +9,7 @@ import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
+import { disposeSacredBandKits } from './sacredBandModel.js';
 import { groundParts } from './groundFigures.js';
 import { createGroundRing } from './groundRing.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
@@ -1232,6 +1233,10 @@ export class UnitRenderer {
         built = this._createPirateVisual(unit.id);
       } else if (unit.type === 'barbarian') {
         built = this._createBarbarianVisual(unit.id);
+      } else if (unit.type === 'carthageArmy' && unit.landClass === 'legio') {
+        // Volle Armee (4/4): Heilige Schar; bleibt als Gegner anklickbar
+        built = this._createLegionVisual(unit.id, 'legio', unit.allegiance, unit.faction);
+        built.hitbox.userData.isEnemy = true;
       } else if (unit.type === 'carthageArmy') {
         built = this._createCarthageArmyVisual(unit.id);
       } else if (unit.type === 'carthageFleet') {
@@ -2126,6 +2131,7 @@ export class UnitRenderer {
     disposeCenturiaKits();
     disposeManipelKits();
     disposeLegionKits();
+    disposeSacredBandKits();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();

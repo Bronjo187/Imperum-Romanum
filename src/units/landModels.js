@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
 import { buildLegion } from './legionModel.js';
+import { buildSacredBand } from './sacredBandModel.js';
 import { groundParts } from './groundFigures.js';
 
 /**
@@ -32,6 +33,7 @@ import { groundParts } from './groundFigures.js';
  * @property {THREE.Material} personalAccent
  * @property {boolean} isPersonal
  * @property {boolean} roman römische Einheit (eigene Zenturien-, Manipel- und Legionsmodelle)
+ * @property {THREE.Material | null} sacredBand Purpur der karthagischen Heiligen Schar (nur Karthago)
  */
 
 /**
@@ -54,6 +56,7 @@ export function createLandPalette(materials, allegiance = 'senate', faction = 'r
     personalAccent: materials.imperialPurple || materials.carthagePurple || materials.romanGold,
     isPersonal,
     roman: faction === 'rome',
+    sacredBand: faction === 'carthage' ? materials.carthagePurple : null,
   };
 }
 
@@ -305,6 +308,7 @@ function buildSimpleCohors(palette) {
  * @returns {THREE.Group}
  */
 export function buildLegioModel(palette) {
+  if (palette.sacredBand) return buildSacredBandModel(palette);
   if (!palette.roman) return buildSimpleLegio(palette);
   const hex = (material) => `#${/** @type {THREE.MeshStandardMaterial} */ (material).color.getHexString()}`;
   const red = hex(palette.shield);
@@ -312,6 +316,17 @@ export function buildLegioModel(palette) {
   group.userData.landClass = 'legio';
   group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
   // Wächst wie die kleineren Trupps mit, wegen der Breite aber weniger; in Städten und an Bord kleiner
+  group.userData.maxGrowth = 1.6;
+  group.userData.garrisonScale = 0.32;
+  group.userData.embarkedScale = 0.7;
+  return group;
+}
+
+/** Karthago 4/4: Heilige Schar (`sacredBandModel.js`), gleiche Größenregeln wie die römische Legion. */
+function buildSacredBandModel(palette) {
+  const group = buildSacredBand(`#${/** @type {THREE.MeshStandardMaterial} */ (palette.sacredBand).color.getHexString()}`);
+  group.userData.landClass = 'legio';
+  group.userData.allegiance = palette.isPersonal ? 'personal' : 'senate';
   group.userData.maxGrowth = 1.6;
   group.userData.garrisonScale = 0.32;
   group.userData.embarkedScale = 0.7;
