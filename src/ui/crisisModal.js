@@ -1,5 +1,8 @@
 // @ts-check
 
+import { getDilectusRequirement } from '../gameplay/politicsModule.js';
+import { createEventDialog } from './eventDialog.js';
+
 const CRISIS_EFFECT_LABELS = Object.freeze({
   treasury: 'Gold',
   grain: 'Getreide',
@@ -24,8 +27,10 @@ export class CrisisModal {
    * @param {HTMLElement} params.modalHost
    * @param {import('../core/commandDispatcher.js').CommandDispatcher} params.commandDispatcher
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
+   * @param {any} params.gameState
    */
-  constructor({ modalHost, commandDispatcher, eventBus }) {
+  constructor({ modalHost, commandDispatcher, eventBus, gameState }) {
+    this._gameState = gameState;
     this._modalHost = modalHost;
     this._dispatcher = commandDispatcher;
     this._eventBus = eventBus;
@@ -54,118 +59,66 @@ export class CrisisModal {
     this.hide();
     if (!crisis || !this._modalHost) return;
 
-    const backdrop = document.createElement('div');
-    backdrop.id = 'crisis-modal-backdrop';
-    backdrop.className = 'modal-layer dilemma-layer crisis-layer';
-    backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
-    backdrop.setAttribute('aria-labelledby', 'crisis-modal-title');
-    backdrop.style.zIndex = '245';
-
-    const card = document.createElement('div');
-    card.className = 'dilemma-card crisis-card';
-
-    const crestBar = document.createElement('div');
-    crestBar.className = 'dilemma-crest-bar crisis-crest-bar';
-    card.appendChild(crestBar);
-
-    const bodyWrap = document.createElement('div');
-    bodyWrap.className = 'dilemma-content';
-
-    const header = document.createElement('div');
-    header.className = 'dilemma-header';
-
-    const category = document.createElement('span');
-    category.className = 'dilemma-category crisis-category';
-    category.textContent = crisis.category || 'KRISE DER REPUBLIK';
-
-    const title = document.createElement('h3');
-    title.id = 'crisis-modal-title';
-    title.className = 'dilemma-title';
-    title.textContent = crisis.title;
-
-    header.appendChild(category);
-    header.appendChild(title);
-    bodyWrap.appendChild(header);
-
-    const desc = document.createElement('p');
-    desc.className = 'dilemma-desc';
-    desc.textContent = crisis.description;
-    bodyWrap.appendChild(desc);
-
-    const choicesHost = document.createElement('div');
-    choicesHost.className = 'dilemma-choices crisis-choices';
-
-    const choices = crisis.choices || [];
-    for (let i = 0; i < choices.length; i++) {
-      const choice = choices[i];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `dilemma-choice-btn crisis-statement-btn is-${choice.stance || 'optimates'}`;
-      btn.dataset.crisisId = crisis.id;
-      btn.dataset.choiceIndex = String(i);
-
-      const head = document.createElement('div');
-      head.className = 'dilemma-choice-head';
-
-      const labelEl = document.createElement('strong');
-      labelEl.className = 'dilemma-choice-label';
-      labelEl.textContent = choice.label;
-      head.appendChild(labelEl);
-
-      const tagEl = document.createElement('span');
-      tagEl.className = `crisis-stance-tag is-${choice.stance || 'optimates'}`;
-      tagEl.textContent = choice.tag || choice.stance;
-      head.appendChild(tagEl);
-
-      btn.appendChild(head);
-
-      if (choice.description) {
-        const subEl = document.createElement('span');
-        subEl.className = 'crisis-choice-desc';
-        subEl.textContent = choice.description;
-        btn.appendChild(subEl);
-      }
-
-      const badges = document.createElement('div');
-      badges.className = 'dilemma-badges';
+    const options = (crisis.choices || []).map((choice, choiceIndex) => {
       const effects = choice.effects || {};
-      const keys = ['treasury', 'grain', 'people', 'optimates', 'populares', 'militarists'];
-      for (let k = 0; k < keys.length; k++) {
-        const key = keys[k];
-        const val = effects[key];
-        if (!val) continue;
-        const badge = document.createElement('span');
-        badge.className = `dilemma-badge ${val > 0 ? 'is-pos' : 'is-neg'}`;
-        badge.textContent = `${val > 0 ? '+' : ''}${val} ${CRISIS_EFFECT_LABELS[key]}`;
-        badges.appendChild(badge);
-      }
-      btn.appendChild(badges);
+      /** @type {import('./eventDialog.js').EventOption} */
+      const option = {
+        label: choice.label,
+        tag: choice.tag || choice.stance,
+        tagTone: choice.stance || 'optimates',
+        description: choice.description,
+        effects: Object.keys(CRISIS_EFFECT_LABELS)
+          .filter((key) => effects[key])
+          .map((key) => ({ value: effects[key], name: CRISIS_EFFECT_LABELS[key] })),
+        dataset: { crisisId: crisis.id, choiceIndex: String(choiceIndex) },
+        onSelect: () =>
+          this._dispatcher.dispatch({
+            type: 'RESOLVE_CRISIS_STATEMENT',
+            faction: factionId,
+            eventId: crisis.id,
+            choiceIndex,
+          }),
+      };
+      if (choice.action === 'PROCLAIM_DILECTUS') this._describeDilectus(option, factionId);
+      else if (choice.action === 'POSTPONE_DILECTUS') option.action = 'Vertagen';
+      return option;
+    });
 
-      const choiceIndex = i;
-      btn.addEventListener('click', () => {
-        this._dispatcher.dispatch({
-          type: 'RESOLVE_CRISIS_STATEMENT',
-          faction: factionId,
-          eventId: crisis.id,
-          choiceIndex,
-        });
-      });
+    const dialog = createEventDialog({
+      id: 'crisis-modal-backdrop',
+      layerClass: 'crisis-layer',
+      titleId: 'crisis-modal-title',
+      category: crisis.category || 'Krise der Republik',
+      title: crisis.title,
+      description: crisis.description,
+      options,
+    });
+    dialog.backdrop.style.zIndex = '245';
+    this._modalHost.appendChild(dialog.backdrop);
+    this._activeBackdrop = dialog.backdrop;
+    dialog.focus();
+  }
 
-      choicesHost.appendChild(btn);
+  /**
+   * Schreibt in Option A, was der Senat gerade verlangt.
+   * @param {import('./eventDialog.js').EventOption} option
+   * @param {string} factionId
+   */
+  _describeDilectus(option, factionId) {
+    const need = getDilectusRequirement(this._gameState, factionId);
+    if (!need.needsSpeech) {
+      option.note = need.hasActiveSpeech ? 'Deine Rede wirkt noch.' : 'Der Senat steht hinter dir.';
+      option.action = 'Heer ausheben';
+      return;
     }
-
-    bodyWrap.appendChild(choicesHost);
-
-    const footerNote = document.createElement('div');
-    footerNote.className = 'dilemma-footer-note';
-    footerNote.textContent = 'Öffentliches Statement über Command-Dispatcher · Simulation automatisch pausiert';
-    bodyWrap.appendChild(footerNote);
-
-    card.appendChild(bodyWrap);
-    backdrop.appendChild(card);
-    this._modalHost.appendChild(backdrop);
-    this._activeBackdrop = backdrop;
+    const missing = `Im Senat fehlen dir Stimmen (${need.loyalSeats} von ${need.requiredSeats} Sitzen).`;
+    option.action = `Rede halten (${need.speechCost} Gold) und ausheben`;
+    if (need.canPayForSpeech) {
+      option.note = `${missing} Eine Rede gleicht das aus.`;
+      return;
+    }
+    option.disabled = true;
+    option.note = `${missing} Für die Rede brauchst du ${need.speechCost} Gold, du hast ${need.gold}. Vertage und komm später wieder.`;
   }
 
   hide() {

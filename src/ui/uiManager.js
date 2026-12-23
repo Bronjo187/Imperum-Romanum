@@ -164,6 +164,7 @@ export class UIManager {
     this.crisisModal =
       this._modalHost && commandDispatcher
         ? new CrisisModal({
+            gameState,
             modalHost: this._modalHost,
             commandDispatcher,
             eventBus,

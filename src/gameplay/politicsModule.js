@@ -1244,6 +1244,36 @@ export function computeDilectusChance(state, factionId = 'rome') {
 }
 
 /**
+ * Was Option A des Dilectus-Ereignisses gerade verlangt (auch für die Anzeige im Fenster):
+ * Senatsmehrheit oder laufende Rede, sonst eine Eil-Rede gegen Gold.
+ *
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ */
+export function getDilectusRequirement(state, factionId = 'rome') {
+  const politics = ensureCuriaPolitics(state?.factions?.[factionId]);
+  const curia = politics ? computeCuriaSeats(politics) : null;
+  const hasMajority = Boolean(
+    politics && (politics.senateMode !== 'republic' || curia.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS)
+  );
+  const hasActiveSpeech = Boolean(
+    politics && politics.speechBonus > 0 && getCurrentBaseTick(state) < politics.speechExpiresAtTick
+  );
+  const needsSpeech = !hasMajority && !hasActiveSpeech;
+  const gold = politics ? Math.floor(politics.treasury) : 0;
+  return {
+    hasMajority,
+    hasActiveSpeech,
+    needsSpeech,
+    canPayForSpeech: Boolean(politics && politics.treasury >= CURIA_CONFIG.SPEECH_COST),
+    speechCost: CURIA_CONFIG.SPEECH_COST,
+    gold,
+    loyalSeats: curia ? curia.loyalSeats : 0,
+    requiredSeats: CURIA_CONFIG.MAJORITY_SEATS,
+  };
+}
+
+/**
  * Führt den Senatsbeschluss *Dilectus* (erste Heeresaushebung) deterministisch aus:
  * - Voraussetzung: `armyUnlocked === false`, mindestens 1 aktiver Krieg ODER `worldTension >= 35`,
  *   sowie Senatsrückhalt (`loyalSeats >= 16` oder `senateMode !== 'republic'`).
@@ -2303,36 +2333,30 @@ export class PoliticsModule {
     // Sonderbehandlung: Kausales Dilectus-Ereignis Option A (Senatsbeschluss durchsetzen)
     let dilectusResult = null;
     if (eventId === 'dilectus_first_levy' && choice.action === 'PROCLAIM_DILECTUS') {
-      const preCuria = computeCuriaSeats(politics);
-      const hasMajority =
-        politics.senateMode !== 'republic' || preCuria.loyalSeats >= CURIA_CONFIG.MAJORITY_SEATS;
-      const hasActiveSpeech =
-        politics.speechBonus > 0 && baseTickCount < politics.speechExpiresAtTick;
-      let usedEmergencySpeech = false;
-
-      if (!hasMajority && !hasActiveSpeech) {
-        if (politics.treasury >= CURIA_CONFIG.SPEECH_COST) {
-          politics.treasury = Math.max(0, Math.round(politics.treasury - CURIA_CONFIG.SPEECH_COST));
-          usedEmergencySpeech = true;
-        } else {
-          return {
-            ok: false,
-            reason: 'dilectus_requires_majority_or_speech',
-            loyalSeats: preCuria.loyalSeats,
-            requiredSeats: CURIA_CONFIG.MAJORITY_SEATS,
-            speechCost: CURIA_CONFIG.SPEECH_COST,
-          };
-        }
+      const need = getDilectusRequirement(this._gameState, factionId);
+      if (need.needsSpeech && !need.canPayForSpeech) {
+        return {
+          ok: false,
+          reason: 'dilectus_requires_majority_or_speech',
+          loyalSeats: need.loyalSeats,
+          requiredSeats: need.requiredSeats,
+          speechCost: need.speechCost,
+        };
       }
 
+      // Das Ereignis selbst ist der Kriegsgrund, und erfüllte Bedingungen gelten ohne Würfelwurf.
       dilectusResult = this.proclaimDilectus(factionId, {
         unitsModule: options.unitsModule || this._unitsModule,
         mapGrid: options.mapGrid || this._mapGrid,
         spawnMilitia: options.spawnMilitia !== false,
-        bypassMajorityCheck: hasActiveSpeech || usedEmergencySpeech,
+        bypassMajorityCheck: true,
+        bypassWarTensionCheck: true,
       });
       if (!dilectusResult.ok) {
         return dilectusResult;
+      }
+      if (need.needsSpeech) {
+        politics.treasury = Math.max(0, Math.round(politics.treasury - need.speechCost));
       }
     }
 
