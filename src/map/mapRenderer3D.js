@@ -1469,6 +1469,17 @@ export class MapRenderer3D {
     this._mapLabels.push({ sprite, anchor, width, height });
   }
 
+  /** Sichtbare Ortsnamen für die Truppenschilder, die ihnen Platz machen lassen. */
+  collectLabelSprites(out) {
+    for (const v of this._cityVisuals.values()) {
+      if (v.labelSprite?.visible && v.group.visible) out.push(v.labelSprite);
+    }
+    for (let i = 0; i < this._mapLabels.length; i++) {
+      const sprite = this._mapLabels[i].sprite;
+      if (sprite.visible && sprite.parent?.visible) out.push(sprite);
+    }
+  }
+
   /** Schilder wachsen mit der Kameradistanz: nah klein, fern lesbar (keine Allokationen). */
   _scaleMapLabels() {
     const cam = this.camera.position;
