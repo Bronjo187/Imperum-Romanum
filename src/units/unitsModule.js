@@ -1250,15 +1250,20 @@ export class UnitsModule {
         const dx = wp.col - unit.currPos.x;
         const dy = wp.row - unit.currPos.y;
         const dist = Math.hypot(dx, dy);
+        // Gebirgspass: Marsch kostet entsprechend mehr Tempo
+        const terrainCost =
+          isLandUnit && mapGrid?.passRoadId?.[wp.row * mapGrid.cols + wp.col]
+            ? mapGrid.getMovementCost(wp.col, wp.row)
+            : 1;
 
-        if (dist <= remaining + 1e-9) {
+        if (dist * terrainCost <= remaining + 1e-9) {
           // Wegpunkt erreicht -> verbleibende Rest-Distanz sauber für das nächste Segment nutzen
           unit.currPos.x = wp.col;
           unit.currPos.y = wp.row;
-          remaining -= dist;
+          remaining -= dist * terrainCost;
           unit.pathIndex += 1;
         } else {
-          const ratio = remaining / dist;
+          const ratio = remaining / (dist * terrainCost);
           unit.currPos.x += dx * ratio;
           unit.currPos.y += dy * ratio;
           remaining = 0;

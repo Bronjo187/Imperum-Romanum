@@ -270,7 +270,7 @@ export function createDioramaWall(grid) {
     const soil = Math.max(-1.6, Math.min(top - 0.55, -0.15 + Math.sin(along * 0.19) * 0.12));
     const lime = -2.2 + Math.sin(along * 0.11) * 0.2 + Math.sin(along * 0.37 + 2) * 0.08;
     const shade = 0.94 + seeded(vx, vz) * 0.12;
-    const earth = grid.isNorthAfrica[cell] ? cSoilDesert : grid.terrain[cell] === TERRAIN_ID.MOUNTAIN ? cStone : cSoil;
+    const earth = grid.isNorthAfrica[cell] ? cSoilDesert : grid.reliefTerrain[cell] === TERRAIN_ID.MOUNTAIN ? cStone : cSoil;
     return {
       x,
       z,

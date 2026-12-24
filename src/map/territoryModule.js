@@ -8,6 +8,7 @@
  */
 
 import { geoToWorld } from './italyGeography.js';
+import { TERRAIN_ID } from './terrainTypes.js';
 
 /**
  * Nordgrenze des italischen Kernlands (etwa Linie La Spezia–Rimini). Po-Ebene, Ligurien und
@@ -193,6 +194,8 @@ export function computeTerritoryMap(mapGrid, citiesList = null, prevVersion = 0,
       const nr = row + dirs[d + 1];
       if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
       if (!mapGrid.isPassable(nc, nr, 'land')) continue;
+      // Passwege sind Niemandsland: Reichsgrenzen enden weiter am Gebirge
+      if (mapGrid.terrain?.[nr * cols + nc] === TERRAIN_ID.MOUNTAIN_PASS) continue;
 
       const dx = nc - seed.col;
       const dy = nr - seed.row;

@@ -800,6 +800,8 @@ export class UnitRenderer {
     this._pathTexture = createPathTexture();
     this._pathHeadGeo = this._trackGeo(createPathHeadGeometry());
     this._pathPoints = new Float32Array(MAX_ARROW_POINTS * 2);
+    /** Wiederverwendet für die Verschiebung auf den Passweg */
+    this._roadPos = { col: 0, row: 0 };
     for (const [key, color] of Object.entries(PATH_COLORS)) {
       const options = { color, transparent: true, side: THREE.DoubleSide, depthWrite: false };
       this._materials[key] = new THREE.MeshBasicMaterial({ ...options, opacity: 0.9, map: this._pathTexture });
@@ -1004,7 +1006,8 @@ export class UnitRenderer {
       built.root.add(attachments.hpBarGroup);
       built.root.add(attachments.combatRing);
 
-      const world = this._mapGrid.gridToWorld(unit.currPos.x, unit.currPos.y);
+      const start = this._mapGrid.toPassRoad(unit.currPos.x, unit.currPos.y, this._roadPos);
+      const world = this._mapGrid.gridToWorld(start.col, start.row);
       const y = (unit.domain === 'sea' ? this._mapGrid.getTerrainHeight(world.x, world.z) : this._surfaceHeight(world.x, world.z));
       built.root.position.set(world.x, y, world.z);
 
@@ -1416,8 +1419,12 @@ export class UnitRenderer {
       }
 
       // 1) Weiche 2D-Alpha-Interpolation: lerp(prevPos, currPos, alpha)
-      const interpCol = unit.prevPos.x + (unit.currPos.x - unit.prevPos.x) * alpha;
-      const interpRow = unit.prevPos.y + (unit.currPos.y - unit.prevPos.y) * alpha;
+      let interpCol = unit.prevPos.x + (unit.currPos.x - unit.prevPos.x) * alpha;
+      let interpRow = unit.prevPos.y + (unit.currPos.y - unit.prevPos.y) * alpha;
+      if (unit.domain !== 'sea') {
+        // Auf Passfeldern läuft die Figur sichtbar auf dem gezeichneten Weg
+        ({ col: interpCol, row: interpRow } = grid.toPassRoad(interpCol, interpRow, this._roadPos));
+      }
 
       // 2) Exakte 1:1-Umrechnung in 3D-Weltkoordinaten + exakte Höhe via getTerrainHeight()
       //    Bei See-Einheiten und eingeschifften Legionen wird der aktuelle Wasserstand (+ kleiner Offset) mitgeführt.
@@ -1800,13 +1807,25 @@ export class UnitRenderer {
 
     // Punktliste: Start = interpolierte Einheitenposition, dann verbleibende Wegpunkte
     const points = this._pathPoints;
-    const count = Math.min(MAX_ARROW_POINTS, path.length - startIdx + 1);
     points[0] = visual.worldX;
     points[1] = visual.worldZ;
-    for (let p = 1; p < count; p++) {
-      const wp = path[startIdx + p - 1];
-      points[p * 2] = -halfW + (wp.col + 0.5) * cellSize;
-      points[p * 2 + 1] = -halfH + (wp.row + 0.5) * cellSize;
+    let count = 1;
+    let fromCol = visual.worldX / cellSize + halfW / cellSize - 0.5;
+    let fromRow = visual.worldZ / cellSize + halfH / cellSize - 0.5;
+    for (let p = startIdx; p < path.length && count < MAX_ARROW_POINTS; p++) {
+      const wp = path[p];
+      // Zwischenpunkte, damit die Linie auch den Kurven der Passwege folgt
+      const steps = unit.domain === 'sea' ? 1 : 4;
+      for (let k = 1; k <= steps && count < MAX_ARROW_POINTS; k++) {
+        let col = fromCol + ((wp.col - fromCol) * k) / steps;
+        let row = fromRow + ((wp.row - fromRow) * k) / steps;
+        if (unit.domain !== 'sea') ({ col, row } = grid.toPassRoad(col, row, this._roadPos));
+        points[count * 2] = -halfW + (col + 0.5) * cellSize;
+        points[count * 2 + 1] = -halfH + (row + 0.5) * cellSize;
+        count += 1;
+      }
+      fromCol = wp.col;
+      fromRow = wp.row;
     }
 
     // Farbe nach Befehlsart: Rot bei 'raze', Grün bei 'occupy', Orange bei Abfangkurs

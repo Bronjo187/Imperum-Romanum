@@ -634,7 +634,7 @@ export const MOUNTAIN_PASSES = Object.freeze([
  * Benannte Regionen & Wahrzeichen für Karten-Inspektion und spätere Provinzen/Städte.
  */
 export const NAMED_REGIONS = Object.freeze([
-  { id: 'alps', name: 'Alpenwall', subtitle: 'Unpassierbare Nordgrenze', pos: geoToWorld(10.2, 46.5), radius: 18 },
+  { id: 'alps', name: 'Alpenwall', subtitle: 'Nordgrenze mit drei Pässen', pos: geoToWorld(10.2, 46.5), radius: 18 },
   { id: 'po-valley', name: 'Po-Ebene', subtitle: 'Fruchtbares Tiefland', pos: geoToWorld(10.6, 45.15), radius: 14 },
   { id: 'tuscany', name: 'Toskana & Etrurien', subtitle: 'Hügelland & Zypressenhaine', pos: geoToWorld(11.1, 43.4), radius: 10 },
   { id: 'latium', name: 'Latium (Rom)', subtitle: 'Tyrrhenischer Korridor', pos: geoToWorld(12.5, 41.9), radius: 9 },

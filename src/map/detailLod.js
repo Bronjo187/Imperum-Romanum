@@ -464,7 +464,7 @@ export class DetailLod {
         const gz = Math.floor((z + grid.halfHeight) / grid.cellSize);
         if (gx < 0 || gz < 0 || gx >= grid.cols || gz >= grid.rows) continue;
         const idx = grid.index(gx, gz);
-        const tid = grid.terrain[idx];
+        const tid = grid.reliefTerrain[idx];
         const green =
           tid === TERRAIN_ID.PLAINS || tid === TERRAIN_ID.HILLS || tid === TERRAIN_ID.FOREST || tid === TERRAIN_ID.OASIS;
         if (!green) continue;

@@ -1,6 +1,6 @@
 // @ts-check
 
-import { TERRAIN_ID } from '../map/terrainTypes.js';
+import { TERRAIN_ID, TERRAIN_META } from '../map/terrainTypes.js';
 
 /**
  * Reine 2D-A*-Wegfindung auf dem MapGrid (keine 3D-/DOM-Abhängigkeiten).
@@ -10,12 +10,12 @@ import { TERRAIN_ID } from '../map/terrainTypes.js';
  * - Strikt KEIN Corner-Cutting: diagonaler Schritt (c,r) -> (c+dc,r+dr) ist nur erlaubt,
  *   wenn sowohl (c+dc,r) als auch (c,r+dr) für dieselbe Domain passierbar sind.
  * - Gebirgspässe (TERRAIN_ID.MOUNTAIN_PASS) sind für 'land' passierbar, jedoch mit
- *   erhöhtem Kostenfaktor (1.3×), sodass realistische Routen gewählt werden.
+ *   erhöhtem Kostenfaktor (wie TERRAIN_META, dort auch halbes Marschtempo), sodass realistische Routen gewählt werden.
  * - Zulässige Oktil-Heuristik + binärer Min-Heap über flache TypedArrays.
  */
 
 const SQRT2 = Math.SQRT2;
-const PASS_COST_MULTIPLIER = 1.3;
+const PASS_COST_MULTIPLIER = TERRAIN_META[TERRAIN_ID.MOUNTAIN_PASS].movementCost;
 const HILLS_COST_MULTIPLIER = 1.15;
 
 // 8 Richtungen: [dc, dr, baseStepCost, isDiagonal]
@@ -205,7 +205,7 @@ export function findPathAStar(mapGrid, startCol, startRow, targetCol, targetRow,
       const nextIdx = nextRow * cols + nextCol;
       if (closed[nextIdx]) continue;
 
-      // Gebirgspässe (1.3×), Hügelland (1.15×) und Einschiffungs-Übergänge realistisch gewichten
+      // Gebirgspässe (2×), Hügelland (1.15×) und Einschiffungs-Übergänge realistisch gewichten
       let terrainMultiplier = 1.0;
       let transitionPenalty = 0;
       if (domain === 'land' || isAmphibious) {

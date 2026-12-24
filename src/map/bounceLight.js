@@ -85,7 +85,7 @@ export class BounceLight {
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const i = grid.index(col, row);
-        const id = grid.terrain[i];
+        const id = grid.reliefTerrain[i];
         let color;
         if (id === TERRAIN_ID.DEEP_SEA || id === TERRAIN_ID.COASTAL_SEA) color = TINT.water;
         else if (id === TERRAIN_ID.DESERT_PLAINS || id === TERRAIN_ID.DUNES || id === TERRAIN_ID.STEEP_DUNES) color = TINT.sand;
