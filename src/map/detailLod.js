@@ -6,6 +6,7 @@ import { isInCove } from './pirateCove.js';
 import { createFloraGeometry } from './floraModels.js';
 import { injectFoliage, useFoliage } from './foliageTexture.js';
 import { createFish, createFoamRing, createGrassBladeTuft, createGull } from './detailModels.js';
+import { createSchoolMesh } from './fishSchool.js';
 import { paintColorGlsl } from './terrainPainting.js';
 import { applySurfaceShading } from './surfaceShading.js';
 
@@ -109,6 +110,12 @@ export class DetailLod {
     this.fogTargets = [];
     this._layers = this._createLayers(scene);
     this._animals = [this._createFishSchools(scene), this._createGulls(scene)].filter(Boolean);
+    /** Fische als Blender-Modell; bis (und falls nicht) geladen schwimmen die flachen Schatten. */
+    this._school = createSchoolMesh(this._schools, { ...this._uniforms, uLevel: { value: grid.waterSurfaceY } });
+    if (this._school) {
+      scene.add(this._school.mesh);
+      this.fogTargets.push({ material: this._school.material, mode: 'water' });
+    }
   }
 
   _createLayers(scene) {
@@ -265,6 +272,10 @@ export class DetailLod {
       material.userData.injectMotion();
       applySurfaceShading(material, { clouds });
     }
+    if (this._school) {
+      this._school.injectMotion();
+      applySurfaceShading(this._school.material, { clouds });
+    }
   }
 
   /**
@@ -293,6 +304,13 @@ export class DetailLod {
     this._uniforms.uNearView.value = 1 - smooth(5, 10, distance);
     const active = factor > 0.001;
     for (const mesh of this._animals) mesh.visible = active;
+    const school = this._school;
+    if (school) {
+      // Fische sind erst ganz nah zu sehen: sonst gar nicht zeichnen
+      const near = this._uniforms.uNearView.value > 0.001;
+      school.mesh.visible = near && school.ready;
+      for (const mesh of this._animals) if (mesh.name === 'Detail_fish') mesh.visible = near && !school.ready;
+    }
     const layers = this._layers;
     if (!active) {
       for (const name in layers) layers[name].visible = false;
@@ -607,12 +625,15 @@ export class DetailLod {
     const orbit = [];
     const fish = [];
     let seed = 0;
+    /** @type {Array<{ x: number, z: number, seed: number, speed: number }>} */
+    this._schools = [];
     for (const anchor of anchors) {
       if (!anchor) continue;
       const pools = this._findPools(anchor, 8, 0.42).filter((p) => !this._nearHarbor(p.x, p.z, 1.3));
       for (const pool of pools.slice(0, 2)) {
         seed++;
         const speed = (0.2 + hash(seed, 1, 201) * 0.12) * (seed % 2 ? 1 : -1);
+        this._schools.push({ x: pool.x, z: pool.z, seed, speed });
         for (let i = 0; i < 26; i++) {
           // Zur Schwarmmitte hin dichter (zwei Zufallswerte gemittelt)
           const along = (hash(seed, i, 207) + hash(seed, i, 208) - 1) * 0.95;
