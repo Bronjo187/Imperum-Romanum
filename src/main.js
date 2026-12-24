@@ -125,6 +125,7 @@ function bootstrap() {
     eventBus,
     fogOfWar,
     fogRenderer,
+    collectMapLabels: (out) => mapModule.renderer3D.collectLabelSprites(out),
   });
 
   const harborZoneRenderer = new HarborZoneRenderer({

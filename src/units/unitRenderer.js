@@ -125,6 +125,7 @@ export class UnitRenderer {
     eventBus = null,
     fogOfWar = null,
     fogRenderer = null,
+    collectMapLabels = null,
   }) {
     this._scene = scene;
     this._camera = camera;
@@ -179,7 +180,8 @@ export class UnitRenderer {
     this._sharedGeos = this._createSharedGeometries();
     this._effects = new UnitEffects(this._rootGroup, mapGrid, fogRenderer?.uniforms);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
-    this._stacks = new UnitStacks(this._rootGroup, unitsModule);
+    this._stacks = new UnitStacks(this._rootGroup, unitsModule, collectMapLabels);
+    this._initBadgeTooltip();
     // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
     this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
     // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Figuren färbt)
@@ -1453,8 +1455,11 @@ export class UnitRenderer {
           visual.hitbox.scale.set(marker * 0.55, marker * 0.4, marker * 0.55);
           visual.hitbox.position.y = 0.75 * marker;
         }
-        visual.hpBarGroup.position.y = 3.25 * marker;
+        visual.hpBarGroup.position.set(0, 3.25 * marker, 0);
         visual.hpBarGroup.scale.setScalar(marker);
+      } else {
+        // Jedes Bild zurücksetzen: Stapelschilder rücken den Balken an die Figuren
+        visual.hpBarGroup.position.set(0, 3.25, 0);
       }
 
       // Miniatur-Maßstab: In Städten stehende Truppen verkleinern; Garnisonen treten
@@ -1648,7 +1653,8 @@ export class UnitRenderer {
     }
 
     this._placeStacked();
-    this._stacks.updateBadges(this._unitVisuals, this._camera, this._canvas.clientHeight);
+    this._stacks.updateBadges(this._unitVisuals, this._camera, this._canvas.clientWidth, this._canvas.clientHeight);
+    this._updateBadgeTooltip();
 
     this._effects.end();
     contact?.end();
@@ -1704,6 +1710,43 @@ export class UnitRenderer {
         this._rejectMarker.group.visible = false;
       }
     }
+  }
+
+  /** Erklärung zum Stapelschild beim Überfahren (Optik wie die übrigen Tooltips). */
+  _initBadgeTooltip() {
+    this._pointer = null;
+    this._badgeTip = null;
+    if (typeof document === 'undefined') return;
+    const tip = document.createElement('div');
+    tip.className = 'instant-tooltip stack-badge-tooltip';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    this._badgeTip = tip;
+    this._onPointerMove = (e) => {
+      this._pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
+    };
+    this._onPointerLeave = () => {
+      this._pointer = null;
+    };
+    this._canvas.addEventListener('pointermove', this._onPointerMove);
+    this._canvas.addEventListener('pointerleave', this._onPointerLeave);
+  }
+
+  _updateBadgeTooltip() {
+    const tip = this._badgeTip;
+    if (!tip) return;
+    let badge = null;
+    if (this._pointer) {
+      const rect = this._canvas.getBoundingClientRect();
+      badge = this._stacks.badgeAt(this._pointer.x - rect.left, this._pointer.y - rect.top);
+    }
+    tip.hidden = !badge;
+    if (!badge) return;
+    const text = `Stärke ${badge.strength}: Kampfkraft (Angriff) aller Verbände zusammen\n${badge.count} Verbände: so viele Truppen oder Flotten stehen hier`;
+    if (tip.textContent !== text) tip.textContent = text;
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, this._pointer.x + 14))}px`;
+    tip.style.top = `${Math.min(window.innerHeight - tip.offsetHeight - 8, this._pointer.y + 18)}px`;
   }
 
   /**
@@ -1911,6 +1954,11 @@ export class UnitRenderer {
     this._flames.dispose();
     this._contactShadows.dispose();
     this._stacks.dispose();
+    if (this._badgeTip) {
+      this._canvas.removeEventListener('pointermove', this._onPointerMove);
+      this._canvas.removeEventListener('pointerleave', this._onPointerLeave);
+      this._badgeTip.remove();
+    }
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();
