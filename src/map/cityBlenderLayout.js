@@ -9,8 +9,9 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { jitter } from './harborGeometry.js';
 import { rand } from './cityDetail.js';
-
-const PAVE = ['#bcae90', '#ad9f83'];
+import { dirtPath, fieldBed, pavedRoad, townFloor } from './cityGroundParts.js';
+import { radiusAt } from './cityShape.js';
+import { plotCount } from './cityCountryside.js';
 
 /** Leichte Helligkeitswechsel, damit kein Haus dem anderen gleicht. */
 const TONES = [1, 0.93, 1.06, 0.97].map((k) => new THREE.Color(k, k, k));
@@ -26,27 +27,53 @@ function ground(r, name, x, z, rot = 0, sx = 1, sy = 1, sz = 1, tint = null) {
   return y;
 }
 
-export function house(r, culture, x, z, w, body, d, rot, variant, tone) {
-  return ground(r, `${culture}.house${variant & 3}`, x, z, rot, w / 0.083, body / 0.082, d / 0.058, TONES[tone & 3]) + body;
+/** Flaches Geländeteil (fein und einfach); seine Ecken liegen schon in Weltkoordinaten. */
+function flat(r, make) {
+  put(r, { hi: make(false), lo: make(true) }, 0, 0, 0);
+}
+
+export function paved(r, points, width, height = (x, z) => r._height(x, z)) {
+  flat(r, (simple) => pavedRoad(points, width, height, simple));
+}
+
+export function dirt(r, points, width) {
+  flat(r, (simple) => dirtPath(points, width, (x, z) => r._height(x, z), simple));
 }
 
 // ------------------------------------------------------------------ Stadt
 
-/** Mauerstück zwischen (px, pz) und (qx, qz); Wehrgang nach außen. */
-export function wall(r, culture, px, pz, qx, qz, low, top) {
-  const rot = -Math.atan2(qz - pz, qx - px) + Math.PI;
-  const len = Math.hypot(qx - px, qz - pz);
-  const x = (px + qx) / 2;
-  const z = (pz + qz) / 2;
-  put(r, `${culture}.wall`, x, low, z, rot, len + 0.008, top - low, 1);
-  put(r, `${culture}.crest`, x, top, z, rot, len + 0.008);
+const FLOORS = { rome: '#c3a975', greek: '#d0c29c', punic: '#d1b278', etruscan: '#b9a06b', samnite: '#a39a76' };
+
+/** Lehm- und Kiesboden zwischen den Häusern; Stellen im Wasser werden knapp darüber gehalten. */
+export function floor(r, culture, cx, cz, shape) {
+  const water = r._grid.waterSurfaceY + 0.02;
+  const height = (x, z) => Math.max(water, r._height(x, z));
+  flat(r, (simple) => townFloor(cx, cz, shape, height, FLOORS[culture] || FLOORS.etruscan, simple));
 }
 
-export function tower(r, culture, x, z, rot) {
+/** Mauerzug von (px, pz) nach (qx, qz), in Stücken dem Gelände folgend; Wehrgang nach außen. */
+export function wall(r, culture, px, pz, qx, qz) {
+  const rot = -Math.atan2(qz - pz, qx - px) + Math.PI;
+  const len = Math.hypot(qx - px, qz - pz);
+  const count = Math.max(1, Math.round(len / 0.2));
+  for (let i = 0; i < count; i++) {
+    const at = (t) => [px + (qx - px) * t, pz + (qz - pz) * t];
+    const [ax, az] = at(i / count);
+    const [bx, bz] = at((i + 1) / count);
+    const h0 = r._height(ax, az);
+    const h1 = r._height(bx, bz);
+    const low = Math.min(h0, h1) - 0.25;
+    const top = Math.max(h0, h1) + 0.085;
+    put(r, `${culture}.wall`, (ax + bx) / 2, low, (az + bz) / 2, rot, len / count + 0.008, top - low, 1);
+    put(r, `${culture}.crest`, (ax + bx) / 2, top, (az + bz) / 2, rot, len / count + 0.008);
+  }
+}
+
+export function tower(r, culture, x, z, rot, scale = 1) {
   const y = r._height(x, z);
-  const top = y + 0.125;
-  put(r, `${culture}.tower`, x, y - 0.25, z, rot, 1, top - y + 0.25, 1);
-  put(r, `${culture}.towercap`, x, top, z, rot);
+  const top = y + 0.145 * scale;
+  put(r, `${culture}.tower`, x, y - 0.25, z, rot, scale, top - y + 0.25, scale);
+  put(r, `${culture}.towercap`, x, top, z, rot, scale, scale, scale);
 }
 
 export function center(r, culture, cx, cz, low, top, rot) {
@@ -56,63 +83,180 @@ export function center(r, culture, cx, cz, low, top, rot) {
   put(r, `${culture}.forum`, cx, top, cz, rot);
 }
 
-export function monument(r, kind, cx, cz, angle) {
-  if (kind === 'theatre') ground(r, 'greek.theatre', cx + Math.cos(angle) * 0.3, cz + Math.sin(angle) * 0.3, -angle);
-  else ground(r, 'rome.arena', cx + Math.cos(angle) * 0.33, cz + Math.sin(angle) * 0.33);
-}
-
-export function aqueduct(r, cx, cz, angle) {
-  let top = -Infinity;
-  for (let i = 0; i < 4; i++) {
-    const d = 0.56 + i * 0.09;
-    top = Math.max(top, r._height(cx + Math.cos(angle) * d, cz + Math.sin(angle) * d) + 0.12);
-  }
-  put(r, 'rome.aqueduct', cx, top, cz, -angle);
-}
-
-/** Kleine Häuser in den Lücken (auch in der Ferne) und, nur nah, Gassen zu Toren und Ringgasse. */
-export function quarter(r, city, { seed, culture, front, gateAngles, monumentAngle, houses }) {
+/** Roms offener Forumsplatz mit zwei Säulentempeln; die Fronten zeigen nach Süden. */
+export function forum(r, city) {
   const cx = city.x;
-  const cz = city.z;
-  const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const cz = city.z + 0.02;
+  let top = -Infinity;
+  for (const dx of [-0.25, 0, 0.25]) for (const dz of [-0.17, 0, 0.17]) top = Math.max(top, r._height(cx + dx, cz + dz));
+  top += 0.012;
+  put(r, 'rome.plaza', cx, top, cz, 0, 1.12);
+  put(r, 'rome.temple', cx - 0.115, top + 0.004, cz - 0.085, 0, 1.05, 1.05, 1.05);
+  put(r, 'rome.shrine', cx + 0.135, top + 0.004, cz - 0.075, 0);
+  return top;
+}
 
-  const paving = (x, z, len, width, rot, color) => {
-    if (r._onWater(x, z) || r._nearRiver(x, z, 0.02)) return;
-    const y = r._height(x, z);
-    r._nearOnly(() => r._add('box', city.id, x, y - 0.03, z, len, 0.036, width, color, rot));
+const SIZES = [[0.064, 0.046], [0.056, 0.048], [0.096, 0.04], [0.086, 0.07], [0.094, 0.09], [0.05, 0.048]];
+/** Häufigkeit der Haustypen. */
+const MIX = [0, 0, 1, 2, 3, 5, 0, 1, 2, 5, 4, 3];
+
+function distanceTo(x, z, [ax, az], [bx, bz]) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+
+/**
+ * Dicht gedrängte Häuser im Mauerring. Griechen und Punier bauen im rechtwinkligen Raster,
+ * die Italiker gewachsen; `blocked(x, z, r)` hält Plätze, Straßen und Monumente frei.
+ */
+export function houses(r, { seed, culture, cx, cz, shape, count, blocked }) {
+  const gridded = culture === 'greek' || culture === 'punic';
+  const theta = rand(seed, 3, 241) * 1.2 - 0.6;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const taken = [];
+  for (let i = 0; i < count * 30 && taken.length < count; i++) {
+    let variant = MIX[Math.floor(rand(seed, i, 251) * MIX.length) % MIX.length];
+    // Spät nur noch kleine Häuser: sie füllen die Lücken
+    if (i > count * 12) variant = i & 1 ? 5 : 0;
+    const a = rand(seed, i, 257) * Math.PI * 2;
+    let rad = Math.sqrt(rand(seed, i, 263)) * radiusAt(shape, cx, cz, a);
+    let x = cx + Math.cos(a) * rad;
+    let z = cz + Math.sin(a) * rad;
+    let rot;
+    if (gridded) {
+      const u = Math.round(((x - cx) * cos + (z - cz) * sin) / 0.082) * 0.082;
+      const v = Math.round(((z - cz) * cos - (x - cx) * sin) / 0.066) * 0.066;
+      x = cx + cos * u - sin * v;
+      z = cz + sin * u + cos * v;
+      rot = -theta + (rand(seed, i, 269) < 0.5 ? 0 : Math.PI);
+    } else {
+      rot = -a - Math.PI / 2 + (rand(seed, i, 269) - 0.5) * 0.8 + (rand(seed, i, 271) < 0.25 ? Math.PI / 2 : 0);
+    }
+    rad = Math.hypot(x - cx, z - cz);
+    const [w, d] = SIZES[variant];
+    const size = (w + d) * 0.245;
+    if (rad > radiusAt(shape, cx, cz, Math.atan2(z - cz, x - cx)) - 0.035 - size) continue;
+    if (blocked(x, z, size)) continue;
+    if (taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + size)) continue;
+    if (r._onWater(x, z) || r._nearRiver(x, z, 0.02)) continue;
+    const tall = 0.9 + rand(seed, i, 277) * 0.3;
+    const y = ground(r, `${culture}.dense${variant}`, x, z, rot, 1, tall, 1, TONES[i & 3]);
+    taken.push({ x, z, r: size, y });
+  }
+  return taken;
+}
+
+export function monument(r, kind, x, z, rot) {
+  let top = -Infinity;
+  for (const dx of [-0.15, 0, 0.15]) for (const dz of [-0.08, 0.08]) top = Math.max(top, r._height(x + dx, z + dz));
+  if (kind === 'theatre') ground(r, 'greek.theatre', x, z, rot);
+  else put(r, 'rome.circus', x, top, z, rot, 0.9, 0.9, 0.9);
+}
+
+/** Bogenreihe von (ax, az) aus dem Umland bis an die Mauer; `line` kommt aus `aqueductLine`. */
+export function aqueduct(r, line) {
+  const { x, z, angle, count, top } = line;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  for (let i = 0; i <= count; i++) {
+    const px = x + cos * i * 0.12;
+    const pz = z + sin * i * 0.12;
+    const low = r._height(px, pz) - 0.12;
+    put(r, 'rome.aqpier', px, low, pz, -angle, 1, Math.max(0.02, top - 0.066 - low), 1);
+    if (i < count) put(r, 'rome.aqspan', px + cos * 0.06, top, pz + sin * 0.06, -angle);
+  }
+}
+
+/** Verlauf einer Wasserleitung: endet vor Wasser, Flüssen und steilem Gelände. */
+export function aqueductLine(r, cx, cz, shape, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const from = radiusAt(shape, cx, cz, angle) + 0.01;
+  const x = cx + cos * from;
+  const z = cz + sin * from;
+  const base = r._height(x, z);
+  let top = base + 0.14;
+  let count = 0;
+  while (count < 19) {
+    const d = (count + 1) * 0.12;
+    const px = x + cos * d;
+    const pz = z + sin * d;
+    const h = r._height(px, pz);
+    if (r._onWater(px, pz) || r._nearRiver(px, pz, 0.08) || h > base + 0.3) break;
+    top = Math.max(top, h + 0.09);
+    count++;
+  }
+  return { x, z, angle, count, top, end: [x + cos * count * 0.12, z + sin * count * 0.12] };
+}
+
+// ------------------------------------------------------------------ Umland
+
+const LOOKS = {
+  grain: { crest: ['#e3b64a', '#d4a23a', '#edc55c'], furrow: '#a57c2e', pitch: 0.033, rise: 0.012 },
+  plowed: { crest: ['#97693c', '#8a5e35'], furrow: '#5f3f24', pitch: 0.035, rise: 0.008 },
+  vine: { crest: ['#bd9a62', '#b39059'], furrow: '#8f7444', pitch: 0.055, rise: 0 },
+  olive: { crest: ['#a9a557', '#a19f52'], furrow: '#8d8c48', pitch: 0.09, rise: 0 },
+};
+
+/** Geländeteile je Parzelle sind unveränderlich und werden nur einmal erzeugt. */
+const beds = new WeakMap();
+
+function plot(r, p, culture, seed) {
+  const cos = Math.cos(p.angle);
+  const sin = Math.sin(p.angle);
+  const at = (u, v) => [p.x + cos * u - sin * v, p.z + sin * u + cos * v];
+  const tree = (name, u, v, k, size = 1) => {
+    const [x, z] = at(u, v);
+    const s = size * (0.85 + rand(seed, k, 281) * 0.3);
+    ground(r, `nat.${name}`, x, z, rand(seed, k, 283) * 6.28, s, s, s);
   };
-  for (const a of gateAngles) {
-    for (let s = 0; s < 7; s++) {
-      const rad = 0.235 + s * 0.043;
-      paving(cx + Math.cos(a) * rad, cz + Math.sin(a) * rad, 0.047, 0.046, -a, PAVE[s % 2]);
+
+  if (p.kind === 'villa') {
+    put(r, `${culture}.villa`, p.x, p.high + 0.004, p.z, -p.angle);
+    for (let i = 0; i < 4; i++) tree('cypress', -p.w / 2 + 0.01, -p.d / 2 + 0.02 + i * 0.06, p.n * 40 + i, 0.8);
+    tree('pine', p.w / 2 - 0.02, -p.d * 0.32, p.n * 40 + 8);
+    tree('pine', p.w / 2 - 0.04, p.d * 0.3, p.n * 40 + 9, 0.8);
+  } else {
+    let bed = beds.get(p);
+    if (!bed) {
+      const height = (x, z) => r._height(x, z);
+      beds.set(p, (bed = { hi: fieldBed(p, LOOKS[p.kind], height, false), lo: fieldBed(p, LOOKS[p.kind], height, true) }));
+    }
+    put(r, bed, 0, 0, 0);
+    if (p.kind === 'vine') {
+      const rows = Math.round(p.d / LOOKS.vine.pitch);
+      const per = Math.floor(p.w / 0.07);
+      for (let row = 0; row < rows; row++) {
+        for (let i = 0; i < per; i++) {
+          const [x, z] = at((i - (per - 1) / 2) * 0.07, -p.d / 2 + ((row + 0.5) / rows) * p.d);
+          ground(r, 'nat.vine', x, z, -p.angle);
+        }
+      }
+    } else if (p.kind === 'olive') {
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 3; j++) tree('olive', (i - 1.5) * p.w * 0.24, (j - 1) * p.d * 0.33, p.n * 40 + i * 3 + j);
+      }
     }
   }
-  for (let i = 0; i < 40; i++) {
-    const a = (i / 40) * Math.PI * 2;
-    if (monumentAngle !== null && apart(a, monumentAngle) < 0.52) continue;
-    paving(cx + Math.cos(a) * 0.345, cz + Math.sin(a) * 0.345, 0.058, 0.026, -a - Math.PI / 2, PAVE[i % 2]);
-  }
 
-  const taken = houses.map((h) => ({ x: h.x, z: h.z, r: Math.max(h.w, h.d) * 0.5 }));
-  let placed = 0;
-  for (let i = 0; i < 260 && placed < 22; i++) {
-    const a = rand(seed, i, 31) * Math.PI * 2;
-    const rad = 0.255 + rand(seed, i, 37) * 0.2;
-    const x = cx + Math.cos(a) * rad;
-    const z = cz + Math.sin(a) * rad;
-    const w = 0.04 + rand(seed, i, 41) * 0.022;
-    const d = 0.032 + rand(seed, i, 43) * 0.012;
-    if (gateAngles.some((g) => apart(a, g) * rad < 0.045) || apart(a, front) * rad < 0.05) continue;
-    if (monumentAngle !== null && apart(a, monumentAngle) < 0.55) continue;
-    if (Math.abs(rad - 0.345) < 0.033) continue;
-    if (taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + w * 0.48)) continue;
-    if (r._onWater(x, z) || r._nearRiver(x, z, 0.03)) continue;
-    taken.push({ x, z, r: w * 0.5 });
-    placed++;
-    const body = rand(seed, i, 47) < 0.25 ? 0.068 : 0.038 + rand(seed, i, 53) * 0.018;
-    const rot = -a - Math.PI / 2 + (rand(seed, i, 59) - 0.5) * 0.7;
-    ground(r, `${culture}.hut${i & 1}`, x, z, rot, w / 0.05, body / 0.046, d / 0.038, TONES[(i >> 1) & 3]);
+  // Erdweg an der Längsseite, gelegentlich eine Baumreihe am Rand
+  const side = p.n % 2 ? 1 : -1;
+  const [ax, az] = at(-p.w / 2 - 0.04, side * (p.d / 2 + 0.03));
+  const [bx, bz] = at(p.w / 2 + 0.05, side * (p.d / 2 + 0.03));
+  if ([[ax, az], [(ax + bx) / 2, (az + bz) / 2], [bx, bz]].every(([x, z]) => !r._onWater(x, z) && !r._nearRiver(x, z, 0.04))) {
+    dirt(r, [{ x: ax, z: az }, { x: bx, z: bz }], 0.036);
   }
+  if (p.n % 5 === 3) {
+    for (let i = 0; i < 3; i++) tree(p.n % 2 ? 'cypress' : 'pine', p.w / 2 + 0.035, (i - 1) * p.d * 0.32, p.n * 40 + 20 + i, 0.85);
+  }
+}
+
+export function countryside(r, city, plots, culture, seed) {
+  const active = Math.min(plots.length, plotCount(city));
+  for (let i = 0; i < active; i++) plot(r, plots[i], culture, seed);
 }
 
 // ------------------------------------------------------------------ Lager
@@ -194,19 +338,24 @@ export function harbor(r, h, q) {
   at(`${culture}.cargo`, 0.15, front(0.15) - 0.09, topAt(0.15), along(0.15) + Math.PI);
   at(`${culture}.crane`, 0.27, front(0.27) - 0.045, topAt(0.27));
   const lightA = 0.43;
-  at(`${culture}.lighthouse`, lightA, front(lightA) - 0.035, quayTop);
+  const grand = city?.id === 'rome';
+  const tall = grand ? 1.3 : 1;
+  at(`${culture}.lighthouse`, lightA, front(lightA) - 0.035, quayTop, seaward, tall, tall, tall);
+  if (grand) at(`${culture}.pier`, -0.4, front(-0.4) - 0.01, waterY, seaward, 0.85, 1, 0.8);
   if (q.beacon) {
     const [x, z] = world(lightA, front(lightA) - 0.035);
-    r._effect('beacon', id, x, quayTop + 0.2, z);
+    r._effect('beacon', id, x, quayTop + 0.2 * tall, z);
   }
 
   // Speicherhäuser hinter dem Kai, nur auf festem Land und außerhalb der Stadtmauer
   const sheds = [[-0.36, 0.19], [-0.18, 0.2], [0.21, 0.2]];
   if (q.big) sheds.push([-0.27, 0.34], [0.33, 0.33]);
+  if (grand) sheds.push([-0.47, 0.34], [-0.11, 0.38], [0.5, 0.2]);
   for (const [a, back] of sheds) {
     const [x, z] = world(a, front(a) - back);
     const y = r._height(x, z);
-    if (r._onWater(x, z) || r._nearRiver(x, z, 0.06) || (city && Math.hypot(x - city.x, z - city.z) < 0.66)) continue;
+    if (r._onWater(x, z) || r._nearRiver(x, z, 0.06) || (city && Math.hypot(x - city.x, z - city.z) < 0.9)) continue;
+    if (r.road && city?.id === 'rome' && r.roadDistance(x, z) < 0.11) continue;
     put(r, `${culture}.warehouse`, x, Math.min(y, quayTop + 0.05), z, seaward, 0.9, 1, 0.9);
     r._occupied.push({ x, z, r: 0.12 });
   }
