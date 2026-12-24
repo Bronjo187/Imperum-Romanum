@@ -255,8 +255,8 @@ export function softenNormals(geometry) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    // Die Alpen bleiben ganz glatt
-    const f = pos[i + 2] < -18 ? 0 : 0.35 * highness(pos[i + 1]);
+    // In den Alpen brechen die Felsflächen hart an ihren Kanten, unten bleibt es weich
+    const f = pos[i + 2] < -18 ? 0.28 * smooth(1.9, 2.9, pos[i + 1]) : 0.35 * highness(pos[i + 1]);
     for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
   }
   geometry.attributes.normal.needsUpdate = true;
@@ -358,6 +358,12 @@ export function paintColorGlsl(townCount) {
   float paintSoft(vec2 p) {
     p = mat2(0.8, 0.6, -0.6, 0.8) * p;
     return paintNoise(p) * 0.68 + paintNoise(p * 2.17 + 7.3) * 0.32;
+  }
+  // Scharfe Rippen aus zwei Lagen: 1 auf der Kante, 0 in der Rinne
+  float paintRib(vec2 p) {
+    float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
+    float b = 1.0 - abs(paintNoise(p * 2.3 + 13.0) * 2.0 - 1.0);
+    return a * a * 0.68 + b * b * 0.32;
   }
   // Waldkronen von oben: je Zelle eine versetzte Kuppel. x = Helligkeit, y = Deckung
   vec2 paintCrowns(vec2 p) {
@@ -542,28 +548,45 @@ export function applyPaintedGround(material, towns) {
                 land = mix(land, forest, wood);
               }
 
-              // Fels: ruhige, kantige Platten mit Sonnenseite; die Grenze zur Wiese bleibt knapp
+              float rockHeight = 0.0;
+              // Fels: kantige Rippen mit Sonnenseite; die Grenze zur Wiese bleibt knapp
               float bare = max(smoothstep(3.6, 4.1, level), smoothstep(0.24, 0.32, steep + ragged * 0.1) * smoothstep(1.9, 2.5, level));
               if (bare > 0.0) {
                 // Verzogen und in die Höhe gekippt, damit weder Raster noch Streifen entstehen
                 vec2 q = p + warp * 0.9 + vec2(0.35, -0.55) * vSurfPos.y + (paintNoise(p * 3.1) - 0.5) * 0.3;
-                vec2 plate = paintCrowns(q * 1.7);
-                // Kleinere Brocken mitten in den Platten
-                vec2 chip = paintCrowns(q * 4.3 + 31.0);
                 vec3 stone2 = mix(vec3(0.185, 0.155, 0.12), vec3(0.3, 0.262, 0.2), smoothstep(0.35, 0.65, paintSoft(q * 0.9 + 5.0)));
-                stone2 *= mix(1.0, (0.7 + 0.3 * plate.x) * (0.86 + 0.14 * chip.x), near);
+                // Felsrippen und Rinnen: an Steilwänden senkrecht gezogen, oben unregelmäßig
+                vec3 face = pow(abs(wn), vec3(4.0));
+                face /= face.x + face.y + face.z;
+                float y = vSurfPos.y;
+                float flute = paintRib(vec2(p.y * 2.6, y * 0.7) + warp) * face.x
+                  + paintRib(vec2(p.x * 2.6, y * 0.7) + warp.yx) * face.z
+                  + paintRib(p * 1.9 + warp * 2.5) * face.y;
+                stone2 *= mix(1.0, 0.62 + 0.6 * flute, near);
                 land = mix(land, stone2, bare);
+                rockHeight = flute * bare * near;
               }
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
               float cap = smoothstep(4.55, 5.2, line);
               land = mix(land, vec3(0.74, 0.78, 0.84), cap);
               // Gemalte Licht- und Schattenseiten (Sonne aus Südwest), damit Kuppen auch von oben lesbar sind
-              land *= 1.0 + clamp(dot(wn.xz, vec2(-0.7, 0.7)) * 0.65, -0.3, 0.42) * (1.0 - cap);
+              land *= 1.0 + clamp(dot(wn.xz, vec2(-0.7, 0.7)) * 0.65, -0.2, 0.42) * (1.0 - cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
               // Felskanten etwas schärfer als die geglätteten Normalen
               vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-              normal = normalize(mix(normal, facet, 0.35 * max(bare, cap) * mount));
+              // Die Rippen auch im Licht: Neigung aus dem Höhenmuster
+              vec3 dpx = dFdx(vSurfPos);
+              vec3 dpy = dFdy(vSurfPos);
+              float hx = dFdx(rockHeight) * 0.16 * mount * (1.0 - cap);
+              float hy = dFdy(rockHeight) * 0.16 * mount * (1.0 - cap);
+              vec3 r1 = cross(dpy, wn);
+              vec3 r2 = cross(wn, dpx);
+              float det = dot(dpx, r1);
+              if (abs(det) > 1e-9) {
+                vec3 bump = normalize(abs(det) * wn - sign(det) * (hx * r1 + hy * r2)) - wn;
+                normal = normalize(normal + (viewMatrix * vec4(bump, 0.0)).xyz);
+              }
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
             }
