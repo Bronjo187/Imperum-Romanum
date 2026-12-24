@@ -63,10 +63,11 @@ export class CrisisModal {
       const effects = choice.effects || {};
       /** @type {import('./eventDialog.js').EventOption} */
       const option = {
-        label: choice.label,
-        tag: choice.tag || choice.stance,
+        label: choice.shortLabel || choice.label,
+        tag: (choice.tag || choice.stance).replace(/-Statement$/, ''),
         tagTone: choice.stance || 'optimates',
-        description: choice.description,
+        summary: choice.summary,
+        details: choice.description,
         effects: Object.keys(CRISIS_EFFECT_LABELS)
           .filter((key) => effects[key])
           .map((key) => ({ value: effects[key], name: CRISIS_EFFECT_LABELS[key] })),
@@ -80,7 +81,6 @@ export class CrisisModal {
           }),
       };
       if (choice.action === 'PROCLAIM_DILECTUS') this._describeDilectus(option, factionId);
-      else if (choice.action === 'POSTPONE_DILECTUS') option.action = 'Vertagen';
       return option;
     });
 
@@ -108,11 +108,10 @@ export class CrisisModal {
     const need = getDilectusRequirement(this._gameState, factionId);
     if (!need.needsSpeech) {
       option.note = need.hasActiveSpeech ? 'Deine Rede wirkt noch.' : 'Der Senat steht hinter dir.';
-      option.action = 'Heer ausheben';
       return;
     }
     const missing = `Im Senat fehlen dir Stimmen (${need.loyalSeats} von ${need.requiredSeats} Sitzen).`;
-    option.action = `Rede halten (${need.speechCost} Gold) und ausheben`;
+    option.action = `Mit Rede ausheben, kostet ${need.speechCost} Gold`;
     if (need.canPayForSpeech) {
       option.note = `${missing} Eine Rede gleicht das aus.`;
       return;

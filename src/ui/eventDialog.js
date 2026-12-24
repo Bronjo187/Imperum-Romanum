@@ -2,7 +2,7 @@
 
 /**
  * Gemeinsames Gerüst der Entscheidungs-Fenster (Krisen, Senats-Dilemmata, Dilectus).
- * Reine Darstellung: Jede Option ist ein großer Knopf; lehnt der Befehl ab, steht der Grund im Fenster.
+ * Reine Darstellung: Jede Option ist eine anklickbare Karte (ein Knopf); lehnt der Befehl ab, steht der Grund im Fenster.
  */
 
 /**
@@ -10,14 +10,37 @@
  * @property {string} label
  * @property {string} [tag]
  * @property {string} [tagTone] Farbton des Etiketts und der Randleiste (optimates | populares | militarists)
- * @property {string} [description]
+ * @property {string} [summary] Ein kurzer Satz auf der Karte
+ * @property {string} [details] Ausführlicher Text beim Überfahren
  * @property {Array<{ value: number, name: string }>} [effects]
  * @property {string} [note] Bedingung oder Grund, warum die Option gerade nicht geht
- * @property {string} [action] Text auf der Knopf-Leiste
+ * @property {string} [action] Zusatzzeile, wenn die Wahl mehr auslöst als die Überschrift sagt
  * @property {boolean} [disabled]
  * @property {Record<string, string>} [dataset]
  * @property {() => any} onSelect Ergebnis mit `ok: false` wird als Fehlermeldung angezeigt
  */
+
+/** Vorräte stehen getrennt von der Stimmung. */
+const SUPPLY_NAMES = new Set(['Gold', 'Getreide']);
+
+/**
+ * @param {Array<{ value: number, name: string }>} effects
+ * @param {string} heading
+ * @param {string} kind
+ */
+function effectList(effects, heading, kind) {
+  const list = el('span', `event-effects is-${kind}`);
+  if (!effects.length) return list;
+  list.appendChild(el('span', 'event-effects-heading', heading));
+  for (const { value, name } of effects) {
+    const row = el('span', 'event-effect');
+    row.appendChild(el('span', 'event-effect-name', name));
+    const amount = value > 0 ? `+${value}` : `−${Math.abs(value)}`;
+    row.appendChild(el('span', `event-effect-value ${value > 0 ? 'is-pos' : 'is-neg'}`, amount));
+    list.appendChild(row);
+  }
+  return list;
+}
 
 /**
  * @param {string} tag
@@ -65,6 +88,9 @@ export function createEventDialog({ id, layerClass, titleId, category, title, de
   error.hidden = true;
 
   const list = el('div', 'event-options');
+  // Gleich hohe Vorrats-Blöcke, damit die Stimmung in allen Karten auf einer Linie beginnt.
+  const supplyRows = Math.max(0, ...options.map((o) => (o.effects || []).filter((e) => SUPPLY_NAMES.has(e.name)).length));
+  list.style.setProperty('--supply-rows', String(supplyRows));
   for (const option of options) {
     const btn = /** @type {HTMLButtonElement} */ (
       el('button', `event-option${option.tagTone ? ` is-${option.tagTone}` : ''}`)
@@ -72,22 +98,21 @@ export function createEventDialog({ id, layerClass, titleId, category, title, de
     btn.type = 'button';
     Object.assign(btn.dataset, option.dataset || {});
     btn.disabled = Boolean(option.disabled);
+    if (option.details) btn.title = option.details;
 
     if (option.tag) btn.appendChild(el('span', 'event-option-tag', option.tag));
-    btn.appendChild(el('strong', 'event-option-label', option.label));
-    if (option.description) btn.appendChild(el('span', 'event-option-desc', option.description));
+    const head = el('span', `event-option-head${option.summary ? ' has-desc' : ''}`);
+    head.appendChild(el('strong', 'event-option-label', option.label));
+    if (option.summary) head.appendChild(el('span', 'event-option-desc', option.summary));
+    btn.appendChild(head);
 
-    if (option.effects?.length) {
-      const chips = el('span', 'event-effects');
-      for (const { value, name } of option.effects) {
-        chips.appendChild(
-          el('span', `dilemma-effect-chip ${value > 0 ? 'is-pos' : 'is-neg'}`, `${value > 0 ? '+' : ''}${value} ${name}`)
-        );
-      }
-      btn.appendChild(chips);
+    const effects = option.effects || [];
+    if (supplyRows) {
+      btn.appendChild(effectList(effects.filter((e) => SUPPLY_NAMES.has(e.name)), 'Vorräte', 'supplies'));
     }
+    btn.appendChild(effectList(effects.filter((e) => !SUPPLY_NAMES.has(e.name)), 'Stimmung', 'mood'));
+    if (option.action) btn.appendChild(el('span', 'event-option-action', option.action));
     if (option.note) btn.appendChild(el('span', 'event-option-note', option.note));
-    btn.appendChild(el('span', 'event-option-action', option.action || 'So entscheiden'));
 
     btn.addEventListener('click', () => {
       const result = option.onSelect();
@@ -99,6 +124,7 @@ export function createEventDialog({ id, layerClass, titleId, category, title, de
     list.appendChild(btn);
   }
   card.appendChild(list);
+  card.appendChild(el('p', 'event-hint', 'Zum Entscheiden eine Karte anklicken.'));
   card.appendChild(error);
   backdrop.appendChild(card);
 
