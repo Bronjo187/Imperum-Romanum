@@ -113,6 +113,7 @@ export class MapRenderer3D {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
 
     this._raycaster = new THREE.Raycaster();
+    this._pickPoint = new THREE.Vector3();
     this._frustum = new THREE.Frustum();
     this._viewProjection = new THREE.Matrix4();
     this._pointerNdc = new THREE.Vector2();
@@ -2068,17 +2069,12 @@ export class MapRenderer3D {
 
     this._raycaster.setFromCamera(this._pointerNdc, this.camera);
 
-    const targets = [];
-    if (this._terrainMesh) targets.push(this._terrainMesh);
-    if (this._waterMesh) targets.push(this._waterMesh);
-
-    const hits = this._raycaster.intersectObjects(targets, false);
-    if (hits.length === 0) {
+    const pt = this._pickSurfacePoint();
+    if (!pt) {
       this.hideHoverCursor();
       return null;
     }
 
-    const pt = hits[0].point;
     const cell = this._mapGrid.getCellAtWorld(pt.x, pt.z);
     if (!cell) {
       this.hideHoverCursor();
@@ -2103,6 +2099,30 @@ export class MapRenderer3D {
     }
 
     return cell;
+  }
+
+  /**
+   * Nächster Treffer des Zeiger-Strahls auf Gelände oder Meeresfläche. Bewusst ohne
+   * Mesh-Raycast: der prüfte je Mausbewegung alle gut 230.000 Gelände-Dreiecke.
+   * @returns {THREE.Vector3 | null}
+   */
+  _pickSurfacePoint() {
+    const { origin, direction } = this._raycaster.ray;
+    let distance = this._surface ? this._surface.raycast(origin, direction) : Infinity;
+
+    if (this._waterMesh && direction.y < 0) {
+      const t = (this._waterMesh.position.y - origin.y) / direction.y;
+      if (
+        t >= 0 &&
+        t < distance &&
+        Math.abs(origin.x + direction.x * t) <= this._mapGrid.worldWidth / 2 - 0.02 &&
+        Math.abs(origin.z + direction.z * t) <= this._mapGrid.worldHeight / 2 - 0.02
+      ) {
+        distance = t;
+      }
+    }
+
+    return distance === Infinity ? null : this._raycaster.ray.at(distance, this._pickPoint);
   }
 
   hideHoverCursor() {
