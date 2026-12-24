@@ -58,7 +58,7 @@ const ROCK_TONES = ['#746d63', '#625c54', '#857b6c'];
 
 /** Einzelne Felsen und kleine Gruppen neben den Wegen, weit genug weg für Truppen auf dem Weg. */
 function scatterRocks(roads, height, add) {
-  const clear = (x, z) => roads.every((road) => road.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > 0.6));
+  const clear = (x, z) => roads.every((road) => road.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > 0.25));
   roads.forEach((road, r) => {
     for (let n = 4; n < road.length - 4; n += 3) {
       const seed = r * 1000 + n;
@@ -66,7 +66,7 @@ function scatterRocks(roads, height, add) {
       const [x, z] = road[n];
       const [bx, bz] = road[n + 1];
       const len = Math.hypot(bx - x, bz - z) || 1;
-      const offset = (chance(seed, 2) < 0.5 ? -1 : 1) * (0.85 + chance(seed, 3) ** 1.5 * 1.8);
+      const offset = (chance(seed, 2) < 0.5 ? -1 : 1) * (0.6 + chance(seed, 3) ** 1.5 * 1.8);
       const cx = x - ((bz - z) / len) * offset;
       const cz = z + ((bx - x) / len) * offset;
       // Die flachen Enden außerhalb des Gebirges bleiben frei
@@ -124,8 +124,15 @@ function stationGeometry(roads, height) {
       return [x - ((bz - z) / len) * offset, z + ((bx - x) / len) * offset, Math.atan2(-(bz - z), bx - x)];
     };
     const [hx, hz, angle] = beside(top, 0.5);
-    const hy = height(hx, hz) - 0.04;
-    add(new THREE.BoxGeometry(0.36, 0.2, 0.24).translate(0, 0.1, 0), '#8f877a', hx, hy, hz, angle);
+    // Auf der höchsten Ecke aufsetzen, damit die Böschung das Haus nicht schluckt; Sockel nach unten
+    let hy = height(hx, hz);
+    for (const [u, v] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      const dx = u * 0.18 * Math.cos(angle) + v * 0.12 * Math.sin(angle);
+      const dz = v * 0.12 * Math.cos(angle) - u * 0.18 * Math.sin(angle);
+      hy = Math.max(hy, height(hx + dx, hz + dz));
+    }
+    hy -= 0.04;
+    add(new THREE.BoxGeometry(0.36, 0.7, 0.24).translate(0, -0.15, 0), '#8f877a', hx, hy, hz, angle);
     add(roof(0.4, 0.13, 0.3), '#8a5540', hx, hy + 0.2, hz, angle);
     add(new THREE.BoxGeometry(0.07, 0.12, 0.02).translate(0, 0.06, 0.125), '#3d3228', hx, hy, hz, angle);
     for (let n = 6; n < road.length - 3; n += 14) {

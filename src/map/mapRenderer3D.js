@@ -641,6 +641,11 @@ export class MapRenderer3D {
     return Math.max(0, Math.min(1, (nearest - 0.8) / 1.2));
   }
 
+  /** Passwege in Weltkoordinaten (für die Marschkolonne der Truppen). */
+  get passRoads() {
+    return this._relief.roads;
+  }
+
   /** Höhe der sichtbaren Oberfläche für Darsteller außerhalb der Karte (Truppen). */
   getSurfaceHeight(x, z) {
     return this._surfaceHeight(x, z);

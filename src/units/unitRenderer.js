@@ -19,6 +19,7 @@ import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
 import { disposeSacredBandKits } from './sacredBandModel.js';
 import { LAND_WEIGHT_STATS } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
+import { PassColumn } from './passColumn.js';
 import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 import { UnitEffects } from './unitEffects.js';
@@ -108,7 +109,8 @@ export class UnitRenderer {
    * @param {HTMLCanvasElement} params.canvas
    * @param {import('../map/mapGrid.js').MapGrid} params.mapGrid
    * @param {((x: number, z: number) => number) | null} [params.surfaceHeight] sichtbare Geländehöhe
-   * @param {import('./unitsModule.js').UnitsModule} params.unitsModule
+   * @param {Array<Array<[number, number]>> | null} [params.passRoads] Passwege in Weltkoordinaten
+@param {import('./unitsModule.js').UnitsModule} params.unitsModule
    * @param {import('../time/timeSystem.js').TimeSystem} params.timeSystem
    * @param {import('../core/eventBus.js').EventBus | null} [params.eventBus]
    * @param {import('../fog/fogOfWar.js').FogOfWarModule | null} [params.fogOfWar]
@@ -120,6 +122,7 @@ export class UnitRenderer {
     canvas,
     mapGrid,
     surfaceHeight = null,
+    passRoads = null,
     unitsModule,
     timeSystem,
     eventBus = null,
@@ -133,7 +136,8 @@ export class UnitRenderer {
     this._mapGrid = mapGrid;
     this._surfaceHeight = surfaceHeight || ((x, z) => mapGrid.getTerrainHeight(x, z));
     /** Untergrund für die Figuren; `dt` wird je Bild gesetzt. */
-    this._ground = { height: this._surfaceHeight, waterY: mapGrid.waterSurfaceY, dt: 0 };
+    this._ground = { height: this._surfaceHeight, waterY: mapGrid.waterSurfaceY, dt: 0, column: null };
+    this._passColumn = passRoads ? new PassColumn(passRoads) : null;
     /** @type {ReturnType<typeof createGroundRing>[]} geländefolgende Ringe der Landtruppen */
     this._groundRings = [];
     this._groundRingCount = 0;
@@ -485,7 +489,7 @@ export class UnitRenderer {
   }
 
   /** Nächster freier geländefolgender Ring aus dem Pool. */
-  _showGroundRing(material, x, z, radius, width) {
+  _showGroundRing(material, x, z, radius, width, visual = null, grow = 0) {
     let ring = this._groundRings[this._groundRingCount];
     if (!ring) {
       ring = createGroundRing();
@@ -495,7 +499,43 @@ export class UnitRenderer {
       this._groundRings.push(ring);
     }
     this._groundRingCount++;
-    ring.show(material, x, z, radius, width, this._surfaceHeight);
+    const column = visual?.column?.weight > 0 ? visual.column : null;
+    const size = column ? this._columnSize(visual) : 0;
+    ring.show(
+      material, x, z, radius, width, this._surfaceHeight, column,
+      column ? column.halfLength * size + grow : 0,
+      column ? column.halfWidth * size + grow : 0
+    );
+  }
+
+  /** Maßstab, mit dem die Kolonne einer Truppe gezeichnet wird. */
+  _columnSize(visual) {
+    return visual.bodyGroup.scale.x * (visual.landSubModel?.scale.x || 1);
+  }
+
+  /** Legionen marschieren durch die Pässe als lange Kolonne und gehen weich in den Block zurück. */
+  _updateColumn(visual, x, z, blend, onWater) {
+    const model = visual.landSubModel;
+    const shape = model?.userData.column;
+    if (!shape || !this._passColumn) {
+      visual.column = null;
+      return null;
+    }
+    const column = (visual.column ??= { path: this._passColumn, road: 0, s: 0, dir: 1, weight: -1, halfLength: 0, halfWidth: 0 });
+    column.halfLength = shape.halfLength;
+    column.halfWidth = shape.halfWidth;
+    const inPass = !onWater && this._passColumn.locate(x, z, column);
+    const target = inPass ? 1 : 0;
+    // Beim ersten Bild steht die Formation sofort richtig
+    if (column.weight < 0) column.weight = target;
+    column.weight += (target - column.weight) * blend;
+    if (Math.abs(target - column.weight) < 0.01) column.weight = target;
+    if (inPass) {
+      const spot = this._passColumn.point(column.road, column.s, 0);
+      const along = Math.sin(visual.yaw) * spot.tx + Math.cos(visual.yaw) * spot.tz;
+      if (Math.abs(along) > 0.2) column.dir = Math.sign(along);
+    }
+    return column.weight > 0 ? column : null;
   }
 
   /** Außenradius des Auswahlrings einer Landtruppe in ihrer aktuellen Größe. */
@@ -1585,6 +1625,8 @@ export class UnitRenderer {
 
       // Figuren erst jetzt aufstellen: Ort, Drehung und Größe der Truppe stehen fest
       const model = visual.landSubModel || visual.warband;
+      const column = this._updateColumn(visual, wx, wz, groupBlend, onWater);
+      this._ground.column = column;
       model?.userData.animate?.(
         this._simAnimTime + unit.id,
         !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4,
@@ -1596,13 +1638,22 @@ export class UnitRenderer {
       const ringZ = wz + visual.bodyGroup.position.z;
       const landRadius = onWater ? 0 : this._landRadius(visual);
       if (isFighting && !onWater) {
-        this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09);
+        this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09, visual, 0.18);
       }
 
       if (contact) {
         if (onWater) {
           const size = isEmbarked ? 1 : shipScale;
           contact.add(px, pz, 1.9 * size, 4.4 * size, visual.yaw, grid.waterSurfaceY + waterOffset);
+        } else if (column) {
+          const size = this._columnSize(visual);
+          const spot = this._passColumn.point(column.road, column.s, 0);
+          contact.add(
+            ringX, ringZ,
+            THREE.MathUtils.lerp(landRadius * 2.3, column.halfWidth * size * 2.3, column.weight),
+            THREE.MathUtils.lerp(landRadius * 2.3, column.halfLength * size * 2.3, column.weight),
+            Math.atan2(spot.tx, spot.tz), null
+          );
         } else {
           contact.add(ringX, ringZ, landRadius * 2.3, landRadius * 2.3, visual.yaw, null);
         }
@@ -1624,12 +1675,13 @@ export class UnitRenderer {
       // 4) 3D-Marsch-/Abfangpfeil entlang gecachtem A*-Pfad aktualisieren (sofort sichtbar, auch in Pause!)
       if (visual.arrow) {
         // Die Linie setzt erst außerhalb von Schiff bzw. Truppe an
-        const gap = onWater ? (isEmbarked ? 1.5 : 1.9 * visual.ringScale) : landRadius + 0.15;
+        let gap = onWater ? (isEmbarked ? 1.5 : 1.9 * visual.ringScale) : landRadius + 0.15;
+        if (column) gap = THREE.MathUtils.lerp(gap, column.halfLength * this._columnSize(visual) + 0.15, column.weight);
         this._updateMarchArrow(unit, visual, gap);
       }
 
       if (activeSelectionSet.has(unit.id) && !onWater) {
-        this._showGroundRing(this._materials.selectionInner, ringX, ringZ, landRadius, 0.06);
+        this._showGroundRing(this._materials.selectionInner, ringX, ringZ, landRadius, 0.06, visual);
       } else if (activeSelectionSet.has(unit.id)) {
         const ring = this._getOrCreateSelectionRing(selectionRingIdx++);
         ring.visible = true;
@@ -1640,7 +1692,7 @@ export class UnitRenderer {
 
       // 4b) Dezenter ruhender goldener Feldherrn-Innenring für Land-Einheiten mit unit.heroId
       if (!onWater && unit.domain === 'land' && unit.heroId) {
-        this._showGroundRing(this._materials.heroCommanderRing, ringX, ringZ, Math.max(0.45, landRadius - 0.14), 0.045);
+        this._showGroundRing(this._materials.heroCommanderRing, ringX, ringZ, Math.max(0.45, landRadius - 0.14), 0.045, visual, -0.1);
       }
 
       // 4c) Goldener Formierungs-Ring samt Resttage-Marke während state === 'forming'
@@ -1654,7 +1706,7 @@ export class UnitRenderer {
         const fPulse = 1 + Math.sin(this._simAnimTime * 5.2 + unit.id) * 0.08;
         overlay.ring.scale.set(fPulse, 1, fPulse);
         overlay.ring.visible = onWater;
-        if (!onWater) this._showGroundRing(this._materials.formingRing, ringX, ringZ, landRadius + 0.1, 0.07);
+        if (!onWater) this._showGroundRing(this._materials.formingRing, ringX, ringZ, landRadius + 0.1, 0.07, visual, 0.1);
         this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
       }
     }

@@ -443,6 +443,9 @@ function compose(x, y, z, rotX = 0, rotY = 0) {
 /** Der Adlerträger steht als letzter Mann in den gemeinsamen Instanz-Puffern. */
 const BEARER = { x: 0, z: 0, ready: false, yaw: 0, legL: -0.2, legR: 0.16, lean: 0 };
 const ALL = [...MEN, BEARER];
+// Kolonne im Pass: der Adler voran, dahinter die Männer zu dritt
+MEN.forEach((m, i) => Object.assign(m, { file: (i % 3) - 1, rank: 1 + Math.floor(i / 3) }));
+Object.assign(BEARER, { file: 0, rank: 0 });
 
 /**
  * @param {string} red Fraktionsfarbe (Waffenrock, Schilde, Fahnentuch) als Hex-Text
@@ -507,7 +510,7 @@ export function buildLegion(red, rim) {
       // Gleichschritt im Marsch, im Stand atmet jeder für sich
       const step = Math.sin(time * 6 + (i % 2) * 0.2);
       const at = stand.pose(i, marching ? -0.018 * Math.abs(step) : (wave - 1) * 0.003, thighs, shins, feet);
-      manMatrix.copy(compose(at.x, at.y, at.z, 0, m.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.035)));
+      manMatrix.copy(compose(at.x, at.y, at.z, 0, at.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.035)));
 
       const lean = isBearer ? 0 : marching ? 0.05 : m.lean;
       torsoMatrix.multiplyMatrices(manMatrix, compose(0, HIP_Y, 0, lean));
@@ -520,7 +523,7 @@ export function buildLegion(red, rim) {
         bearer.position.set(at.x, at.y, at.z);
         bearer.rotation.set(
           Math.sin(time * (marching ? 6 : 1.1)) * 0.012,
-          0,
+          at.yaw,
           Math.sin(time * (marching ? 3 : 0.8)) * (marching ? 0.022 : 0.014)
         );
         continue;
@@ -539,5 +542,7 @@ export function buildLegion(red, rim) {
   // Klientel trägt ihre Farbe am Schildrand, der Senat Bronze
   applyBlenderTroops(group, 'legion', kit, { main: red, accent: rim === red ? BRONZE : rim });
   group.userData.ringRadius = 1.25;
+  // Halbe Länge und Breite der Marschkolonne (vor dem Maßstab der Truppe)
+  group.userData.column = { halfLength: 2.05, halfWidth: 0.4 };
   return group;
 }

@@ -15,7 +15,21 @@ import * as THREE from '../../vendor/three/three.module.min.js';
  * @property {(x: number, z: number) => number} height sichtbare Geländehöhe (Welt)
  * @property {number} waterY Meeresspiegel (Welt)
  * @property {number} dt Spielzeit seit dem letzten Bild (0 in der Pause)
+ * @property {Column | null} [column] Marschkolonne auf einem Passweg
  */
+
+/**
+ * @typedef {object} Column
+ * @property {import('./passColumn.js').PassColumn} path
+ * @property {number} road
+ * @property {number} s Wegstrecke der Truppenmitte
+ * @property {number} dir Marschrichtung entlang des Weges (1 oder -1)
+ * @property {number} weight 0 = Block, 1 = Kolonne
+ */
+
+/** Kolonne zu dritt: Abstände quer und längs in Figuren-Einheiten. */
+export const COLUMN_FILE = 0.3;
+export const COLUMN_RANK = 0.42;
 
 export const HIP_Y = 0.46;
 const KNEE = { y: -0.215, z: 0.012 };
@@ -63,7 +77,7 @@ export function toAnkle(geo) {
 export class FigureGround {
   /**
    * @param {Array<{ x: number, z: number, yaw: number, legL: number, legR: number,
-   *   lift?: number[], kneel?: boolean }>} figures
+   *   lift?: number[], kneel?: boolean, file?: number, rank?: number }>} figures
    *   Standplätze; `legL`/`legR` sind die Schrittstellung als Hüftwinkel (negativ = Fuß vorn).
    *   `lift` hebt im Stand je Fuß an (Laufschritt), `kneel` setzt das rechte Knie auf den Boden.
    */
@@ -73,6 +87,7 @@ export class FigureGround {
       stance: [-Math.sin(f.legL) * REACH, -Math.sin(f.legR) * REACH],
       spotX: f.x,
       spotZ: f.z,
+      face: f.yaw,
       placed: false,
       spread: 1,
       // Zwischengespeichert, bis sich die Truppe bewegt: je Fuß Vorlage, Sohlenhöhe und Neigung
@@ -90,7 +105,9 @@ export class FigureGround {
     this._wasMarching = false;
     this._resample = true;
     /** Ergebnis von `pose`: Standort der Figur (y = Versatz gegenüber der ebenen Standhaltung). */
-    this.man = { x: 0, y: 0, z: 0 };
+    this.man = { x: 0, y: 0, z: 0, yaw: 0 };
+    this._ranks = Math.max(0, ...figures.map((f) => f.rank ?? 0));
+    this._column = new Float64Array(4);
   }
 
   /** Geländehöhe unter dem Figuren-Punkt (x, z), ausgedrückt in Figuren-Einheiten. */
@@ -115,7 +132,10 @@ export class FigureGround {
       const f = figures[i];
       let x = f.x;
       let z = f.z;
-      if (this._ground) {
+      f.face = f.yaw;
+      const column = f.rank === undefined ? null : this._ground?.column;
+      const weight = column ? column.weight : 0;
+      if (this._ground && weight < 1) {
         let bestScore = -Infinity;
         for (let k = 0; k < PULL.length; k++) {
           const px = f.x * PULL[k];
@@ -156,6 +176,20 @@ export class FigureGround {
           }
         }
       }
+      if (column && weight > 0) {
+        // Platz in der Kolonne entlang des Weges, zurückgerechnet in den Raum der Truppe
+        const m = this._m;
+        const scale = Math.hypot(m[0], m[2]);
+        const back = (f.rank - this._ranks / 2) * COLUMN_RANK * scale;
+        const spot = column.path.point(column.road, column.s - column.dir * back, f.file * COLUMN_FILE * scale);
+        const dx = spot.x - m[12];
+        const dz = spot.z - m[14];
+        const det = m[0] * m[10] - m[8] * m[2];
+        x += ((m[10] * dx - m[8] * dz) / det - x) * weight;
+        z += ((m[0] * dz - m[2] * dx) / det - z) * weight;
+        const turn = Math.atan2(spot.tx * column.dir, spot.tz * column.dir) - Math.atan2(m[8], m[10]) - f.yaw;
+        f.face = f.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * weight;
+      }
       // Beim Marschieren weich umsetzen statt springen
       const dt = this._ground?.dt || 0;
       if (f.placed && dt > 0) {
@@ -184,6 +218,19 @@ export class FigureGround {
     squad.updateWorldMatrix(true, false);
     const m = squad.matrixWorld.elements;
     let moved = Boolean(ground) !== this._grounded;
+    const column = ground?.column;
+    const last = this._column;
+    const road = column ? column.road : -1;
+    const s = column ? column.s : 0;
+    const dir = column ? column.dir : 0;
+    const weight = column ? column.weight : 0;
+    if (road !== last[0] || s !== last[1] || dir !== last[2] || weight !== last[3]) {
+      last[0] = road;
+      last[1] = s;
+      last[2] = dir;
+      last[3] = weight;
+      moved = true;
+    }
     for (let i = 0; !moved && ground && i < 16; i++) moved = Math.abs(m[i] - this._last[i]) > 1e-5;
     this._ground = ground || null;
     this._grounded = Boolean(ground);
@@ -211,8 +258,8 @@ export class FigureGround {
    */
   pose(i, bob, thighs, shins, feet) {
     const f = this._figures[i];
-    const cos = Math.cos(f.yaw);
-    const sin = Math.sin(f.yaw);
+    const cos = Math.cos(f.face);
+    const sin = Math.sin(f.face);
     const phase = this._time * 6 + (i % 2) * 0.3;
 
     const kneeling = Boolean(f.kneel) && !this._marching;
@@ -266,7 +313,8 @@ export class FigureGround {
     man.x = f.spotX;
     man.y = hip - HIP_Y;
     man.z = f.spotZ;
-    manMatrix.copy(compose(man.x, man.y, man.z, 0, f.yaw));
+    man.yaw = f.face;
+    manMatrix.copy(compose(man.x, man.y, man.z, 0, f.face));
 
     for (let side = 0; side < 2; side++) {
       const n = i * 2 + side;

@@ -17,7 +17,7 @@ import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 export const ALPINE_MAX_Z = -18;
 
 /** Halbe Breite des ebenen Talbodens um den Weg. */
-const FLOOR_HALF = 0.55;
+const FLOOR_HALF = 0.32;
 /** Höhe der Passmitte und Auf und Ab des Weges davor und danach. */
 const SUMMIT = 3.05;
 const ROLL = 0.75;
@@ -264,10 +264,14 @@ export class AlpineRelief {
       const floor = this._sample(this._floor, x, z);
       // Talboden flach, daneben steigen die Hänge unregelmäßig an
       const out = Math.max(0, road - FLOOR_HALF);
-      const wall = floor + out * (0.55 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
+      const wall = floor + out * (1.1 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
       h = Math.min(h, wall);
-      h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.9, road));
-      h += this._knolls(x, z, road) * this._sample(this._inner, x, z);
+      // Auch wo das Gebirge niedrig ist, fassen Böschungen den Weg ein
+      const inner = this._sample(this._inner, x, z);
+      const bank = floor + (0.4 + noise(x * 1.1 + 31, z * 1.1) * 0.6) * smooth(FLOOR_HALF, 1.1, road);
+      h += Math.max(0, bank - h) * (1 - smooth(1.4, 2.8, road)) * inner;
+      h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.45, road));
+      h += this._knolls(x, z, road) * inner;
     }
     // Zur Küste hin auslaufen
     const coast = smooth(0.12, 0.7, y);
@@ -276,7 +280,7 @@ export class AlpineRelief {
 
   /** Kuppen, Mulden und Felsrippen neben dem Weg; unter den Truppen auf dem Weg bleibt es ruhig. */
   _knolls(x, z, road) {
-    const beside = smooth(0.75, 1.8, road) * (1 - smooth(2.8, 4.6, road));
+    const beside = smooth(0.55, 1.3, road) * (1 - smooth(2.8, 4.6, road));
     if (beside <= 0) return 0;
     const hill = smooth(0.42, 0.82, noise(x * 0.95 + 3.7, z * 0.95 + 8.1));
     const hollow = smooth(0.55, 0.85, noise(x * 0.8 + 19.3, z * 0.8 + 2.9));
