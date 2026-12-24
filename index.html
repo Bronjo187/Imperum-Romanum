@@ -582,46 +582,34 @@
             <strong class="unit-hud-name" data-uh-name>Legio I Italica</strong>
             <span class="unit-hud-badge" data-uh-badge data-domain="land">Legion · Land</span>
           </div>
+          <div class="uh-life" data-uh-life>
+            <div class="uh-life-track" aria-hidden="true"><div class="uh-life-fill" data-uh-life-fill></div></div>
+            <code data-uh-hp aria-label="Lebenspunkte">120 / 120 LP</code>
+          </div>
           <div class="unit-hud-stats" data-uh-single-stats>
             <div class="uh-stat">
               <span>Status</span>
               <strong data-uh-status data-state="idle">Bereit</strong>
             </div>
-            <div class="uh-stat">
-              <span>Lebenspunkte</span>
-              <code data-uh-hp>120 / 120 HP</code>
+            <div class="uh-stat" data-uh-eta-row hidden>
+              <span>Ankunft</span>
+              <code data-uh-eta></code>
             </div>
             <div class="uh-stat" data-uh-repair-row hidden>
               <span>Reparatur</span>
               <strong data-uh-repair></strong>
             </div>
-            <div class="uh-stat">
-              <span>Position</span>
-              <code data-uh-coords>(59, 62)</code>
-            </div>
-            <div class="uh-stat">
-              <span>Route / ETA</span>
-              <code data-uh-eta>—</code>
+            <div class="uh-stat" data-uh-zone-row hidden>
+              <span>Patrouille</span>
+              <code data-uh-zone>bis 50 Felder</code>
             </div>
             <div class="uh-stat" data-uh-allegiance-row hidden>
               <span>Mandat</span>
-              <strong data-uh-allegiance data-tone="senate">Mandat: Senat</strong>
-            </div>
-            <div class="uh-stat" data-uh-ship-role-row hidden>
-              <span>Rolle</span>
-              <strong data-uh-ship-role>Allround-Kriegsschiff</strong>
-            </div>
-            <div class="uh-stat" data-uh-ship-stats-row hidden>
-              <span>Kampfwerte</span>
-              <code data-uh-ship-stats>Tempo 6.0 · Sicht 8 · Angr. 16</code>
-            </div>
-            <div class="uh-stat" data-uh-zone-row hidden>
-              <span>Patrouille</span>
-              <code data-uh-zone>Budget: 50 Tiles</code>
+              <strong data-uh-allegiance data-tone="senate">Senat</strong>
             </div>
           </div>
           <div id="unit-hud-group" class="unit-hud-group" data-uh-group hidden>
-            <div class="unit-hud-group-hint">Rechtsklick auf Karte bewegt alle ausgewählten Einheiten gemeinsam</div>
+            <div class="unit-hud-group-hint">Rechtsklick auf die Karte bewegt alle ausgewählten Einheiten gemeinsam</div>
             <div id="unit-hud-group-list" class="unit-hud-group-list" data-uh-group-list></div>
             <div class="uh-group-merge-wrap" data-uh-group-merge-wrap hidden>
               <button
@@ -633,43 +621,66 @@
               </button>
             </div>
           </div>
-          <div class="uh-merge-wrap" data-uh-merge-wrap hidden>
-            <div class="uh-merge-title">Truppen verschmelzen</div>
-            <div class="uh-merge-body" data-uh-merge-body></div>
-          </div>
+          <button type="button" class="btn btn-primary uh-main-btn" data-uh-patrol title="See-Patrouillenzone setzen (P)" hidden>
+            Patrouille <kbd>P</kbd>
+          </button>
           <div class="unit-hud-actions">
             <button type="button" class="btn btn-secondary btn-xs" data-uh-center title="Kamera auf Auswahl zentrieren (C)">
               Zentrieren <kbd>C</kbd>
             </button>
-            <button type="button" class="btn btn-primary btn-xs" data-uh-patrol title="See-Patrouillenzone setzen (P)" hidden>
-              Patrouille <kbd>P</kbd>
-            </button>
             <button type="button" class="btn btn-secondary btn-xs" data-uh-cancel title="Befehl abbrechen (X)" disabled>
               Abbrechen <kbd>X</kbd>
             </button>
-            <button type="button" class="btn btn-disband btn-xs" data-uh-disband title="Einheit auflösen (spart laufenden Unterhalt)" hidden>
-              Auflösen
-            </button>
           </div>
-          <div class="unit-hud-allegiance-actions" data-uh-bind-wrap hidden>
-            <button
-              type="button"
-              class="btn btn-imperial btn-xs"
-              data-uh-bind
-              title="Bindet diese Einheit für 60 Gold als eigene Klientel-Armee (ignoriert Senatsblockade, kostet 3 Gold/Tag)"
-            >
-              An mich binden (60 Gold)
-            </button>
-          </div>
-          <div class="unit-hud-hero-wrap" data-uh-hero-wrap hidden>
-            <div class="unit-hud-hero-assigned" data-uh-hero-assigned hidden>
-              <span class="unit-hud-hero-badge" data-uh-hero-badge title=""></span>
-              <button type="button" class="btn btn-secondary btn-xs" data-uh-hero-unassign>Abziehen</button>
+          <details class="uh-more" data-uh-more>
+            <summary>Mehr</summary>
+            <div class="uh-more-body">
+              <div class="unit-hud-stats" data-uh-detail-stats>
+            <div class="uh-stat" data-uh-ship-role-row hidden>
+              <span>Rolle</span>
+              <strong data-uh-ship-role></strong>
             </div>
-            <button type="button" class="btn btn-imperial btn-xs unit-hud-hero-assign-btn" data-uh-hero-assign hidden>
-              Scipio zuweisen (0/16)
-            </button>
-          </div>
+            <div class="uh-stat" data-uh-ship-stats-row hidden>
+              <span>Kampfwerte</span>
+              <code data-uh-ship-stats></code>
+            </div>
+            <div class="uh-stat" data-uh-upkeep-row hidden>
+              <span>Unterhalt</span>
+              <code data-uh-upkeep></code>
+            </div>
+            <div class="uh-stat">
+              <span>Position</span>
+              <code data-uh-coords></code>
+            </div>
+              </div>
+              <div class="uh-merge-wrap" data-uh-merge-wrap hidden>
+                <div class="uh-merge-title">Truppen verschmelzen</div>
+                <div class="uh-merge-body" data-uh-merge-body></div>
+              </div>
+              <div class="unit-hud-allegiance-actions" data-uh-bind-wrap hidden>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-uh-bind
+                  title="Bindet diese Einheit für 60 Gold als eigene Klientel-Armee (ignoriert Senatsblockade, kostet 3 Gold/Tag)"
+                >
+                  An mich binden · 60 Gold
+                </button>
+              </div>
+              <div class="unit-hud-hero-wrap" data-uh-hero-wrap hidden>
+                <div class="unit-hud-hero-assigned" data-uh-hero-assigned hidden>
+                  <span class="unit-hud-hero-badge" data-uh-hero-badge title=""></span>
+                  <button type="button" class="btn btn-secondary btn-xs" data-uh-hero-unassign>Abziehen</button>
+                </div>
+                <button type="button" class="btn btn-secondary btn-xs unit-hud-hero-assign-btn" data-uh-hero-assign hidden>
+                  Scipio zuweisen (0/16)
+                </button>
+              </div>
+              <button type="button" class="btn-disband uh-disband" data-uh-disband title="Einheit auflösen (spart laufenden Unterhalt)" hidden>
+                Auflösen
+              </button>
+            </div>
+          </details>
         </section>
 
         <!-- Unten Mitte (knapp oberhalb der Hotkey-Leiste): HOI4-Kriegshelden-Kommando-Leiste -->
@@ -968,7 +979,7 @@
               <div class="fleet-test-box">
                 <div class="fleet-test-head">
                   <span>Flottillen-Test (Classis)</span>
-                  <code id="fleet-test-budget">50 Tiles</code>
+                  <code id="fleet-test-budget">50 Felder</code>
                 </div>
                 <div class="fleet-test-controls">
                   <select id="fleet-test-class" class="fleet-select" aria-label="Schiffsklasse">

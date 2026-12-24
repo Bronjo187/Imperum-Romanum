@@ -15,6 +15,9 @@ import {
  */
 const PARCHMENT_Y = 0.04;
 const SEA_FLOOR_Y = '-0.35';
+/** Dunkelheit jenseits des Kartenrands (sRGB); zugleich Szenen-Hintergrund. */
+export const VOID_COLOR = '#0b1117';
+const VOID_GLSL = '0.0431, 0.0667, 0.0902';
 
 /**
  * 3D-Renderer für den zweistufigen Kriegsnebel im Antike-Pergament-Look.
@@ -201,7 +204,7 @@ export class FogRenderer {
   applyToMaterial(material, mode) {
     const uniforms = this._sharedUniforms;
 
-    material.customProgramCacheKey = () => `chronicle-fog-v1-${mode}`;
+    material.customProgramCacheKey = () => `chronicle-fog-v2-${mode}`;
 
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uFogTex = uniforms.uFogTex;
@@ -285,6 +288,7 @@ export class FogRenderer {
         `#include <common>
         uniform sampler2D uFogTex;
         uniform float uFogEnabled;
+        uniform vec2 uFogHalfSize;
         varying vec2 vFogUv;
         varying vec2 vFogWorldXZ;
 
@@ -332,10 +336,17 @@ export class FogRenderer {
           float inkMask = clamp(gridLine * 0.15 + rhumbLine * 0.12 + compassRing * 0.13, 0.0, 0.32);
           base = mix(base, inkSepia, inkMask);
 
-          // Sanfte Rand-Vignette passend zum dunklen Holz-/Gold-Dioramarahmen
-          float edgeFade = smoothstep(42.0, 74.0, max(abs(wxz.x), abs(wxz.y * 0.92)));
-          base *= mix(1.0, 0.87, edgeFade);
           return base;
+        }
+
+        // Weicher Auslauf am Kartenrand ins dunkle Meer, mit runden Ecken und unruhiger Küstenlinie
+        float mapVoid(vec2 wxz) {
+          const float corner = 26.0;
+          vec2 q = max(abs(wxz) - (uFogHalfSize - corner), 0.0);
+          float dist = corner - length(q);
+          float wobble = (fogValueNoise(wxz * 0.11) - 0.5) * 6.0 + (fogValueNoise(wxz * 0.37) - 0.5) * 2.0;
+          dist += wobble * clamp(dist / 8.0, 0.0, 1.0);
+          return 1.0 - smoothstep(0.8, 15.0, dist);
         }
 
         vec3 applyExploredShroud(vec3 litColor) {
@@ -345,6 +356,12 @@ export class FogRenderer {
           vec3 shroudTint = vec3(0.48, 0.50, 0.54);
           return desaturated * shroudTint;
         }`
+      );
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        // map-void`
       );
 
       if (mode === 'water') {
@@ -400,6 +417,12 @@ export class FogRenderer {
           }`
         );
       }
+
+      // Randauslauf zuletzt: ersetzt wird die Markierung, die hinter allen Nebel-Blöcken steht
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '// map-void',
+        `        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${VOID_GLSL}), mapVoid(vFogWorldXZ));`
+      );
     };
 
     material.needsUpdate = true;

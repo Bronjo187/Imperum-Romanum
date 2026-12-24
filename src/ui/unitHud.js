@@ -34,6 +34,16 @@ function computeRemainingDistanceTiles(unit) {
   return dist;
 }
 
+/** Eine Nachkommastelle mit deutschem Komma. */
+function formatNumber(value) {
+  return value.toFixed(1).replace('.', ',');
+}
+
+/** @param {import('../units/unitTypes.js').UnitEntity} unit */
+function formatCombatStats(unit) {
+  return `Tempo ${formatNumber(unit.speedTilesPerDay)} · Sicht ${unit.visionRadius} · Angr. ${unit.attack}`;
+}
+
 /** Kurzer Reparatur-Hinweis für eigene Flotten. */
 function getRepairHint(mapGrid, gameState, unit) {
   if (!isInHarborZone(mapGrid, gameState, unit)) {
@@ -81,6 +91,12 @@ export class UnitHud {
     this._hpEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-hp]'));
     this._repairRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-repair-row]'));
     this._repairEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-repair]'));
+    this._lifeEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-life]'));
+    this._lifeFillEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-life-fill]'));
+    this._etaRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-eta-row]'));
+    this._upkeepRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-upkeep-row]'));
+    this._upkeepEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-upkeep]'));
+    this._moreEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-more]'));
     this._coordsEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-coords]'));
     this._etaEl = /** @type {HTMLElement} */ (root.querySelector('[data-uh-eta]'));
     this._allegianceRowEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-allegiance-row]'));
@@ -344,7 +360,8 @@ export class UnitHud {
 
   _updateRepairHint(unit) {
     if (!this._repairRowEl || !this._repairEl) return;
-    const show = unit.faction === 'rome' && unit.domain === 'sea' && Boolean(this._mapGrid);
+    const show =
+      unit.faction === 'rome' && unit.domain === 'sea' && unit.hp < unit.maxHp && Boolean(this._mapGrid);
     this._repairRowEl.hidden = !show;
     if (!show) return;
     const [text, tone] = getRepairHint(this._mapGrid, this._gameState, unit);
@@ -479,8 +496,9 @@ export class UnitHud {
       }
       if (this._shipStatsRowEl && this._shipStatsEl) {
         this._shipStatsRowEl.hidden = false;
-        this._shipStatsEl.textContent = `Tempo ${unit.speedTilesPerDay.toFixed(1)} · Sicht ${unit.visionRadius} · Angr. ${unit.attack}`;
+        this._shipStatsEl.textContent = formatCombatStats(unit);
       }
+      if (this._upkeepRowEl) this._upkeepRowEl.hidden = true;
     } else {
       const landSpec = LAND_CLASSES[unit.landClass || 'legio'];
       const classLabel = landSpec ? landSpec.label : 'Legion';
@@ -501,7 +519,11 @@ export class UnitHud {
         this._shipStatsRowEl.hidden = false;
         const upkeepG = unit.upkeepPerDay || landSpec?.upkeepPerDay || 0;
         const upkeepGr = unit.upkeepGrainPerDay || landSpec?.upkeepGrainPerDay || 0;
-        this._shipStatsEl.textContent = `T ${unit.speedTilesPerDay.toFixed(1)} · S ${unit.visionRadius} · Angr. ${unit.attack} · ${upkeepG}G/${upkeepGr}Getr.`;
+        this._shipStatsEl.textContent = formatCombatStats(unit);
+        if (this._upkeepRowEl && this._upkeepEl) {
+          this._upkeepRowEl.hidden = false;
+          this._upkeepEl.textContent = `${upkeepG} Gold · ${upkeepGr} Getreide/Tag`;
+        }
       }
     }
 
@@ -511,8 +533,8 @@ export class UnitHud {
     } else if (unit.state === 'forming') {
       const nowTick = this._gameState?.units?.baseTicksProcessed || 0;
       const remTicks = Math.max(0, (unit.formingUntilBaseTick || 0) - nowTick);
-      const remDays = (remTicks / 10).toFixed(1);
-      this._statusEl.textContent = `Formiert sich (${remDays} T)`;
+      const remDays = formatNumber(remTicks / 10);
+      this._statusEl.textContent = `Formiert sich (${remDays} Tage)`;
       this._statusEl.dataset.state = 'moving';
     } else if (unit.embarkReadyAtTick > 0) {
       this._statusEl.textContent = unit.embarkingAtPort
@@ -534,8 +556,16 @@ export class UnitHud {
     }
 
     if (this._hpEl) {
-      this._hpEl.textContent = `${unit.hp} / ${unit.maxHp} HP`;
+      this._hpEl.textContent = `${unit.hp} / ${unit.maxHp} LP`;
     }
+    if (this._lifeEl) this._lifeEl.hidden = false;
+    if (this._lifeFillEl) {
+      // Gleiche Schwelle und Farben wie der Balken über den Einheiten
+      const ratio = unit.maxHp > 0 ? Math.max(0, Math.min(1, unit.hp / unit.maxHp)) : 0;
+      this._lifeFillEl.style.transform = `scaleX(${ratio})`;
+      this._lifeFillEl.dataset.low = String(ratio < 0.45);
+    }
+    if (this._moreEl) this._moreEl.hidden = false;
 
     this._updateRepairHint(unit);
 
@@ -543,10 +573,9 @@ export class UnitHud {
 
     const remDist = computeRemainingDistanceTiles(unit);
     const etaDays = estimateEtaDays(unit);
+    if (this._etaRowEl) this._etaRowEl.hidden = remDist <= 0.01;
     if (remDist > 0.01) {
-      this._etaEl.textContent = `${remDist.toFixed(1)} Tiles · ${etaDays.toFixed(1)} T`;
-    } else {
-      this._etaEl.textContent = '—';
+      this._etaEl.textContent = `in ${formatNumber(etaDays)} Tagen · ${formatNumber(remDist)} Felder`;
     }
 
     const isOwnCombatUnit =
@@ -559,17 +588,17 @@ export class UnitHud {
         const blockaded = isSenateSupplyBlockaded(rome);
         if (unit.allegiance === 'personal') {
           if (politics && politics.treasury <= 0) {
-            this._allegianceEl.textContent = 'Klientel (Kasse leer!)';
+            this._allegianceEl.textContent = 'Klientel · Kasse leer';
             this._allegianceEl.dataset.tone = 'danger';
           } else {
-            this._allegianceEl.textContent = 'Klientel-Armee (Eigene)';
+            this._allegianceEl.textContent = 'Eigene Klientel-Armee';
             this._allegianceEl.dataset.tone = 'personal';
           }
         } else if (blockaded) {
-          this._allegianceEl.textContent = 'Senat (Blockiert!)';
+          this._allegianceEl.textContent = 'Senat · blockiert';
           this._allegianceEl.dataset.tone = 'danger';
         } else {
-          this._allegianceEl.textContent = 'Mandat: Senat';
+          this._allegianceEl.textContent = 'Senat';
           this._allegianceEl.dataset.tone = 'senate';
         }
 
@@ -596,11 +625,15 @@ export class UnitHud {
     if (isOwnFleet) {
       const budget = computePatrolTileBudget(unit.shipClass || 'trireme', unit.shipCount || 1);
       if (unit.patrolZone) {
-        this._zoneEl.textContent = `${unit.patrolZone.tiles.length} Tiles · Aktiv`;
+        this._zoneEl.textContent = `aktiv · ${unit.patrolZone.tiles.length} Felder`;
       } else {
-        this._zoneEl.textContent = `Budget: ${budget} Tiles`;
+        this._zoneEl.textContent = `bis ${budget} Felder`;
       }
     }
+
+    // Ein Hauptknopf: bei Flotten die Patrouille, sonst das Zentrieren
+    this._centerBtn.classList.toggle('btn-primary', !isOwnFleet);
+    this._centerBtn.classList.toggle('btn-secondary', isOwnFleet);
 
     const hasOrder =
       unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting';
@@ -711,7 +744,7 @@ export class UnitHud {
       if (key !== this._lastMergeRenderKey) {
         this._lastMergeRenderKey = key;
         this._mergeBodyEl.innerHTML =
-          '<div class="uh-merge-hint">Zweiten eigenen Trupp (≤ 2,5 Tiles) heranführen</div>';
+          '<div class="uh-merge-hint">Zweiten eigenen Trupp (≤ 2,5 Felder) heranführen</div>';
       }
       return;
     }
@@ -738,7 +771,7 @@ export class UnitHud {
             <div class="uh-merge-item">
               <button
                 type="button"
-                class="btn btn-imperial btn-xs uh-merge-btn"
+                class="btn btn-secondary btn-xs uh-merge-btn"
                 data-uh-merge-source="${other.id}"
                 data-uh-merge-allegiance="personal"
                 ${canAfford ? '' : 'disabled'}
@@ -793,6 +826,10 @@ export class UnitHud {
     if (this._groupWrapEl) this._groupWrapEl.hidden = false;
     this._zoneRowEl.hidden = true;
     this._patrolBtn.hidden = true;
+    if (this._lifeEl) this._lifeEl.hidden = true;
+    if (this._moreEl) this._moreEl.hidden = true;
+    this._centerBtn.classList.remove('btn-primary');
+    this._centerBtn.classList.add('btn-secondary');
     if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
     if (this._bindWrapEl) this._bindWrapEl.hidden = true;
     if (this._patrolHintEl) this._patrolHintEl.hidden = true;
