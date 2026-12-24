@@ -396,9 +396,30 @@ export function paintColorGlsl(townCount) {
     tone *= mix(vec3(0.9, 0.93, 0.94), vec3(1.07, 1.05, 1.0), patchy);
     return color * mix(vec3(1.0), tone * (0.94 + 0.12 * dab), land);
   }
-  // Flickenteppich aus Feldern im flachen, grünen Tiefland
-  vec3 paintFields(vec3 color, vec2 p, vec2 warp, float y, float up) {
-    vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * (p + warp * 0.7);
+  // Weiches Rauschen in zwei Stufen, gedreht: keine Kästchen, keine Körnung
+  float paintSoft(vec2 p) {
+    p = mat2(0.8, 0.6, -0.6, 0.8) * p;
+    return paintNoise(p) * 0.68 + paintNoise(p * 2.17 + 7.3) * 0.32;
+  }
+  // Große, organisch ausfransende Flächen: sattes Gras, trockenes Gras und offene Erde
+  vec3 paintMeadow(vec3 color, vec2 p, float land) {
+    if (land <= 0.0) return color;
+    float green = smoothstep(1.02, 1.3, color.g / max(color.r, 0.001)) * land;
+    vec2 q = p + (vec2(paintNoise(p * 0.9 + 3.0), paintNoise(p * 0.9 + 29.0)) - 0.5) * 1.2;
+    float lush = smoothstep(0.46, 0.66, paintSoft(q * 0.42 + 11.0));
+    float dry = smoothstep(0.48, 0.66, paintSoft(q * 0.27 + 47.0));
+    float soil = smoothstep(0.63, 0.77, paintSoft(q * 0.55 + 83.0));
+    float tuft = paintNoise(mat2(0.8, 0.6, -0.6, 0.8) * q * 1.5 + 61.0);
+    vec3 c = color * mix(vec3(1.0), vec3(0.6, 0.74, 0.72), lush * green);
+    c = mix(c, vec3(color.g * 1.08, color.g * 0.84, color.b * 1.1), dry * green * 0.85);
+    c = mix(c, vec3(0.23, 0.155, 0.075), soil * (0.35 + 0.5 * dry) * green);
+    return c * mix(1.0, 0.86 + 0.28 * smoothstep(0.3, 0.7, tuft), land);
+  }
+  // Bewachsene Äcker im flachen, grünen Tiefland: weiche Ränder, fleckiger Bewuchs, dezente Furchen.
+  // color entscheidet, wo Felder liegen; back ist die Wiese darunter; fine = 0 ohne Furchen.
+  vec3 paintFields(vec3 color, vec3 back, vec2 p, vec2 warp, float y, float up, float fine) {
+    vec2 wobble = vec2(paintNoise(p * 1.3), paintNoise(p * 1.3 + 19.0)) - 0.5;
+    vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * (p + warp * 0.7 + wobble * 0.3);
     vec2 cell = q * vec2(0.95, 1.5);
     // Je Ackerreihe versetzt und ungleich breit, damit kein Schachbrett entsteht
     float row = floor(cell.y);
@@ -410,13 +431,16 @@ export function paintColorGlsl(townCount) {
     // Felderring um jede Stadt, dazu einzelne Äcker im Umland
     float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
       1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
-    float field = farmed * smoothstep(0.03, 0.09, min(inset.x, inset.y))
+    float field = farmed * smoothstep(0.025, 0.11, min(inset.x, inset.y * 0.8))
       * smoothstep(0.96, 0.99, up) * smoothstep(0.3, 0.45, y) * (1.0 - smoothstep(1.1, 1.4, y))
       * smoothstep(1.1, 1.35, color.g / max(color.r, 0.001)) * step(0.16, pick);
-    vec3 crop = pick < 0.5 ? vec3(0.44, 0.34, 0.09) : pick < 0.72 ? vec3(0.09, 0.19, 0.035)
-      : pick < 0.86 ? vec3(0.24, 0.15, 0.065) : vec3(0.23, 0.33, 0.07);
-    float furrow = 1.0 + 0.09 * sin((pick > 0.6 ? q.x : q.y) * 38.0);
-    return mix(color, crop * furrow, field * 0.75);
+    if (field <= 0.0) return back;
+    vec3 crop = pick < 0.5 ? vec3(0.34, 0.29, 0.075) : pick < 0.72 ? vec3(0.085, 0.17, 0.035)
+      : pick < 0.86 ? vec3(0.2, 0.135, 0.06) : vec3(0.19, 0.25, 0.06);
+    // Ungleicher Wuchs: Wiese scheint fleckig durch
+    crop = mix(crop * (0.8 + 0.4 * paintSoft(p * 2.0 + 5.0)), back, 0.3 * smoothstep(0.48, 0.72, paintSoft(p * 1.1 + 31.0)));
+    float furrow = 1.0 + 0.13 * fine * sin((pick > 0.6 ? q.x : q.y) * 30.0);
+    return mix(back, crop * furrow, field * 0.9);
   }
   // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
   vec3 paintNatural(vec3 color) {
@@ -437,7 +461,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v14`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v15`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -473,7 +497,9 @@ export function applyPaintedGround(material, towns) {
           vec3 stone = mix(vec3(0.21, 0.17, 0.125), vec3(0.34, 0.29, 0.215), strata);
           diffuseColor.rgb = mix(diffuseColor.rgb, stone, slope * 0.55 * (1.0 - snow));
 
-          diffuseColor.rgb = paintFields(diffuseColor.rgb, p, warp, vSurfPos.y, up);
+          float furrowFine = 1.0 - smoothstep(0.025, 0.06, length(fwidth(p)));
+          diffuseColor.rgb = paintFields(diffuseColor.rgb, paintMeadow(diffuseColor.rgb, p, land), p, warp,
+            vSurfPos.y, up, furrowFine);
 
           // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
           vec3 natural = paintNatural(diffuseColor.rgb);
