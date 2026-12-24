@@ -9,6 +9,7 @@
  */
 
 import { createFloraGroup } from './floraModels.js';
+import { rockGeometry } from './rockModels.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { HarborGeometry, jitter } from './harborGeometry.js';
 import { applyWind } from './windCloth.js';
@@ -143,6 +144,24 @@ function rockTint(y, up, x, z, out) {
   out.lerp(C.wet, 1 - THREE.MathUtils.smoothstep(y, 0.06, 0.2));
 }
 
+/** Kantiger Blender-Fels in den Farben der Bucht; null, solange er nicht geladen ist. */
+function rockBlock(x, y, z, rx, ry, rz, i) {
+  const geo = rockGeometry(`block${i % 4}`);
+  if (!geo) return null;
+  geo.rotateY(i % 2 ? Math.PI : 0).scale(rx, ry, rz).translate(x, y, z);
+  geo.computeVertexNormals();
+  const p = geo.attributes.position;
+  const n = geo.attributes.normal;
+  const colors = geo.attributes.color;
+  const color = new THREE.Color();
+  for (let v = 0; v < p.count; v++) {
+    // Weniger Grün: die ebenen Deckflächen würden sonst ganz zuwachsen
+    rockTint(p.getY(v), n.getY(v) * 0.86, p.getX(v), p.getZ(v), color);
+    colors.setXYZ(v, color.r * colors.getX(v) * 1.2, color.g * colors.getY(v) * 1.2, color.b * colors.getZ(v) * 1.2);
+  }
+  return geo;
+}
+
 /** Zelt aus zwei Stoffbahnen; `rot` dreht den First. */
 function tent(g, x, y, z, length, width, height, rot, cloth) {
   const c = Math.cos(rot);
@@ -182,6 +201,11 @@ function buildCamp(ground) {
 
   ROCKS.forEach(([x, z, rx, h, rz], i) => {
     const base = ground(x, z);
+    const block = rockBlock(x, base + h * 0.14, z, rx, h * 0.66, rz, i);
+    if (block) {
+      round.push(block);
+      return;
+    }
     round.push(blob(x, base + h * 0.2, z, rx, h * 0.6, rz, i * 2.7 + 1, 0.23, h > 0.35 ? 0.17 : 0, rockTint));
   });
 
@@ -272,6 +296,11 @@ export function createPirateCove(time, ground, foliage) {
 
   return {
     group,
+    /** Nach dem Laden der Blender-Felsen neu zusammensetzen. */
+    refreshStones() {
+      camp.geometry.dispose();
+      camp.geometry = buildCamp(ground);
+    },
     /** Materialien, die der Kriegsnebel abdunkeln muss. */
     fogMaterials: [material],
     /** @param {number} t Simulationszeit */
