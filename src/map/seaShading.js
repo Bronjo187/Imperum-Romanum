@@ -7,7 +7,30 @@ import * as THREE from '../../vendor/three/three.module.min.js';
  * des sichtbaren Geländes; der Shader erzeugt daraus Farbverlauf, feine, unregelmäßige Wellen,
  * Himmelsglanz, Sonnenreflexe und Brandung. Nah an der Kamera kommen feinere Lagen dazu. Alle Bewegungen laufen über die Simulationszeit
  * (stehen bei Pause). Das Rauschen kommt aus einer kleinen Textur (billiger als Rechnen).
+ *
+ * Ganz nah übernehmen die Wellen- und Schaumbilder aus assets/textures/ (erzeugt mit
+ * tools/blender/build_water_textures.py). Laden sie nicht, bleibt das gerechnete Meer.
  */
+
+const HD_TEXTURES = { uSeaWaves: 'wasser_wellen', uSeaCurl: 'wasser_kraeusel', uSeaLace: 'wasser_schaum' };
+
+/** Lädt die Nah-Texturen; erst wenn alle da sind, wird `uSeaHd` eingeschaltet. */
+function loadHdTextures(uniforms) {
+  const loader = new THREE.TextureLoader();
+  Promise.all(
+    Object.entries(HD_TEXTURES).map(async ([name, file]) => {
+      // relativ zu dieser Datei, damit es auch unter einem Unterpfad (GitHub Pages) klappt
+      const texture = await loader.loadAsync(new URL(`../../assets/textures/${file}.png`, import.meta.url).href);
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.flipY = false;
+      uniforms[name].value = texture;
+    })
+  )
+    .then(() => {
+      uniforms.uSeaHd.value = 1;
+    })
+    .catch((error) => console.warn('Wasser-Texturen nicht ladbar, einfaches Meer bleibt:', error));
+}
 
 /** Texel je Welteinheit. */
 const RES = 5;
@@ -278,7 +301,8 @@ export function createSeaMesh(grid) {
 }
 
 const PARS = `
-  uniform sampler2D uSeaDepth, uSeaNoise, uSeaRipple;
+  uniform sampler2D uSeaDepth, uSeaNoise, uSeaRipple, uSeaWaves, uSeaCurl, uSeaLace;
+  uniform float uSeaHd;
   uniform vec2 uSeaSize;
   uniform float uSeaLevel, uTime, uTide;
   uniform vec3 uShallow, uShelf, uOpen, uAbyss, uSand, uSky, uFoam;
@@ -296,6 +320,18 @@ const PARS = `
   vec3 seaRipple(vec2 p, mat2 rot, float scale, vec2 drift) {
     vec3 t = texture2D(uSeaRipple, (rot * p) * scale + drift * uTime) .rgb * 2.0 - 1.0;
     return vec3(t.xy * rot, t.z); // Neigung in Weltrichtung zurückgedreht
+  }
+
+  // Mip-Stufe einer 256er-Nah-Textur bei "density" Kacheln je Welteinheit. Selbst gerechnet, weil
+  // nur in einem Zweig abgetastet wird (und das billiger ist als textureGrad)
+  float seaLod(float px, float density) {
+    return max(0.0, log2(px * density * 256.0));
+  }
+
+  // Wie oben, aber aus den Nah-Texturen (size = Kachelgröße in Welteinheiten)
+  vec3 seaWave(sampler2D map, vec2 p, mat2 rot, float size, vec2 drift, float px) {
+    vec3 t = textureLod(map, (rot * p) / size + drift * uTime, seaLod(px, 1.0 / size)).rgb * 2.0 - 1.0;
+    return vec3(t.xy * rot, t.z);
   }
 `;
 
@@ -328,6 +364,29 @@ const COLOR = `
                 + (seaD.xy * 0.125 + seaE.xy * 0.085) * seaFine;
   float seaH = (seaA.z * 0.55 + seaB.z * 0.45) * seaRough * seaBig;
 
+  // Ganz nah: drei Lagen klarer kleiner Wellen, verschieden groß, gedreht und treibend
+  float seaHd = uSeaHd * (1.0 - smoothstep(3.6, 7.5, distance(cameraPosition, vSeaPos)));
+  // Mittlere Pixelgröße: schärfer als der größte Wert, ohne zu flimmern
+  float seaTexel = sqrt(length(dFdx(seaXZ)) * length(dFdy(seaXZ)));
+  float seaCaustic = 0.0;
+  if (seaHd > 0.001) {
+    vec2 q = seaXZ + seaBend.rg * 0.34 + seaBend.ba * 0.12;
+    vec3 w1 = seaWave(uSeaWaves, q, mat2(0.921, 0.389, -0.389, 0.921), 1.93, vec2(0.043, 0.019), seaTexel);
+    vec3 w2 = seaWave(uSeaWaves, q, mat2(-0.211, 0.978, -0.978, -0.211), 1.07, vec2(-0.071, 0.052), seaTexel);
+    vec3 w3 = seaWave(uSeaCurl, q + w1.xy * 0.03, mat2(-0.801, -0.599, 0.599, -0.801), 0.89, vec2(0.093, -0.067), seaTexel);
+    // Windflecken: mal kräuselt es stärker, mal ist es glatter
+    float calm = (0.55 + 0.45 * smoothstep(0.04, 0.8, seaData.g)) * (0.62 + 0.42 * seaGroup);
+    seaSlope = mix(seaSlope, (w1.xy * 0.115 + w2.xy * 0.085 + w3.xy * 0.055) * calm, seaHd);
+    seaH = mix(seaH, 0.0, seaHd);
+    seaCrest = mix(seaCrest, (w1.z * 0.5 + w2.z * 0.32 + w3.z * 0.18) * calm, seaHd);
+    // Lichtnetz auf dem Grund des seichten Wassers
+    if (seaDepth < 0.7) {
+      float c1 = textureLod(uSeaLace, q * 0.82 + w1.xy * 0.03 + uTime * vec2(0.017, 0.011), seaLod(seaTexel, 0.82)).r;
+      float c2 = textureLod(uSeaLace, q.yx * 1.19 + w2.xy * 0.03 - uTime * vec2(0.013, 0.019), seaLod(seaTexel, 1.19)).r;
+      seaCaustic = c1 * c2 * (1.0 - smoothstep(0.15, 0.7, seaDepth)) * smoothstep(0.02, 0.12, seaDepth) * seaHd;
+    }
+  }
+
   vec3 seaCol = mix(uShallow, uShelf, smoothstep(0.22, 0.85, seaDepth));
   seaCol = mix(seaCol, uOpen, smoothstep(0.65, 1.7, seaDepth));
   // Tiefenverlauf auch weit draußen: mit dem Uferabstand wird das Meer dunkler
@@ -341,9 +400,12 @@ const COLOR = `
   seaCol = mix(seaCol * (1.0 + min(seaShade, 0.0)), uShallow * 1.18, max(seaShade, 0.0) * 0.8);
   // Aus der Nähe satteres Wasser mit dunklen Tälern und hellen Rücken
   seaCol *= mix(vec3(1.0), vec3(0.74, 0.87, 0.93), seaNear);
-  seaCol *= 1.0 + clamp(seaCrest * 0.55, -0.2, 0.2);
+  seaCol *= 1.0 + clamp(seaCrest * mix(0.55, 0.2, seaHd), -0.2, 0.2);
+  seaCol += vec3(0.32, 0.4, 0.3) * seaCaustic;
   diffuseColor.rgb = seaCol;
-  diffuseColor.a = mix(0.5, 1.0, smoothstep(0.02, 0.36, seaDepth));
+  // Nah sieht man an der Küste weiter auf den Grund
+  diffuseColor.a = mix(mix(0.5, 1.0, smoothstep(0.02, 0.36, seaDepth)),
+                       mix(0.24, 0.97, smoothstep(0.02, 1.0, seaDepth)), seaHd);
 `;
 
 const NORMAL = `
@@ -354,10 +416,11 @@ const NORMAL = `
 const LIGHT = `
   vec3 seaV = normalize(cameraPosition - vSeaPos);
   // Für die Spiegelung steiler gerechnet, damit die Wellen auch von oben lesbar bleiben
-  vec3 seaM = normalize(vec3(-seaSlope.x * 1.6, 1.0, -seaSlope.y * 1.6));
+  float seaSteep = mix(1.6, 1.55, seaHd);
+  vec3 seaM = normalize(vec3(-seaSlope.x * seaSteep, 1.0, -seaSlope.y * seaSteep));
   float fresnel = pow(1.0 - clamp(dot(seaM, seaV), 0.0, 1.0), 3.0);
   vec3 seaSkyCol = uSky * mix(vec3(1.0), vec3(0.72, 0.93, 1.04), seaNear);
-  outgoingLight = mix(outgoingLight, seaSkyCol, clamp(fresnel * 0.7, 0.0, 0.3 - 0.06 * seaNear));
+  outgoingLight = mix(outgoingLight, seaSkyCol, clamp(fresnel * mix(0.7, 0.55, seaHd), 0.0, 0.3 - 0.06 * seaNear - 0.05 * seaHd));
   diffuseColor.a = min(1.0, diffuseColor.a + fresnel * 0.35);
 
   // Sonnenreflexe: weiche, quer liegende Lichtstriche auf den passend geneigten Flanken
@@ -369,7 +432,11 @@ const LIGHT = `
   // Nah: kleine Glanzlichter auf den Wellenrücken
   float twinkle = smoothstep(0.52, 0.74, seaNoise(seaXZ * 13.0 + vec2(uTime * 0.5, -uTime * 0.35)).b);
   float ridge = smoothstep(0.2, 0.42, seaCrest);
-  outgoingLight += vec3(1.0, 0.93, 0.78) * seaNear * (ridge * twinkle * 0.045 + glint * 0.018);
+  outgoingLight += vec3(1.0, 0.93, 0.78) * seaNear * (1.0 - seaHd) * (ridge * twinkle * 0.045 + glint * 0.018);
+  // Ganz nah: schmale Sonnenfunken auf den zur Sonne geneigten Flanken; bei zu grobem Raster aus
+  float sun = max(dot(reflect(-seaV, seaM), normalize(vec3(-0.12, 0.66, -0.74))), 0.0);
+  outgoingLight += vec3(1.0, 0.93, 0.77) * (pow(sun, 260.0) * 0.24 + pow(sun, 24.0) * 0.016)
+                 * seaHd * (1.0 - smoothstep(0.007, 0.018, seaPx));
 
   // Brandung: unruhiger, vor- und zurücklaufender Saum plus anrollende Wellenlinien
   float shoreD = seaData.g + uTide * 2.4;
@@ -391,7 +458,12 @@ const LIGHT = `
   vec2 seaFroth = seaXZ + vec2(seaD.x, seaE.y) * 0.06;
   float froth = seaNoise(seaFroth * 9.0 + vec2(uTime * 0.25, -uTime * 0.18)).r * 0.6
               + seaNoise(seaFroth * 19.0 - vec2(uTime * 0.2, uTime * 0.3)).g * 0.4;
-  foam *= mix(1.0, smoothstep(0.28, 0.68, froth) * 1.15, seaNear);
+  foam *= mix(1.0, smoothstep(0.28, 0.68, froth) * 1.15, seaNear * (1.0 - seaHd));
+  if (seaHd > 0.001 && foam > 0.001) {
+    float l1 = textureLod(uSeaLace, seaFroth * 1.7 + vec2(uTime * 0.05, -uTime * 0.035), seaLod(seaTexel, 1.7)).r;
+    float l2 = textureLod(uSeaLace, seaFroth.yx * 3.9 - uTime * vec2(0.04, 0.07), seaLod(seaTexel, 3.9)).r;
+    foam = mix(foam, min(0.95, foam * smoothstep(0.12, 0.85, l1 * 0.7 + l2 * 0.5) * 1.5), seaHd);
+  }
   outgoingLight = mix(outgoingLight, uFoam, foam);
   diffuseColor.a = max(diffuseColor.a, foam);
   #include <opaque_fragment>
@@ -423,6 +495,10 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uSeaDepth: { value: depth },
     uSeaNoise: { value: noise },
     uSeaRipple: { value: ripple },
+    uSeaWaves: { value: null },
+    uSeaCurl: { value: null },
+    uSeaLace: { value: null },
+    uSeaHd: { value: 0 },
     uSeaSize: { value: new THREE.Vector2(grid.worldWidth, grid.worldHeight) },
     uSeaLevel: { value: grid.waterSurfaceY },
     uTime: time,
@@ -436,7 +512,12 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uFoam: color('#dfe9e4'),
   };
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v4`;
+  loadHdTextures(uniforms);
+  material.addEventListener('dispose', () => {
+    for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
+  });
+
+  material.customProgramCacheKey = () => `${baseKey}|sea-v5`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
