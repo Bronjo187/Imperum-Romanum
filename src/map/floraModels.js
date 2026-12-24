@@ -1,9 +1,11 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { tileUv } from './foliageTexture.js';
 
 /**
- * Prozedurale, deterministische Low-Poly-Pflanzen (keine externen Assets).
+ * Prozedurale, deterministische Pflanzen mit selbst gezeichneten Blattflächen (keine externen Assets).
+ * Das Material braucht den Blatt-Atlas (`useFoliage`).
  * Jedes Modell ist EINE zusammengeführte Geometrie mit Vertex-Farben (Stamm + Krone),
  * steht mit dem Fuß auf y = 0 und wird per InstancedMesh vervielfältigt.
  */
@@ -22,31 +24,46 @@ function rng(seed) {
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 /**
- * Nahzoom-Fassung: gleiche Form und gleiche Zufallsfolge wie das Fernmodell, aber rund,
- * mit weichen Normalen und vielen kleinen Laubbüscheln. Nur während `createFloraGeometry` gesetzt.
+ * Nahzoom-Fassung: gleiches Gerüst (Stamm, Äste, Büschelorte) wie das Fernmodell, aber mit
+ * runderen Stämmen und vielen kleinen Blattflächen. Nur während `createFloraGeometry` gesetzt.
  */
 let HI = false;
 
-/** Sammelt Dreiecke mit Position, Normale und Farbe. */
+/** Deckend weiße Stelle im Atlas für alles, was kein Blatt ist. */
+const SOLID = tileUv('solid', 0.5, 0.5);
+
+/** Sammelt Dreiecke mit Position, Normale, Farbe, Atlas-Koordinate und Windanteil. */
 class Builder {
   constructor() {
     this.p = [];
     this.n = [];
     this.c = [];
+    this.uv = [];
+    this.s = [];
+  }
+
+  vertex(v, n, col, uv = SOLID, sway = 0) {
+    this.p.push(v.x, v.y, v.z);
+    this.n.push(n.x, n.y, n.z);
+    this.c.push(col.r, col.g, col.b);
+    this.uv.push(uv[0], uv[1]);
+    this.s.push(sway);
   }
 
   tri(a, b, c, na, nb, nc, ca, cb, cc) {
-    for (const [v, n, col] of [[a, na, ca], [b, nb, cb], [c, nc, cc]]) {
-      this.p.push(v.x, v.y, v.z);
-      this.n.push(n.x, n.y, n.z);
-      this.c.push(col.r, col.g, col.b);
-    }
+    this.vertex(a, na, ca);
+    this.vertex(b, nb, cb);
+    this.vertex(c, nc, cc);
   }
 
-  /** Dreieck mit fester Normale, von beiden Seiten sichtbar (Blätter, Halme). */
+  /** Dreieck mit fester Normale (Halme; das Material ist beidseitig). */
   leaf(a, b, c, normal, ca, cb, cc) {
     this.tri(a, b, c, normal, normal, normal, ca, cb, cc);
-    this.tri(a, c, b, normal, normal, normal, ca, cc, cb);
+  }
+
+  /** Viereck mit Blattform: Ecken unten links, unten rechts, oben rechts, oben links. */
+  quad(corners, uvs, normal, colors, sway) {
+    for (const i of [0, 1, 2, 0, 2, 3]) this.vertex(corners[i], normal, colors[i], uvs[i], sway[i]);
   }
 
   geometry() {
@@ -54,13 +71,15 @@ class Builder {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    geo.setAttribute('sway', new THREE.Float32BufferAttribute(this.s, 1));
     return geo;
   }
 }
 
 /** Verjüngtes Ast-/Stammstück zwischen zwei Punkten. */
 function limb(b, from, to, r0, r1, color, sides = 5) {
-  if (HI) sides = 9;
+  if (HI) sides = Math.max(5, sides + 3);
   const axis = to.clone().sub(from).normalize();
   const side = Math.abs(axis.y) < 0.95 ? V(0, 1, 0) : V(1, 0, 0);
   const u = side.cross(axis).normalize();
@@ -69,138 +88,74 @@ function limb(b, from, to, r0, r1, color, sides = 5) {
     const a = (i / sides) * Math.PI * 2;
     return u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a));
   };
-  const dark = color.clone().multiplyScalar(0.72);
+  // Rindenstreifen: abwechselnd hellere und dunklere Längsbahnen
+  const tone = (i) => color.clone().multiplyScalar(i % 2 ? 1.12 : 0.86);
   for (let i = 0; i < sides; i++) {
     const d0 = dir(i);
     const d1 = dir(i + 1);
+    const low = tone(i).multiplyScalar(0.8);
+    const high = tone(i);
     const a = from.clone().addScaledVector(d0, r0);
     const c = from.clone().addScaledVector(d1, r0);
     const d = to.clone().addScaledVector(d0, r1);
     const e = to.clone().addScaledVector(d1, r1);
-    b.tri(a, c, e, d0, d1, d1, dark, dark, color);
-    b.tri(a, e, d, d0, d1, d0, dark, color, color);
+    b.tri(a, c, e, d0, d1, d1, low, low, high);
+    b.tri(a, e, d, d0, d1, d0, low, high, high);
   }
-}
-
-/**
- * Unregelmäßiger Laubballen. Weiche, nach außen zeigende Normalen (leicht mit der
- * Facette gemischt) und Verlauf dunkle Unterseite -> helle Oberseite.
- */
-function blob(b, random, center, rx, ry, rz, color, { jitter = 0.42, detail = 1 } = {}) {
-  if (HI) {
-    // Gleich viele Zufallszahlen verbrauchen wie das Fernmodell, damit die Äste gleich bleiben
-    let seed = 0;
-    for (let i = 0; i < (detail === 0 ? 12 : 42); i++) seed = (seed * 31 + Math.floor(random() * 1e6)) | 0;
-    leafCrown(b, rng(seed), center, rx, ry, rz, color);
-    return;
-  }
-  const ico = new THREE.IcosahedronGeometry(1, detail);
-  const pos = ico.attributes.position;
-  const moved = new Map();
-  const point = (i) => {
-    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-    let v = moved.get(key);
-    if (!v) {
-      const k = 1 - jitter * 0.5 + random() * jitter;
-      v = V(pos.getX(i) * rx * k, pos.getY(i) * ry * k, pos.getZ(i) * rz * k);
-      moved.set(key, v);
-    }
-    return v;
-  };
-  const low = color.clone().multiplyScalar(0.55);
-  const high = color.clone().lerp(new THREE.Color('#d9d27a'), 0.16);
-  const shade = (v) => {
-    const t = Math.max(0, Math.min(1, v.y / ry / 2 + 0.55));
-    return t < 0.55 ? low.clone().lerp(color, t / 0.55) : color.clone().lerp(high, (t - 0.55) / 0.45);
-  };
-  for (let i = 0; i < pos.count; i += 3) {
-    const a = point(i);
-    const c = point(i + 1);
-    const d = point(i + 2);
-    const face = c.clone().sub(a).cross(d.clone().sub(a)).normalize();
-    const soft = (v) => V(v.x / (rx * rx), v.y / (ry * ry), v.z / (rz * rz)).normalize().lerp(face, 0.45).normalize();
-    b.tri(
-      a.clone().add(center), c.clone().add(center), d.clone().add(center),
-      soft(a), soft(c), soft(d),
-      shade(a), shade(c), shade(d)
-    );
-  }
-  ico.dispose();
 }
 
 const HIGHLIGHT = new THREE.Color('#d9d27a');
+const UP = V(0, 1, 0);
 
-/** Weich schattierte, leicht verbeulte Kugel (gemeinsame Normalen, keine Facetten). */
-function puff(b, center, rx, ry, rz, color, detail, phase, hub = center) {
-  const ico = new THREE.IcosahedronGeometry(1, detail);
-  const pos = ico.attributes.position;
-  const low = color.clone().multiplyScalar(0.62);
-  const high = color.clone().lerp(HIGHLIGHT, 0.18);
-  const points = [];
-  const normals = [];
-  const colors = [];
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const k = 1 + 0.2 * Math.sin(3.7 * x + phase) * Math.sin(4.3 * y + phase * 2) * Math.sin(3.1 * z - phase);
-    const v = V(x * rx * k, y * ry * k, z * rz * k).add(center);
-    points.push(v);
-    // Mischung aus Büschel- und Kronennormale: die Krone wirkt als ein weicher Körper
-    normals.push(V(x / rx, y / ry, z / rz).normalize().lerp(v.clone().sub(hub).normalize(), 0.7).normalize());
-    const t = Math.max(0, Math.min(1, y * 0.5 + 0.5));
-    colors.push(t < 0.55 ? low.clone().lerp(color, t / 0.55) : color.clone().lerp(high, (t - 0.55) / 0.45));
-  }
-  for (let i = 0; i < points.length; i += 3) {
-    b.tri(points[i], points[i + 1], points[i + 2], normals[i], normals[i + 1], normals[i + 2], colors[i], colors[i + 1], colors[i + 2]);
-  }
-  ico.dispose();
+/** Eine Blattfläche: Mitte, Achse nach oben, Normale der Fläche, halbe Breite/Höhe. */
+function card(b, tile, at, up, facing, w, h, normal, color, sway) {
+  const right = up.clone().cross(facing).normalize();
+  if (right.lengthSq() < 0.5) right.set(1, 0, 0);
+  const top = facing.clone().cross(right).normalize();
+  const corner = (u, v) => at.clone().addScaledVector(right, u * w).addScaledVector(top, v * h);
+  const low = color.clone().multiplyScalar(0.9);
+  const high = color.clone().multiplyScalar(1.18);
+  b.quad(
+    [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+    [tileUv(tile, 0, 0), tileUv(tile, 1, 0), tileUv(tile, 1, 1), tileUv(tile, 0, 1)],
+    normal,
+    [low, low, high, high],
+    [sway, sway, sway, sway]
+  );
 }
 
-/** Unregelmäßige Krone: Kern, ineinander verschmolzene Büschel und ein zerzauster Blattrand. */
-function leafCrown(b, random, center, rx, ry, rz, color) {
-  puff(b, center, rx * 0.82, ry * 0.82, rz * 0.82, color, 1, random() * 6);
-  const count = 11;
+/**
+ * Lockerer Laubballen aus Blattbüscheln. `hub` ist die Kronenmitte: Von ihr weg zeigen die
+ * Normalen, so wirkt die ganze Krone als ein weicher Körper; innen und unten ist es dunkler.
+ */
+function foliage(b, random, tile, center, rx, ry, rz, color, count, size, hub = center, flat = 0) {
   for (let i = 0; i < count; i++) {
-    const y = 1 - ((i + 0.5) / count) * 1.75;
-    const a = i * 2.4 + random() * 0.9;
+    const y = 1 - ((i + 0.5) / count) * 2;
+    const a = i * 2.4 + random() * 1.2;
     const ring = Math.sqrt(Math.max(0, 1 - y * y));
-    const reach = 0.56 + random() * 0.24;
-    const at = V(center.x + Math.cos(a) * ring * rx * reach, center.y + y * ry * reach, center.z + Math.sin(a) * ring * rz * reach);
-    const s = 0.34 + random() * 0.16;
-    const tone = color.clone().offsetHSL((random() - 0.5) * 0.025, 0, (random() - 0.5) * 0.035);
-    puff(b, at, rx * s, ry * s, rz * s, tone, 1, random() * 6, center);
-    leafFringe(b, random, at, rx * s, ry * s, rz * s, tone, center, 9);
-  }
-}
-
-/** Kleine Blätter, die aus einem Büschel herausstehen und die Kontur auflösen. */
-function leafFringe(b, random, at, rx, ry, rz, color, hub, count) {
-  for (let i = 0; i < count; i++) {
-    const y = random() * 1.8 - 0.8;
-    const a = random() * Math.PI * 2;
-    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const reach = 0.45 + random() * 0.55;
     const out = V(Math.cos(a) * ring, y, Math.sin(a) * ring);
-    const p = V(at.x + out.x * rx, at.y + out.y * ry, at.z + out.z * rz);
-    const normal = p.clone().sub(hub).normalize();
-    const side = V(-out.z, random() - 0.5, out.x).normalize();
-    const up = V(0, 1, 0).addScaledVector(out, -out.y).normalize();
-    const lean = (random() - 0.5) * 1.6;
-    const along = up.clone().addScaledVector(side, lean).normalize();
-    const across = side.clone().addScaledVector(up, -lean).normalize();
-    const mid = p.clone().addScaledVector(out, 0.012);
-    const size = 0.016 + random() * 0.01;
-    const tone = color.clone().lerp(HIGHLIGHT, Math.max(0, y) * 0.3 * random()).multiplyScalar(0.92 + Math.max(0, y + 0.4) * 0.28);
-    // Rundliches Blatt, von beiden Seiten sichtbar
-    const [r0, r1, r2, r3] = [[0, 1.25], [0.95, 0], [0, -1.05], [-0.95, 0]].map(([u, v]) =>
-      mid.clone().addScaledVector(across, u * size).addScaledVector(along, v * size)
-    );
-    for (const [a1, a2, a3] of [[r0, r1, r2], [r0, r2, r3]]) {
-      b.tri(a1, a2, a3, normal, normal, normal, tone, tone, tone);
-      b.tri(a1, a3, a2, normal, normal, normal, tone, tone, tone);
-    }
+    const at = V(center.x + out.x * rx * reach, center.y + out.y * ry * reach, center.z + out.z * rz * reach);
+    const normal = at.clone().sub(hub).normalize().addScaledVector(UP, 0.55).normalize();
+    const facing = out
+      .clone()
+      .addScaledVector(UP, 0.45 + flat)
+      .add(V(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(1.1))
+      .normalize();
+    const up = V(random() - 0.5, random() * (1 - flat), random() - 0.5).normalize();
+    const light = 0.74 + Math.max(0, y + 0.6) * 0.3 + (reach - 0.7) * 0.25;
+    const tone = color
+      .clone()
+      .offsetHSL((random() - 0.5) * 0.035, (random() - 0.5) * 0.08, (random() - 0.5) * 0.04)
+      .multiplyScalar(light)
+      .lerp(HIGHLIGHT, Math.max(0, y) * random() * 0.12);
+    const s = size * (0.75 + random() * 0.5);
+    card(b, tile, at, up, facing, s, s, normal, tone, 0.6 + random() * 0.8);
   }
 }
+
+/** Zufall nur für die Blätter: Fern- und Nahfassung teilen sich so dasselbe Gerüst. */
+const leafRandom = (seed, part) => rng(seed * 131 + part * 977 + (HI ? 5 : 1));
 
 /**
  * Abgerundeter, verwitterter Stein: sanfte Beulen statt Zacken, durchgehend weich schattiert.
@@ -243,185 +198,185 @@ function boulder(b, random, center, rx, ry, rz, color, detail) {
   ico.dispose();
 }
 
-const BARK = new THREE.Color('#5e4430');
+const BARK = new THREE.Color('#554d44');
 
-/** Säulenzypresse: geschlossene, leicht zerzauste Flammenform auf kurzem Stamm. */
+/** Säulenzypresse: schmale, dichte Säule aus aufstrebenden Zweigfahnen um einen dunklen Kern. */
 function cypress(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color('#2c5434');
-  limb(b, V(0, 0, 0), V(0, 0.22, 0), 0.05, 0.035, BARK);
-  const rings = 9;
-  const sides = 8;
-  const height = 1.35 + random() * 0.25;
-  const radius = 0.17 + random() * 0.04;
-  const lean = (random() - 0.5) * 0.09;
-  if (HI) {
-    spindle(b, random, height, radius, lean, green);
-    return b.geometry();
-  }
-  const grid = [];
-  for (let i = 0; i <= rings; i++) {
-    const t = i / rings;
-    const profile = Math.pow(Math.sin(Math.PI * Math.min(0.97, 0.13 + t * 0.87)), 0.8) * (1 - t * 0.3);
-    const ring = [];
-    for (let k = 0; k < sides; k++) {
-      const a = ((k + (i % 2) * 0.5) / sides) * Math.PI * 2;
-      const r = i === rings ? 0 : radius * profile * (0.74 + random() * 0.5);
-      ring.push(V(Math.cos(a) * r + lean * t * t, 0.14 + t * height + (random() - 0.5) * 0.06, Math.sin(a) * r));
-    }
-    grid.push(ring);
-  }
-  const normal = (v) => V(v.x, 0.09, v.z).normalize();
-  const tone = (i) => green.clone().multiplyScalar(0.6 + (i / rings) * 0.65 + random() * 0.14);
+  const green = new THREE.Color('#3d6038');
+  const height = 1.38 + random() * 0.24;
+  const radius = 0.155 + random() * 0.035;
+  const lean = (random() - 0.5) * 0.08;
+  limb(b, V(0, -0.06, 0), V(0, 0.22, 0), 0.07, 0.045, BARK);
+  const profile = (t) => Math.pow(Math.sin(Math.PI * (0.22 + t * 0.75)), 0.75) * (1 - t * 0.38);
+  const at = (t, a, r) => V(lean * t * t + Math.cos(a) * r, 0.06 + t * height, Math.sin(a) * r);
+  // Schlanker Kern, damit die Säule nie durchsichtig wird
+  const sides = HI ? 8 : 5;
+  const rings = HI ? 8 : 4;
+  const core = green.clone().multiplyScalar(0.5);
   for (let i = 0; i < rings; i++) {
+    const t0 = i / rings;
+    const t1 = (i + 1) / rings;
+    const r0 = radius * profile(t0) * 0.66;
+    const r1 = i === rings - 1 ? 0 : radius * profile(t1) * 0.66;
     for (let k = 0; k < sides; k++) {
-      const a = grid[i][k];
-      const c = grid[i][(k + 1) % sides];
-      const d = grid[i + 1][k];
-      const e = grid[i + 1][(k + 1) % sides];
-      const low = tone(i);
-      const high = tone(i + 1);
-      b.tri(a, e, c, normal(a), normal(e), normal(c), low, high, low);
-      b.tri(a, d, e, normal(a), normal(d), normal(e), low, high, high);
+      const a0 = (k / sides) * Math.PI * 2;
+      const a1 = ((k + 1) / sides) * Math.PI * 2;
+      const n0 = V(Math.cos(a0), 0.2, Math.sin(a0)).normalize();
+      const n1 = V(Math.cos(a1), 0.2, Math.sin(a1)).normalize();
+      b.tri(at(t0, a0, r0), at(t1, a1, r1), at(t0, a1, r0), n0, n1, n1, core, core, core);
+      b.tri(at(t0, a0, r0), at(t1, a0, r1), at(t1, a1, r1), n0, n0, n1, core, core, core);
     }
   }
+  const leaves = leafRandom(seed, 1);
+  const count = HI ? 210 : 60;
+  const size = HI ? 0.075 : 0.125;
+  for (let i = 0; i < count; i++) {
+    const t = Math.pow((i + 0.5) / count, 1.05) * 0.95;
+    const a = i * 2.4 + leaves() * 0.7;
+    const r = radius * profile(t) * (0.62 + leaves() * 0.28);
+    const out = V(Math.cos(a), 0, Math.sin(a));
+    const up = V(out.x * 0.2 + (leaves() - 0.5) * 0.25, 1, out.z * 0.2 + (leaves() - 0.5) * 0.25).normalize();
+    const facing = out.clone().add(V((leaves() - 0.5) * 0.9, 0.35, (leaves() - 0.5) * 0.9)).normalize();
+    const tone = green
+      .clone()
+      .offsetHSL((leaves() - 0.5) * 0.03, 0, (leaves() - 0.5) * 0.04)
+      .multiplyScalar(0.82 + t * 0.4 + leaves() * 0.16);
+    const s = size * (1 - t * 0.35) * (0.8 + leaves() * 0.4);
+    card(b, 'cypress', at(t, a, r).setY(0.06 + t * height + s * 0.55), up, facing, s * 0.8, s * 1.35,
+      V(out.x, 0.45, out.z).normalize(), tone, 0.25 + t * 0.9);
+  }
+  card(b, 'cypress', at(1, 0, 0).setY(0.06 + height), UP, V(0, 0, 1), size * 0.5, size * 1.1, V(0, 1, 0), green, 1.2);
+  card(b, 'cypress', at(1, 0, 0).setY(0.06 + height), UP, V(1, 0, 0), size * 0.5, size * 1.1, V(0, 1, 0), green, 1.2);
   return b.geometry();
 }
 
-/** Weiche, leicht zerzauste Spindel: eine durchgehende, glatte Oberfläche mit senkrechten Zweigsträngen. */
-function spindle(b, random, height, radius, lean, green) {
-  const rings = 30;
-  const sides = 28;
-  const phase = random() * 6;
-  const grid = [];
-  const colors = [];
-  for (let i = 0; i <= rings; i++) {
-    const t = i / rings;
-    const profile = i === rings ? 0 : Math.pow(Math.sin(Math.PI * (0.11 + t * 0.89)), 0.8) * (1 - t * 0.28);
-    grid.push([]);
-    colors.push([]);
-    for (let s = 0; s < sides; s++) {
-      const a = (s / sides) * Math.PI * 2;
-      // Steigende Zweigstränge: leicht schräg gewunden, außen heller als in den Furchen
-      const strand = Math.sin(a * 7 + t * 9 + phase) * Math.sin(t * 34 + a * 3 + phase * 2);
-      const wobble = 0.5 * Math.sin(a * 3 - t * 17 + phase);
-      const r = radius * profile * (1 + strand * 0.13 + wobble * 0.08);
-      grid[i].push(V(lean * t * t + Math.cos(a) * r, 0.14 + t * height + strand * 0.014, Math.sin(a) * r));
-      colors[i].push(green.clone().multiplyScalar(0.8 + t * 0.45 + strand * 0.36).lerp(HIGHLIGHT, Math.max(0, strand) * 0.14));
-    }
-  }
-  const normal = (i, s) => {
-    const up = grid[Math.min(rings, i + 1)][s].clone().sub(grid[Math.max(0, i - 1)][s]);
-    const round = grid[i][(s + 1) % sides].clone().sub(grid[i][(s + sides - 1) % sides]);
-    const n = up.cross(round);
-    return n.lengthSq() < 1e-12 ? V(0, 1, 0) : n.normalize();
-  };
-  const normals = grid.map((ring, i) => ring.map((_, s) => normal(i, s)));
-  for (let i = 0; i < rings; i++) {
-    for (let s = 0; s < sides; s++) {
-      const n = (s + 1) % sides;
-      b.tri(grid[i][s], grid[i + 1][s], grid[i + 1][n], normals[i][s], normals[i + 1][s], normals[i + 1][n], colors[i][s], colors[i + 1][s], colors[i + 1][n]);
-      b.tri(grid[i][s], grid[i + 1][n], grid[i][n], normals[i][s], normals[i + 1][n], normals[i][n], colors[i][s], colors[i + 1][n], colors[i][n]);
-    }
-  }
-}
-
-/** Schirmpinie: hoher, gebogener Stamm mit Astgabeln und breiter, flacher Krone. */
+/** Schirmpinie: hoher, gebogener Stamm, aufstrebende Äste und eine breite, flache Krone. */
 function umbrellaPine(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color('#47702f');
+  const green = new THREE.Color('#587a36');
+  const bark = new THREE.Color('#6f5b4e');
   const bend = (random() - 0.5) * 0.24;
-  const bark = new THREE.Color('#7a5238');
-  const mid = V(bend * 0.3, 0.42, (random() - 0.5) * 0.08);
-  const top = V(bend, 0.82, (random() - 0.5) * 0.1);
-  limb(b, V(0, 0, 0), mid, 0.075, 0.055, bark);
-  limb(b, mid, top, 0.055, 0.042, bark);
+  const mid = V(bend * 0.25, 0.45, (random() - 0.5) * 0.08);
+  const top = V(bend, 0.8, (random() - 0.5) * 0.1);
+  limb(b, V(0, -0.06, 0), mid, 0.072, 0.05, bark);
+  limb(b, mid, top, 0.05, 0.038, bark);
   const clumps = 5 + Math.floor(random() * 2);
+  const spots = [{ c: V(top.x, 1.13, top.z), r: 0.27 }];
   for (let i = 0; i < clumps; i++) {
     const a = (i / clumps) * Math.PI * 2 + random() * 0.7;
-    const d = 0.25 + random() * 0.14;
-    const c = V(top.x + Math.cos(a) * d, 1.02 + random() * 0.09, top.z + Math.sin(a) * d);
-    limb(b, top, c.clone().setY(c.y - 0.03), 0.03, 0.014, bark, 4);
-    blob(b, random, c, 0.27, 0.13, 0.27, green.clone().offsetHSL(0, 0, (random() - 0.5) * 0.05), { detail: 0 });
+    const d = 0.29 + random() * 0.15;
+    const c = V(top.x + Math.cos(a) * d, 0.99 + random() * 0.1, top.z + Math.sin(a) * d);
+    const elbow = top.clone().lerp(c, 0.55);
+    elbow.y -= 0.02;
+    limb(b, top, elbow, 0.026, 0.017, bark, 3);
+    limb(b, elbow, c, 0.017, 0.008, bark, 3);
+    spots.push({ c, r: 0.19 + random() * 0.06 });
   }
-  blob(b, random, V(top.x, 1.15, top.z), 0.34, 0.16, 0.34, green);
+  spots.forEach(({ c, r }, i) => {
+    foliage(b, leafRandom(seed, i), 'needle', c, r, r * 0.42, r, green, HI ? 34 : 11, HI ? r * 0.36 : r * 0.55, V(top.x, 0.82, top.z), 0.55);
+  });
   return b.geometry();
 }
 
-/** Olivenbaum: kurzer, gegabelter Stamm, silbrig-grüne lockere Krone. */
+/** Olivenbaum: knorriger, geteilter Stamm und eine silbrig-grüne, luftige Krone. */
 function olive(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color('#7d9268');
-  const bark = new THREE.Color('#6d5a45');
-  const fork = V((random() - 0.5) * 0.09, 0.2, (random() - 0.5) * 0.09);
-  limb(b, V(0, 0, 0), fork, 0.085, 0.06, bark);
+  const green = new THREE.Color('#93a37c');
+  const bark = new THREE.Color('#7a6a55');
+  const knee = V((random() - 0.5) * 0.12, 0.13, (random() - 0.5) * 0.12);
+  const fork = V((random() - 0.5) * 0.08, 0.24, (random() - 0.5) * 0.08);
+  limb(b, V(0, -0.05, 0), knee, 0.095, 0.064, bark);
+  limb(b, knee, fork, 0.064, 0.048, bark);
   const clumps = 4 + Math.floor(random() * 2);
+  const hub = V(0, 0.42, 0);
   for (let i = 0; i < clumps; i++) {
     const a = (i / clumps) * Math.PI * 2 + random() * 0.9;
-    const d = 0.14 + random() * 0.12;
-    const c = V(Math.cos(a) * d, 0.42 + random() * 0.2, Math.sin(a) * d);
-    if (i < 2) limb(b, fork, c, 0.038, 0.015, bark, 4);
-    const s = 0.16 + random() * 0.06;
-    blob(b, random, c, s, s * 0.78, s, green.clone().offsetHSL(0, 0, (random() - 0.5) * 0.08), { jitter: 0.6, detail: 0 });
+    const d = 0.15 + random() * 0.1;
+    const c = V(Math.cos(a) * d, 0.42 + random() * 0.18, Math.sin(a) * d);
+    const elbow = fork.clone().lerp(c, 0.5);
+    elbow.x += (random() - 0.5) * 0.08;
+    limb(b, fork, elbow, 0.033, 0.021, bark, 3);
+    limb(b, elbow, c, 0.021, 0.008, bark, 3);
+    const s = 0.15 + random() * 0.05;
+    foliage(b, leafRandom(seed, i), 'olive', c, s, s * 0.82, s, green, HI ? 34 : 9, HI ? s * 0.45 : s * 0.72, hub);
   }
   return b.geometry();
 }
 
-/** Laubbaum (Eiche): rundliche, dichte Krone aus mehreren Ballen. */
+/** Eiche: kurzer, kräftiger Stamm, ausladende Äste und eine unregelmäßige Krone aus Büscheln. */
 function broadleaf(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color('#4c7a2e');
-  const fork = V((random() - 0.5) * 0.06, 0.34, (random() - 0.5) * 0.06);
-  limb(b, V(0, 0, 0), fork, 0.08, 0.055, BARK);
-  blob(b, random, V(fork.x, 0.74, fork.z), 0.3, 0.29, 0.3, green);
-  const clumps = 4 + Math.floor(random() * 2);
+  const green = new THREE.Color('#668536');
+  const fork = V((random() - 0.5) * 0.06, 0.3, (random() - 0.5) * 0.06);
+  limb(b, V(0, -0.05, 0), fork, 0.085, 0.056, BARK);
+  const hub = V(fork.x, 0.66, fork.z);
+  const spots = [{ c: V(fork.x + (random() - 0.5) * 0.1, 0.86, fork.z + (random() - 0.5) * 0.1), s: 0.22 }];
+  const clumps = 5 + Math.floor(random() * 2);
   for (let i = 0; i < clumps; i++) {
     const a = (i / clumps) * Math.PI * 2 + random() * 0.8;
-    const d = 0.2 + random() * 0.09;
-    const c = V(fork.x + Math.cos(a) * d, 0.54 + random() * 0.26, fork.z + Math.sin(a) * d);
-    const s = 0.18 + random() * 0.07;
-    blob(b, random, c, s, s * 0.86, s, green.clone().offsetHSL((random() - 0.5) * 0.03, 0, (random() - 0.5) * 0.07), { detail: 0 });
+    const d = 0.21 + random() * 0.11;
+    spots.push({ c: V(fork.x + Math.cos(a) * d, 0.54 + random() * 0.26, fork.z + Math.sin(a) * d), s: 0.16 + random() * 0.07 });
   }
+  spots.forEach(({ c, s }, i) => {
+    if (i < 5) {
+      const elbow = fork.clone().lerp(c, 0.5);
+      elbow.y += 0.04;
+      limb(b, fork, elbow, 0.036, 0.022, BARK, 3);
+      if (HI) limb(b, elbow, c, 0.022, 0.008, BARK, 3);
+    }
+    const tone = green.clone().offsetHSL((random() - 0.5) * 0.03, 0, (random() - 0.5) * 0.06);
+    foliage(b, leafRandom(seed, i), 'broad', c, s, s * 0.85, s, tone, HI ? 36 : 10, HI ? s * 0.42 : s * 0.7, hub);
+  });
   return b.geometry();
 }
 
-/** Tanne: sichtbarer Stammfuß und gezackte, hängende Astkränze. */
+/** Ein Tannenzweig vom Stamm nach außen, hängend, mit leicht angehobener Spitze. */
+function firBranch(b, y, angle, length, width, color, sway) {
+  const out = V(Math.cos(angle), 0, Math.sin(angle));
+  const across = V(-out.z, 0, out.x);
+  const normal = V(out.x * 0.55, 0.85, out.z * 0.55).normalize();
+  const inner = color.clone().multiplyScalar(0.62);
+  const point = (t, side) =>
+    out.clone().multiplyScalar(length * t).addScaledVector(across, side * width).setY(y + length * (0.28 - 0.66 * t + 0.2 * t * t));
+  b.quad(
+    [point(0, -1), point(0, 1), point(1, 1), point(1, -1)],
+    [tileUv('fir', 0, 0), tileUv('fir', 1, 0), tileUv('fir', 1, 1), tileUv('fir', 0, 1)],
+    normal,
+    [inner, inner, color, color],
+    [0, 0, sway, sway]
+  );
+}
+
+/** Tanne: durchgehender Stamm, Kränze hängender Zweige, spitzer Wipfel. */
 function fir(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color('#2e5540');
-  limb(b, V(0, 0, 0), V(0, 0.42, 0), 0.065, 0.04, BARK);
-  const tiers = HI ? 8 : 4;
-  const spikes = HI ? 13 : 7;
+  const green = new THREE.Color('#3f654c');
+  const height = 1.3 + random() * 0.14;
+  limb(b, V(0, -0.05, 0), V(0, height - 0.24, 0), 0.062, 0.012, BARK);
+  const leaves = leafRandom(seed, 1);
+  const tiers = HI ? 12 : 6;
+  const branches = HI ? 9 : 7;
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
-    const y = 0.3 + i * (HI ? 0.81 / (tiers - 1) : 0.27);
-    const r = 0.4 * (1 - t * 0.66);
-    const apex = V(0, y + (HI ? 0.32 : 0.4), 0);
-    const turn = random() * Math.PI * 2;
-    const rim = [];
-    for (let k = 0; k < spikes * 2; k++) {
-      const a = turn + (k / (spikes * 2)) * Math.PI * 2;
-      const tip = k % 2 === 0;
-      const rr = r * (tip ? 0.92 + random() * 0.26 : HI ? 0.8 : 0.58);
-      rim.push(V(Math.cos(a) * rr, y + (tip ? -0.04 : 0.07) + random() * 0.02, Math.sin(a) * rr));
+    const y = 0.32 + t * (height - 0.56);
+    const r = 0.43 * (1 - t * 0.7);
+    const turn = leaves() * Math.PI * 2;
+    for (let k = 0; k < branches; k++) {
+      const tone = green.clone().multiplyScalar(0.78 + t * 0.4 + leaves() * 0.18);
+      firBranch(b, y + (leaves() - 0.5) * 0.06, turn + (k / branches) * Math.PI * 2 + leaves() * 0.3,
+        r * (0.82 + leaves() * 0.36), r * (HI ? 0.34 : 0.45), tone, 0.3 + t * 0.6);
     }
-    const base = green.clone().multiplyScalar(0.72 + t * 0.4);
-    const edge = base.clone().lerp(new THREE.Color('#a8b98a'), 0.2);
-    const core = base.clone().multiplyScalar(0.62);
-    const normal = (v) => V(v.x, r * 0.75, v.z).normalize();
-    const under = V(0, y + 0.08, 0);
-    for (let k = 0; k < rim.length; k++) {
-      const p = rim[k];
-      const q = rim[(k + 1) % rim.length];
-      b.tri(apex, q, p, normal(p.clone().add(q)), normal(q), normal(p), base, k % 2 ? edge : base, k % 2 ? base : edge);
-      const down = V(0, -1, 0);
-      b.tri(under, p, q, down, down, down, core, core, core);
-    }
+  }
+  const tip = green.clone().multiplyScalar(1.2);
+  for (let i = 0; i < 3; i++) {
+    const facing = V(Math.sin(i * 1.05), 0, Math.cos(i * 1.05));
+    card(b, 'cypress', V(0, height - 0.14, 0), UP, facing, 0.12, 0.2, V(facing.x, 0.7, facing.z).normalize(), tip, 0.9);
   }
   return b.geometry();
 }
@@ -430,70 +385,98 @@ function fir(seed) {
 function palm(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const bark = new THREE.Color('#8a6a45');
-  const green = new THREE.Color('#57822f');
+  const bark = new THREE.Color('#8d714e');
+  const green = new THREE.Color('#6d8a3a');
   const curve = 0.14 + random() * 0.2;
   const height = 0.95 + random() * 0.3;
-  const at = (t) => V(curve * t * t, height * t, 0);
-  const steps = 7;
+  const at = (t) => V(curve * t * t, height * t - 0.04 * (1 - t), 0);
+  const steps = HI ? 11 : 6;
   for (let i = 0; i < steps; i++) {
-    const r = 0.075 - (i / steps) * 0.03;
-    limb(b, at(i / steps), at((i + 1) / steps), r * 0.92, r, bark, 5);
+    const r = 0.066 - (i / steps) * 0.026;
+    limb(b, at(i / steps), at((i + 1) / steps), r * 1.14, r * 0.9, bark, 5);
   }
   const top = at(1);
-  const fronds = 9;
+  const fronds = 11;
+  const parts = HI ? 8 : 4;
   for (let i = 0; i < fronds; i++) {
     const a = (i / fronds) * Math.PI * 2 + random() * 0.5;
     const out = V(Math.cos(a), 0, Math.sin(a));
     const across = V(-out.z, 0, out.x);
-    const reach = 0.52 + random() * 0.18;
-    const rise = i % 2 ? 0.3 : 0.14;
+    const reach = 0.54 + random() * 0.18;
+    const rise = i % 3 === 0 ? 0.42 : i % 3 === 1 ? 0.24 : 0.1;
     const spine = (t) =>
-      top.clone().addScaledVector(out, reach * t).setY(top.y + rise * Math.sin(t * Math.PI * 0.8) - 0.26 * t * t);
-    const tone = green.clone().offsetHSL(0, 0, (random() - 0.5) * 0.08);
-    const pale = tone.clone().lerp(new THREE.Color('#c9c56a'), 0.28);
-    const leaflets = 7;
-    for (let k = 0; k < leaflets; k++) {
-      const t0 = k / leaflets;
-      const t1 = (k + 1) / leaflets;
+      top.clone().addScaledVector(out, reach * t).setY(top.y + rise * Math.sin(t * Math.PI * 0.8) - 0.3 * t * t);
+    const tone = green.clone().offsetHSL((random() - 0.5) * 0.03, 0, (random() - 0.5) * 0.08);
+    // Die untersten Wedel sind trockener
+    if (i % 3 === 2) tone.lerp(HIGHLIGHT, 0.2);
+    for (let k = 0; k < parts; k++) {
+      const t0 = k / parts;
+      const t1 = (k + 1) / parts;
       const p = spine(t0);
       const q = spine(t1);
-      const width = 0.14 * Math.sin(Math.PI * (t0 * 0.85 + 0.12));
       for (const side of [-1, 1]) {
-        const tip = q.clone().addScaledVector(across, side * width);
-        tip.y -= width * 0.45;
-        b.leaf(p, tip, q, V(out.x * 0.3 + across.x * side * 0.3, 0.9, out.z * 0.3 + across.z * side * 0.3).normalize(), tone, pale, tone);
+        const edge = (c) => c.clone().addScaledVector(across, side * 0.17).setY(c.y - 0.065);
+        const u = 0.5 + side * 0.5;
+        b.quad(
+          [p, edge(p), edge(q), q],
+          [tileUv('frond', 0.5, t0), tileUv('frond', u, t0), tileUv('frond', u, t1), tileUv('frond', 0.5, t1)],
+          V(out.x * 0.3 + across.x * side * 0.3, 0.9, out.z * 0.3 + across.z * side * 0.3).normalize(),
+          [tone, tone, tone, tone],
+          [t0, t0, t1, t1]
+        );
       }
     }
   }
-  blob(b, random, V(top.x, top.y - 0.04, top.z), 0.09, 0.08, 0.09, new THREE.Color('#9a6a2c'), { detail: 0 });
-  return b.geometry();
-}
-
-/** Pappel: schlanke Laubsäule aus gestapelten Ballen. */
-function poplar(seed) {
-  const random = rng(seed);
-  const b = new Builder();
-  const green = new THREE.Color('#628c35');
-  limb(b, V(0, 0, 0), V(0, 0.3, 0), 0.045, 0.03, BARK);
+  const dates = new THREE.Color('#9a6a2c');
   for (let i = 0; i < 4; i++) {
-    const r = 0.16 - Math.abs(i - 1.2) * 0.03;
-    const c = V((random() - 0.5) * 0.06, 0.34 + i * 0.2, (random() - 0.5) * 0.06);
-    blob(b, random, c, r, 0.19, r, green, { detail: 0 });
+    const a = i * 1.9;
+    boulder(b, random, V(top.x + Math.cos(a) * 0.05, top.y - 0.07, Math.sin(a) * 0.05), 0.035, 0.05, 0.035, dates, 0);
   }
   return b.geometry();
 }
 
-/** Macchia-Busch: flache Gruppe kleiner Ballen, Farbe kommt aus der Instanz. */
+/** Pappel: schlanke, luftige Laubsäule. */
+function poplar(seed) {
+  const random = rng(seed);
+  const b = new Builder();
+  const green = new THREE.Color('#739a3f');
+  limb(b, V(0, -0.05, 0), V(0, 0.6, 0), 0.045, 0.018, BARK);
+  const lean = (random() - 0.5) * 0.06;
+  foliage(b, leafRandom(seed, 1), 'broad', V(lean, 0.68, 0), 0.15, 0.5, 0.15, green, HI ? 150 : 40, HI ? 0.06 : 0.095);
+  return b.geometry();
+}
+
+/** Macchia-Busch: mehrere Triebe mit dichten kleinen Blättern, Farbe kommt aus der Instanz. */
 function bush(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const white = new THREE.Color('#ffffff');
-  blob(b, random, V(0, 0.09, 0), 0.17, 0.13, 0.17, white, { jitter: 0.6 });
+  const leafGreen = new THREE.Color(1.3, 1.32, 1.18);
+  const wood = new THREE.Color(0.75, 0.55, 0.45);
+  const hub = V(0, 0.02, 0);
+  const spots = [{ c: V(0, 0.13, 0), s: 0.14 }];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + random();
-    const s = 0.07 + random() * 0.05;
-    blob(b, random, V(Math.cos(a) * 0.16, s * 0.55, Math.sin(a) * 0.16), s, s * 0.8, s, white, { jitter: 0.6, detail: 0 });
+    const s = 0.08 + random() * 0.05;
+    spots.push({ c: V(Math.cos(a) * 0.15, s * 0.8, Math.sin(a) * 0.15), s });
+  }
+  spots.forEach(({ c, s }, i) => {
+    limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
+    const share = i === 0 ? 2 : 1;
+    foliage(b, leafRandom(seed, i), 'macchia', c, s, s * 0.85, s, leafGreen, (HI ? 26 : 8) * share, HI ? s * 0.42 : s * 0.68, hub);
+  });
+  return b.geometry();
+}
+
+/** Kleiner Nahzoom-Strauch (bis zu 2600 Stück): wenige Blattflächen. */
+function shrub(seed) {
+  const random = rng(seed);
+  const b = new Builder();
+  const green = new THREE.Color(1.3, 1.32, 1.18);
+  const hub = V(0, 0, 0);
+  foliage(b, random, 'macchia', V(0, 0.085, 0), 0.11, 0.09, 0.11, green, 20, 0.062, hub);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + random();
+    foliage(b, random, 'macchia', V(Math.cos(a) * 0.12, 0.045, Math.sin(a) * 0.12), 0.055, 0.045, 0.055, green, 6, 0.042, hub);
   }
   return b.geometry();
 }
@@ -539,11 +522,33 @@ function rock(seed) {
   return b.geometry();
 }
 
-const BUILDERS = { stone, rock, cypress, pine: umbrellaPine, olive, oak: broadleaf, fir, palm, poplar, bush, grass: grassTuft };
+const BUILDERS = { stone, rock, cypress, pine: umbrellaPine, olive, oak: broadleaf, fir, palm, poplar, bush, shrub, grass: grassTuft };
 
 /** @typedef {keyof typeof BUILDERS} FloraKind */
 
 const VARIANTS = 3;
+
+/**
+ * Mehrere Pflanzen als eine einzige Geometrie (feste Kulissen wie die Piratenbucht).
+ * @param {Array<{ kind: FloraKind, seed: number, x: number, y: number, z: number, scale: number, tint?: THREE.Color }>} plants
+ */
+export function createFloraGroup(plants) {
+  const merged = new Builder();
+  for (const { kind, seed, x, y, z, scale, tint } of plants) {
+    const geo = createFloraGeometry(kind, seed);
+    geo.scale(scale, scale, scale).translate(x, y, z);
+    if (tint) {
+      const color = geo.attributes.color;
+      for (let i = 0; i < color.count; i++) color.setXYZ(i, color.getX(i) * tint.r, color.getY(i) * tint.g, color.getZ(i) * tint.b);
+    }
+    for (const [list, name] of [[merged.p, 'position'], [merged.n, 'normal'], [merged.c, 'color'], [merged.uv, 'uv'], [merged.s, 'sway']]) {
+      const array = geo.attributes[name].array;
+      for (let i = 0; i < array.length; i++) list.push(array[i]);
+    }
+    geo.dispose();
+  }
+  return merged.geometry();
+}
 
 /**
  * Einzelnes Pflanzen-/Stein-Modell (für die Nahzoom-Ebenen).
