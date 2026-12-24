@@ -60,6 +60,8 @@ export class ShadowCache {
     this._mix(e[12]);
     this._mix(e[13]);
     this._mix(e[14]);
+    // Ausgetauschte Formen (nachgeladene Modelle) zählen ebenfalls
+    this._mix(mesh.geometry.id);
     this._mix(mesh.geometry.attributes.position.version ?? 0);
     if (mesh.isInstancedMesh) {
       this._mix(mesh.count);

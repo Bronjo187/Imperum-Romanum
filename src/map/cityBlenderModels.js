@@ -8,6 +8,7 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { loadRockModels, rockGeometry } from './rockModels.js';
 
 export const useBlenderCities =
   new URLSearchParams(globalThis.location?.search ?? '').get('blender') !== '0';
@@ -54,8 +55,39 @@ export function loadCityKit() {
       });
       geometry.dispose();
     }
+    try {
+      await loadRockModels();
+      for (let i = 0; i < 3; i++) {
+        parts.set(`rock${i}`, harborRock(`block${i}`));
+        parts.set(`rock${i}~lo`, harborRock(`block${i}~lo`));
+      }
+    } catch (error) {
+      console.error('Blender-Felsen nicht ladbar, Uferfelsen der Häfen bleiben rund:', error);
+    }
     return new CityKit(parts, toCreasedNormals);
   })());
+}
+
+/** Kantiger Uferfels als Hafen-Baustein, grau-ocker und am Fuß nass-dunkel. */
+function harborRock(name) {
+  const geo = /** @type {THREE.BufferGeometry} */ (rockGeometry(name, { moss: true }));
+  const position = /** @type {Float32Array} */ (geo.attributes.position.array);
+  const color = /** @type {Float32Array} */ (geo.attributes.color.array);
+  const stone = new THREE.Color('#b8ad96');
+  for (let i = 0; i < color.length; i += 3) {
+    const wet = position[i + 1] < 0.12 ? 0.5 : 1;
+    color[i] *= stone.r * wet;
+    color[i + 1] *= stone.g * wet;
+    color[i + 2] *= stone.b * wet;
+  }
+  const part = {
+    position,
+    normal: /** @type {Float32Array} */ (geo.attributes.normal.array),
+    color,
+    index: Uint32Array.from({ length: position.length / 3 }, (_, i) => i),
+  };
+  geo.dispose();
+  return part;
 }
 
 export class CityKit {
