@@ -24,6 +24,7 @@ import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
 import { ViewCuller } from './viewCulling.js';
 import { ShadowCache } from './shadowCache.js';
+import { BounceLight } from './bounceLight.js';
 import { applyPaintedGround, craggyRidge, createSoftColors, isDesertAt, refineTerrain, roughenPeaks, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
@@ -193,6 +194,7 @@ export class MapRenderer3D {
     this._buildLogicOverlay();
     this._buildHoverCursor();
     this._buildDetailLod();
+    this._bounce = new BounceLight({ mapGrid: this._mapGrid, scene: this.scene });
     this._registerCulling();
     this._shadows = new ShadowCache(this._renderer, this.scene);
 
@@ -228,6 +230,7 @@ export class MapRenderer3D {
     sun.shadow.normalBias = 0.022;
     this._fitShadowFrustum(sun);
     this.scene.add(sun);
+    this._sunDirection = sun.position.clone().normalize();
 
     // Kühles Nordost-Streiflicht für plastische Gebirgskanten
     const rim = new THREE.DirectionalLight('#9cccf2', 0.3);
@@ -2221,6 +2224,28 @@ export class MapRenderer3D {
       applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
       applyRockDetail(this._peakMaterial, detail);
     }
+    this._patchBounceLight();
+  }
+
+  /** Umgebungslicht zuletzt anhängen (verkettet alle übrigen Shader-Injektionen). */
+  _patchBounceLight() {
+    const bounce = this._bounce;
+    bounce.patch(this._terrainMesh.material, 'ground');
+    bounce.patch(this._peakMaterial, 'prop');
+    const city = this._cityEnsembles.materials;
+    for (const material of [city.stone, city.marble, city.roof]) bounce.patch(material, 'prop');
+    bounce.patch(this._getFloraMaterial(), 'prop');
+    for (const { material } of this._floraLod.fogTargets) bounce.patch(material, 'prop');
+  }
+
+  /** @param {boolean} enabled Farbiges Bodenlicht samt Abdunklung unter Bäumen und an Mauern. */
+  setBounceLight(enabled) {
+    this._bounce.setEnabled(enabled);
+  }
+
+  /** @param {boolean} enabled */
+  setGodRays(enabled) {
+    this._post.setRays(enabled);
   }
 
   /** Zähler des letzten Bildes ohne Kopie (nur lesen). */
@@ -2252,7 +2277,7 @@ export class MapRenderer3D {
     this._renderer.shadowMap.needsUpdate = true;
     this._renderer.compile(this.scene, this.camera);
     this._renderer.render(this.scene, this.camera);
-    this._post.render();
+    this._post.render(this.camera, this._sunDirection);
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     this._shadows.invalidate();
@@ -2264,7 +2289,7 @@ export class MapRenderer3D {
     this._shadows.update(this.camera, this._details.shadowKey);
     this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);
-    this._post.render();
+    this._post.render(this.camera, this._sunDirection);
     this._lastRenderStats.drawCalls = this._renderer.info.render.calls;
     this._lastRenderStats.triangles = this._renderer.info.render.triangles;
   }
