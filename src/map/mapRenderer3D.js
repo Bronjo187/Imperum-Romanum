@@ -2257,7 +2257,7 @@ export class MapRenderer3D {
     applySurfaceShading(this._terrainMesh.material, { clouds });
     applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
     applyRockDetail(this._terrainMesh.material, detail);
-    const ground = new GroundTextures(this._mapGrid);
+    const ground = new GroundTextures();
     ground.apply(this._terrainMesh.material);
     this._details.finishShaders(clouds);
     this._floraLod.finishShaders(this._seaTime);

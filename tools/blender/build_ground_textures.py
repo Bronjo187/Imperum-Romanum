@@ -1,12 +1,11 @@
-"""Erzeugt die kachelbaren Bodenbilder der Landschaft (assets/textures/boden.png).
+"""Erzeugt das kachelbare Felsbild der Hänge (assets/textures/fels.png).
 
     python3 -m venv /tmp/bv && /tmp/bv/bin/pip install bpy numpy      (außerhalb des Repos)
     /tmp/bv/bin/python tools/blender/build_ground_textures.py
 
-Echte kleine Geometrie (Halme, Krumen, Felsplatten, Laub) wird auf eine Kachel gestreut, an den
-Rändern gespiegelt wiederholt (nahtlos) und in Blender senkrecht von oben gerendert: einmal die
-Helligkeit, einmal die Höhe. Ein Bild je Boden, untereinander: Wiese, Erde, Fels, Waldboden.
-R = Helligkeit (0.5 = neutral), G/B = Neigung in x und z. Die Farbe selbst bleibt die der Karte.
+Kantige Felsplatten werden auf eine Kachel gestreut, an den Rändern wiederholt (nahtlos) und in
+Blender senkrecht von oben gerendert: einmal die Helligkeit, einmal die Höhe.
+R = Helligkeit (0.5 = neutral), G/B = Neigung in x und z. Flacher Boden bekommt bewusst kein Bild.
 """
 
 import math
@@ -19,7 +18,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "boden.png"
+OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "fels.png"
 SIZE = 512
 TOP = 0.2  # größte Höhe in Kachelbreiten
 
@@ -77,17 +76,6 @@ class Tile:
                 a = base + j * (n + 1) + i
                 self.faces.append([a, a + 1, a + n + 2, a + n + 1])
 
-    def blade(self, x, y, angle, length, width, height, shade):
-        dx, dy = math.cos(angle), math.sin(angle)
-        pts = [
-            (x - dy * width, y + dx * width, 0.004),
-            (x + dy * width, y - dx * width, 0.004),
-            (x + dx * length * 0.55 - dy * width * 0.6, y + dy * length * 0.55 + dx * width * 0.6, height * 0.8),
-            (x + dx * length * 0.55 + dy * width * 0.6, y + dy * length * 0.55 - dx * width * 0.6, height * 0.8),
-            (x + dx * length, y + dy * length, height),
-        ]
-        self.add(pts, [[0, 1, 3, 2], [2, 3, 4]], [shade * 0.72] * 2 + [shade] * 2 + [shade * 1.18])
-
     def stone(self, rnd, x, y, rx, ry, height, shade, sides=9, z=0.0, tilt=0.0):
         """Kantiger Brocken: unregelmäßiger Umriss, leicht schräge Deckfläche."""
         turn = rnd.random() * math.tau
@@ -113,30 +101,6 @@ class Tile:
         self.add(low + mid + top, faces, [shade * 0.6] * sides + light + [s * 1.1 for s in light])
 
 
-def meadow(t, rnd):
-    t.ground(0.025, 6, 11, 0.4)
-    patch = periodic_noise(64, 5, 0.6, 12)
-    for _ in range(1500):
-        x, y = rnd.random(), rnd.random()
-        lush = float(patch[int(y * 64), int(x * 64)])
-        shade = 0.36 + lush * 0.26 + rnd.random() * 0.14
-        for _ in range(7):
-            t.blade(x + rnd.uniform(-0.012, 0.012), y + rnd.uniform(-0.012, 0.012), rnd.random() * math.tau,
-                    rnd.uniform(0.018, 0.04), 0.0042, rnd.uniform(0.012, 0.032) * (0.5 + lush), shade)
-    for _ in range(90):
-        r = rnd.uniform(0.004, 0.01)
-        t.stone(rnd, rnd.random(), rnd.random(), r, r, r * 1.6, 0.68, 7)
-
-
-def soil(t, rnd):
-    t.ground(0.05, 7, 21, 0.46)
-    for count, lo, hi in ((60, 0.022, 0.045), (500, 0.009, 0.02), (1400, 0.005, 0.01)):
-        for _ in range(count):
-            r = rnd.uniform(lo, hi)
-            t.stone(rnd, rnd.random(), rnd.random(), r, r * rnd.uniform(0.6, 1), r * 0.8,
-                    rnd.uniform(0.36, 0.64), 7, z=0.02, tilt=0.4)
-
-
 def rock(t, rnd):
     t.ground(0.03, 5, 31, 0.36)
     # Waagerecht geschichtete Platten, gestaffelt übereinander
@@ -148,19 +112,6 @@ def rock(t, rnd):
     for _ in range(500):
         r = rnd.uniform(0.004, 0.012)
         t.stone(rnd, rnd.random(), rnd.random(), r, r, r, rnd.uniform(0.42, 0.66), 6, z=0.05)
-
-
-def forest(t, rnd):
-    t.ground(0.04, 5, 41, 0.34)
-    for i in range(2600):
-        x, y, a = rnd.random(), rnd.random(), rnd.random() * math.tau
-        length, z = rnd.uniform(0.016, 0.03), 0.008 + i / 2600 * 0.035
-        dx, dy = math.cos(a) * length, math.sin(a) * length
-        lift = rnd.uniform(-0.01, 0.01)
-        pts = [(x - dx, y - dy, z), (x - dy * 0.45, y + dx * 0.45, z + lift), (x + dx, y + dy, z), (x + dy * 0.45, y - dx * 0.45, z - lift)]
-        t.add(pts, [[0, 1, 2, 3]], [rnd.uniform(0.34, 0.68)] * 4)
-    for _ in range(90):
-        t.blade(rnd.random(), rnd.random(), rnd.random() * math.tau, rnd.uniform(0.08, 0.16), 0.003, 0.06, 0.3)
 
 
 def render(tile, folder, name):
@@ -243,13 +194,10 @@ def write_png(path, pixels):
 
 
 def main():
-    layers = []
     with tempfile.TemporaryDirectory() as folder:
-        for seed, build in enumerate((meadow, soil, rock, forest)):
-            tile = Tile()
-            build(tile, random.Random(100 + seed))
-            layers.append(encode(*render(tile, folder, build.__name__)))
-    write_png(OUT, np.concatenate(layers, axis=0))
+        tile = Tile()
+        rock(tile, random.Random(102))
+        write_png(OUT, encode(*render(tile, folder, "fels")))
     print(OUT.name, OUT.stat().st_size)
 
 
