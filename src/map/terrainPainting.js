@@ -359,29 +359,6 @@ export function paintColorGlsl(townCount) {
     p = mat2(0.8, 0.6, -0.6, 0.8) * p;
     return paintNoise(p) * 0.68 + paintNoise(p * 2.17 + 7.3) * 0.32;
   }
-  // Waldkronen von oben: je Zelle eine versetzte Kuppel. x = Helligkeit, y = Deckung
-  vec2 paintCrowns(vec2 p) {
-    vec2 cell = floor(p);
-    float best = 9.0;
-    vec2 to = vec2(0.0);
-    float seed = 0.0;
-    for (int i = -1; i <= 1; i++) {
-      for (int j = -1; j <= 1; j++) {
-        vec2 c = cell + vec2(float(i), float(j));
-        float h = paintHash(c);
-        vec2 d = p - c - 0.2 - 0.6 * vec2(h, paintHash(c + 17.0));
-        float r = length(d) / (0.55 + 0.3 * paintHash(c + 5.0));
-        if (r < best) {
-          best = r;
-          to = d;
-          seed = h;
-        }
-      }
-    }
-    // Sonnenseite (Südwest) hell, Gegenseite dunkel
-    float lit = clamp(dot(to, vec2(-0.7, 0.7)) * 1.7 + 0.5, 0.0, 1.0);
-    return vec2((0.45 + 1.1 * lit) * (0.8 + 0.4 * seed), 1.0 - smoothstep(0.75, 1.0, best));
-  }
   // Große, organisch ausfransende Flächen: sattes Gras, trockenes Gras und offene Erde
   vec3 paintMeadow(vec3 color, vec2 p, float land) {
     if (land <= 0.0) return color;
@@ -521,49 +498,22 @@ export function applyPaintedGround(material, towns) {
             vec3 rock = mix(vec3(0.105, 0.092, 0.078), vec3(0.255, 0.222, 0.178), smoothstep(0.1, 0.9, h0));
             rock *= (0.9 + 0.2 * strata) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
-              // Klar getrennte Zonen: Fels an Steilem, Wald an Hängen, Wiese auf Flachem
-              float ragged = (paintSoft(p * 0.75) - 0.5) * 1.1 + (paintNoise(p * 2.6) - 0.5) * 0.45;
+              float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
               float level = vSurfPos.y + ragged;
               float steep = 1.0 - wn.y;
-              float near = 1.0 - smoothstep(0.035, 0.11, length(fwidth(p)));
-
-              vec3 meadow = mix(vec3(0.085, 0.15, 0.035), vec3(0.17, 0.2, 0.06), smoothstep(0.44, 0.56, paintSoft(p * 0.9 + 21.0)));
-              meadow = mix(meadow, vec3(0.23, 0.19, 0.085), smoothstep(2.9, 3.7, level));
-              meadow *= 1.0 + (paintNoise(p * 5.0 + 3.0) - 0.5) * 0.3 * near;
-              vec3 land = mix(diffuseColor.rgb, meadow, smoothstep(1.7, 2.2, level));
-
-              float wood = smoothstep(0.47, 0.53, paintSoft(p * 0.55 + 57.0) + (steep - 0.15) * 0.35)
-                * smoothstep(1.8, 2.2, level) * (1.0 - smoothstep(3.3, 3.6, level));
-              if (wood > 0.0) {
-                vec2 crown = paintCrowns(p * 3.4);
-                vec3 floorTone = vec3(0.022, 0.045, 0.018);
-                vec3 leaves = vec3(0.045, 0.098, 0.032) * crown.x;
-                vec3 forest = mix(vec3(0.036, 0.078, 0.027), mix(floorTone, leaves, crown.y), near);
-                land = mix(land, forest, wood);
-              }
-
-              // Fels: ruhige, kantige Platten mit Sonnenseite; die Grenze zur Wiese bleibt knapp
-              float bare = max(smoothstep(3.6, 4.1, level), smoothstep(0.24, 0.32, steep + ragged * 0.1) * smoothstep(1.9, 2.5, level));
-              if (bare > 0.0) {
-                // Verzogen und in die Höhe gekippt, damit weder Raster noch Streifen entstehen
-                vec2 q = p + warp * 0.9 + vec2(0.35, -0.55) * vSurfPos.y + (paintNoise(p * 3.1) - 0.5) * 0.3;
-                vec2 plate = paintCrowns(q * 1.7);
-                // Kleinere Brocken mitten in den Platten
-                vec2 chip = paintCrowns(q * 4.3 + 31.0);
-                vec3 stone2 = mix(vec3(0.185, 0.155, 0.12), vec3(0.3, 0.262, 0.2), smoothstep(0.35, 0.65, paintSoft(q * 0.9 + 5.0)));
-                stone2 *= mix(1.0, (0.7 + 0.3 * plate.x) * (0.86 + 0.14 * chip.x), near);
-                land = mix(land, stone2, bare);
-              }
+              vec3 wood = mix(vec3(0.022, 0.05, 0.022), vec3(0.062, 0.105, 0.036), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
+              vec3 alm = mix(vec3(0.1, 0.14, 0.045), vec3(0.19, 0.17, 0.075), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
+              vec3 slopes = mix(wood, alm, smoothstep(0.52, 0.66, paintSoft(p * 0.62 + 57.0)));
+              vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
+              land = mix(land, alm, smoothstep(3.0, 3.9, level));
+              // Fels bricht zuerst an steilen Stellen durch, darüber überall
+              float bare = max(smoothstep(3.4, 4.9, level), smoothstep(0.22, 0.5, steep + ragged * 0.12) * smoothstep(2.1, 3.4, level));
+              land = mix(land, rock, bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
-              float cap = smoothstep(4.55, 5.2, line);
+              float cap = smoothstep(4.25, 5.9, line);
               land = mix(land, vec3(0.74, 0.78, 0.84), cap);
-              // Gemalte Licht- und Schattenseiten (Sonne aus Südwest), damit Kuppen auch von oben lesbar sind
-              land *= 1.0 + clamp(dot(wn.xz, vec2(-0.7, 0.7)) * 0.65, -0.3, 0.42) * (1.0 - cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
-              // Felskanten etwas schärfer als die geglätteten Normalen
-              vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-              normal = normalize(mix(normal, facet, 0.35 * max(bare, cap) * mount));
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
             }

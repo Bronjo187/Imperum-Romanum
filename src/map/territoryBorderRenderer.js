@@ -170,10 +170,12 @@ export class TerritoryBorderRenderer {
       const bx = pB.x + tx * cornerExtend;
       const bz = pB.z + tz * cornerExtend;
       // Kurze Teilbänder, links und rechts einzeln auf die sichtbare Oberfläche gesetzt
+      // Im steilen Alpenrelief feiner unterteilen, sonst schneidet das Band durch den Hang
+      const steps = Math.min(az, bz) < -18 ? STEPS * 3 : STEPS;
       let prev = null;
-      for (let k = 0; k <= STEPS; k++) {
-        const x = ax + ((bx - ax) * k) / STEPS;
-        const z = az + ((bz - az) * k) / STEPS;
+      for (let k = 0; k <= steps; k++) {
+        const x = ax + ((bx - ax) * k) / steps;
+        const z = az + ((bz - az) * k) / steps;
         const left = [x + nx, this._height(x + nx, z + nz) + yOff, z + nz];
         const right = [x - nx, this._height(x - nx, z - nz) + yOff, z - nz];
         if (prev) positions.push(...prev.left, ...prev.right, ...left, ...left, ...prev.right, ...right);
