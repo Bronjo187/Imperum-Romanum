@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 import { applyWind } from '../map/windCloth.js';
@@ -534,6 +535,8 @@ export function buildLegion(red, rim) {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  // Klientel trägt ihre Farbe am Schildrand, der Senat Bronze
+  applyBlenderTroops(group, 'legion', kit, { main: red, accent: rim === red ? BRONZE : rim });
   group.userData.ringRadius = 1.25;
   return group;
 }

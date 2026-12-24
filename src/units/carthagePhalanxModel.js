@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { ball, buildFoot, buildThigh, ring } from './centuriaModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toKnee } from './groundFigures.js';
@@ -350,6 +351,7 @@ export function buildCarthagePhalanx(accent = PURPLE) {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'phalanx', kit, { accent });
   group.userData.ringRadius = 0.85;
   return group;
 }

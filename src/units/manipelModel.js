@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { ball, buildFoot, buildShin, buildThigh, ring } from './centuriaModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
@@ -305,6 +306,7 @@ export function buildManipel(red, rim) {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'manipel', kit, { main: red, accent: rim === red ? PLUME : rim });
   group.userData.ringRadius = 0.85;
   return group;
 }

@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 import { applyWind } from '../map/windCloth.js';
@@ -597,6 +598,7 @@ export function buildSacredBand(purple, accent = GOLD) {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'sacred', kit, { main: purple, accent });
   group.userData.ringRadius = 1.25;
   return group;
 }

@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
@@ -318,6 +319,7 @@ export function buildSkirmishers() {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'skirmisher', parts);
   group.userData.ringRadius = 0.6;
   return group;
 }

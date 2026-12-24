@@ -11,6 +11,7 @@ import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
 import { disposeLegionKits } from './legionModel.js';
+import { disposeTroopAssets } from './troopBlenderModel.js';
 import { disposeSkirmisherKit } from './skirmisherModel.js';
 import { buildBarbarians, disposeBarbarianKit } from './barbarianModel.js';
 import { ParticleField } from '../map/particleFx.js';
@@ -1858,6 +1859,7 @@ export class UnitRenderer {
     disposeBarbarianKit();
     disposeCarthagePhalanxKits();
     disposeSacredBandKits();
+    disposeTroopAssets();
 
     for (const mat of Object.values(this._materials)) {
       mat.dispose();
