@@ -297,7 +297,8 @@ export class AlpineRelief {
     const hollow = smooth(0.52, 0.82, noise(x * 0.7 + 19.3, z * 0.7 + 2.9));
     const crag = ridged(x * 0.75 + 7, z * 0.75 + 23);
     const lumps = noise(x * 2.1 + 11, z * 2.1 + 5) - 0.5;
-    const add = (hill * 1.35 - hollow * 0.7 + (crag - 0.3) * 1.2 + lumps * 0.4) * beside;
+    // Mulden nur zwischen den Kuppen: auf einer Kuppe sähen sie wie ein Krater aus
+    const add = (hill * 1.35 - hollow * (1 - hill) * 0.6 + (crag - 0.3) * 0.9 + lumps * 0.25) * beside;
     // Unter der Schneegrenze bleiben
     return add > 0 ? add * (1 - smooth(3.6, 4.9, h)) : add;
   }

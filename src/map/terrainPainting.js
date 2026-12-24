@@ -542,15 +542,14 @@ export function applyPaintedGround(material, towns) {
                 land = mix(land, forest, wood);
               }
 
-              // Fels: kantige Platten mit Sonnenseite, dazu Risse; die Grenze zur Wiese bleibt knapp
+              // Fels: ruhige, kantige Platten mit Sonnenseite; die Grenze zur Wiese bleibt knapp
               float bare = max(smoothstep(3.6, 4.1, level), smoothstep(0.24, 0.32, steep + ragged * 0.1) * smoothstep(1.9, 2.5, level));
               if (bare > 0.0) {
                 // Verzogen und in die Höhe gekippt, damit weder Raster noch Streifen entstehen
                 vec2 q = p + warp * 0.9 + vec2(0.35, -0.55) * vSurfPos.y + (paintNoise(p * 3.1) - 0.5) * 0.3;
                 vec2 plate = paintCrowns(q * 1.7);
-                float crack = smoothstep(0.6, 0.9, paintRidge(q * 3.2));
                 vec3 stone2 = mix(vec3(0.185, 0.155, 0.12), vec3(0.3, 0.262, 0.2), smoothstep(0.35, 0.65, paintSoft(q * 0.9 + 5.0)));
-                stone2 *= mix(1.0, (0.72 + 0.3 * plate.x) * (1.0 - 0.4 * crack), near);
+                stone2 *= mix(1.0, 0.86 + 0.14 * plate.x, near);
                 land = mix(land, stone2, bare);
               }
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig

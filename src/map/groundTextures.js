@@ -21,6 +21,8 @@ const BODY = `
     float rocky = max(smoothstep(0.88, 0.66, wn.y) * smoothstep(0.6, 1.3, vSurfPos.y),
       smoothstep(2.6, 3.4, vSurfPos.y));
     rocky *= smoothstep(0.1, 0.3, vSurfPos.y) * (1.0 - smoothstep(0.45, 0.65, diffuseColor.b) * 0.75);
+    // Die Alpen malen ihren Fels selbst; das Bild würde sich dort an Schrägen zu Ringen verziehen
+    rocky *= step(-18.0, vSurfPos.z);
     if (rocky > 0.0) {
       vec2 p = vSurfPos.xz;
       // An Steilwänden die zweite Koordinate aus der Höhe, sonst werden die Platten gestreckt
