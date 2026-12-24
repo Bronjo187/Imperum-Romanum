@@ -30,9 +30,15 @@ export class PerfOverlay {
     this._times = new Float32Array(CAPACITY);
     this._stamps = new Float64Array(CAPACITY);
     this._next = 0;
+    /** Kameratempo je Bild (Welt-Einheiten pro Sekunde), gleicher Ringpuffer wie die Bildzeiten. */
+    this._speeds = new Float32Array(CAPACITY);
+    /** Zeitschritt des Spiels je Bild in ms (Takt des Bildschirms, ohne Schwankung der Messung). */
+    this._steps = new Float32Array(CAPACITY);
+    this._camX = 0;
+    this._camZ = 0;
+    /** Ergebnis des letzten Schwenks; bleibt stehen, bis wieder geschwenkt wird. */
+    this._pan = 'Zum Messen ein paar Sekunden schwenken';
     this._active = false;
-    /** Schlechtestes Bild je Sekunde (Ringpuffer). */
-    this._worst = new Float32Array(SECONDS);
     this._el = document.createElement('div');
     this._el.className = 'perf-overlay';
     this._el.hidden = true;
@@ -52,6 +58,7 @@ export class PerfOverlay {
     this._active = active;
     this._el.hidden = !active;
     this._times.fill(0);
+    this._speeds.fill(0);
     this._stamps.fill(0);
     this._next = 0;
     this._last = 0;
@@ -63,14 +70,23 @@ export class PerfOverlay {
     }
   }
 
-  /** Einmal je Bild aufrufen. */
-  frame() {
+  /**
+   * Einmal je Bild aufrufen.
+   * @param {number} dt Zeitschritt, mit dem die Kamera dieses Bild bewegt wurde (s)
+   * @param {{ x: number, z: number }} camera Kameraort dieses Bildes
+   */
+  frame(dt, camera) {
     if (!this._active) return;
+    const speed = dt > 0 ? Math.hypot(camera.x - this._camX, camera.z - this._camZ) / dt : 0;
+    this._camX = camera.x;
+    this._camZ = camera.z;
     const now = performance.now();
     const last = this._last;
     this._last = now;
     if (!last) return;
     this._times[this._next] = now - last;
+    this._speeds[this._next] = speed;
+    this._steps[this._next] = dt * 1000;
     this._stamps[this._next] = now;
     this._next = (this._next + 1) % CAPACITY;
     if (now - this._shown < REFRESH_MS) return;
@@ -91,6 +107,7 @@ export class PerfOverlay {
     const outliers = recent.filter((ms) => ms > usual * OUTLIER).length;
     const { drawCalls, triangles } = this._stats();
     const d = this._display();
+    this._pan = this._panReport(now) ?? this._pan;
     this._el.textContent =
       `FPS ${Math.round(1000 / average)} · Bildzeit ${average.toFixed(1)} ms (üblich ${usual.toFixed(1)} ms)\n` +
       `Schnellstes / schlechtestes Bild: ${recent[0].toFixed(1)} / ${recent[recent.length - 1].toFixed(1)} ms\n` +
@@ -99,7 +116,41 @@ export class PerfOverlay {
       (SOFTWARE.test(d.gpu) ? 'ACHTUNG: Der Browser zeichnet OHNE Grafikkarte!\n' : '') +
       `Bild ${d.width}×${d.height} · Fenster ${d.cssWidth}×${d.cssHeight} · DPR ${d.devicePixelRatio.toFixed(2)}` +
       ` (genutzt ${d.pixelRatio.toFixed(2)}) · ${d.quality}\n` +
-      `Draw-Calls ${drawCalls} · Dreiecke ${(triangles / 1000).toFixed(0)}k`;
+      `Draw-Calls ${drawCalls} · Dreiecke ${(triangles / 1000).toFixed(0)}k\n` +
+      this._pan;
+  }
+
+  /**
+   * Gleichmäßigkeit beim Schwenken: Ein Sprung ist ein Bild, dessen Tempo um mehr als ein Viertel
+   * vom Mittel seiner beiden Nachbarn abweicht (sanftes Anfahren und Bremsen zählt nicht).
+   * @returns {string | null} null, wenn in den letzten Sekunden kaum geschwenkt wurde
+   */
+  _panReport(now) {
+    let moving = 0;
+    let jumps = 0;
+    let still = 0;
+    let shortest = Infinity;
+    let longest = 0;
+    for (let n = 1; n < CAPACITY - 1; n++) {
+      const i = (this._next + n) % CAPACITY;
+      if (!this._stamps[i] || now - this._stamps[i] > SECONDS * 1000) continue;
+      const before = this._speeds[(i + CAPACITY - 1) % CAPACITY];
+      const after = this._speeds[(i + 1) % CAPACITY];
+      // Nur mitten im Schwenk: Anfahren aus dem Stand ist kein Aussetzer
+      if (before < 0.5 || after < 0.5) continue;
+      const around = (before + after) / 2;
+      const speed = this._speeds[i];
+      moving++;
+      if (speed < around * 0.05) still++;
+      else if (Math.abs(speed - around) > around * 0.25) jumps++;
+      shortest = Math.min(shortest, this._steps[i]);
+      longest = Math.max(longest, this._steps[i]);
+    }
+    if (moving < 30) return null;
+    return (
+      `Letzter Schwenk: ${moving} Bilder, Bildzeit ${shortest.toFixed(1)}–${longest.toFixed(1)} ms\n` +
+      `Kamera-Sprünge: ${jumps} · Bilder ohne Bewegung: ${still}`
+    );
   }
 
   dispose() {

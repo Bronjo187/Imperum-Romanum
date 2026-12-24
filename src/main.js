@@ -234,7 +234,7 @@ function bootstrap() {
   // 3) Render-Pass
   engine.registerRenderer((realDeltaTime) => {
     mapModule.render(realDeltaTime);
-    perfOverlay.frame();
+    perfOverlay.frame(realDeltaTime, mapModule.renderer3D.camera.position);
   });
 
   // Initialer System-Eintrag

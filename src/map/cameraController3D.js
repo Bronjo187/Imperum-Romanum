@@ -27,6 +27,9 @@ export const CAMERA_LIMITS = Object.freeze({
   EDGE_SCROLL_CURVE_POWER: 1.15,
 });
 
+/** Fehlersuche: `?tempo=0.5` schwenkt mit Tasten und Bildschirmrand halb so schnell. */
+const PAN_FACTOR = Number(new URLSearchParams(globalThis.location?.search ?? '').get('tempo')) || 1;
+
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
@@ -417,7 +420,8 @@ export class CameraController3D {
       // Skaliert mit dem sichtbaren Zoom: nah langsam und genau, weit weg zügig
       const speed =
         (CAMERA_LIMITS.PAN_SPEED_BASE + this._current.distance * CAMERA_LIMITS.PAN_SPEED_PER_DISTANCE) *
-        realDeltaTime;
+        realDeltaTime *
+        PAN_FACTOR;
 
       const sinY = Math.sin(this._current.yaw);
       const cosY = Math.cos(this._current.yaw);
