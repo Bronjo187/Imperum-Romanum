@@ -201,7 +201,7 @@ export class FogRenderer {
   applyToMaterial(material, mode) {
     const uniforms = this._sharedUniforms;
 
-    material.customProgramCacheKey = () => `chronicle-fog-v1-${mode}`;
+    material.customProgramCacheKey = () => `chronicle-fog-v2-${mode}`;
 
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uFogTex = uniforms.uFogTex;
@@ -340,10 +340,10 @@ export class FogRenderer {
 
         vec3 applyExploredShroud(vec3 litColor) {
           float luma = dot(litColor, vec3(0.299, 0.587, 0.114));
-          vec3 desaturated = mix(litColor, vec3(luma), 0.42);
-          // Kühler atmosphärischer Schatten-/Sepia-Ton (~50% Helligkeit)
-          vec3 shroudTint = vec3(0.48, 0.50, 0.54);
-          return desaturated * shroudTint;
+          vec3 desaturated = mix(litColor, vec3(luma), 0.36);
+          // Gedämpfter, leicht kühler Dunst: klar erkennbar, aber nicht düster
+          vec3 shroudTint = vec3(0.68, 0.72, 0.78);
+          return desaturated * shroudTint + vec3(0.02, 0.028, 0.04);
         }`
       );
 

@@ -94,7 +94,7 @@ export class MapRenderer3D {
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.06;
+    this._renderer.toneMappingExposure = 1.08;
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Zähler umfassen den ganzen Frame (Schatten, Szene, Post-Processing)
     this._renderer.info.autoReset = false;
@@ -110,8 +110,8 @@ export class MapRenderer3D {
     };
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#7ec2e4');
-    this.scene.fog = new THREE.FogExp2('#8ccae8', 0.0032);
+    this.scene.background = new THREE.Color('#9fd3ee');
+    this.scene.fog = new THREE.FogExp2('#b4dcf0', 0.0028);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
 
@@ -229,17 +229,17 @@ export class MapRenderer3D {
   _setupLighting() {
     // IBL: Schattenseiten erhalten Himmelsblau von oben und warmen Bounce von unten
     this.scene.environment = createSkyEnvironment(this._renderer);
-    this.scene.environmentIntensity = 0.3;
+    this.scene.environmentIntensity = 0.34;
 
-    const hemi = new THREE.HemisphereLight('#a6ccf0', '#7d6648', 0.48);
+    const hemi = new THREE.HemisphereLight('#bfdcf8', '#a08660', 0.58);
     hemi.position.set(0, 80, 0);
     this.scene.add(hemi);
 
-    // Warme, tiefer stehende Nachmittagssonne aus Südwesten (-X, +Z), 32° Elevation
-    const sun = new THREE.DirectionalLight('#ffe6bd', 1.9);
-    const elevation = THREE.MathUtils.degToRad(32);
-    const horizontal = (Math.cos(elevation) * 110) / Math.SQRT2;
-    sun.position.set(-horizontal, Math.sin(elevation) * 110, horizontal);
+    // Warme Nachmittagssonne von oben links (West-Nordwest), 34° Elevation
+    const sun = new THREE.DirectionalLight('#ffdfa8', 2.35);
+    const elevation = THREE.MathUtils.degToRad(34);
+    const horizontal = Math.cos(elevation) * 110;
+    sun.position.set(-0.91 * horizontal, Math.sin(elevation) * 110, -0.41 * horizontal);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
     sun.shadow.mapSize.height = 2048;
@@ -249,9 +249,9 @@ export class MapRenderer3D {
     this.scene.add(sun);
     this._sunDirection = sun.position.clone().normalize();
 
-    // Kühles Nordost-Streiflicht für plastische Gebirgskanten
-    const rim = new THREE.DirectionalLight('#9cccf2', 0.3);
-    rim.position.set(-58, 45, -52);
+    // Kühles Gegenlicht aus Südosten, damit Schattenseiten luftig statt schwarz wirken
+    const rim = new THREE.DirectionalLight('#b4d4f8', 0.34);
+    rim.position.set(52, 45, 58);
     this.scene.add(rim);
   }
 
@@ -328,18 +328,18 @@ export class MapRenderer3D {
     // Kräftige mediterrane Civ-6-Farbpalette nach Reliefkarte (grüne Tiefländer -> gold-ocker Apennin-Hügel)
     const cDeepSeaBed = new THREE.Color('#174c6e');
     const cShallowSand = new THREE.Color('#2d829e');
-    const cBeach = new THREE.Color('#d9c496');
-    const cCoastGrass = new THREE.Color('#6f9948');
-    const cPlainsFertile = new THREE.Color('#5ca63b');
-    const cPlainsLush = new THREE.Color('#70b543');
-    const cPlainsSun = new THREE.Color('#9bc555');
-    const cHillsFoothill = new THREE.Color('#8db84d');
-    const cHillsOlive = new THREE.Color('#c2b557');
-    const cHillsCrest = new THREE.Color('#b59b5c');
-    const cHillsLimestone = new THREE.Color('#bc9f68');
-    const cForest = new THREE.Color('#437f3b');
-    const cAlpValley = new THREE.Color('#4f7e3d');
-    const cRockWarm = new THREE.Color('#7c7a76');
+    const cBeach = new THREE.Color('#ecd49c');
+    const cCoastGrass = new THREE.Color('#86b044');
+    const cPlainsFertile = new THREE.Color('#74b834');
+    const cPlainsLush = new THREE.Color('#8cc63a');
+    const cPlainsSun = new THREE.Color('#b6d24c');
+    const cHillsFoothill = new THREE.Color('#9fc244');
+    const cHillsOlive = new THREE.Color('#c6bc50');
+    const cHillsCrest = new THREE.Color('#c4a85e');
+    const cHillsLimestone = new THREE.Color('#cfb678');
+    const cForest = new THREE.Color('#4e7a2e');
+    const cAlpValley = new THREE.Color('#668f3a');
+    const cRockWarm = new THREE.Color('#a3a29d');
     const cEtnaBasalt = new THREE.Color('#4f4846');
     const cEtnaAsh = new THREE.Color('#6c6460');
     const cSardiniaRock = new THREE.Color('#86816f');

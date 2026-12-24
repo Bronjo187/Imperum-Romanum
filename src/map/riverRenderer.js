@@ -51,8 +51,8 @@ export class RiverRenderer {
     const positions = [];
     const colors = [];
     const flow = [];
-    const cDeep = new THREE.Color('#2a6c80');
-    const cShallow = new THREE.Color('#4c9093');
+    const cDeep = new THREE.Color('#2585a0');
+    const cShallow = new THREE.Color('#5fb8b4');
 
     for (const { river, samples } of this._profiles.values()) {
       const rows = samples.map((s) => {

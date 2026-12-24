@@ -350,8 +350,8 @@ export function paintColorGlsl(townCount) {
                mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0, 1.0)), f.x), f.y);
   }
   vec3 paintTone(vec3 color, float wide, float dab, float patchy, float land) {
-    vec3 tone = mix(vec3(0.82, 0.94, 0.96), vec3(1.2, 1.07, 0.8), smoothstep(0.26, 0.74, wide));
-    tone *= mix(vec3(0.9, 0.93, 0.94), vec3(1.07, 1.05, 1.0), patchy);
+    vec3 tone = mix(vec3(0.9, 1.0, 0.94), vec3(1.18, 1.08, 0.82), smoothstep(0.26, 0.74, wide));
+    tone *= mix(vec3(0.95, 0.96, 0.96), vec3(1.07, 1.05, 1.0), patchy);
     return color * mix(vec3(1.0), tone * (0.94 + 0.12 * dab), land);
   }
   // Weiches Rauschen in zwei Stufen, gedreht: keine Kästchen, keine Körnung
@@ -368,7 +368,7 @@ export function paintColorGlsl(townCount) {
     float dry = smoothstep(0.48, 0.66, paintSoft(q * 0.27 + 47.0));
     float soil = smoothstep(0.63, 0.77, paintSoft(q * 0.55 + 83.0));
     float tuft = paintNoise(mat2(0.8, 0.6, -0.6, 0.8) * q * 1.5 + 61.0);
-    vec3 c = color * mix(vec3(1.0), vec3(0.6, 0.74, 0.72), lush * green);
+    vec3 c = color * mix(vec3(1.0), vec3(0.73, 0.85, 0.74), lush * green);
     c = mix(c, vec3(color.g * 1.08, color.g * 0.84, color.b * 1.1), dry * green * 0.85);
     c = mix(c, vec3(0.23, 0.155, 0.075), soil * (0.35 + 0.5 * dry) * green);
     return c * mix(1.0, 0.86 + 0.28 * smoothstep(0.3, 0.7, tuft), land);
@@ -400,10 +400,10 @@ export function paintColorGlsl(townCount) {
     float furrow = 1.0 + 0.13 * fine * sin((pick > 0.6 ? q.x : q.y) * 30.0);
     return mix(back, crop * furrow, field * 0.9);
   }
-  // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
+  // Sonnige Töne: frisches Gelbgrün, leicht satter als die Grundfarben
   vec3 paintNatural(vec3 color) {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    return mix(color, vec3(luma), 0.16) * vec3(1.04, 0.91, 0.86);
+    return mix(color, vec3(luma), 0.03) * vec3(1.04, 1.0, 0.88);
   }`;
 }
 
@@ -419,7 +419,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v16`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v17`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -459,7 +459,7 @@ export function applyPaintedGround(material, towns) {
           diffuseColor.rgb = paintFields(diffuseColor.rgb, paintMeadow(diffuseColor.rgb, p, land), p, warp,
             vSurfPos.y, up, furrowFine);
 
-          // Naturnahe, leicht gedämpfte Töne: Grün Richtung Oliv, weniger Sättigung
+          // Sonnige Töne: frisches Gelbgrün
           vec3 natural = paintNatural(diffuseColor.rgb);
           // Nordafrika (im Südwesten der Karte) behält seine warmen Töne
           float desert = step(vSurfPos.x, -8.0) * smoothstep(43.5, 45.5, vSurfPos.z);
@@ -483,8 +483,8 @@ export function applyPaintedGround(material, towns) {
 
           // Sandsaum je Pixel nach Höhe über dem Wasser: unregelmäßig statt entlang der Dreiecke
           float shore = vSurfPos.y + (paintNoise(p * 1.4 + 3.3) - 0.5) * 0.16 + (paintNoise(p * 4.6) - 0.5) * 0.05;
-          float beach = (1.0 - smoothstep(0.17, 0.27, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
-          vec3 sandTone = mix(vec3(0.50, 0.40, 0.22), vec3(0.64, 0.52, 0.30), smoothstep(0.3, 0.7, wide));
+          float beach = (1.0 - smoothstep(0.19, 0.31, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
+          vec3 sandTone = mix(vec3(0.66, 0.45, 0.19), vec3(0.80, 0.58, 0.27), smoothstep(0.3, 0.7, wide));
           diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab), beach);
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
@@ -495,14 +495,16 @@ export function applyPaintedGround(material, towns) {
             // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
             float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
-            vec3 rock = mix(vec3(0.105, 0.092, 0.078), vec3(0.255, 0.222, 0.178), smoothstep(0.1, 0.9, h0));
+            // Alpen hellgrau, übrige Gipfel warmbraun
+            vec3 rock = mix(mix(vec3(0.15, 0.128, 0.1), vec3(0.34, 0.29, 0.22), smoothstep(0.1, 0.9, h0)),
+              mix(vec3(0.21, 0.215, 0.22), vec3(0.47, 0.46, 0.44), smoothstep(0.1, 0.9, h0)), alps);
             rock *= (0.9 + 0.2 * strata) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
               float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
               float level = vSurfPos.y + ragged;
               float steep = 1.0 - wn.y;
-              vec3 wood = mix(vec3(0.022, 0.05, 0.022), vec3(0.062, 0.105, 0.036), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
-              vec3 alm = mix(vec3(0.1, 0.14, 0.045), vec3(0.19, 0.17, 0.075), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
+              vec3 wood = mix(vec3(0.042, 0.088, 0.022), vec3(0.11, 0.17, 0.04), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
+              vec3 alm = mix(vec3(0.19, 0.27, 0.055), vec3(0.34, 0.31, 0.1), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
               vec3 slopes = mix(wood, alm, smoothstep(0.52, 0.66, paintSoft(p * 0.62 + 57.0)));
               vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
               land = mix(land, alm, smoothstep(3.0, 3.9, level));
@@ -511,8 +513,8 @@ export function applyPaintedGround(material, towns) {
               land = mix(land, rock, bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
-              float cap = smoothstep(4.25, 5.9, line);
-              land = mix(land, vec3(0.74, 0.78, 0.84), cap);
+              float cap = smoothstep(4.1, 5.5, line);
+              land = mix(land, vec3(0.86, 0.89, 0.93), cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);

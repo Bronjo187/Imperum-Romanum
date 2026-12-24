@@ -95,10 +95,10 @@ export function applySurfaceShading(material, opts) {
       shader.uniforms.uCloudMap = clouds.uCloudMap;
       shader.uniforms.uCloudOffset = clouds.uCloudOffset;
       pars += 'uniform sampler2D uCloudMap;\nuniform vec2 uCloudOffset;\n';
-      // Rund 11 % Abdunklung im Wolkenkern; Kachel = 80 Welteinheiten
+      // Rund 7 % Abdunklung im Wolkenkern; Kachel = 80 Welteinheiten
       fragment = fragment.replace(
         '#include <opaque_fragment>',
-        `outgoingLight *= 1.0 - 0.11 * texture2D(uCloudMap, vSurfPos.xz / 80.0 - uCloudOffset).r;
+        `outgoingLight *= 1.0 - 0.07 * texture2D(uCloudMap, vSurfPos.xz / 80.0 - uCloudOffset).r;
         #include <opaque_fragment>`
       );
     }
