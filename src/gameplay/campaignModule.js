@@ -1164,6 +1164,15 @@ export class CampaignModule {
   }
 
   /**
+   * Erster befahrbarer Hafen im Besitz der Fraktion (oder `null`).
+   * @param {string} factionId
+   */
+  _findOwnPort(factionId) {
+    const ports = this._mapGrid.getPortsByFaction?.(factionId) || [];
+    return ports.find((p) => this._mapGrid.isPassable(p.col, p.row, 'sea')) || null;
+  }
+
+  /**
    * Legt einen deterministischen Schiffbau-Auftrag in `factions[faction].shipyardQueue` an.
    *
    * @param {object} params
@@ -1270,10 +1279,12 @@ export class CampaignModule {
       const spec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (order.shipClass)];
       if (!spec || spec.isPoolOnly) continue;
 
-      const resolvedPort = this._resolveShipyardPort(order.faction, order.portId);
-      const spawnCol = resolvedPort ? resolvedPort.col : order.col;
-      const spawnRow = resolvedPort ? resolvedPort.row : order.row;
-      if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'sea')) continue;
+      // Hafen inzwischen verloren: auf einen eigenen ausweichen, nie im fremden Hafen spawnen
+      const resolvedPort =
+        this._resolveShipyardPort(order.faction, order.portId) || this._findOwnPort(order.faction);
+      if (!resolvedPort) continue;
+      const spawnCol = resolvedPort.col;
+      const spawnRow = resolvedPort.row;
 
       const fleetNum = toRomanNumeral(this._nextShipyardFleetNum++);
       const unit = this._unitsModule.spawnUnit({
@@ -2186,9 +2197,15 @@ export class CampaignModule {
    * @param {{ id: number, name: string, faction: string, allegiance?: 'senate' | 'personal', type: 'legion' | 'fleet', shipClass: any, shipCount: number }} spec
    */
   _spawnRomanReplacement(spec) {
-    const poiId = spec.type === 'fleet' ? 'ostiaPort' : 'rome';
-    const poi = this._mapGrid.getPoi(poiId);
-    if (!poi) return null;
+    const poi =
+      spec.type === 'fleet'
+        ? this._resolveShipyardPort(spec.faction) || this._findOwnPort(spec.faction)
+        : this._mapGrid.getPoi('rome');
+    if (!poi) {
+      // Kein eigener Hafen: später erneut versuchen
+      this.respawns.romanQueue.push({ readyAtTick: this._currentBaseTick + 50, spec });
+      return null;
+    }
 
     return this._unitsModule.spawnUnit({
       id: spec.id,
@@ -2568,6 +2585,8 @@ export class CampaignModule {
             b.alive = false;
             defeated.push(b.id);
           }
+          // Versenkte Einheit kämpft nicht weiter (sonst doppelt in `defeated`)
+          if (!a.alive) break;
         }
       }
     }
@@ -2660,7 +2679,8 @@ export class CampaignModule {
     const rome = this._gameState.factions.rome;
     let respawnedImmediately = false;
 
-    if (unit.type === 'fleet' || unit.type === 'legion') {
+    // Nur Roms Verbände erhalten Ersatz; KI-Flotten tragen ebenfalls den Typ 'fleet'
+    if (unit.faction === 'rome' && (unit.type === 'fleet' || unit.type === 'legion')) {
       // Verlust einer römischen Haupt-Einheit verbuchen
       rome.stats.romanUnitsLost += 1;
       rome.senate = clamp(

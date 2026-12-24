@@ -336,7 +336,8 @@ function buildCloth(red) {
   return sheet(8, 10, (r, c) => [
     POLE_X + (c - 0.5) * 0.44,
     EAGLE_Y - 0.3 - r * 0.42,
-    POLE_Z + 0.035 + Math.sin(c * 9 + r * 2) * 0.018 * r,
+    // In der Mitte bauscht sich das Tuch nach vorn, damit es auch beim Wehen vor der Stange bleibt
+    POLE_Z + 0.048 + Math.sin(Math.PI * r) * 0.075 + Math.sin(c * 9 + r * 2) * 0.018 * r,
   ], red);
 }
 
