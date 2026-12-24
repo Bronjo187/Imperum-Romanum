@@ -548,8 +548,10 @@ export function applyPaintedGround(material, towns) {
                 // Verzogen und in die Höhe gekippt, damit weder Raster noch Streifen entstehen
                 vec2 q = p + warp * 0.9 + vec2(0.35, -0.55) * vSurfPos.y + (paintNoise(p * 3.1) - 0.5) * 0.3;
                 vec2 plate = paintCrowns(q * 1.7);
+                // Kleinere Brocken mitten in den Platten
+                vec2 chip = paintCrowns(q * 4.3 + 31.0);
                 vec3 stone2 = mix(vec3(0.185, 0.155, 0.12), vec3(0.3, 0.262, 0.2), smoothstep(0.35, 0.65, paintSoft(q * 0.9 + 5.0)));
-                stone2 *= mix(1.0, 0.86 + 0.14 * plate.x, near);
+                stone2 *= mix(1.0, (0.7 + 0.3 * plate.x) * (0.86 + 0.14 * chip.x), near);
                 land = mix(land, stone2, bare);
               }
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
@@ -561,7 +563,7 @@ export function applyPaintedGround(material, towns) {
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
               // Felskanten etwas schärfer als die geglätteten Normalen
               vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-              normal = normalize(mix(normal, facet, 0.25 * max(bare, cap) * mount));
+              normal = normalize(mix(normal, facet, 0.35 * max(bare, cap) * mount));
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
             }
