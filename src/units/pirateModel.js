@@ -183,21 +183,16 @@ function buildHull() {
 
   // Vorsteven: hoch nach oben und zurück gebogen
   parts.push(
-    stem([[0, -0.02, 1.12], [0, 0.26, 1.27], [0, 0.52, 1.35], [0, 0.76, 1.3], [0, 0.84, 1.17], [0, 0.77, 1.1]], 0.062, 0.02, '#3a2619')
+    stem([[0, 0.078, 1.165], [0, 0.26, 1.27], [0, 0.52, 1.35], [0, 0.76, 1.3], [0, 0.84, 1.17], [0, 0.77, 1.1]], 0.062, 0.02, '#3a2619')
   );
   parts.push(ball(0, 0.77, 1.1, 0.034, 0.034, 0.034, BLOOD));
 
   // Kurzer eiserner Rammsporn, aus Kiel und Steven herauswachsend
   parts.push(...buildRostrum({
     bow: 1.13,
-    tip: 1.42,
-    r: 0.066,
-    colors: ['#6f757e', '#8b929c', '#474b53'],
-    wale: (side, z) => {
-      const s = section(z);
-      const u = Math.max(0, (0.065 - s.keel) / (s.top - s.keel)) ** (1 / 1.35);
-      return skin(side, z, u, 0.007);
-    },
+    tip: 1.27,
+    r: 0.076,
+    colors: ['#545a63', '#7c848f', '#25272c'],
   }));
 
   // Heck: hochgezogener Steven, der sich in Federn fächert (Aplustre)

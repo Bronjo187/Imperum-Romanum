@@ -110,88 +110,66 @@ export function buildSail(width, height, belly, accent, yardRadius, isStripe = (
 }
 
 /**
- * Rundkörper durch elliptische Querschnitte [z, Höhe der Mitte, halbe Breite, halbe Höhe],
- * auf der Mittellinie des Schiffs.
+ * Halber Querschnitt des Rammsporns von der Unter- zur Oberkante: [Breite, Höhe, Rille, Farbe des
+ * folgenden Streifens]. Die drei Schneiden stehen auf voller Breite, dazwischen liegen zwei Rillen.
  */
-function loft(stations, color, sides = 10) {
-  return sheet(stations.length - 1, sides, (t, c) => {
-    const [z, y, w, h] = stations[Math.round(t * (stations.length - 1))];
-    const a = c * Math.PI * 2;
-    return [Math.cos(a) * w, y + Math.sin(a) * h, z];
-  }, color);
-}
+const RAM_PROFILE = [
+  [0, -1, 0, 'body'],
+  [0.6, -0.92, 0, 'body'],
+  [1, -0.74, 0, 'blade'],
+  [1, -0.48, 0, 'body'],
+  [1, -0.38, 1, 'groove'],
+  [1, -0.24, 1, 'body'],
+  [1.05, -0.15, 0, 'blade'],
+  [1.05, 0.15, 0, 'body'],
+  [1, 0.24, 1, 'groove'],
+  [1, 0.38, 1, 'body'],
+  [1, 0.48, 0, 'blade'],
+  [1, 0.74, 0, 'body'],
+  [0.6, 0.92, 0, 'body'],
+  [0, 1, 0, 'body'],
+];
 
 /**
- * Römischer Rammsporn samt Bugwelle: eine Bronzehülse, die Kiel und Vordersteven umschließt und
- * nach vorn in drei flache, gerundete Schneiden übergeht; die Bergholzleisten beider Bordwände
- * laufen hinein. Der Sporn liegt knapp an der Wasserlinie (y = 0).
+ * Römischer Rammsporn als ein geschlossenes Stück: ein kurzer Bronzekeil, der den Kiel nach vorn
+ * verlängert. Die drei Schneiden sind in seine Flanken eingeformt und enden bündig an der stumpfen
+ * Stirn; ein dunkler Randbund schließt ihn zum Holz hin ab. Er liegt an der
+ * Wasserlinie (y = 0). Den Schaum davor zeichnet `UnitEffects` auf die Wasserfläche.
  *
  * @param {object} o
  * @param {number} o.bow z, an dem der Rumpf vorn endet
- * @param {number} o.tip z der mittleren Spitze
- * @param {number} o.r halbe Höhe der Hülse
- * @param {(side: number, z: number) => number[]} o.wale Punkt auf der Bordwand knapp über Wasser
- * @param {string[]} [o.colors] [Körper, helle Schneiden, dunkle Ränder]
+ * @param {number} o.tip z der Stirn
+ * @param {number} o.r halbe Höhe des Keils
+ * @param {string[]} [o.colors] [Körper, Schneiden, Rillen und Bund]
  * @returns {THREE.BufferGeometry[]}
  */
-export function buildRostrum({ bow, tip, r, wale, colors = ['#b8863b', '#d6a95a', '#7d5a2a'] }) {
-  const [body, light, dark] = colors;
+export function buildRostrum({ bow, tip, r, colors = ['#76562c', '#ab8445', '#3d2d18'] }) {
+  const [body, blade, groove] = colors;
+  const tones = { body, blade, groove };
   const parts = [];
-  const y = 0.022;
-
-  // Hülse: beginnt im Rumpf (unsichtbar) und tritt ohne Lücke aus Kiel und Steven heraus
-  parts.push(loft([
-    [bow - 0.34, y, 0.004, r * 0.3],
-    [bow - 0.2, y, r * 0.55, r * 0.8],
-    [bow - 0.05, y, r * 0.95, r * 1.12],
-    [bow + 0.06, y, r * 0.9, r * 1.05],
-    [bow + 0.15, y, r * 0.6, r * 0.82],
-    [bow + 0.21, y, r * 0.3, r * 0.6],
-    [bow + 0.23, y, 0.002, r * 0.4],
-  ], body, 12));
-  // Gerundeter Randwulst am Übergang zum Holz
-  parts.push(loft([
-    [bow - 0.09, y, r * 0.84, r * 1.02],
-    [bow - 0.065, y, r * 1.08, r * 1.27],
-    [bow - 0.035, y, r * 1.1, r * 1.29],
-    [bow - 0.01, y, r * 0.9, r * 1.08],
-  ], dark, 12));
-
-  // Dreizack: flache Schneiden übereinander, die mittlere am längsten, alle vorn abgerundet
-  const from = bow + 0.08;
-  for (const [dy, end, wide] of [[0.6, tip - 0.07, 0.72], [0, tip, 0.9], [-0.6, tip - 0.035, 0.78]]) {
-    const at = (f) => from + (end - from) * f;
-    parts.push(loft(
-      [[0, 1, 1], [0.4, 0.95, 1], [0.75, 0.86, 0.95], [0.92, 0.66, 0.8], [1, 0.05, 0.15]].map(([f, w, h]) => [
-        at(f), y + r * dy, r * wide * w, r * 0.27 * h,
-      ]),
-      dy ? body : light,
-      8
-    ));
+  // Querschnitte [z, Höhe der Mitte, halbe Breite, halbe Höhe, Rillentiefe]; der Anfang steckt im Rumpf
+  const stations = [
+    [bow - 0.32, 0.01, 0.004, r * 0.3, 0],
+    [bow - 0.18, 0.01, r * 0.55, r * 0.85, 0],
+    [bow - 0.06, 0.007, r * 0.92, r * 1.2, 0],
+    [bow - 0.005, 0.006, r * 0.95, r * 1.2, 0],
+    [bow + 0.025, 0.004, r * 0.84, r * 1.08, 1],
+    [bow + (tip - bow) * 0.5, -0.002, r * 0.72, r * 0.9, 1],
+    [tip, -0.008, r * 0.55, r * 0.7, 1],
+    [tip, -0.008, 0, r * 0.7, 1], // Stirnfläche
+  ];
+  // Getrennte Abschnitte geben scharfe Kanten: Anlauf, Randbund, Keil, Stirn
+  for (const [from, to, tone] of [[0, 2], [2, 3, groove], [3, 6], [6, 7]]) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i + 1 < RAM_PROFILE.length; i++) {
+        parts.push(sheet(to - from, 1, (t, c) => {
+          const [z, y, w, h, depth] = stations[from + Math.round(t * (to - from))];
+          const [x, up, notch] = RAM_PROFILE[i + c];
+          return [side * w * (x - 0.34 * notch * depth), y + h * up, z];
+        }, tone || tones[RAM_PROFILE[i][3]]));
+      }
+    }
   }
-  // Senkrechter Steg, der die Schneiden verbindet
-  parts.push(loft([
-    [from, y, r * 0.42, r * 0.8],
-    [tip - 0.11, y, r * 0.3, r * 0.74],
-    [tip - 0.06, y, 0.002, r * 0.55],
-  ], body, 8));
 
-  for (const side of [-1, 1]) {
-    // Bergholz der Bordwand läuft als Bronzeschiene in die Hülse
-    const rail = [0.62, 0.45, 0.3, 0.17].map((back) => wale(side, bow - back));
-    rail.push([side * r * 0.85, y + r * 0.45, bow - 0.02]);
-    parts.push(stem(rail, r * 0.16, r * 0.3, dark));
-
-    // Kleine Bugwelle: eine Schaumzunge, die am Sporn aufsteigt und nach achtern ausläuft
-    parts.push(sheet(12, 2, (t, c) => {
-      const out = side * (r * 0.55 + t * r * 2.9 - t * t * r * 0.8);
-      const width = r * 0.6 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.88));
-      return [
-        out + side * (c - 0.5) * width,
-        0.004 + Math.sin(Math.PI * c) * 0.028 * (1 - t),
-        bow + 0.17 - t * 0.6 + Math.sin(t * 17 + c * 2) * 0.016,
-      ];
-    }, '#9fc6cc'));
-  }
   return parts;
 }

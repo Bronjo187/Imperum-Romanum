@@ -184,15 +184,14 @@ function buildHull(accent) {
   }, '#6d4628'));
 
   // Vorsteven mit Bronzekappe
-  parts.push(stem([[0, 0.04, 1.36], [0, 0.32, 1.47], [0, 0.57, 1.5], [0, 0.69, 1.4], [0, 0.65, 1.31]], 0.055, 0.028, shade(0.8)));
+  parts.push(stem([[0, 0.092, 1.378], [0, 0.32, 1.47], [0, 0.57, 1.5], [0, 0.69, 1.4], [0, 0.65, 1.31]], 0.055, 0.028, shade(0.8)));
   const knob = new THREE.SphereGeometry(0.042, 10, 8);
   knob.translate(0, 0.65, 1.31);
   parts.push(paint(knob, BRONZE));
 
   // Rammsporn, der aus Kiel und Vordersteven herauswächst, darüber der kleine Obersporn
-  parts.push(...buildRostrum({ bow: 1.4, tip: 1.78, r: 0.085, wale: (side, z) => skin(side, z, heightToU(z, 0.085), 0.008) }));
-  parts.push(rod([0, 0.21, 1.41], [0, 0.205, 1.58], 0.045, BRONZE, 8, 0.022));
-  parts.push(rod([0, 0.205, 1.58], [0, 0.204, 1.62], 0.022, BRONZE, 8, 0.004));
+  parts.push(...buildRostrum({ bow: 1.4, tip: 1.59, r: 0.082 }));
+  parts.push(rod([0, 0.21, 1.41], [0, 0.205, 1.54], 0.038, '#76562c', 8, 0.016));
 
   // Aplustre: kräftiger Steven, der sich in drei nach innen geschwungene Federn fächert
   parts.push(stem([[0, 0.06, -1.33], [0, 0.34, -1.5], [0, 0.62, -1.58], [0, 0.86, -1.59]], 0.092, 0.072, shade(0.9)));
