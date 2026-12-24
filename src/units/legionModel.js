@@ -5,6 +5,12 @@ import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
+import {
+  createLegionaryMaterial,
+  disposeLegionaryAssets,
+  loadLegionaryParts,
+  useBlenderTroops,
+} from './legionaryBlenderModel.js';
 
 /**
  * Volle römische Legion (Stärke 4/4): breiter, geschlossener Block aus 34 Legionären, in der Mitte der
@@ -15,6 +21,9 @@ import { clothTime } from './clothTime.js';
  *
  * Geometrien und Materialien werden je Farbpaar geteilt; die Männer sind instanziert
  * (12 Meshes pro Legion). Freigabe über `disposeLegionKits()`.
+ *
+ * TEST: mit `?blender=1` stammen die Männer aus Blender (`legionaryBlenderModel.js`, ein Material,
+ * Panzer im Rumpf enthalten); Aufstellung, Bewegung und Adlerträger bleiben dieselben.
  */
 
 /** Wie bei Zenturie und Manipel, damit die Figuren gleich groß sind. */
@@ -390,18 +399,21 @@ function getKit(red, rim) {
   let kit = kits.get(key);
   if (!kit) {
     const material = (options) => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...options });
+    // Mit ?blender=1 kommen die Figurenteile aus der geladenen Datei (bis dahin leere Platzhalter)
+    const figure = (build) => (useBlenderTroops ? new THREE.BufferGeometry() : build());
     kit = {
+      ...(useBlenderTroops ? { man: createLegionaryMaterial(red, rim === red ? BRONZE : rim) } : {}),
       soft: material({ roughness: 0.66, metalness: 0.12 }),
       iron: material({ roughness: 0.3, metalness: 0.55 }),
       gold: material({ roughness: 0.3, metalness: 0.35, emissive: '#7a4a08', emissiveIntensity: 0.55 }),
-      thigh: buildThigh(),
-      shin: buildShin(),
-      foot: buildFoot(),
-      torso: buildTorso(red),
-      armor: buildArmor(),
-      shield: buildShield(red, rim),
-      hold: buildArm(false),
-      ready: buildArm(true),
+      thigh: figure(buildThigh),
+      shin: figure(buildShin),
+      foot: figure(buildFoot),
+      torso: figure(() => buildTorso(red)),
+      armor: figure(buildArmor),
+      shield: figure(() => buildShield(red, rim)),
+      hold: figure(() => buildArm(false)),
+      ready: figure(() => buildArm(true)),
       bearer: buildBearer(red),
       cloth: buildCloth(rim),
       wind: applyWind(material({ roughness: 0.66, metalness: 0.12 }), clothTime, {
@@ -423,6 +435,7 @@ export function disposeLegionKits() {
     for (const value of Object.values(kit)) value.dispose();
   }
   kits.clear();
+  disposeLegionaryAssets();
 }
 
 // Wiederverwendete Rechenobjekte (keine Allokationen pro Bild)
@@ -463,13 +476,26 @@ export function buildLegion(red, rim) {
     squad.add(mesh);
     return mesh;
   };
-  const [thighs, shins, feet] = [kit.thigh, kit.shin, kit.foot].map((geo) => instanced(geo, kit.soft, ALL.length * 2));
-  const torsos = instanced(kit.torso, kit.soft, ALL.length);
-  const armor = instanced(kit.armor, kit.iron, ALL.length);
-  const shields = instanced(kit.shield, kit.soft, MEN.length);
-  const holds = instanced(kit.hold, kit.soft, MEN.length - READY_COUNT);
-  const readies = instanced(kit.ready, kit.soft, READY_COUNT);
-  const moving = [torsos, armor, shields, holds, readies];
+  const man = kit.man || kit.soft;
+  const [thighs, shins, feet] = [kit.thigh, kit.shin, kit.foot].map((geo) => instanced(geo, man, ALL.length * 2));
+  const torsos = instanced(kit.torso, man, ALL.length);
+  // Beim Blender-Legionär steckt der Panzer im Rumpf
+  const armor = useBlenderTroops ? null : instanced(kit.armor, kit.iron, ALL.length);
+  const shields = instanced(kit.shield, man, MEN.length);
+  const holds = instanced(kit.hold, man, MEN.length - READY_COUNT);
+  const readies = instanced(kit.ready, man, READY_COUNT);
+  const moving = [torsos, armor, shields, holds, readies].filter((mesh) => mesh !== null);
+
+  if (useBlenderTroops) {
+    const slots = { Thigh: thighs, Shin: shins, Foot: feet, Torso: torsos, Shield: shields, ArmHold: holds, ArmReady: readies };
+    for (const mesh of Object.values(slots)) mesh.visible = false;
+    loadLegionaryParts().then((parts) => {
+      for (const [name, mesh] of Object.entries(slots)) {
+        mesh.geometry = parts[name];
+        mesh.visible = true;
+      }
+    }).catch((error) => console.error('Blender-Legionär nicht ladbar:', error));
+  }
 
   const bearer = new THREE.Group();
   for (const [geo, material] of [[kit.bearer, kit.soft], [kit.cloth, kit.wind], [kit.eagle, kit.gold]]) {
@@ -511,7 +537,7 @@ export function buildLegion(red, rim) {
       torsoMatrix.multiplyMatrices(manMatrix, compose(0, HIP_Y, 0, lean));
       torsoMatrix.multiply(compose(0, -HIP_Y, 0));
       torsos.setMatrixAt(i, torsoMatrix);
-      armor.setMatrixAt(i, torsoMatrix);
+      armor?.setMatrixAt(i, torsoMatrix);
 
       if (isBearer) {
         // Der Adler schwankt sanft um den Stand des Trägers
