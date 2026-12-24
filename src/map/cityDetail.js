@@ -17,7 +17,7 @@ const DARK = '#3b2a20';
 const WOOD = '#6b4a2f';
 const PAVE = ['#bcae90', '#ad9f83'];
 
-function rand(a, b, seed) {
+export function rand(a, b, seed) {
   let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) >>> 0;
   n = Math.imul(n, 1274126177) >>> 0;
