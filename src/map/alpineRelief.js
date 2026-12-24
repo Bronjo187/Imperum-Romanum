@@ -50,9 +50,9 @@ function noise(x, z) {
   return a + (b - a) * tz;
 }
 
-/** Eine Lage scharfer Kämme: 1 auf der Schneide, 0 in der Rinne. */
-function sharp(x, z) {
-  const r = 1 - Math.abs(noise(x, z) * 2 - 1);
+/** Eine Lage gerundeter Kämme: 1 auf dem Rücken, 0 in der Rinne. */
+function rounded(x, z) {
+  const r = 1.18 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.035);
   return r * r;
 }
 
@@ -62,8 +62,8 @@ function ridged(x, z) {
   let weight = 1;
   let amp = 0.58;
   for (let o = 0; o < 4; o++) {
-    // Fast messerscharfer Kamm
-    let r = 1 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.006);
+    // Leicht gerundeter Kamm statt Messerschneide
+    let r = 1 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.012);
     r = r * r * weight;
     sum += r * amp;
     weight = clamp01(r * 1.8);
@@ -302,11 +302,10 @@ export class AlpineRelief {
     // Verzogene Koordinaten: Grate verzweigen sich, statt als runde Buckel dazustehen
     const wx = x + (noise(x * 0.9 + 61, z * 0.9) - 0.5) * 1.3;
     const wz = z + (noise(x * 0.9, z * 0.9 + 47) - 0.5) * 1.3;
-    const crest = sharp(wx * 0.62 + 7, wz * 0.62 + 23);
-    const spur = sharp(wx * 1.35 + 31, wz * 1.35 + 5);
-    const gully = sharp(wx * 2.6 + 11, wz * 2.6 + 57);
-    // Feinere Zacken sitzen vor allem auf den Kämmen, die Rinnen bleiben ruhig
-    const add = (crest * 1.3 + spur * (0.35 + crest) * 0.6 + gully * crest * 0.18 - 0.6) * beside;
+    const crest = rounded(wx * 0.62 + 7, wz * 0.62 + 23);
+    const spur = rounded(wx * 1.35 + 31, wz * 1.35 + 5);
+    // Seitenrücken sitzen vor allem an den Kämmen, die Rinnen bleiben ruhig
+    const add = (crest * 1.15 + spur * (0.2 + crest) * 0.4 - 0.5) * beside;
     // Unter der Schneegrenze bleiben
     return add > 0 ? add * (1 - smooth(3.6, 4.9, h)) : add;
   }

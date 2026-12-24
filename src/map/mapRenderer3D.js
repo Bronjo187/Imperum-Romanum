@@ -221,6 +221,7 @@ export class MapRenderer3D {
     this._floraLod.refreshStones();
     this._details.refreshStones();
     this._pirateCove?.refreshStones();
+    this.scene.getObjectByName('PassStations')?.userData.refreshStones();
     this._shadows.invalidate();
   }
 

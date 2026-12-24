@@ -6,6 +6,7 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { rockGeometry } from './rockModels.js';
 
 const HALF_WIDTH = 0.17;
 /** Querschnitt: dunkler Rand, helle Fahrspur, Mitte etwas bewachsen. */
@@ -77,41 +78,21 @@ function scatterRocks(roads, height, add) {
         const px = cx + (i === 0 ? 0 : (chance(seed, 8 + i) - 0.5) * 0.55);
         const pz = cz + (i === 0 ? 0 : (chance(seed, 11 + i) - 0.5) * 0.55);
         if (!clear(px, pz)) continue;
-        const rock = new THREE.DodecahedronGeometry(size)
+        // Blender-Fels, sobald geladen (Radius auf die gewünschte Größe gebracht)
+        let rock = rockGeometry(`block${(seed + i) % 4}~lo`);
+        if (rock) {
+          rock.computeBoundingSphere();
+          const fit = size / rock.boundingSphere.radius;
+          rock.scale(fit, fit, fit);
+        } else {
+          rock = new THREE.IcosahedronGeometry(size, 1);
+        }
+        rock
           .scale(1.25, 0.55 + chance(seed, 14 + i) * 0.55, 0.9)
           .rotateX((chance(seed, 17 + i) - 0.5) * 0.6)
           .rotateZ((chance(seed, 20 + i) - 0.5) * 0.6);
         // Tief eingesunken, damit am Hang nichts schwebt
         add(rock, ROCK_TONES[(seed + i) % 3], px, height(px, pz) + size * 0.1, pz, chance(seed, 23 + i) * Math.PI);
-      }
-    }
-  });
-}
-
-/** Weiter draußen: Felsnasen auf den Kuppen, damit die Flanken nicht wie Wiese wirken. */
-function scatterOutcrops(roads, height, add) {
-  const clear = (x, z) => roads.every((road) => road.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > 2.2));
-  roads.forEach((road, r) => {
-    for (let n = 14; n < road.length - 14; n += 3) {
-      const seed = r * 1000 + n + 500;
-      const [x, z] = road[n];
-      const [bx, bz] = road[n + 1];
-      const len = Math.hypot(bx - x, bz - z) || 1;
-      const offset = (chance(seed, 2) < 0.5 ? -1 : 1) * (1.8 + chance(seed, 3) * 5.4);
-      const cx = x - ((bz - z) / len) * offset;
-      const cz = z + ((bx - x) / len) * offset;
-      const y = height(cx, cz);
-      // Nur im Gebirge und unter dem Schnee, bevorzugt auf Buckeln
-      const around = (height(cx + 0.6, cz) + height(cx - 0.6, cz) + height(cx, cz + 0.6) + height(cx, cz - 0.6)) / 4;
-      if (y < 1.8 || y > 4.2 || y < around + 0.03 || !clear(cx, cz)) continue;
-      for (let i = 0; i < 3; i++) {
-        const size = i === 0 ? 0.09 + chance(seed, 5) * 0.11 : 0.04 + chance(seed, 6 + i) * 0.05;
-        const px = cx + (i === 0 ? 0 : (chance(seed, 8 + i) - 0.5) * 0.9);
-        const pz = cz + (i === 0 ? 0 : (chance(seed, 11 + i) - 0.5) * 0.9);
-        const rock = new THREE.DodecahedronGeometry(size)
-          .scale(1.4, 0.6 + chance(seed, 14 + i) * 0.7, 0.85)
-          .rotateZ((chance(seed, 20 + i) - 0.5) * 0.7);
-        add(rock, ROCK_TONES[(seed + i) % 3], px, height(px, pz) - size * 0.15, pz, chance(seed, 23 + i) * Math.PI);
       }
     }
   });
@@ -128,9 +109,11 @@ function stationGeometry(roads, height) {
     part.applyMatrix4(matrix.makeRotationY(angle).setPosition(x, y, z));
     color.set(tone);
     const p = part.attributes.position.array;
+    // Blender-Felsen bringen eine Tönung je Ecke mit
+    const tint = part.attributes.color?.array;
     for (let i = 0; i < p.length; i += 3) {
       positions.push(p[i], p[i + 1], p[i + 2]);
-      colors.push(color.r, color.g, color.b);
+      colors.push(color.r * (tint?.[i] ?? 1), color.g * (tint?.[i + 1] ?? 1), color.b * (tint?.[i + 2] ?? 1));
     }
     geometry.dispose();
     part.dispose();
@@ -170,7 +153,6 @@ function stationGeometry(roads, height) {
     }
   }
   scatterRocks(roads, height, add);
-  scatterOutcrops(roads, height, add);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -204,5 +186,10 @@ export function createPassRoads(roads, height) {
   stations.name = 'PassStations';
   stations.castShadow = true;
   stations.receiveShadow = true;
+  // Nach dem Laden der Blender-Felsen neu zusammensetzen
+  stations.userData.refreshStones = () => {
+    stations.geometry.dispose();
+    stations.geometry = stationGeometry(roads, height);
+  };
   return [road, stations];
 }
