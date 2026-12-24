@@ -1,11 +1,11 @@
 // @ts-check
 
 import { ParticleField } from '../map/particleFx.js';
+import { WakeRibbon } from './wakeRibbon.js';
 
 /**
- * Bugwelle, Kielwasser und Marschstaub. Ausgestoßen wird je zurückgelegter Strecke (am liegenden
- * Schiff etwas Schaum je Spielzeit), in der Pause
- * (keine Bewegung) entsteht also nichts, und vorhandene Teilchen stehen mit der Spielzeit still.
+ * Kielwasser (durchgehendes Band, siehe `wakeRibbon.js`), Marschstaub und am liegenden Schiff
+ * etwas Bugschaum. In der Pause (keine Bewegung) entsteht nichts, alles steht mit der Spielzeit still.
  */
 
 /** Maße der Schiffsmodelle bei Maßstab 1: Bug, halbe Breite am Bug, Heck. */
@@ -26,8 +26,6 @@ const COLUMNS = {
   warband: { back: 0.9, width: 0.7 },
 };
 
-const WAKE_STEP = 0.07;
-const MAX_WAKE_PER_FRAME = 8;
 const DUST_STEP = 0.18;
 const FAR_WAKE = 75;
 const FAR_DUST = 45;
@@ -43,6 +41,7 @@ export class UnitEffects {
   constructor(parent, grid, fog = null) {
     this._grid = grid;
     this._field = new ParticleField(parent, { capacity: 4000, looping: false, name: 'UnitEffects', fog });
+    this._ribbon = new WakeRibbon(parent, fog);
     this._time = 0;
     this._seed = 0;
     this._dirty = false;
@@ -52,6 +51,7 @@ export class UnitEffects {
   begin(time) {
     this._time = time;
     this._field.time.value = time;
+    this._ribbon.begin(time);
   }
 
   _random() {
@@ -72,46 +72,31 @@ export class UnitEffects {
     const step = visual.fxX === undefined ? 0 : Math.hypot(x - visual.fxX, z - visual.fxZ);
     visual.fxX = x;
     visual.fxZ = z;
-    this._field.owner = unit.id;
-    // Halt (Abbruch oder Ankunft): Die alte Spur verblasst kurz, statt liegen zu bleiben
-    const halted = unit.state === 'idle';
-    if (halted && visual.fxDirX !== undefined) this._retire(visual, unit);
     // Liegende Schiffe: am Bug plätschert leise Schaum
     if (onWater && !moving && visual.shipSubModel) this._lap(visual, unit);
-    // Sprünge (Spawn, Laden) hinterlassen keine Spur
-    if (halted || !moving || step > 1.5) {
+    // Halt (Abbruch oder Ankunft) und Sprünge (Spawn, Laden) beenden die Spur
+    if (unit.state === 'idle' || !moving || step > 1.5) {
       visual.fxTravel = 0;
+      this._ribbon.stop(unit.id);
       return;
     }
-    // Echte Fahrtrichtung statt Modelldrehung: Beim Wenden läge der Schaum sonst vor dem Schiff
+    // Echte Fahrtrichtung statt Modelldrehung: Beim Wenden läge die Spur sonst vor dem Schiff
     const dx = unit.currPos.x - unit.prevPos.x;
     const dz = unit.currPos.y - unit.prevPos.y;
     const length = Math.hypot(dx, dz) || 1;
     const sin = dx / length;
     const cos = dz / length;
-    if (step > 1e-5) {
-      // Kehrtwende durch neuen Befehl: alte Spur weg, sonst entsteht eine Schleife
-      if (visual.fxDirX !== undefined && sin * visual.fxDirX + cos * visual.fxDirZ < 0.5) this._retire(visual, unit);
-      visual.fxDirX = sin;
-      visual.fxDirZ = cos;
-    }
     const scale = visual.bodyGroup.scale.x;
-    const spacing = (onWater ? WAKE_STEP : DUST_STEP) * Math.max(0.4, scale);
+    if (onWater) {
+      const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
+      this._ribbon.move(unit.id, x, visual.worldY, z, sin, cos, step, scale, HULLS[key] || HULLS.merchant);
+      return;
+    }
+    const spacing = DUST_STEP * Math.max(0.4, scale);
     visual.fxTravel = (visual.fxTravel || 0) + step;
     if (visual.fxTravel < spacing) return;
-    const count = Math.min(MAX_WAKE_PER_FRAME, Math.floor(visual.fxTravel / spacing));
     visual.fxTravel %= spacing;
-    if (onWater) {
-      // Auch die seit dem letzten Bild übersprungene Strecke füllen, sonst wird die Spur getupft
-      for (let i = 0; i < count; i++) this._wake(visual, unit, sin, cos, scale, visual.fxTravel + i * spacing, i === 0);
-    } else this._dust(visual, sin, cos, scale);
-    this._dirty = true;
-  }
-
-  _retire(visual, unit) {
-    this._field.retire(unit.id);
-    visual.fxDirX = undefined;
-    visual.fxTravel = 0;
+    this._dust(visual, sin, cos, scale);
     this._dirty = true;
   }
 
@@ -137,43 +122,6 @@ export class UnitEffects {
     this._dirty = true;
   }
 
-  _wake(visual, unit, sin, cos, scale, lag, splash) {
-    const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
-    const hull = HULLS[key] || HULLS.merchant;
-    const x = visual.worldX - sin * lag;
-    const z = visual.worldZ - cos * lag;
-    const y = visual.worldY + 0.035;
-    const t = this._time;
-    const field = this._field;
-    for (let side = -1; side <= 1; side += 2) {
-      const along = hull.bow * scale;
-      const out = hull.beam * scale * side * 0.8;
-      const px = x + sin * along + cos * out;
-      const pz = z + cos * along - sin * out;
-      // Schaum, der in V-Form nach außen läuft
-      const drift = (0.2 + this._random() * 0.08) * scale * side;
-      field.add(px, y, pz, cos * drift, 0, -sin * drift, 1.9, t, 0.09 * scale, 0.22 * scale, '#dcecec', 0.13, FAR_WAKE, 0, 2);
-      // Gischt, die am Bug hochspritzt und zurückfällt
-      if (!splash) continue;
-      const up = (0.28 + this._random() * 0.2) * scale;
-      field.add(
-        px, y, pz, cos * drift * 1.6, up, -sin * drift * 1.6, 0.65, t,
-        0.08 * scale, 0.19 * scale, '#f4fbfb', 0.78, FAR_WAKE, 0, 0, up * 1.3
-      );
-    }
-    const back = hull.stern * scale * 0.8;
-    const jitter = (this._random() - 0.5) * hull.beam * scale;
-    field.add(
-      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 2.2, t,
-      0.16 * scale, 0.42 * scale, '#cfe6e8', 0.09, FAR_WAKE, 0, 2
-    );
-    // Schmaler, heller Schraubenstreifen direkt hinter dem Heck
-    field.add(
-      x + sin * back, y, z + cos * back, 0, 0, 0, 1.5, t,
-      0.17 * scale, 0.28 * scale, '#e8f4f2', 0.11, FAR_WAKE, 0, 2
-    );
-  }
-
   _dust(visual, sin, cos, scale) {
     const land = visual.landSubModel?.userData.landClass;
     const column = COLUMNS[land] || COLUMNS.warband;
@@ -195,9 +143,11 @@ export class UnitEffects {
       this._field.commit();
     }
     this._field.settle();
+    this._ribbon.end();
   }
 
   dispose() {
     this._field.dispose();
+    this._ribbon.dispose();
   }
 }
