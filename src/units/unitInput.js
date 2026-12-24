@@ -12,6 +12,7 @@ import {
   CONQUEST_CLICK_THRESHOLD_PX,
   pickConquestTargetAtCell,
   pickOwnCityAtCell,
+  pickRuinAtCell,
 } from '../ui/conquestUiLogic.js';
 import { getMergePreview } from '../gameplay/campaignModule.js';
 
@@ -705,13 +706,9 @@ export class UnitInput {
     const cell = this._mapRenderer3D.pickCellAtScreen(clientX, clientY);
     if (cell) {
       const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
-      const ownCity = pickOwnCityAtCell(
-        cell.gx,
-        cell.gz,
-        this._mapGrid,
-        this._fogOfWar,
-        devRevealAll
-      );
+      const ownCity =
+        pickOwnCityAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll) ||
+        pickRuinAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll);
       if (ownCity) {
         if (!additive) {
           this.selectUnits([]);
@@ -735,13 +732,9 @@ export class UnitInput {
     let nextCityId = null;
     if (cell) {
       const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
-      const ownCity = pickOwnCityAtCell(
-        cell.gx,
-        cell.gz,
-        this._mapGrid,
-        this._fogOfWar,
-        devRevealAll
-      );
+      const ownCity =
+        pickOwnCityAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll) ||
+        pickRuinAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll);
       if (ownCity) {
         nextCityId = ownCity.id;
       }

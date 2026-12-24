@@ -1,6 +1,9 @@
 // @ts-check
 
 import { buildAttackTargetCommands, computeCityInfoCardData } from './conquestUiLogic.js';
+import { CAMPAIGN_CONFIG } from '../gameplay/campaignModule.js';
+import { ensureCuriaPolitics } from '../gameplay/politicsModule.js';
+import { TIME_CONFIG } from '../time/timeConfig.js';
 
 /**
  * Verwaltet zwei schwebende 3D-verankerte HTML/SVG-Overlays (laufen über realDeltaTime,
@@ -92,6 +95,19 @@ export class ConquestOverlay {
     }
 
     this._cityCardEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this._cityCardEl.addEventListener('click', (e) => {
+      const btn = /** @type {HTMLElement} */ (e.target).closest('[data-rebuild-city]');
+      if (!btn) return;
+      const res = this._dispatcher.dispatch({
+        type: 'REBUILD_CITY',
+        faction: 'rome',
+        cityId: btn.getAttribute('data-rebuild-city'),
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: 'Wiederaufbau derzeit nicht möglich' });
+      }
+      this._lastCardSignature = '';
+    });
 
     window.addEventListener('pointerdown', this._boundOnWindowPointerDown, true);
     window.addEventListener('keydown', this._boundOnKeyDown);
@@ -129,7 +145,7 @@ export class ConquestOverlay {
       }
       if (id && this._pinnedCityId === id) {
         const city = this._mapGrid.getCity(id);
-        if (!city || city.faction !== 'rome' || city.razed) {
+        if (!city || (city.faction !== 'rome' && !city.razed)) {
           this._pinnedCityId = null;
         }
       }
@@ -140,6 +156,7 @@ export class ConquestOverlay {
     this._eventBus.on('campaign:targetOccupied', closeIfTargetChanged);
     this._eventBus.on('campaign:cityRevolted', closeIfTargetChanged);
     this._eventBus.on('campaign:cityRecaptured', closeIfTargetChanged);
+    this._eventBus.on('campaign:cityRebuilt', closeIfTargetChanged);
   }
 
   /** @returns {boolean} */
@@ -267,6 +284,12 @@ export class ConquestOverlay {
     }
 
     const city = this._mapGrid.getCity(activeCityId);
+    if (city && city.razed && city.type !== 'camp') {
+      this._renderRuinCard(city);
+      this._cityCardEl.hidden = false;
+      this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
+      return;
+    }
     if (!city || city.faction !== 'rome' || city.razed) {
       if (this._pinnedCityId === activeCityId) this._pinnedCityId = null;
       this._cityCardEl.hidden = true;
@@ -289,11 +312,55 @@ export class ConquestOverlay {
     this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
   }
 
+  /** Fenster an der Ruine: Kosten und Knopf zum Wiederaufbau. */
+  _renderRuinCard(city) {
+    const rome = this._gameState.factions.rome;
+    const gold = Math.floor(ensureCuriaPolitics(rome)?.treasury ?? 0);
+    const grain = Math.floor(rome.grain ?? 0);
+    const { REBUILD_COST_GOLD, REBUILD_COST_GRAIN, REBUILD_TICKS } = CAMPAIGN_CONFIG;
+    const perDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
+    const building = city.rebuildReadyAtTick >= 0;
+    const daysLeft = building
+      ? Math.max(1, Math.ceil((city.rebuildReadyAtTick - this._gameState.getTimeSnapshot().ticks.base) / perDay))
+      : REBUILD_TICKS / perDay;
+    const goldOk = gold >= REBUILD_COST_GOLD;
+    const grainOk = grain >= REBUILD_COST_GRAIN;
+
+    // Klickbar nur angeheftet, sonst würde die Karte beim Überfahren flackern
+    const pinned = this._pinnedCityId === city.id;
+    this._cityCardEl.classList.toggle('is-clickable', pinned);
+
+    const sig = `ruin|${pinned ? 1 : 0}|${city.id}|${building ? 1 : 0}|${daysLeft}|${goldOk ? 1 : 0}|${grainOk ? 1 : 0}`;
+    if (sig === this._lastCardSignature) return;
+    this._lastCardSignature = sig;
+
+    const row = (label, value, ok) =>
+      `<div class="city-card-row"><span>${label}</span><strong class="${ok ? 'city-val-muted' : 'city-val-neg'}">${value}</strong></div>`;
+    const body = building
+      ? row('Wiederaufbau läuft', `noch ${daysLeft} Tage`, true)
+      : `${row('Gold', REBUILD_COST_GOLD, goldOk)}
+        ${row('Getreide', REBUILD_COST_GRAIN, grainOk)}
+        ${row('Bauzeit', `${daysLeft} Tage`, true)}`;
+    const button = building
+      ? ''
+      : `<button type="button" class="city-card-btn" data-rebuild-city="${city.id}" ${goldOk && grainOk ? '' : 'disabled'}>Wieder aufbauen</button>`;
+
+    this._cityCardEl.innerHTML = `
+      <div class="city-card-head">
+        <span class="city-card-name">${city.name}</span>
+        <span class="city-card-badge is-occupied">Ruine</span>
+      </div>
+      <div class="city-card-grid">${body}</div>
+      ${button}
+    `;
+  }
+
   /**
    * @param {ReturnType<typeof computeCityInfoCardData>} data
    */
   _renderCityCard(data) {
     if (!data) return;
+    this._cityCardEl.classList.remove('is-clickable');
     const isPinned = this._pinnedCityId === data.cityId;
     const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.italianCore ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.garrisonHp}|${data.warnings.join(';')}`;
     if (sig === this._lastCardSignature) return;

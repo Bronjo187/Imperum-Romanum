@@ -2908,6 +2908,34 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
   display: none;
 }
 
+.city-info-card.is-clickable {
+  pointer-events: auto;
+}
+
+.city-card-btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(212, 175, 106, 0.72);
+  background: rgba(212, 175, 106, 0.16);
+  color: #fae8c2;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.city-card-btn:hover:not(:disabled),
+.city-card-btn:focus-visible {
+  background: rgba(212, 175, 106, 0.3);
+}
+
+.city-card-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .city-card-head {
   display: flex;
   align-items: center;

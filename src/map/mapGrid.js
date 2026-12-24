@@ -758,6 +758,8 @@ export class MapGrid {
         respawnReadyAtTick: -1,
         nextCombatAtTick: 0,
         revoltRiskDays: 0,
+        raidProtectedUntilTick: -1,
+        rebuildReadyAtTick: -1,
         buildings: {
           villa_rustica: 0,
           horreum: 0,

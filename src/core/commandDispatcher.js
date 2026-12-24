@@ -57,6 +57,7 @@ import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'REBUILD_CITY', faction: 'rome', cityId: string }
  * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' | 'akademie' }
  * - { type: 'START_RESEARCH', faction: 'rome', branch: 'economy' | 'army' | 'navy' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
@@ -268,6 +269,14 @@ export class CommandDispatcher {
 
     if (cmd.type === 'RECRUIT_LAND_UNIT') {
       return this._handleRecruitLandUnit(cmd);
+    }
+
+    if (cmd.type === 'REBUILD_CITY') {
+      if (cmd.faction !== 'rome' || typeof cmd.cityId !== 'string' || !this._campaignModule) {
+        return this._reject(cmd, 'invalid_payload');
+      }
+      const result = this._campaignModule.rebuildCity(cmd.cityId);
+      return result.ok ? result : this._reject(cmd, result.reason, result);
     }
 
     if (cmd.type === 'CONSTRUCT_BUILDING') {

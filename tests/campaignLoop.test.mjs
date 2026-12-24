@@ -17,7 +17,6 @@ import {
   CampaignModule,
   CAMPAIGN_CONFIG,
   ROMAN_FLEET_RESPAWN_TICKS,
-  ROMAN_LEGION_RESPAWN_TICKS,
 } from '../src/gameplay/campaignModule.js';
 import { FogOfWarModule, isUnitVisibleToFaction, isTileVisible, getFogStats } from '../src/fog/fogOfWar.js';
 
@@ -389,9 +388,7 @@ test('Nachtrag 5A/5B (6): Classis Tyrrhena Versenkung -> Verlust, Cleanup & Sofo
   assert.ok(getFogStats('rome').updateCount > fogUpdatesBefore);
 });
 
-test('Nachtrag 5A/5B (7): Legio I Italica Niederlage -> keine 0-HP-Geisterlegion, Sofort-Respawn in Rom', () => {
-  assert.equal(ROMAN_LEGION_RESPAWN_TICKS, 0);
-
+test('Nachtrag 5A/5B (7): Legio I Italica Niederlage -> kein Gratis-Ersatz', () => {
   const { engine, gameState, mapGrid, unitsModule, campaign, eventBus } = createCampaignHarness({
     spawnCaravan: false,
     spawnPirate: false,
@@ -430,17 +427,10 @@ test('Nachtrag 5A/5B (7): Legio I Italica Niederlage -> keine 0-HP-Geisterlegion
   assert.equal(gameState.factions.rome.senate, startSenate - CAMPAIGN_CONFIG.ROMAN_UNIT_LOST_SENATE_PENALTY);
   assert.equal(gameState.factions.rome.people, startPeople - CAMPAIGN_CONFIG.ROMAN_UNIT_LOST_PEOPLE_PENALTY);
 
-  const replacement = unitsModule.getUnitById(1);
-  assert.ok(replacement);
-  assert.equal(replacement.alive, true);
-  assert.equal(replacement.hp, replacement.maxHp);
-  assert.equal(replacement.state, 'idle');
-  assert.equal(replacement.combatState, 'none');
-  assert.equal(replacement.path.length, 0);
-  assert.equal(replacement.currentTile.col, romePoi.col);
-  assert.equal(replacement.currentTile.row, romePoi.row);
-  assert.equal(replacement.prevPos.x, replacement.currPos.x);
-  assert.equal(replacement.prevPos.y, replacement.currPos.y);
+  // Gefallene Legionen bleiben verloren (kein automatischer Ersatz in Rom)
+  assert.equal(unitsModule.getUnitById(1), null);
+  for (let i = 0; i < 100; i++) engine.step(0.1);
+  assert.equal(unitsModule.getAllUnits().filter((u) => u.type === 'legion').length, 0);
 });
 
 test('Nachtrag (8): ATTACK_UNIT — Manuelle Verfolgung eines beweglichen Piraten, 10-Tick-Repath & Kampf', () => {
