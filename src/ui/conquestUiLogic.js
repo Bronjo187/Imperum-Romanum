@@ -110,6 +110,23 @@ export function pickOwnCityAtCell(
   return best;
 }
 
+/** Findet eine aufgedeckte Stadt-Ruine (keine Lager) unter dem Zeiger. */
+export function pickRuinAtCell(col, row, mapGrid, fogOfWar, devFogDisabled = false, radius = CONQUEST_PICK_RADIUS) {
+  if (!mapGrid || typeof mapGrid.getAllCities !== 'function') return null;
+  let best = null;
+  let bestDist = radius;
+  for (const city of mapGrid.getAllCities()) {
+    if (!city.razed || city.type === 'camp') continue;
+    if (!isCityRevealed(city, fogOfWar, devFogDisabled)) continue;
+    const d = Math.hypot(city.col - col, city.row - row);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = city;
+    }
+  }
+  return best;
+}
+
 /**
  * Filtert die ausgewählten Einheiten auf lebende eigene Landeinheiten (Legionen)
  * und baut JSON-fähige ATTACK_TARGET-Befehlsobjekte.

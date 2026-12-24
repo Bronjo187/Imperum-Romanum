@@ -572,6 +572,18 @@ export class UIManager {
       }
     });
 
+    this._eventBus.on('campaign:cityPlundered', ({ name, plunderedGold, plunderedGrain }) => {
+      const loot =
+        plunderedGrain === undefined
+          ? `${plunderedGold} Gold`
+          : `${plunderedGold} Gold und ${plunderedGrain} Getreide`;
+      this._pushEventToast(`${name} überfallen! Geraubt: ${loot}.`, 'danger');
+    });
+
+    this._eventBus.on('campaign:cityRebuilt', ({ name }) => {
+      this._pushEventToast(`${name} ist wiederaufgebaut!`, 'gold');
+    });
+
     this._eventBus.on('campaign:unitDefeated', ({ type, name, respawnedImmediately }) => {
       if (type === 'pirate') {
         this._pushEventToast('Classis Tyrrhena versenkt Piraten! (+4 Volk, +3 Senat)', 'gold');
@@ -585,10 +597,7 @@ export class UIManager {
           : `${name || 'Classis Tyrrhena'} versenkt! (-8 Senat, -6 Volk)`;
         this._pushEventToast(msg, 'danger');
       } else if (type === 'legion') {
-        const msg = respawnedImmediately
-          ? `${name || 'Legio I Italica'} besiegt! Ersatz-Legion direkt in Rom bereitgestellt.`
-          : `${name || 'Legio I Italica'} besiegt! (-8 Senat, -6 Volk)`;
-        this._pushEventToast(msg, 'danger');
+        this._pushEventToast(`${name || 'Legio I Italica'} besiegt! (-8 Senat, -6 Volk)`, 'danger');
       } else if (type === 'carthageArmy' || type === 'carthageFleet') {
         this._pushEventToast(`${name || 'Karthagische Einheit'} besiegt! (+45 Gold, +8 Militaristen)`, 'gold');
       }

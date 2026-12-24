@@ -119,7 +119,6 @@ export const CAMPAIGN_CONFIG = Object.freeze({
 
   // Römische Einheiten-Verluste & konfigurierbare Respawn-Zeit (vorerst 0 Ticks zum Testen)
   ROMAN_FLEET_RESPAWN_TICKS: 0,
-  ROMAN_LEGION_RESPAWN_TICKS: 0,
   ROMAN_UNIT_LOST_SENATE_PENALTY: 8,
   ROMAN_UNIT_LOST_PEOPLE_PENALTY: 6,
 
@@ -153,11 +152,20 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   OCCUPY_DAILY_GARRISON_REPAIR: 4,
   RECAPTURE_GARRISON_RATIO: 0.6,
   REVOLT_GARRISON_RATIO: 0.65,
-  PLUNDER_TREASURY_LOSS: 35,
+  PLUNDER_TREASURY_LOSS: 35, // nur noch Bürgerkriegs-Heer
+  // Räuberüberfall: 60 Tage Ruhe für die ausgeraubte Stadt
+  RAID_PROTECTION_TICKS: 600,
+  RAID_GARRISON_RATIO: 0.4,
+  RAID_PEOPLE_PENALTY: 4,
+  // Wiederaufbau einer Ruine (30 Tage)
+  REBUILD_COST_GOLD: 600,
+  REBUILD_COST_GRAIN: 180,
+  REBUILD_TICKS: 300,
+  REBUILD_LOYALTY: 75,
+  REBUILD_GARRISON_RATIO: 0.4,
 });
 
 export const ROMAN_FLEET_RESPAWN_TICKS = CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS;
-export const ROMAN_LEGION_RESPAWN_TICKS = CAMPAIGN_CONFIG.ROMAN_LEGION_RESPAWN_TICKS;
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -525,7 +533,7 @@ export class CampaignModule {
       caravanReadyAtTick: -1,
       pirateReadyAtTick: -1,
       barbarianReadyAtTick: -1,
-      /** @type {Array<{ readyAtTick: number, spec: { id: number, name: string, faction: string, allegiance: 'senate' | 'personal', type: 'legion' | 'fleet', shipClass: any, shipCount: number } }>} */
+      /** @type {Array<{ readyAtTick: number, spec: { id: number, name: string, faction: string, allegiance: 'senate' | 'personal', type: 'fleet', shipClass: any, shipCount: number } }>} */
       romanQueue: [],
     };
 
@@ -634,6 +642,7 @@ export class CampaignModule {
     rebel.maxHp = 150;
     rebel.hp = 150;
     rebel.attack = 18;
+    rebel.civilWar = true; // Heer, kein Räuber: darf Städte erobern/zerstören
     rebel.nextRepathAtTick = this._currentBaseTick;
 
     if (this._activeBarbarianId === null) {
@@ -764,6 +773,7 @@ export class CampaignModule {
       if (ITALIAN_RIVAL_CAPITALS.includes(city.id)) {
         city.italianCore = true;
         city.razed = false;
+        city.rebuildReadyAtTick = -1;
         city.occupied = false;
         city.loyalty = 100;
         city.garrisonHp = city.maxGarrisonHp;
@@ -2263,6 +2273,9 @@ export class CampaignModule {
       }
     }
 
+    this._processRebuilds(tick);
+    this._updateRetreatingRaiders(tick);
+
     const romanQueue = this.respawns.romanQueue;
     for (let i = romanQueue.length - 1; i >= 0; i--) {
       const entry = romanQueue[i];
@@ -2274,15 +2287,12 @@ export class CampaignModule {
   }
 
   /**
-   * Stellt eine versenkte/besiegte römische Einheit (Flottille oder Legion) mit vollen HP,
-   * identischem Schiffstyp/shipCount/allegiance und prevPos === currPos an ihrem Start-POI bei Rom wieder her.
-   * @param {{ id: number, name: string, faction: string, allegiance?: 'senate' | 'personal', type: 'legion' | 'fleet', shipClass: any, shipCount: number }} spec
+   * Stellt eine versenkte römische Flottille mit vollen HP, identischem Schiffstyp/shipCount/allegiance
+   * in einem eigenen Hafen wieder her. Legionen werden bewusst nicht ersetzt.
+   * @param {{ id: number, name: string, faction: string, allegiance?: 'senate' | 'personal', type: 'fleet', shipClass: any, shipCount: number }} spec
    */
   _spawnRomanReplacement(spec) {
-    const poi =
-      spec.type === 'fleet'
-        ? this._resolveShipyardPort(spec.faction) || this._findOwnPort(spec.faction)
-        : this._mapGrid.getPoi('rome');
+    const poi = this._resolveShipyardPort(spec.faction) || this._findOwnPort(spec.faction);
     if (!poi) {
       // Kein eigener Hafen: später erneut versuchen
       this.respawns.romanQueue.push({ readyAtTick: this._currentBaseTick + 50, spec });
@@ -2295,8 +2305,8 @@ export class CampaignModule {
       faction: spec.faction,
       allegiance: spec.allegiance || 'senate',
       type: spec.type,
-      shipClass: spec.type === 'fleet' ? spec.shipClass : undefined,
-      shipCount: spec.type === 'fleet' ? spec.shipCount : undefined,
+      shipClass: spec.shipClass,
+      shipCount: spec.shipCount,
       col: poi.col,
       row: poi.row,
     });
@@ -2526,6 +2536,7 @@ export class CampaignModule {
         const city = cities[i];
         if (!city || city.razed || city.type === 'camp') continue;
         if (city.faction === 'barbarians' || city.faction === 'pirates') continue;
+        if (this._isRaider(barb) && this._currentBaseTick < city.raidProtectedUntilTick) continue;
         if (!this._mapGrid.isPassable(city.col, city.row, 'land')) continue;
         const dx = city.col - bx;
         const dy = city.row - by;
@@ -2549,7 +2560,7 @@ export class CampaignModule {
   /** @param {number} tick */
   _updateBarbarianAI(tick) {
     const barb = this.getActiveBarbarian();
-    if (!barb || !barb.alive || barb.combatState === 'fighting') return;
+    if (!barb || !barb.alive || barb.combatState === 'fighting' || barb.retreating) return;
     if (this._isBarbarianGraceActive(tick)) return;
 
     // Nähert sich eine feindliche Land-Einheit (<= 12 Tiles), stellt sich der Kriegstrupp dem Gefecht
@@ -2776,13 +2787,13 @@ export class CampaignModule {
         CAMPAIGN_CONFIG.POLITICAL_MAX
       );
 
-      // Identität, Loyalität, Schiffsklasse & Flottillengröße sichern bevor alle Befehle geleert werden
+      // Identität, Schiffsklasse & Flottillengröße sichern bevor alle Befehle geleert werden
       const savedSpec = {
         id: unit.id,
         name: unit.name,
         faction: unit.faction,
         allegiance: unit.allegiance || 'senate',
-        type: /** @type {'legion' | 'fleet'} */ (unit.type),
+        type: /** @type {'fleet'} */ (unit.type),
         shipClass: unit.shipClass,
         shipCount: unit.shipCount,
       };
@@ -2799,19 +2810,18 @@ export class CampaignModule {
       // Sauber aus der Einheitenliste entfernen (löst 'units:removed' aus -> 3D-Dispose, Fog-Dirty & Platzierungs-Reset)
       this._unitsModule.removeUnit(unit.id);
 
-      const respawnDelay =
-        savedSpec.type === 'fleet'
-          ? CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS
-          : CAMPAIGN_CONFIG.ROMAN_LEGION_RESPAWN_TICKS;
-
-      if (respawnDelay <= 0) {
-        this._spawnRomanReplacement(savedSpec);
-        respawnedImmediately = true;
-      } else {
-        this.respawns.romanQueue.push({
-          readyAtTick: tick + respawnDelay,
-          spec: savedSpec,
-        });
+      // Gefallene Legionen bleiben verloren (Ersatz nur per Aushebung durch den Spieler).
+      // Nur die Flotte wird ersetzt.
+      if (savedSpec.type === 'fleet') {
+        if (CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS <= 0) {
+          this._spawnRomanReplacement(savedSpec);
+          respawnedImmediately = true;
+        } else {
+          this.respawns.romanQueue.push({
+            readyAtTick: tick + CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS,
+            spec: savedSpec,
+          });
+        }
       }
 
       this._gameState.pushLog(
@@ -3216,6 +3226,7 @@ export class CampaignModule {
           const u = units[i];
           if (!u.alive || u.domain !== 'land' || u.isEmbarked || !areHostile('rome', u.faction, this._gameState)) continue;
           if (u.combatState === 'fighting') continue;
+          if (this._isRaider(u) && (u.retreating || tick < city.raidProtectedUntilTick)) continue;
           const dx = u.currPos.x - city.col;
           const dy = u.currPos.y - city.row;
           if (dx * dx + dy * dy <= rangeSq) {
@@ -3271,7 +3282,8 @@ export class CampaignModule {
           }
 
           if (city.garrisonHp <= 0) {
-            const leadAttacker = attackers[0];
+            // Steht auch ein richtiges Heer davor, erobert dieses; sonst wird nur geraubt.
+            const leadAttacker = attackers.find((a) => a.alive && !this._isRaider(a)) || attackers[0];
             this._resolveHostileCityCapture(city, leadAttacker, tick);
             city.nextCombatAtTick = 0;
             for (let k = 0; k < attackers.length; k++) {
@@ -3424,6 +3436,11 @@ export class CampaignModule {
    * @param {number} tick
    */
   _resolveHostileCityCapture(city, attacker, tick) {
+    if (this._isRaider(attacker) && city.type !== 'camp') {
+      this._raidCity(city, attacker, tick);
+      return;
+    }
+
     const rome = this._gameState.factions.rome;
     const politics = rome ? ensureCuriaPolitics(rome) : null;
     if (rome) {
@@ -3491,6 +3508,175 @@ export class CampaignModule {
       tick,
     });
     this._checkRomeLostGameOver(attacker.faction);
+  }
+
+  /** Räuber und Barbaren plündern nur; das Bürgerkriegs-Heer zählt nicht dazu. */
+  _isRaider(unit) {
+    return (unit.faction === 'barbarians' || unit.faction === 'pirates') && !unit.civilWar;
+  }
+
+  /** Ausbauwert: 1 für die Stadt selbst plus alle Gebäudestufen. */
+  _cityBuildValue(city) {
+    let value = 1;
+    for (const key in city.buildings) value += city.buildings[key] || 0;
+    return value;
+  }
+
+  /**
+   * Überfall: Die Stadt bleibt stehen. Geraubt wird vom gesamten Vorrat der Anteil
+   * Ausbauwert der Stadt / Ausbauwerte aller römischen Städte (bei nur einer Stadt höchstens die Hälfte).
+   * @param {any} city
+   * @param {import('../units/unitTypes.js').UnitEntity} raider
+   * @param {number} tick
+   */
+  _raidCity(city, raider, tick) {
+    const rome = this._gameState.factions.rome;
+    const politics = ensureCuriaPolitics(rome);
+
+    let total = 0;
+    let count = 0;
+    for (const c of this._mapGrid.getAllCities()) {
+      if (c.faction !== 'rome' || c.razed || c.type === 'camp') continue;
+      total += this._cityBuildValue(c);
+      count += 1;
+    }
+    const value = count > 1 ? this._cityBuildValue(city) : 1;
+    const divisor = count > 1 ? total : 2;
+    const share = (stock) => Math.floor((Math.max(0, Math.floor(stock)) * value) / divisor);
+
+    const plunderedGold = politics ? share(politics.treasury) : 0;
+    const plunderedGrain = share(rome.grain || 0);
+    if (politics) politics.treasury -= plunderedGold;
+    rome.grain -= plunderedGrain;
+    rome.people = clamp(
+      rome.people - CAMPAIGN_CONFIG.RAID_PEOPLE_PENALTY,
+      CAMPAIGN_CONFIG.POLITICAL_MIN,
+      CAMPAIGN_CONFIG.POLITICAL_MAX
+    );
+
+    city.raidProtectedUntilTick = tick + CAMPAIGN_CONFIG.RAID_PROTECTION_TICKS;
+    city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.RAID_GARRISON_RATIO));
+    city.nextCombatAtTick = 0;
+
+    // Alle Räuber vor dieser Stadt ziehen mit der Beute ab
+    for (const unit of this._unitsModule.getAllUnits()) {
+      if (!unit.alive || unit.domain !== 'land' || !this._isRaider(unit)) continue;
+      const dx = unit.currPos.x - city.col;
+      const dy = unit.currPos.y - city.row;
+      if (unit !== raider && dx * dx + dy * dy > CAMPAIGN_CONFIG.COMBAT_RANGE_SQ) continue;
+      unit.retreating = true;
+      unit.combatState = 'none';
+      const camp = this._mapGrid.getPoi('barbarianCamp');
+      if (camp) this._unitsModule.issueMoveOrder(unit.id, camp.col, camp.row);
+    }
+
+    if (politics) {
+      syncSenateFromCuria(rome);
+      this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+    }
+    this._gameState.pushLog(
+      'system',
+      `${city.name} überfallen`,
+      `${raider.name} rauben ${plunderedGold} Gold und ${plunderedGrain} Getreide und ziehen ab`
+    );
+    this._eventBus.emit('campaign:cityPlundered', {
+      targetId: city.id,
+      name: city.name,
+      plunderedBy: raider.faction,
+      plunderedGold,
+      plunderedGrain,
+      tick,
+    });
+  }
+
+  /** Abziehende Räuber verschwinden, sobald sie ihr Lager erreichen (oder nicht weiterkommen). */
+  _updateRetreatingRaiders(tick) {
+    const units = this._unitsModule.getAllUnits();
+    const camp = this._mapGrid.getPoi('barbarianCamp');
+    for (let i = units.length - 1; i >= 0; i--) {
+      const unit = units[i];
+      if (!unit.retreating || !unit.alive || unit.combatState === 'fighting') continue;
+      const dx = camp ? unit.currPos.x - camp.col : 0;
+      const dy = camp ? unit.currPos.y - camp.row : 0;
+      const home = !camp || dx * dx + dy * dy <= CAMPAIGN_CONFIG.COMBAT_RANGE_SQ;
+      if (!home && unit.state !== 'idle') continue;
+      // Nach einem Gefecht erneut losschicken
+      if (!home && this._unitsModule.issueMoveOrder(unit.id, camp.col, camp.row)?.ok) continue;
+
+      this._unitsModule.removeUnit(unit.id);
+      for (const other of this._unitsModule.getAllUnits()) {
+        if (other.interceptTargetId !== unit.id) continue;
+        other.interceptTargetId = null;
+        if (other.patrolZone) {
+          this._unitsModule.resumePatrol(other.id);
+        } else {
+          other.path.length = 0;
+          other.pathIndex = 0;
+          other.state = 'idle';
+        }
+      }
+      if (this._activeBarbarianId === unit.id) {
+        this._activeBarbarianId = null;
+        this.respawns.barbarianReadyAtTick = tick + CAMPAIGN_CONFIG.BARBARIAN_RESPAWN_TICKS;
+      }
+    }
+  }
+
+  /**
+   * Beginnt den Wiederaufbau einer Ruine durch Rom (Kosten sofort, Fertigstellung nach Bauzeit).
+   * @param {string} cityId
+   */
+  rebuildCity(cityId) {
+    const rome = this._gameState.factions.rome;
+    const politics = rome ? ensureCuriaPolitics(rome) : null;
+    const city = this._mapGrid.getCity(cityId);
+    if (!politics || !city || !city.razed || city.type === 'camp') {
+      return { ok: false, reason: 'not_a_ruin' };
+    }
+    if (city.rebuildReadyAtTick >= 0) return { ok: false, reason: 'already_rebuilding' };
+
+    const costGold = CAMPAIGN_CONFIG.REBUILD_COST_GOLD;
+    const costGrain = CAMPAIGN_CONFIG.REBUILD_COST_GRAIN;
+    if (politics.treasury < costGold) return { ok: false, reason: 'insufficient_gold', costGold };
+    if (rome.grain < costGrain) return { ok: false, reason: 'insufficient_grain', costGrain };
+
+    politics.treasury -= costGold;
+    rome.grain -= costGrain;
+    city.rebuildReadyAtTick = this._currentBaseTick + CAMPAIGN_CONFIG.REBUILD_TICKS;
+
+    syncSenateFromCuria(rome);
+    this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+    this._gameState.pushLog('system', `Wiederaufbau von ${city.name}`, `-${costGold} Gold, -${costGrain} Getreide`);
+    return { ok: true, cityId: city.id, readyAtBaseTick: city.rebuildReadyAtTick, costGold, costGrain };
+  }
+
+  /** Stellt fertig wiederaufgebaute Städte klein (ohne Gebäude) unter römische Herrschaft. */
+  _processRebuilds(tick) {
+    for (const city of this._mapGrid.getAllCities()) {
+      if (!(city.rebuildReadyAtTick >= 0) || tick < city.rebuildReadyAtTick) continue;
+      city.rebuildReadyAtTick = -1;
+      if (!city.razed) continue;
+
+      if (this._gameState.campaign?.italyIntegrated && ITALIAN_RIVAL_CAPITALS.includes(city.id)) {
+        city.italianCore = true;
+        city.upkeepGoldPerDay = 0;
+        city.upkeepGrainPerDay = 0;
+      }
+      city.razed = false;
+      city.occupied = !city.italianCore && city.id !== 'rome';
+      city.loyalty = city.occupied ? CAMPAIGN_CONFIG.REBUILD_LOYALTY : 100;
+      city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.REBUILD_GARRISON_RATIO));
+      city.revoltRiskDays = 0;
+      city.nextCombatAtTick = 0;
+      for (const key in city.buildings) city.buildings[key] = 0;
+      this._setCityOwnership(city, 'rome');
+      this._checkItalyUnification(tick);
+      this._checkSicilyCaravanUnlock(tick);
+      checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
+
+      this._gameState.pushLog('system', `${city.name} wiederaufgebaut`, 'Die Stadt gehört nun zu Rom');
+      this._eventBus.emit('campaign:cityRebuilt', { targetId: city.id, name: city.name, tick });
+    }
   }
 
   /**
