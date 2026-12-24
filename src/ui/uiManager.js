@@ -726,7 +726,7 @@ export class UIManager {
       if (this._refs.fleetCountVal) this._refs.fleetCountVal.textContent = String(fleet.shipCount || 1);
       if (this._refs.fleetBudgetVal) {
         const budget = computePatrolTileBudget(fleet.shipClass || 'trireme', fleet.shipCount || 1);
-        this._refs.fleetBudgetVal.textContent = `${budget} Tiles`;
+        this._refs.fleetBudgetVal.textContent = `${budget} Felder`;
       }
       if (this._unitInput) {
         this._unitInput.refreshPatrolPreview();

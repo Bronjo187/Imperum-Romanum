@@ -352,11 +352,11 @@ export class RecruitmentModal {
 
     let metaLine = '';
     if (isTransport) {
-      metaLine = `Kapazität: 1 Legion · See-Tempo ${shipSpec ? shipSpec.speedTilesPerDay.toFixed(1).replace('.', ',') : '4,2'} Tiles/Tag`;
+      metaLine = `Kapazität: 1 Legion · See-Tempo ${shipSpec ? shipSpec.speedTilesPerDay.toFixed(1).replace('.', ',') : '4,2'} Felder/Tag`;
     } else if (item.kind === 'fleet' && shipSpec) {
-      metaLine = `Tempo ${shipSpec.speedTilesPerDay.toFixed(1).replace('.', ',')} Tiles/Tag · Patrouillen-Budget ${shipSpec.basePatrolTiles} Tiles`;
+      metaLine = `Tempo ${shipSpec.speedTilesPerDay.toFixed(1).replace('.', ',')} Felder/Tag · Patrouillen-Budget ${shipSpec.basePatrolTiles} Felder`;
     } else {
-      metaLine = `120 LP · 24 Angriff · 3,0 Tiles/Tag · 1 Fähre auf See`;
+      metaLine = `120 LP · 24 Angriff · 3,0 Felder/Tag · 1 Fähre auf See`;
     }
 
     const typeTag = isTransport

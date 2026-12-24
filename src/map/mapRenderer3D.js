@@ -10,10 +10,11 @@ import { createRubbleGeometry, createScorchGeometry } from './ruins.js';
 import { RiverRenderer } from './riverRenderer.js';
 import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
-import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
+import { createCloudTexture } from './pbrTextureFactory.js';
 import { applySurfaceShading } from './surfaceShading.js';
 import { createSeaDepthTexture, createSeaMesh, injectSeaShader } from './seaShading.js';
-import { createDioramaFrame, createDioramaWall } from './dioramaPlinth.js';
+import { createDioramaWall } from './dioramaPlinth.js';
+import { VOID_COLOR } from '../fog/fogRenderer.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
@@ -99,10 +100,6 @@ export class MapRenderer3D {
     // Zähler umfassen den ganzen Frame (Schatten, Szene, Post-Processing)
     this._renderer.info.autoReset = false;
     this._post = new TabletopPost(this._renderer);
-    this._pbr = {
-      walnut: createPbrSet('walnut', this._renderer),
-      brass: createPbrSet('brass', this._renderer),
-    };
     /** Wolkenschatten; der Versatz wächst ausschließlich über gameDeltaTime. */
     this._clouds = {
       uCloudMap: { value: createCloudTexture() },
@@ -110,7 +107,7 @@ export class MapRenderer3D {
     };
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#7ec2e4');
+    this.scene.background = new THREE.Color(VOID_COLOR);
     this.scene.fog = new THREE.FogExp2('#8ccae8', 0.0032);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
@@ -156,7 +153,6 @@ export class MapRenderer3D {
     this._territoryBorderRenderer = null;
 
     this._setupLighting();
-    this._buildDioramaPlinth();
     this._buildTerrainMesh();
     this._buildDioramaSkirts();
     this._buildWaterMesh();
@@ -262,10 +258,6 @@ export class MapRenderer3D {
     cam.near = Math.max(0.5, -box.max.z - 2);
     cam.far = -box.min.z + 2;
     cam.updateProjectionMatrix();
-  }
-
-  _buildDioramaPlinth() {
-    this.scene.add(createDioramaFrame({ grid: this._mapGrid, walnut: this._pbr.walnut, brass: this._pbr.brass }));
   }
 
   _buildTerrainMesh() {
