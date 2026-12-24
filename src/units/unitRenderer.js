@@ -25,6 +25,7 @@ import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
 import { seaSwell } from '../map/seaShading.js';
+import { ContactShadows } from './contactShadows.js';
 
 const MAX_ARROW_POINTS = 512;
 /** Farben der Marschlinien je Befehlsart. */
@@ -176,6 +177,7 @@ export class UnitRenderer {
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
     this._effects = new UnitEffects(this._rootGroup, mapGrid);
+    this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
     // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
     this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
     // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Figuren färbt)
@@ -1368,6 +1370,8 @@ export class UnitRenderer {
     this._flames.restart();
     this._flames.time.value = this._simAnimTime;
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
+    const contact = this._contactShadows.enabled ? this._contactShadows : null;
+    contact?.begin();
     this._layoutShipGroups(units, alpha);
 
     for (let i = 0; i < units.length; i++) {
@@ -1564,6 +1568,15 @@ export class UnitRenderer {
         this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09);
       }
 
+      if (contact) {
+        if (onWater) {
+          const size = isEmbarked ? 1 : shipScale;
+          contact.add(px, pz, 1.9 * size, 4.4 * size, visual.yaw, grid.waterSurfaceY + waterOffset);
+        } else {
+          contact.add(ringX, ringZ, landRadius * 2.3, landRadius * 2.3, visual.yaw, null);
+        }
+      }
+
       // 3c) Schwebender kompakter HP-Balken (nur bei HP < maxHp oder aktivem Kampf)
       const showHp = unit.hp < unit.maxHp || isFighting;
       visual.hpBarGroup.visible = showHp;
@@ -1615,6 +1628,7 @@ export class UnitRenderer {
     }
 
     this._effects.end();
+    contact?.end();
     this._flames.commit();
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
@@ -1829,6 +1843,11 @@ export class UnitRenderer {
   /**
    * Gibt alle GPU-Geometrien, Texturen und Materialien sauber frei.
    */
+  /** @param {boolean} enabled Weiche Schatten unter Truppen und Schiffen. */
+  setContactShadows(enabled) {
+    this._contactShadows.setEnabled(enabled);
+  }
+
   dispose() {
     for (const unitId of [...this._unitVisuals.keys()]) {
       this._removeUnitVisual(unitId);
@@ -1842,6 +1861,7 @@ export class UnitRenderer {
 
     this._effects.dispose();
     this._flames.dispose();
+    this._contactShadows.dispose();
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();

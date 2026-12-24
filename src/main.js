@@ -23,6 +23,7 @@ import { UIManager } from './ui/uiManager.js';
 import { ChronicleModal } from './ui/chronicleModal.js';
 import { UiAudio } from './ui/uiAudio.js';
 import { PerfOverlay } from './ui/perfOverlay.js';
+import { GfxSettings } from './ui/gfxSettings.js';
 
 /**
  * Bootstrap für Schritt 1:
@@ -182,6 +183,18 @@ function bootstrap() {
     host: document.getElementById('modal-stack-host') || document.body,
   });
   new UiAudio({ eventBus, host: document.getElementById('settings-menu') ?? document.body });
+
+  // Vor warmUp: Ausgeschaltetes wird gar nicht erst übersetzt
+  new GfxSettings({
+    host: document.getElementById('settings-menu'),
+    apply: {
+      bounce: (enabled) => {
+        mapModule.renderer3D.setBounceLight(enabled);
+        unitRenderer.setContactShadows(enabled);
+      },
+      rays: (enabled) => mapModule.renderer3D.setGodRays(enabled),
+    },
+  });
 
   const perfOverlay = new PerfOverlay({
     button: document.getElementById('btn-toggle-perf-overlay'),

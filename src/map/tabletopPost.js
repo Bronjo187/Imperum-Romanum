@@ -10,7 +10,7 @@ const VERTEX = `
   }`;
 
 /**
- * Schlankes Tabletop-Post-Processing auf dem fertig gerenderten Bild: Bloom + Vignette.
+ * Schlankes Tabletop-Post-Processing auf dem fertig gerenderten Bild: Bloom + Vignette + Lichtstrahlen.
  *
  * Bewusst kein EffectComposer: Die Szene wird weiter direkt auf den Canvas gezeichnet
  * (MSAA, ACES und sRGB je Material). So bleiben die Farben von Kriegsnebel-Pergament,
@@ -71,20 +71,66 @@ export class TabletopPost {
     // Ergebnis = Bloom + Bild * Vignette (ein einziger Blend-Durchgang)
     this._composite = material(
       `uniform sampler2D uNear; uniform sampler2D uWide; varying vec2 vUv;
+      #ifdef GOD_RAYS
+      uniform vec2 uSun; uniform float uAspect; uniform float uRays;
+      #endif
       void main() {
         // strength 0.22, radius 0.45 = Anteil des breiten Halos
         vec3 bloom = mix(texture2D(uNear, vUv).rgb, texture2D(uWide, vUv).rgb, 0.45) * 0.22;
         float vignette = 1.0 - 0.24 * smoothstep(0.55, 1.0, length(vUv - 0.5) * 1.4142);
+        #ifdef GOD_RAYS
+        // Strahlenfächer von der Sonne über dem oberen Bildrand; zur Bildmitte hin ausgeblendet
+        vec2 d = vUv - uSun;
+        d.x *= uAspect;
+        float fall = uRays * (1.0 - smoothstep(0.28, 0.95, length(d)));
+        // Ohne Blick zur Sonne und unterhalb der Strahlen wird nichts gerechnet
+        if (fall > 0.0) {
+          float a = atan(d.x, -d.y);
+          float streak = sin(a * 17.0 + 0.6) * 0.5 + sin(a * 31.0 + 1.7) * 0.3 + sin(a * 7.0 + 4.0) * 0.2;
+          bloom += vec3(1.0, 0.82, 0.5) * smoothstep(0.05, 0.85, streak) * fall * 0.055;
+        }
+        #endif
         gl_FragColor = vec4(bloom, vignette);
       }`,
-      { uNear: { value: this._half[0].texture }, uWide: { value: this._quarter[0].texture } }
+      {
+        uNear: { value: this._half[0].texture },
+        uWide: { value: this._quarter[0].texture },
+        uSun: { value: new THREE.Vector2(0.5, 1.25) },
+        uAspect: { value: 1 },
+        uRays: { value: 0 },
+      }
     );
+    this._toSun = new THREE.Vector3();
+    this._forward = new THREE.Vector3();
+    this._inverse = new THREE.Quaternion();
     this._composite.transparent = true;
     this._composite.blending = THREE.CustomBlending;
     this._composite.blendSrc = THREE.OneFactor;
     this._composite.blendDst = THREE.SrcAlphaFactor;
     this._composite.blendSrcAlpha = THREE.ZeroFactor;
     this._composite.blendDstAlpha = THREE.OneFactor;
+  }
+
+  /** @param {boolean} enabled Aus = der Shader enthält die Strahlen gar nicht. */
+  setRays(enabled) {
+    if (Boolean(this._composite.defines.GOD_RAYS !== undefined) === enabled) return;
+    if (enabled) this._composite.defines.GOD_RAYS = '';
+    else delete this._composite.defines.GOD_RAYS;
+    this._composite.needsUpdate = true;
+  }
+
+  /** Stärke und Ursprung nach dem Blick zur Sonne. */
+  _aimRays(camera, sunDirection) {
+    const forward = camera.getWorldDirection(this._forward);
+    const flat = Math.hypot(forward.x, forward.z) || 1;
+    const sunFlat = Math.hypot(sunDirection.x, sunDirection.z) || 1;
+    const facing = (forward.x * sunDirection.x + forward.z * sunDirection.z) / (flat * sunFlat);
+    // Flacher Blick zeigt mehr Strahlen als die Draufsicht
+    const low = 1 - 0.65 * THREE.MathUtils.smoothstep(-forward.y, 0.45, 0.95);
+    const uniforms = this._composite.uniforms;
+    uniforms.uRays.value = THREE.MathUtils.smoothstep(facing, -0.1, 0.95) * low;
+    const local = this._toSun.copy(sunDirection).applyQuaternion(this._inverse.copy(camera.quaternion).invert());
+    uniforms.uSun.value.x = 0.5 + local.x * 0.8;
   }
 
   _resize(width, height) {
@@ -115,8 +161,12 @@ export class TabletopPost {
     this._pass(this._blur, pair[0]);
   }
 
-  /** Nach dem Szenen-Render aufrufen. */
-  render() {
+  /**
+   * Nach dem Szenen-Render aufrufen.
+   * @param {THREE.Camera} camera
+   * @param {THREE.Vector3} sunDirection Richtung zur Sonne (normiert)
+   */
+  render(camera, sunDirection) {
     const renderer = this._renderer;
     const size = renderer.getDrawingBufferSize(this._size);
     if (!this._frame || this._frame.image.width !== size.x || this._frame.image.height !== size.y) {
@@ -129,6 +179,11 @@ export class TabletopPost {
     this._pass(this._bright, this._half[0]);
     this._blurPair(this._half[0].texture, this._half);
     this._blurPair(this._half[0].texture, this._quarter);
+
+    if (this._composite.defines.GOD_RAYS !== undefined) {
+      this._composite.uniforms.uAspect.value = size.x / size.y;
+      this._aimRays(camera, sunDirection);
+    }
 
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
