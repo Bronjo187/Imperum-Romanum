@@ -230,6 +230,35 @@ export class UnitInput {
   }
 
   /**
+   * Klick auf einen Stapel: erst alle Verbände, jeder weitere Klick den nächsten einzeln,
+   * danach wieder alle. Mit Shift wird der ganze Stapel hinzugefügt bzw. entfernt.
+   * @param {number} unitId
+   * @param {boolean} additive
+   */
+  _selectStack(unitId, additive) {
+    const ids = this._unitRenderer
+      .getStackUnitIds(unitId)
+      .filter((id) => this._isSelectableOwnUnit(this._unitsModule.getUnitById(id)));
+    const current = this._selectedUnitIds;
+    if (ids.length < 2) {
+      if (additive) this.toggleUnitInSelection(unitId);
+      else this.selectUnit(unitId);
+      return;
+    }
+    const allSelected = ids.every((id) => current.includes(id));
+    if (additive) {
+      this.selectUnits(
+        allSelected ? current.filter((id) => !ids.includes(id)) : [...current, ...ids]
+      );
+      return;
+    }
+    const single = current.length === 1 ? ids.indexOf(current[0]) : -1;
+    if (single >= 0 && single < ids.length - 1) this.selectUnit(ids[single + 1]);
+    else if (single < 0 && allSelected && current.length === ids.length) this.selectUnit(ids[0]);
+    else this.selectUnits(ids);
+  }
+
+  /**
    * Entfernt eine einzelne Einheit aus der Mehrfachauswahl (z. B. über Chip im Gruppen-HUD).
    * @param {number} unitId
    */
@@ -669,11 +698,7 @@ export class UnitInput {
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
     if (pickedUnitId !== null) {
       this._eventBus.emit('ui:citySelect', { cityId: null });
-      if (additive) {
-        this.toggleUnitInSelection(pickedUnitId);
-      } else {
-        this.selectUnit(pickedUnitId);
-      }
+      this._selectStack(pickedUnitId, additive);
       return;
     }
 
