@@ -45,6 +45,13 @@ function valueNoise(x, z, seed) {
 /** Obergrenze der Bildauflösung: Darüber kostet jedes Bild viel und zeigt kaum mehr. */
 const MAX_PIXEL_RATIO = 1.5;
 
+/**
+ * Fehlersuche auf echter Hardware, z. B. `?schattenimmer&hartekanten`:
+ * `schattenimmer` zeichnet die Schatten in jedem Bild neu, `alles` füllt die Sichtbereiche in jedem Bild neu,
+ * `hartekanten` schaltet die weichen Blattkanten ab.
+ */
+const DIAG = new URLSearchParams(globalThis.location?.search ?? '');
+
 /** Gleicht Grasbüschel an die gedämpften Bodentöne an. */
 const GRASS_TINT = Object.freeze(new THREE.Color(1.02, 0.9, 0.82));
 
@@ -2016,6 +2023,25 @@ export class MapRenderer3D {
     this._post.setRays(enabled);
   }
 
+  /** Angaben für die Leistungsanzeige: Grafikkarte und Auflösung. */
+  displayInfo() {
+    const gl = this._renderer.getContext();
+    if (!this._gpuName) {
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      this._gpuName = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    }
+    return {
+      gpu: this._gpuName,
+      width: gl.drawingBufferWidth,
+      height: gl.drawingBufferHeight,
+      cssWidth: this._canvas.clientWidth,
+      cssHeight: this._canvas.clientHeight,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      pixelRatio: this._renderer.getPixelRatio(),
+      quality: this._postEnabled ? 'Schön' : 'Sparsam',
+    };
+  }
+
   /** Zähler des letzten Bildes ohne Kopie (nur lesen). */
   get renderStats() {
     return this._lastRenderStats;
@@ -2053,6 +2079,8 @@ export class MapRenderer3D {
 
   render() {
     this._scaleMapLabels();
+    if (DIAG.has('alles')) this._culler.invalidate();
+    if (DIAG.has('schattenimmer')) this._shadows.invalidate();
     this._culler.update(this.camera, this._cityEnsembles.isKeyShown);
     this._shadows.update(this.camera, this._details.shadowKey);
     this._renderer.info.reset();

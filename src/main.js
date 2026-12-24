@@ -203,6 +203,7 @@ function bootstrap() {
   const perfOverlay = new PerfOverlay({
     button: document.getElementById('btn-toggle-perf-overlay'),
     stats: () => mapModule.renderer3D.renderStats,
+    display: () => mapModule.renderer3D.displayInfo(),
   });
 
   const hotkeys = new HotkeyController({

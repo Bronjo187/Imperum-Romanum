@@ -1,22 +1,35 @@
 // @ts-check
 
 /**
- * Kleine, abschaltbare Leistungsanzeige: Bildzeit, schlechtestes Bild der letzten Sekunden,
- * Draw-Calls und Dreiecke. Aus = es wird nur ein Zustand geprüft.
+ * Kleine, abschaltbare Leistungsanzeige zum Abfotografieren: Bildrate, Bildzeit, Ausreißer,
+ * Grafikkarte, Auflösung, Draw-Calls und Dreiecke. Aus = es wird nur ein Zustand geprüft.
  */
 
 const SECONDS = 5;
 const REFRESH_MS = 250;
+/** Platz für die Bildzeiten von 5 s auch bei 240 Hz. */
+const CAPACITY = 1200;
+/** Ab diesem Vielfachen der üblichen Bildzeit zählt ein Bild als Ausreißer. */
+const OUTLIER = 1.5;
+/** Namen, unter denen Browser ohne Grafikkarte zeichnen. */
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 export class PerfOverlay {
   /**
    * @param {object} params
    * @param {HTMLElement | null} params.button Schalter in der Entwickler-UI
    * @param {() => { drawCalls: number, triangles: number }} params.stats
+   * @param {() => { gpu: string, width: number, height: number, cssWidth: number, cssHeight: number,
+   *   devicePixelRatio: number, pixelRatio: number, quality: string }} params.display
    */
-  constructor({ button, stats }) {
+  constructor({ button, stats, display }) {
     this._button = button;
     this._stats = stats;
+    this._display = display;
+    /** Bildzeiten und Zeitpunkte als Ringpuffer. */
+    this._times = new Float32Array(CAPACITY);
+    this._stamps = new Float64Array(CAPACITY);
+    this._next = 0;
     this._active = false;
     /** Schlechtestes Bild je Sekunde (Ringpuffer). */
     this._worst = new Float32Array(SECONDS);
@@ -38,12 +51,11 @@ export class PerfOverlay {
   setActive(active) {
     this._active = active;
     this._el.hidden = !active;
-    this._worst.fill(0);
+    this._times.fill(0);
+    this._stamps.fill(0);
+    this._next = 0;
     this._last = 0;
-    this._second = 0;
     this._shown = 0;
-    this._sum = 0;
-    this._frames = 0;
     if (this._button) {
       this._button.textContent = `Leistungsanzeige: ${active ? 'AN' : 'AUS'}`;
       this._button.setAttribute('aria-pressed', String(active));
@@ -58,25 +70,35 @@ export class PerfOverlay {
     const last = this._last;
     this._last = now;
     if (!last) return;
-    const ms = now - last;
-    const second = Math.floor(now / 1000);
-    // Verstrichene Sekunden leeren, damit alte Ausreißer verfallen
-    for (let s = Math.max(this._second + 1, second - SECONDS + 1); s <= second; s++) this._worst[s % SECONDS] = 0;
-    this._second = second;
-    this._worst[second % SECONDS] = Math.max(this._worst[second % SECONDS], ms);
-    this._sum += ms;
-    this._frames++;
+    this._times[this._next] = now - last;
+    this._stamps[this._next] = now;
+    this._next = (this._next + 1) % CAPACITY;
     if (now - this._shown < REFRESH_MS) return;
     this._shown = now;
-    const average = this._sum / this._frames;
-    this._sum = 0;
-    this._frames = 0;
-    let worst = 0;
-    for (let i = 0; i < SECONDS; i++) worst = Math.max(worst, this._worst[i]);
+    this._write(now);
+  }
+
+  /** Nur viermal je Sekunde: Auswertung der letzten Sekunden. */
+  _write(now) {
+    const recent = [];
+    for (let i = 0; i < CAPACITY; i++) {
+      if (this._stamps[i] && now - this._stamps[i] <= SECONDS * 1000) recent.push(this._times[i]);
+    }
+    if (!recent.length) return;
+    recent.sort((a, b) => a - b);
+    const average = recent.reduce((sum, ms) => sum + ms, 0) / recent.length;
+    const usual = recent[recent.length >> 1];
+    const outliers = recent.filter((ms) => ms > usual * OUTLIER).length;
     const { drawCalls, triangles } = this._stats();
+    const d = this._display();
     this._el.textContent =
-      `Bildzeit ${average.toFixed(1)} ms (${Math.round(1000 / average)} FPS)\n` +
-      `Schlechtestes Bild (${SECONDS} s): ${worst.toFixed(1)} ms\n` +
+      `FPS ${Math.round(1000 / average)} · Bildzeit ${average.toFixed(1)} ms (üblich ${usual.toFixed(1)} ms)\n` +
+      `Schnellstes / schlechtestes Bild: ${recent[0].toFixed(1)} / ${recent[recent.length - 1].toFixed(1)} ms\n` +
+      `Ausreißer (${SECONDS} s): ${outliers} von ${recent.length} Bildern\n` +
+      `Grafik: ${d.gpu}\n` +
+      (SOFTWARE.test(d.gpu) ? 'ACHTUNG: Der Browser zeichnet OHNE Grafikkarte!\n' : '') +
+      `Bild ${d.width}×${d.height} · Fenster ${d.cssWidth}×${d.cssHeight} · DPR ${d.devicePixelRatio.toFixed(2)}` +
+      ` (genutzt ${d.pixelRatio.toFixed(2)}) · ${d.quality}\n` +
       `Draw-Calls ${drawCalls} · Dreiecke ${(triangles / 1000).toFixed(0)}k`;
   }
 
