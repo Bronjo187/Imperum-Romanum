@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { merge, paint, rod, sheet } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds, toAnkle, toKnee } from './groundFigures.js';
 
@@ -334,6 +335,7 @@ export function buildCenturia(red, rim) {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'centuria', kit, { main: red, accent: rim, alt: rim === red ? BLACK : rim });
   group.userData.ringRadius = 0.6;
   return group;
 }

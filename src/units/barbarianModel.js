@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { applyBlenderTroops } from './troopBlenderModel.js';
 import { merge, paint, rod as beam } from './shipParts.js';
 import { FigureGround, HIP_Y, looseBounds } from './groundFigures.js';
 import { ball, buildFoot, buildShin, buildThigh, ring } from './centuriaModel.js';
@@ -370,6 +371,7 @@ export function buildBarbarians() {
 
   animate(0, false, null);
   group.userData.animate = animate;
+  applyBlenderTroops(group, 'barbarian', parts);
   /** Feuer und Fackel ins gemeinsame Partikelfeld schreiben (nach `animate`). */
   group.userData.emit = (field) => {
     group.updateWorldMatrix(true, true);
