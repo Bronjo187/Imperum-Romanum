@@ -3,13 +3,14 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { createFloraGeometry } from './floraModels.js';
 import { injectSwap } from './lodSwap.js';
+import { injectFoliage } from './foliageTexture.js';
 
 /**
  * Runde Nahmodelle für Bäume, Büsche und Steine. Nur Exemplare im Umkreis des Blickpunkts
  * werden ausgetauscht; in der Fernansicht sind die Nah-Meshes unsichtbar (keine Kosten).
  * Die Schatten wirft weiterhin das leichte Fernmodell.
  */
-const KINDS = new Set(['cypress', 'pine', 'olive', 'oak', 'fir', 'poplar', 'bush', 'stone', 'rock']);
+const KINDS = new Set(['cypress', 'pine', 'olive', 'oak', 'fir', 'palm', 'poplar', 'bush', 'stone', 'rock']);
 const NEAR_ON = 8;
 const NEAR_OFF = 9.5;
 const RADIUS = 7;
@@ -26,6 +27,7 @@ export class FloraLod {
       uSwapFocus: { value: new THREE.Vector2(1e4, 1e4) },
       uSwapRadius: { value: RADIUS },
     };
+    this._source = source;
     this._low = source.clone();
     this._high = source.clone();
     this._near = false;
@@ -44,7 +46,9 @@ export class FloraLod {
   }
 
   /** Nach der Kriegsnebel-Injektion aufrufen. */
-  finishShaders() {
+  finishShaders(time) {
+    // Zuerst Blattbeleuchtung und Wind, auch für das gemeinsame Material (Palmen der Städte usw.)
+    for (const material of [this._source, this._low, this._high]) injectFoliage(material, time);
     injectSwap(this._low, this._uniforms, { high: false, area: true });
     injectSwap(this._high, this._uniforms, { high: true });
   }

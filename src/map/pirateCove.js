@@ -8,6 +8,7 @@
  * Koordinaten relativ zur Start-Kachel (offenes Wasser vor der Einfahrt, Land im Westen).
  */
 
+import { createFloraGroup } from './floraModels.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { HarborGeometry, jitter } from './harborGeometry.js';
 import { applyWind } from './windCloth.js';
@@ -132,8 +133,6 @@ const C = {
   warm: new THREE.Color('#8e7356'),
   moss: new THREE.Color('#5f7f35'),
   grass: new THREE.Color('#86a046'),
-  leaf: new THREE.Color('#3f6b30'),
-  leafLight: new THREE.Color('#6b9140'),
 };
 
 function rockTint(y, up, x, z, out) {
@@ -142,10 +141,6 @@ function rockTint(y, up, x, z, out) {
   const green = THREE.MathUtils.smoothstep(up + lump(x * 2, y, z * 2, 9) * 0.22, 0.8, 0.98);
   if (green > 0 && y > 0.3) out.lerp(lump(x * 3, 0, z * 3, 2) > 0 ? C.grass : C.moss, green);
   out.lerp(C.wet, 1 - THREE.MathUtils.smoothstep(y, 0.06, 0.2));
-}
-
-function leafTint(y, up, x, z, out) {
-  out.copy(C.leaf).lerp(C.leafLight, THREE.MathUtils.clamp(up * 0.7 + lump(x * 6, y * 6, z * 6, 1) * 0.3, 0, 1));
 }
 
 /** Zelt aus zwei Stoffbahnen; `rot` dreht den First. */
@@ -164,20 +159,20 @@ function tent(g, x, y, z, length, width, height, rot, cloth) {
   g.tri(at(l - 0.02, -w * 0.25, 0), at(l - 0.02, 0, height), at(l - 0.02, w * 0.25, 0), '#231a14');
 }
 
-/** Schirmkiefer: gebeugter Stamm mit flachen, runden Kronen. */
-function pine(g, parts, x, y, z, height, lean, seed) {
-  const steps = 4;
-  let px = x;
-  for (let i = 0; i < steps; i++) {
-    const h0 = y + (height * i) / steps;
-    g.lathe(px, z, [[0.045 - i * 0.006, h0, '#6a4a30'], [0.039 - i * 0.006, h0 + height / steps, '#6a4a30']], 6);
-    px += (lean * (i + 1)) / 10;
-  }
-  const top = y + height;
-  parts.push(blob(px, top, z, 0.25, 0.085, 0.23, seed, 0.22, 0, leafTint));
-  parts.push(blob(px - 0.15, top - 0.06, z + 0.09, 0.15, 0.06, 0.14, seed + 3, 0.22, 0, leafTint));
-  parts.push(blob(px + 0.13, top + 0.05, z - 0.08, 0.14, 0.055, 0.13, seed + 6, 0.22, 0, leafTint));
+/** Büsche und Schirmpinien der Bucht (gleiche Modelle wie auf der Karte). */
+function buildPlants(ground) {
+  const tint = new THREE.Color('#5f7a38');
+  const plants = BUSHES.map(([x, z, r], i) => ({ kind: 'bush', seed: 101 + (i % 3) * 37, x, z, y: ground(x, z) - 0.01, scale: r * 4.6, tint }));
+  for (const [x, z, scale, seed] of PINES) plants.push({ kind: 'pine', seed, x, z, y: ground(x, z) - 0.02, scale, tint: null });
+  return createFloraGroup(/** @type {any} */ (plants));
 }
+
+const BUSHES = [
+  [-1.05, -1.7, 0.17], [-1.75, -1.25, 0.14], [-1.1, 1.75, 0.16], [-1.9, 1.45, 0.13],
+  [-3.45, -0.4, 0.19], [-3.3, 1.1, 0.15], [-3.2, -1.2, 0.14], [-0.75, -1.3, 0.09],
+];
+/** x, z, Größe, Formvariante */
+const PINES = [[-1.9, -1.6, 0.6, 101], [-3.35, 0.9, 0.66, 138], [-1.95, 1.75, 0.5, 175]];
 
 /** @param {(x: number, z: number) => number} ground Geländehöhe relativ zum Wasserspiegel */
 function buildCamp(ground) {
@@ -189,17 +184,6 @@ function buildCamp(ground) {
     const base = ground(x, z);
     round.push(blob(x, base + h * 0.2, z, rx, h * 0.6, rz, i * 2.7 + 1, 0.23, h > 0.35 ? 0.17 : 0, rockTint));
   });
-
-  const bushes = [
-    [-1.05, -1.7, 0.17], [-1.75, -1.25, 0.14], [-1.1, 1.75, 0.16], [-1.9, 1.45, 0.13],
-    [-3.45, -0.4, 0.19], [-3.3, 1.1, 0.15], [-3.2, -1.2, 0.14], [-0.75, -1.3, 0.09],
-  ];
-  bushes.forEach(([x, z, r], i) =>
-    round.push(blob(x, ground(x, z) + r * 0.45, z, r, r * 0.7, r, i * 1.9, 0.28, 0, leafTint))
-  );
-  pine(g, round, -1.9, ground(-1.9, -1.6), -1.6, 0.55, -0.1, 23);
-  pine(g, round, -3.35, ground(-3.35, 0.9), 0.9, 0.6, 0.14, 11);
-  pine(g, round, -1.95, ground(-1.95, 1.75), 1.75, 0.45, -0.12, 37);
 
   // Schlichter Holzsteg vom Strand in die Bucht
   for (let i = 0; i < 11; i++) {
@@ -247,7 +231,7 @@ const MAST_Z = -1.45;
  * @param {{ value: number }} time Simulationszeit (Wimpel steht bei Pause)
  * @param {(x: number, z: number) => number} ground Geländehöhe relativ zum Wasserspiegel
  */
-export function createPirateCove(time, ground) {
+export function createPirateCove(time, ground, foliage) {
   const group = new THREE.Group();
   group.name = 'PirateCove';
 
@@ -255,6 +239,9 @@ export function createPirateCove(time, ground) {
   const camp = new THREE.Mesh(buildCamp(ground), material);
   camp.castShadow = true;
   camp.receiveShadow = true;
+
+  const plants = new THREE.Mesh(buildPlants(ground), foliage);
+  plants.castShadow = true;
 
   const flameMaterial = new THREE.MeshBasicMaterial({ color: '#ffa630' });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 7).translate(0, 0.065, 0), flameMaterial);
@@ -281,7 +268,7 @@ export function createPirateCove(time, ground) {
   flag.position.set(MAST_X + 0.01, ground(MAST_X, MAST_Z) + 1.18, MAST_Z);
   // Kein Schatten: Der Wind bewegt das Tuch nur im Shader, die gepufferte Schattenkarte bliebe stehen
 
-  group.add(camp, flame, flag);
+  group.add(camp, plants, flame, flag);
 
   return {
     group,
@@ -292,6 +279,8 @@ export function createPirateCove(time, ground) {
       flame.scale.set(1, 0.85 + Math.sin(t * 9.0) * 0.12 + Math.sin(t * 14.3) * 0.08, 1);
     },
     dispose() {
+      // Das Pflanzen-Material gehört der Karte, nur die Geometrie freigeben
+      plants.geometry.dispose();
       for (const mesh of [camp, flame, flag]) {
         mesh.geometry.dispose();
         /** @type {THREE.Material} */ (mesh.material).dispose();

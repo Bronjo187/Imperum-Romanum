@@ -4,7 +4,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { isInCove } from './pirateCove.js';
 import { createFloraGeometry } from './floraModels.js';
-import { createFish, createFoamRing, createGrassBladeTuft, createGull, createShrub } from './detailModels.js';
+import { injectFoliage, useFoliage } from './foliageTexture.js';
+import { createFish, createFoamRing, createGrassBladeTuft, createGull } from './detailModels.js';
 import { paintColorGlsl } from './terrainPainting.js';
 import { applySurfaceShading } from './surfaceShading.js';
 
@@ -138,7 +139,7 @@ export class DetailLod {
     });
     const meshes = {
       grass: layer('grass', createGrassBladeTuft(), standard({ side: THREE.DoubleSide })),
-      shrub: layer('shrub', createShrub(), standard()),
+      shrub: layer('shrub', createFloraGeometry('shrub', 23), useFoliage(standard())),
       rock: layer('rock', createFloraGeometry('rock', 138), standard({ roughness: 0.86 }), { castShadow: true }),
       pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
@@ -239,6 +240,7 @@ export class DetailLod {
       );
     };
     this._injectGrow(shrub.material, { wind: 0.035 });
+    injectFoliage(shrub.material, null);
     this._injectGrow(rock.material, {});
     this._injectGrow(pebble.material, {});
     this._injectGrow(foam.material, { foam: true });

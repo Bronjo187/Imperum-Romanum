@@ -2,6 +2,7 @@
 
 import { HarborGeometry, createBoatHull, createBoatSail, jitter } from './harborGeometry.js';
 import { seaSwell } from './seaShading.js';
+import { createFloraGeometry } from './floraModels.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { findPathAStar } from '../units/pathfinding.js';
 import {
@@ -58,6 +59,16 @@ function createGableGeometry() {
   return geo;
 }
 
+/** Pflanzenmodell der Karte auf Grundfläche 1×1 und Höhe 1 gebracht (mit eigenem Stamm). */
+function unitTree(kind, seed) {
+  const geo = createFloraGeometry(kind, seed);
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const width = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  geo.scale(1 / width, 1 / box.max.y, 1 / width);
+  return geo;
+}
+
 /** Alle Einheits-Geometrien: Grundfläche 1×1, Unterkante bei y = 0, Höhe 1. */
 function createGeometries() {
   return {
@@ -67,6 +78,8 @@ function createGeometries() {
     cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0),
     cone: new THREE.ConeGeometry(0.5, 1, 7).translate(0, 0.5, 0),
     crown: new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.5, 0),
+    cypress: unitTree('cypress', 101),
+    olive: unitTree('olive', 138),
     crop: cropGeometry(),
     dome: new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1),
     hull: createBoatHull(),
@@ -170,7 +183,8 @@ export class CityEnsembleRenderer {
    * @param {import('./riverTerrain.js').TerrainSurface} params.surface sichtbare Geländeoberfläche
    * @param {import('./riverTerrain.js').RiverTerrain} params.riverTerrain
    */
-  constructor({ scene, mapGrid, surface, riverTerrain, seaTime, culler }) {
+  constructor({ scene, mapGrid, surface, riverTerrain, seaTime, culler, foliage }) {
+    this._foliageMaterial = foliage;
     this._culler = culler;
     /** Darf ein Block gezeichnet werden? Städte im Nebel fallen weg, Kartenkacheln nie. */
     this.isKeyShown = (key) => !key.startsWith('o:') || this._visible.has(key.slice(2));
@@ -1167,8 +1181,7 @@ export class CityEnsembleRenderer {
         const z = cz + Math.sin(a) * r + Math.cos(a) * side;
         if (!free(x, z)) continue;
         const y = this._height(x, z);
-        this._add('box', id, x, y - 0.02, z, 0.012, 0.05, 0.012, '#6b4d36');
-        this._add('cone', id, x, y + 0.02, z, 0.062, 0.19, 0.062, p ? '#35703c' : '#285c32');
+        this._add('cypress', id, x, y - 0.012, z, 0.07, 0.23, 0.07, p ? '#f4f8ee' : '#d8e0d4');
       }
     }
 
@@ -1195,8 +1208,7 @@ export class CityEnsembleRenderer {
           const pz = cz + Math.sin(b) * r;
           if (!free(px, pz)) continue;
           const y = this._height(px, pz);
-          this._add('box', id, px, y - 0.02, pz, 0.014, 0.055, 0.014, '#6b4d36');
-          this._add('crown', id, px, y + 0.02, pz, 0.085, 0.065, 0.085, t % 3 ? '#8aa05c' : '#6c8a48', t);
+          this._add('olive', id, px, y - 0.008, pz, 0.11, 0.1, 0.11, t % 3 ? '#ffffff' : '#d6dccb', t);
         }
       }
       placed++;
@@ -1800,12 +1812,12 @@ export class CityEnsembleRenderer {
       if (!list || list.length === 0) continue;
       const mesh = new THREE.InstancedMesh(
         this._geometries[type],
-        type.startsWith('quay:') ? this._quayMaterial : type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
+        type === 'cypress' || type === 'olive' ? this._foliageMaterial : type.startsWith('quay:') ? this._quayMaterial : type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
         list.length
       );
       mesh.name = `CityEnsemble_${type.replace(':', '_')}`;
       mesh.castShadow = type !== 'foam' && type !== 'crop';
-      mesh.receiveShadow = type !== 'foam';
+      mesh.receiveShadow = type !== 'foam' && type !== 'cypress' && type !== 'olive';
 
       // Je Stadt ein zusammenhängender Block, damit der Culler ganze Städte weglassen kann
       const matrices = new Float32Array(list.length * 16);
