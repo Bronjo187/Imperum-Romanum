@@ -55,6 +55,7 @@ export class GameState {
     this.campaign = {
       scenario: 'early_republic_500bc',
       italyUnified: false,
+      italyIntegrated: false,
       sicilyCaravanUnlocked: false,
       rivalMobilized: false,
     };

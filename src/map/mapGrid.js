@@ -752,6 +752,7 @@ export class MapGrid {
         occupyMilitaristsDelta: typeof def.occupyMilitaristsDelta === 'number' ? def.occupyMilitaristsDelta : 3,
         razed: false,
         occupied: false,
+        italianCore: false,
         respawnReadyAtTick: -1,
         nextCombatAtTick: 0,
         revoltRiskDays: 0,

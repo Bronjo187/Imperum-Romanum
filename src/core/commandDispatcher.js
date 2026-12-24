@@ -1352,6 +1352,9 @@ export class CommandDispatcher {
     if (!factionObj) {
       return this._reject(cmd, 'invalid_faction');
     }
+    if (factionObj.dissolved) {
+      return this._reject(cmd, 'faction_dissolved');
+    }
 
     const mapGrid = this._unitsModule._mapGrid || this._campaignModule?._mapGrid || null;
     if (!mapGrid) {

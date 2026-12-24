@@ -119,7 +119,7 @@ function createFoamMaterial(time) {
 
 /** Rom-besetzte Städte erhalten die römische Architektur. */
 function cultureOf(city) {
-  if (city.id === 'rome' || (city.occupied && city.faction === 'rome')) return 'rome';
+  if (city.id === 'rome' || ((city.occupied || city.italianCore) && city.faction === 'rome')) return 'rome';
   if (city.id === 'veii') return 'etruscan';
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
@@ -164,7 +164,7 @@ function densityOf(city) {
 /** Zahl, die sich nur ändert, wenn die Stadt neu gebaut werden muss (Zero-GC-Vergleich). */
 function signatureOf(city) {
   const villa = city.buildings?.villa_rustica || 0;
-  return (city.occupied && city.faction === 'rome' ? 1 : 0) + 2 * villa + 64 * densityOf(city);
+  return ((city.occupied || city.italianCore) && city.faction === 'rome' ? 1 : 0) + 2 * villa + 64 * densityOf(city);
 }
 
 /** Rechenzeit je Bild für den Neubau geänderter Städte. */

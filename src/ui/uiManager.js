@@ -893,6 +893,17 @@ export class UIManager {
     const devSpawnFactionSelect = /** @type {HTMLSelectElement | null} */ (
       document.getElementById('dev-spawn-faction')
     );
+    // Aufgelöste Staaten stehen im DEV-Spawn nicht mehr zur Wahl
+    const syncDevFactions = () => {
+      for (const option of devSpawnFactionSelect?.options || []) {
+        const gone = Boolean(this._gameState?.factions?.[option.value]?.dissolved);
+        option.disabled = gone;
+        option.hidden = gone;
+        if (gone && option.selected) devSpawnFactionSelect.value = 'rome';
+      }
+    };
+    this._eventBus.on('campaign:italyUnified', syncDevFactions);
+    syncDevFactions();
     if (devSpawnUnitBtn && this._commandDispatcher) {
       devSpawnUnitBtn.addEventListener('click', () => {
         const unitClass = /** @type {any} */ (devSpawnClassSelect?.value || 'centuria');
