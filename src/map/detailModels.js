@@ -74,32 +74,6 @@ export function createGrassBladeTuft(seed = 7) {
   return toGeometry(p, n, c);
 }
 
-/** Macchia-Strauch: mehrere weiche, runde Laubkuppeln, unten dunkler als oben. Farbe kommt aus der Instanz. */
-export function createShrub(seed = 23) {
-  const random = rng(seed);
-  const lists = { p: [], n: [], c: [] };
-  // Viele kleine Laubbüschel auf einer flachen Kuppel ergeben eine lebendige, runde Silhouette
-  const clumps = [[0, 0.045, 0, 0.095]];
-  for (let i = 0; i < 16; i++) {
-    const a = i * 2.4 + random() * 0.5;
-    const t = (i + 0.5) / 16;
-    const d = 0.155 * Math.sqrt(t);
-    const s = 0.036 + random() * 0.028;
-    clumps.push([Math.cos(a) * d, 0.035 + (1 - t) * 0.1 + random() * 0.03, Math.sin(a) * d, s]);
-  }
-  for (const [x, y, z, r] of clumps) {
-    const ball = new THREE.SphereGeometry(r, 7, 5);
-    ball.scale(1, 0.85, 1);
-    ball.translate(x, y, z);
-    const tone = 0.86 + random() * 0.28;
-    append(lists, ball, (vx, vy, vz, out) => {
-      const light = (0.72 + Math.max(0, Math.min(1, (vy - y) / r + 0.5)) * 0.55) * tone;
-      out.setRGB(light, light, light * 0.94);
-    });
-  }
-  return toGeometry(lists.p, lists.n, lists.c);
-}
-
 /** Hängt eine (nicht-indizierte Kopie einer) Geometrie mit Farbverlauf an die Listen an. */
 function append(lists, geometry, colorAt) {
   const geo = geometry.index ? geometry.toNonIndexed() : geometry;

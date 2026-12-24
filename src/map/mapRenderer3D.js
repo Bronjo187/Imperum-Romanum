@@ -18,6 +18,7 @@ import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
+import { useFoliage } from './foliageTexture.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
@@ -166,6 +167,7 @@ export class MapRenderer3D {
       surface: this._surface,
       riverTerrain: this._riverTerrain,
       seaTime: this._seaTime,
+      foliage: this._getFloraMaterial(),
     });
     this._isCityRevealed = (city) =>
       this._fogOff || !this._fogView || this._fogView.isTileExplored('rome', city.col, city.row);
@@ -1057,6 +1059,7 @@ export class MapRenderer3D {
       this._floraMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 });
       // Gedämpftes, dunkleres Laubgrün (wirkt auf alle Pflanzen)
       this._floraMaterial.color.setRGB(0.82, 0.76, 0.76);
+      useFoliage(this._floraMaterial);
       this._fogMaterialTargets.push({ material: this._floraMaterial, mode: 'prop' });
     }
     return this._floraMaterial;
@@ -1617,7 +1620,8 @@ export class MapRenderer3D {
     if (cove) {
       this._pirateCove = createPirateCove(
         this._seaTime,
-        (x, z) => this._surfaceHeight(cove.x + x, cove.z + z) - grid.waterSurfaceY
+        (x, z) => this._surfaceHeight(cove.x + x, cove.z + z) - grid.waterSurfaceY,
+        this._getFloraMaterial()
       );
       const g = this._pirateCove.group;
       const baseY = grid.waterSurfaceY;
@@ -2188,7 +2192,7 @@ export class MapRenderer3D {
     applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
     applyRockDetail(this._terrainMesh.material, detail);
     this._details.finishShaders(clouds);
-    this._floraLod.finishShaders();
+    this._floraLod.finishShaders(this._seaTime);
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
