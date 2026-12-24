@@ -27,10 +27,7 @@ const COLUMNS = {
 };
 
 const DUST_STEP = 0.18;
-const FAR_WAKE = 75;
 const FAR_DUST = 45;
-/** Abstand der Schaumstöße am Bug eines liegenden Schiffs (Spielsekunden). */
-const LAP_EVERY = 0.3;
 
 export class UnitEffects {
   /**
@@ -73,11 +70,23 @@ export class UnitEffects {
     visual.fxX = x;
     visual.fxZ = z;
     // Liegende Schiffe: am Bug plätschert leise Schaum
-    if (onWater && !moving && visual.shipSubModel) this._lap(visual, unit);
-    // Halt (Abbruch oder Ankunft) und Sprünge (Spawn, Laden) beenden die Spur
+    if (onWater && !moving && visual.shipSubModel && !unit.isEmbarked) {
+      const hull = HULLS[visual.shipSubModel.userData.shipClass] || HULLS.merchant;
+      this._ribbon.rest(x, visual.worldY, z, visual.yaw, visual.bodyGroup.scale.x, hull);
+    }
+    if (onWater) {
+      // Die Spur wird nie gekappt, außer das Schiff springt (Spawn, Laden)
+      if (step > 1.5) this._ribbon.detach(unit.id);
+      else if (moving && step > 1e-5) {
+        const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
+        const scale = visual.bodyGroup.scale.x;
+        this._ribbon.move(unit.id, x, visual.worldY, z, step, scale, HULLS[key] || HULLS.merchant, visual.yaw);
+      } else this._ribbon.touch(unit.id, visual.yaw);
+      return;
+    }
+    // Halt (Abbruch oder Ankunft) und Sprünge beenden die Staubfahne
     if (unit.state === 'idle' || !moving || step > 1.5) {
       visual.fxTravel = 0;
-      this._ribbon.stop(unit.id);
       return;
     }
     // Echte Fahrtrichtung statt Modelldrehung: Beim Wenden läge die Spur sonst vor dem Schiff
@@ -87,38 +96,11 @@ export class UnitEffects {
     const sin = dx / length;
     const cos = dz / length;
     const scale = visual.bodyGroup.scale.x;
-    if (onWater) {
-      const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
-      this._ribbon.move(unit.id, x, visual.worldY, z, sin, cos, step, scale, HULLS[key] || HULLS.merchant);
-      return;
-    }
     const spacing = DUST_STEP * Math.max(0.4, scale);
     visual.fxTravel = (visual.fxTravel || 0) + step;
     if (visual.fxTravel < spacing) return;
     visual.fxTravel %= spacing;
     this._dust(visual, sin, cos, scale);
-    this._dirty = true;
-  }
-
-  /** Weiche, flache Schaumflecken beiderseits des Rammsporns; in der Pause entsteht nichts Neues. */
-  _lap(visual, unit) {
-    const t = this._time;
-    if (unit.isEmbarked || t < (visual.fxLap || 0)) return;
-    visual.fxLap = t + LAP_EVERY;
-    const hull = HULLS[visual.shipSubModel.userData.shipClass] || HULLS.merchant;
-    const scale = visual.bodyGroup.scale.x;
-    const sin = Math.sin(visual.yaw);
-    const cos = Math.cos(visual.yaw);
-    for (let side = -1; side <= 1; side += 2) {
-      const along = (hull.bow + 0.1 + this._random() * 0.14) * scale;
-      const out = hull.beam * scale * side * 0.55;
-      const drift = 0.05 * scale * side;
-      this._field.add(
-        visual.worldX + sin * along + cos * out, visual.worldY + 0.03, visual.worldZ + cos * along - sin * out,
-        cos * drift - sin * 0.07 * scale, 0, -sin * drift - cos * 0.07 * scale, 1.8, t,
-        0.08 * scale, 0.19 * scale, '#e8f4f2', 0.55, FAR_WAKE, 0, 2
-      );
-    }
     this._dirty = true;
   }
 
