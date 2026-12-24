@@ -295,13 +295,15 @@ export class ConquestOverlay {
   _renderCityCard(data) {
     if (!data) return;
     const isPinned = this._pinnedCityId === data.cityId;
-    const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.garrisonHp}|${data.warnings.join(';')}`;
+    const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.italianCore ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.garrisonHp}|${data.warnings.join(';')}`;
     if (sig === this._lastCardSignature) return;
     this._lastCardSignature = sig;
 
     const badgeText = data.occupied
       ? 'Besetzt'
-      : data.type === 'capital'
+      : data.italianCore
+        ? 'Kernstadt'
+        : data.type === 'capital'
         ? 'Hauptstadt'
         : 'Römisch';
     const badgeClass = data.occupied ? 'is-occupied' : 'is-core';

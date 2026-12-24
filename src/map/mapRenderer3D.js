@@ -1860,7 +1860,7 @@ export class MapRenderer3D {
       if (city && marker) {
         this._syncCityFactionVisual(city);
         const isRazed = Boolean(city.razed);
-        const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied);
+        const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied || city.italianCore);
         poi.group.visible = revealed && !isRazed;
         marker.razedGroup.visible = revealed && isRazed;
         marker.romanBannerGroup.visible = revealed && isRomanOccupied;

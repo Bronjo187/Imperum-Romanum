@@ -2931,6 +2931,7 @@ export class RightDrawer {
     ];
 
     const visibleRealms = realms.filter((r) => {
+      if (this._gameState?.factions?.[r.id]?.dissolved) return false;
       if (r.alwaysVisible) return true;
       if (this._gameState?.campaign?.italyUnified) return true;
       const rel = getDiplomacyRelation(this._gameState, 'rome', r.id);

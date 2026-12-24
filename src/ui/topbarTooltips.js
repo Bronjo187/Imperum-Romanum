@@ -327,23 +327,30 @@ export class TopbarTooltips {
 
     let occupiedNetGold = 0;
     let occupiedCount = 0;
+    let coreNetGold = 0;
+    let coreCount = 0;
     const citiesObj = this._gameState?.map?.cities;
     if (citiesObj && typeof citiesObj === 'object') {
       const cities = Array.isArray(citiesObj) ? citiesObj : Object.values(citiesObj);
       for (let i = 0; i < cities.length; i++) {
         const city = cities[i];
-        if (!city || city.faction !== 'rome' || !city.occupied || city.razed) continue;
-        occupiedCount += 1;
+        if (!city || city.faction !== 'rome' || (!city.occupied && !city.italianCore) || city.razed) continue;
         const rawTax = city.taxIncomePerDay || 0;
         const effectiveTax =
           politics?.stance === 'optimates'
             ? Math.round(rawTax * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT)
             : rawTax;
-        occupiedNetGold += effectiveTax - (city.upkeepGoldPerDay || 0);
+        if (city.italianCore) {
+          coreCount += 1;
+          coreNetGold += effectiveTax;
+        } else {
+          occupiedCount += 1;
+          occupiedNetGold += effectiveTax - (city.upkeepGoldPerDay || 0);
+        }
       }
     }
 
-    const netDaily = baseGoldPerDay + buildingGoldIncome - buildingGoldUpkeep + occupiedNetGold - totalMilitaryCost;
+    const netDaily = baseGoldPerDay + buildingGoldIncome - buildingGoldUpkeep + occupiedNetGold + coreNetGold - totalMilitaryCost;
     const netLabel =
       netDaily > 0 ? `+${netDaily} Gold/Tag` : netDaily < 0 ? `${netDaily} Gold/Tag` : '±0 Gold/Tag';
     const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
@@ -375,6 +382,14 @@ export class TopbarTooltips {
             ? `<div class="tip-kv">
                 <span>Gebäude-Unterhalt (Akademie)</span>
                 <strong class="mono is-danger">-${buildingGoldUpkeep} / Tag</strong>
+              </div>`
+            : ''
+        }
+        ${
+          coreCount > 0
+            ? `<div class="tip-kv">
+                <span>Italisches Kernland (${coreCount})</span>
+                <strong class="mono is-good">+${coreNetGold} / Tag</strong>
               </div>`
             : ''
         }
@@ -467,7 +482,7 @@ export class TopbarTooltips {
       const city = citiesObj[item.cityId];
       const conquered = Boolean(city && (city.faction === 'rome' || city.razed === true));
       if (conquered) conqueredCount += 1;
-      const statusText = conquered ? 'Erobert' : 'Unabhängig';
+      const statusText = city?.italianCore ? 'Römisches Kernland' : conquered ? 'Erobert' : 'Unabhängig';
       const statusCls = conquered ? 'is-good' : 'is-sandstone';
       return `<div class="tip-kv"><span>${esc(item.label)}</span><strong class="${statusCls}">${statusText}</strong></div>`;
     }).join('');

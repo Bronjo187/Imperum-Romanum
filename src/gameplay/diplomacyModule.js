@@ -62,6 +62,16 @@ function clamp(v, min, max) {
 }
 
 /**
+ * Aufgelöste Staaten (nach der Einigung Italiens) nehmen an keiner Diplomatie mehr teil.
+ * @param {any} state
+ * @param {string} factionId
+ * @returns {boolean}
+ */
+export function isFactionDissolved(state, factionId) {
+  return state?.factions?.[factionId]?.dissolved === true;
+}
+
+/**
  * Liefert den kanonischen Paar-Schlüssel (alphabetisch sortiert).
  * @param {string} factionA
  * @param {string} factionB
@@ -249,6 +259,7 @@ export function hasValidCasusBelli(state, factionA, factionB, currentBaseTick) {
  */
 export function canAttackFaction(state, attackerFaction, targetFaction) {
   if (!attackerFaction || !targetFaction || attackerFaction === targetFaction) return false;
+  if (isFactionDissolved(state, attackerFaction) || isFactionDissolved(state, targetFaction)) return false;
   if (ALWAYS_HOSTILE_FACTIONS.has(attackerFaction) || ALWAYS_HOSTILE_FACTIONS.has(targetFaction)) {
     return true;
   }
@@ -298,6 +309,9 @@ export function provokeBorderIncident(
   }
   if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
     return { ok: false, reason: 'non_diplomatic_faction' };
+  }
+  if (isFactionDissolved(state, targetFaction)) {
+    return { ok: false, reason: 'faction_dissolved' };
   }
 
   const dip = ensureDiplomacyState(state);
@@ -408,6 +422,9 @@ export function fabricateCasusBelli(
   if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
     return { ok: false, reason: 'non_diplomatic_faction' };
   }
+  if (isFactionDissolved(state, targetFaction)) {
+    return { ok: false, reason: 'faction_dissolved' };
+  }
 
   ensureDiplomacyState(state);
   const rel = getDiplomacyRelation(state, faction, targetFaction);
@@ -515,6 +532,9 @@ export function declareWar(
   }
   if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
     return { ok: false, reason: 'non_diplomatic_faction' };
+  }
+  if (isFactionDissolved(state, targetFaction)) {
+    return { ok: false, reason: 'faction_dissolved' };
   }
 
   const dip = ensureDiplomacyState(state);
@@ -663,6 +683,9 @@ export function offerPeace(
   if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
     return { ok: false, reason: 'non_diplomatic_faction' };
   }
+  if (isFactionDissolved(state, targetFaction)) {
+    return { ok: false, reason: 'faction_dissolved' };
+  }
   if (terms !== 'white_peace' && terms !== 'tribute' && terms !== 'subjugate') {
     return { ok: false, reason: 'invalid_peace_terms' };
   }
@@ -779,7 +802,7 @@ export function processDiplomacyDailyTick(
 
   for (let i = 0; i < keys.length; i++) {
     const rel = rels[keys[i]];
-    if (!rel) continue;
+    if (!rel || isFactionDissolved(state, rel.factionA) || isFactionDissolved(state, rel.factionB)) continue;
 
     if (
       rel.status !== 'war' &&

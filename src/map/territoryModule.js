@@ -7,6 +7,28 @@
  * Komplett unabhängig von Three.js / DOM und direkt in Node.js testbar.
  */
 
+import { geoToWorld } from './italyGeography.js';
+
+/**
+ * Nordgrenze des italischen Kernlands (etwa Linie La Spezia–Rimini). Po-Ebene, Ligurien und
+ * die Alpen mit dem Barbarenlager liegen außerhalb; die Inseln gehören nicht zur Halbinsel.
+ */
+export const ITALY_CORE_NORTH_LAT = 44.5;
+export const ITALY_CORE_WEST_LON = 9.8;
+const [CORE_MIN_X, CORE_MIN_Z] = geoToWorld(ITALY_CORE_WEST_LON, ITALY_CORE_NORTH_LAT);
+
+/**
+ * @param {any} mapGrid
+ * @param {number} col
+ * @param {number} row
+ * @returns {boolean} true, wenn das Land-Tile zum italischen Kernland gehört
+ */
+export function isItalyCoreTile(mapGrid, col, row) {
+  if (mapGrid.isItalyPeninsula?.[row * mapGrid.cols + col] !== 1) return false;
+  const { x, z } = mapGrid.gridToWorld(col, row);
+  return x >= CORE_MIN_X && z >= CORE_MIN_Z && mapGrid.isPassable(col, row, 'land');
+}
+
 export const TERRITORY_RADII = Object.freeze({
   capital: 15,
   city: 11,
@@ -73,7 +95,7 @@ function resolveCities(state, mapGrid = null) {
  * @param {number} [prevVersion=0]
  * @returns {TerritoryState}
  */
-export function computeTerritoryMap(mapGrid, citiesList = null, prevVersion = 0) {
+export function computeTerritoryMap(mapGrid, citiesList = null, prevVersion = 0, { italyCore = false } = {}) {
   const cols = mapGrid.cols;
   const rows = mapGrid.rows;
   const total = cols * rows;
@@ -188,6 +210,22 @@ export function computeTerritoryMap(mapGrid, citiesList = null, prevVersion = 0)
     }
   }
 
+  // Nach der Einigung gehört die ganze Halbinsel zu Rom (fremde Eroberer behalten ihr Gebiet).
+  if (italyCore) {
+    let romeCode = factionCodeById.rome;
+    if (!romeCode) {
+      factionIds.push('rome');
+      romeCode = factionIds.length;
+      tileCounts.rome = 0;
+    }
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = row * cols + col;
+        if (ownerGrid[i] === 0 && isItalyCoreTile(mapGrid, col, row)) ownerGrid[i] = romeCode;
+      }
+    }
+  }
+
   for (let i = 0; i < total; i++) {
     const code = ownerGrid[i];
     if (code > 0) {
@@ -221,7 +259,9 @@ export function updateTerritoryState(state, mapGrid) {
         ? mapGrid.territory.version
         : 0;
   const cities = resolveCities(state, mapGrid);
-  const territory = computeTerritoryMap(mapGrid, cities, prevVersion);
+  const territory = computeTerritoryMap(mapGrid, cities, prevVersion, {
+    italyCore: state?.campaign?.italyIntegrated === true,
+  });
   if (state && typeof state === 'object') {
     if (!state.map || typeof state.map !== 'object') {
       state.map = {};
