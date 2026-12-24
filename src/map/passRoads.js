@@ -88,6 +88,35 @@ function scatterRocks(roads, height, add) {
   });
 }
 
+/** Weiter draußen: Felsnasen auf den Kuppen, damit die Flanken nicht wie Wiese wirken. */
+function scatterOutcrops(roads, height, add) {
+  const clear = (x, z) => roads.every((road) => road.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > 2.2));
+  roads.forEach((road, r) => {
+    for (let n = 14; n < road.length - 14; n += 3) {
+      const seed = r * 1000 + n + 500;
+      const [x, z] = road[n];
+      const [bx, bz] = road[n + 1];
+      const len = Math.hypot(bx - x, bz - z) || 1;
+      const offset = (chance(seed, 2) < 0.5 ? -1 : 1) * (1.8 + chance(seed, 3) * 5.4);
+      const cx = x - ((bz - z) / len) * offset;
+      const cz = z + ((bx - x) / len) * offset;
+      const y = height(cx, cz);
+      // Nur im Gebirge und unter dem Schnee, bevorzugt auf Buckeln
+      const around = (height(cx + 0.6, cz) + height(cx - 0.6, cz) + height(cx, cz + 0.6) + height(cx, cz - 0.6)) / 4;
+      if (y < 1.8 || y > 4.2 || y < around + 0.03 || !clear(cx, cz)) continue;
+      for (let i = 0; i < 3; i++) {
+        const size = i === 0 ? 0.09 + chance(seed, 5) * 0.11 : 0.04 + chance(seed, 6 + i) * 0.05;
+        const px = cx + (i === 0 ? 0 : (chance(seed, 8 + i) - 0.5) * 0.9);
+        const pz = cz + (i === 0 ? 0 : (chance(seed, 11 + i) - 0.5) * 0.9);
+        const rock = new THREE.DodecahedronGeometry(size)
+          .scale(1.4, 0.6 + chance(seed, 14 + i) * 0.7, 0.85)
+          .rotateZ((chance(seed, 20 + i) - 0.5) * 0.7);
+        add(rock, ROCK_TONES[(seed + i) % 3], px, height(px, pz) - size * 0.15, pz, chance(seed, 23 + i) * Math.PI);
+      }
+    }
+  });
+}
+
 /** Steinhaus mit flachem Ziegeldach je Passhöhe, Meilensteine am Wegrand, Felsen an den Hängen. */
 function stationGeometry(roads, height) {
   const positions = [];
@@ -141,6 +170,7 @@ function stationGeometry(roads, height) {
     }
   }
   scatterRocks(roads, height, add);
+  scatterOutcrops(roads, height, add);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));

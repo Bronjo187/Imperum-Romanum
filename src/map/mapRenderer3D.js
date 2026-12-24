@@ -780,7 +780,7 @@ export class MapRenderer3D {
           const y = this._surfaceHeight(x, z);
           // Baumgrenze unregelmäßig; keine Bäume in Wänden und auf dem Weg
           if (y < 0.3 || y > 2.7 + seededRand(gx, gz, 1381 + t) * 0.9) continue;
-          if (Math.abs(this._surfaceHeight(x + 0.25, z) - y) > 0.3 || Math.abs(this._surfaceHeight(x, z + 0.25) - y) > 0.3) continue;
+          if (Math.abs(this._surfaceHeight(x + 0.25, z) - y) > 0.45 || Math.abs(this._surfaceHeight(x, z + 0.25) - y) > 0.45) continue;
           if (this._relief.roadDistance(x, z) < 0.5) continue;
           const light = 0.78 + seededRand(gx, gz, 1399 + t) * 0.26;
           firs.push({

@@ -507,12 +507,14 @@ export function applyPaintedGround(material, towns) {
               vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
               land = mix(land, alm, smoothstep(3.0, 3.9, level));
               // Fels bricht zuerst an steilen Stellen durch, darüber überall
-              float bare = max(smoothstep(3.4, 4.9, level), smoothstep(0.22, 0.5, steep + ragged * 0.12) * smoothstep(2.1, 3.4, level));
+              float bare = max(smoothstep(3.4, 4.9, level), smoothstep(0.22, 0.52, steep + ragged * 0.12) * smoothstep(2.1, 3.4, level));
               land = mix(land, rock, bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
               float cap = smoothstep(4.25, 5.9, line);
               land = mix(land, vec3(0.74, 0.78, 0.84), cap);
+              // Gemalte Licht- und Schattenseiten (Sonne aus Südwest), damit Kuppen auch von oben lesbar sind
+              land *= 1.0 + clamp(dot(wn.xz, vec2(-0.7, 0.7)) * 0.65, -0.3, 0.42) * (1.0 - cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
