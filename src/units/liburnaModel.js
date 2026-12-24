@@ -141,17 +141,12 @@ function buildHull(accent) {
   }
 
   // Gerade Steven wie beim Vorbild, ohne Schnecke, und ein kurzer Sporn
-  parts.push(rod([0, -0.04, BOW_Z + 0.02], [0, 0.42, BOW_Z + 0.03], 0.045, '#4a2d1a', 7, 0.032));
+  parts.push(rod([0, 0.07, BOW_Z + 0.022], [0, 0.42, BOW_Z + 0.03], 0.045, '#4a2d1a', 7, 0.032));
   parts.push(rod([0, -0.02, STERN_Z - 0.02], [0, 0.48, STERN_Z - 0.05], 0.055, '#4a2d1a', 7, 0.036));
   parts.push(...buildRostrum({
     bow: BOW_Z + 0.03,
-    tip: BOW_Z + 0.3,
+    tip: BOW_Z + 0.17,
     r: 0.064,
-    wale: (side, z) => {
-      const s = section(z);
-      const u = Math.max(0, (0.07 - s.keel) / (s.top - s.keel)) ** (1 / 1.35);
-      return [side * (s.w * Math.pow(Math.sin((u * Math.PI) / 2), 0.7) + 0.006), 0.07, z];
-    },
   }));
 
   // Tabernaculum: großes Tonnendach mit Rippen auf der Heckplattform

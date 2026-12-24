@@ -156,13 +156,12 @@ function buildHull(parts, accent) {
   }
 
   // Vorsteven
-  parts.push(stem([[0, 0.02, 1.7], [0, 0.36, 1.84], [0, 0.64, 1.88], [0, 0.8, 1.76], [0, 0.74, 1.66]], 0.07, 0.035, accent));
+  parts.push(stem([[0, 0.115, 1.735], [0, 0.36, 1.84], [0, 0.64, 1.88], [0, 0.8, 1.76], [0, 0.74, 1.66]], 0.07, 0.035, accent));
   parts.push(ball(0, 0.74, 1.66, 0.052, BRONZE));
 
   // Rammsporn, der aus Kiel und Vordersteven herauswächst, darüber der kleine Obersporn
-  parts.push(...buildRostrum({ bow: 1.74, tip: 2.19, r: 0.115, wale: (side, z) => skin(side, z, heightToU(z, 0.1), 0.01) }));
-  parts.push(rod([0, 0.27, 1.76], [0, 0.262, 2.0], 0.05, BRONZE, 8, 0.026));
-  parts.push(rod([0, 0.262, 2.0], [0, 0.26, 2.05], 0.026, BRONZE, 8, 0.005));
+  parts.push(...buildRostrum({ bow: 1.74, tip: 1.99, r: 0.108 }));
+  parts.push(rod([0, 0.27, 1.76], [0, 0.262, 1.93], 0.044, '#76562c', 8, 0.018));
 
   // Hochgezogenes, nach vorn eingerolltes Heck
   parts.push(stem([[0, 0.05, -1.72], [0, 0.4, -1.92], [0, 0.78, -2.0], [0, 1.08, -2.0]], 0.12, 0.095, accent));

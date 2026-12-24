@@ -3,7 +3,8 @@
 import { ParticleField } from '../map/particleFx.js';
 
 /**
- * Bugwelle, Kielwasser und Marschstaub. Ausgestoßen wird je zurückgelegter Strecke, in der Pause
+ * Bugwelle, Kielwasser und Marschstaub. Ausgestoßen wird je zurückgelegter Strecke (am liegenden
+ * Schiff etwas Schaum je Spielzeit), in der Pause
  * (keine Bewegung) entsteht also nichts, und vorhandene Teilchen stehen mit der Spielzeit still.
  */
 
@@ -30,6 +31,8 @@ const MAX_WAKE_PER_FRAME = 8;
 const DUST_STEP = 0.18;
 const FAR_WAKE = 75;
 const FAR_DUST = 45;
+/** Abstand der Schaumstöße am Bug eines liegenden Schiffs (Spielsekunden). */
+const LAP_EVERY = 0.3;
 
 export class UnitEffects {
   /**
@@ -68,6 +71,8 @@ export class UnitEffects {
     const step = visual.fxX === undefined ? 0 : Math.hypot(x - visual.fxX, z - visual.fxZ);
     visual.fxX = x;
     visual.fxZ = z;
+    // Liegende Schiffe: am Bug plätschert leise Schaum
+    if (onWater && !moving && visual.shipSubModel) this._lap(visual, unit);
     // Sprünge (Spawn, Laden) hinterlassen keine Spur
     if (!moving || step > 1.5) {
       visual.fxTravel = 0;
@@ -85,6 +90,28 @@ export class UnitEffects {
       // Auch die seit dem letzten Bild übersprungene Strecke füllen, sonst wird die Spur getupft
       for (let i = 0; i < count; i++) this._wake(visual, unit, sin, cos, scale, visual.fxTravel + i * spacing, i === 0);
     } else this._dust(visual, sin, cos, scale);
+    this._dirty = true;
+  }
+
+  /** Weiche, flache Schaumflecken beiderseits des Rammsporns; in der Pause entsteht nichts Neues. */
+  _lap(visual, unit) {
+    const t = this._time;
+    if (unit.isEmbarked || t < (visual.fxLap || 0)) return;
+    visual.fxLap = t + LAP_EVERY;
+    const hull = HULLS[visual.shipSubModel.userData.shipClass] || HULLS.merchant;
+    const scale = visual.bodyGroup.scale.x;
+    const sin = Math.sin(visual.yaw);
+    const cos = Math.cos(visual.yaw);
+    for (let side = -1; side <= 1; side += 2) {
+      const along = (hull.bow + 0.1 + this._random() * 0.14) * scale;
+      const out = hull.beam * scale * side * 0.55;
+      const drift = 0.05 * scale * side;
+      this._field.add(
+        visual.worldX + sin * along + cos * out, visual.worldY + 0.03, visual.worldZ + cos * along - sin * out,
+        cos * drift - sin * 0.07 * scale, 0, -sin * drift - cos * 0.07 * scale, 1.8, t,
+        0.08 * scale, 0.19 * scale, '#e8f4f2', 0.55, FAR_WAKE, 0, 2
+      );
+    }
     this._dirty = true;
   }
 
