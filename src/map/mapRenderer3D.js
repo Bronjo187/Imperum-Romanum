@@ -2,7 +2,8 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
-import { MOUNTAIN_RANGES, MOUNTAIN_PASSES } from './italyGeography.js';
+import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
+import { createPassRoads } from './passRoads.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { CityEffects } from './cityEffects.js';
 import { applyWind } from './windCloth.js';
@@ -26,7 +27,7 @@ import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirate
 import { ViewCuller } from './viewCulling.js';
 import { ShadowCache } from './shadowCache.js';
 import { BounceLight } from './bounceLight.js';
-import { applyPaintedGround, craggyRidge, createSoftColors, isDesertAt, refineTerrain, roughenPeaks, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, createSoftColors, isDesertAt, refineTerrain, roughenPeaks, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -161,8 +162,7 @@ export class MapRenderer3D {
     this._buildDioramaSkirts();
     this._buildWaterMesh();
     this._buildRivers();
-    this._buildMountainPeaks();
-    this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
+        this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
     this._cityEnsembles = new CityEnsembleRenderer({
       culler: this._culler,
       scene: this.scene,
@@ -181,7 +181,7 @@ export class MapRenderer3D {
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
-    this._buildAlpinePassMarkers();
+    this._buildPassRoads();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
     this._buildRegionalFlora();
@@ -323,14 +323,11 @@ export class MapRenderer3D {
     const cHillsCrest = new THREE.Color('#b59b5c');
     const cHillsLimestone = new THREE.Color('#bc9f68');
     const cForest = new THREE.Color('#437f3b');
-    const cPassRoad = new THREE.Color('#dbb56b');
     const cAlpValley = new THREE.Color('#4f7e3d');
     const cRockWarm = new THREE.Color('#7c7a76');
-    const cRockSlate = new THREE.Color('#5b6472');
     const cEtnaBasalt = new THREE.Color('#4f4846');
     const cEtnaAsh = new THREE.Color('#6c6460');
     const cSardiniaRock = new THREE.Color('#86816f');
-    const cSnow = new THREE.Color('#f4f6f8');
     // Nordafrika / Karthago Palette (gemäß Referenzbildern: warme Terrakotta-Ebene, helle Dünen, Sandsteinklippen, Oasen)
     const cDesertCoast = new THREE.Color('#e6cc93');
     const cDesertPlainWarm = new THREE.Color('#cc8452');
@@ -390,8 +387,11 @@ export class MapRenderer3D {
           }
         }
       } else if (tid === TERRAIN_ID.MOUNTAIN_PASS) {
-        // Klar erkennbarer, heller Gebirgspass-Sattel
-        color.copy(cPassRoad);
+        // Grüner Talboden; den Weg zeichnet passRoads.js
+        color.copy(cAlpValley).lerp(cRockWarm, 0.18);
+      } else if (cz < ALPINE_MAX_Z && (tid === TERRAIN_ID.MOUNTAIN || cy > 2.95)) {
+        // Alpen: hier nur Talgrün; Wald, Fels und Schnee malt der Boden-Shader nach der sichtbaren Höhe
+        color.copy(cAlpValley).lerp(cPlainsLush, 0.3);
       } else if (tid === TERRAIN_ID.MOUNTAIN || cy > 2.95) {
         const isEtnaZone = cz > 28 && cx > 12;
         const isSardiniaZone = cx < -20 && cz > 4;
@@ -410,20 +410,9 @@ export class MapRenderer3D {
           const sardT = Math.max(0, Math.min(1, (cy - 1.6) / 1.5));
           color.copy(cHillsFoothill).lerp(cSardiniaRock, 0.35 + sardT * 0.55);
         } else if (cy < 2.65 && ny > 0.68) {
-          // Grüne Alpentäler & bewaldete Vorberge zwischen den Hauptkämmen
+          // Grüne Täler & bewaldete Vorberge
           const vT = Math.max(0, Math.min(1, (cy - 1.6) / 1.05));
           color.copy(cAlpValley).lerp(cRockWarm, vT * 0.62);
-        } else if (cz < -28 && cy > 4.75 && ny > 0.54) {
-          // Schneebedeckte Hochalpen-Kämme (steile Felswände bleiben felsig!)
-          const snowT = Math.min(1, (cy - 4.75) / 1.15);
-          color.copy(cRockSlate).lerp(cSnow, 0.42 + snowT * 0.58);
-        } else if (cy > 3.7) {
-          // Übergangszone: kühler Alpenschiefer mit ersten Schneerinnen
-          const highT = Math.min(1, (cy - 3.7) / 1.15);
-          color.copy(cRockWarm).lerp(cRockSlate, 0.5 + highT * 0.45);
-          if (cz < -28 && ny > 0.72) {
-            color.lerp(cSnow, highT * 0.38);
-          }
         } else {
           // Untere Felsflanken: warmer Kalkstein/Granit ins grüne Tal übergehend
           const midT = Math.max(0, Math.min(1, (cy - 2.2) / 1.6));
@@ -475,7 +464,7 @@ export class MapRenderer3D {
           const softSlopeT = Math.min(0.28, (0.8 - ny) * 1.15);
           color.lerp(cHillsLimestone, softSlopeT);
         }
-      } else if (!isNorthAfricaTile && ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
+      } else if (!isNorthAfricaTile && cz >= ALPINE_MAX_Z && ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
         const cliffT = Math.min(0.65, (0.74 - ny) * 1.9);
         color.lerp(cRockWarm, cliffT);
       }
@@ -544,7 +533,10 @@ export class MapRenderer3D {
       coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
       color.toArray(colors, i);
     }
-    return this._carveRiverValleys(positions, colors);
+    // Erst nach dem Farbtupfen heben, sonst passen die Farben nicht mehr zur Ausgangshöhe
+    this._relief = new AlpineRelief(map);
+    const alps = this._relief.shape(positions, colors);
+    return this._carveRiverValleys(alps.positions, alps.colors);
   }
 
   /**
@@ -630,7 +622,8 @@ export class MapRenderer3D {
 
   /** 0 an Gebirgspässen (Einheiten ziehen dort durch), mit Abstand weich auf 1. */
   _peakRoughness(x, z) {
-    if (isDesertAt(x, z)) return 0;
+    // Die Alpen bringen ihre Grate selbst mit (alpineRelief.js)
+    if (z < ALPINE_MAX_Z || isDesertAt(x, z)) return 0;
     const grid = this._mapGrid;
     const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
     const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
@@ -684,299 +677,6 @@ export class MapRenderer3D {
     if (this._riverRenderer.material) {
       this._fogMaterialTargets.push({ material: this._riverRenderer.material, mode: 'river' });
     }
-  }
-
-  /**
-   * Erzeugt eine prozedurale, längliche Civ-6-/Alpen-Gebirgsmassiv-Geometrie mit
-   * mehrgipfligem Grat (statt enger Kegelspitzen), zerklüfteten Felsrippen und
-   * eingebrannten Höhen-/Neigungs-Farben (Talgrün -> Fels -> Schneegrat).
-   * @param {{ withSnow: boolean, volcanic?: boolean }} opts
-   */
-  _createSculptedRidgeGeometry({ withSnow, volcanic = false }) {
-    const N = 12;
-    /** @type {Array<[number, number, number]>} */
-    const baseRing = [];
-    /** @type {Array<[number, number, number]>} */
-    const midRing = [];
-    /** @type {Array<[number, number, number]>} */
-    const crestRing = [];
-
-    for (let i = 0; i < N; i++) {
-      const theta = (i / N) * Math.PI * 2;
-      const cos = Math.cos(theta);
-      const sin = Math.sin(theta);
-
-      // Organische Felsrippen & Ausläufer (asymmetrisch für plastische Diorama-Schatten)
-      const buttress =
-        1.0 +
-        0.2 * Math.cos(3 * theta + 0.55) +
-        0.13 * Math.sin(5 * theta - 0.7) +
-        0.07 * Math.cos(2 * theta + 1.1);
-
-      const xStretch = volcanic ? 1.18 : 1.62;
-      const zStretch = volcanic ? 1.05 : 0.78;
-
-      // Unterer breiter Fuß (leicht unter 0 verankert, damit nichts an Hängen schwebt)
-      baseRing.push([cos * xStretch * buttress, -0.22, -sin * zStretch * buttress]);
-
-      // Mittlere Schulter-Rippen mit charakteristischen Erosions-Kerben
-      const midRib = 0.62 + 0.14 * Math.sin(4 * theta + 0.35) + 0.08 * Math.cos(3 * theta);
-      const midY = 0.34 + 0.13 * Math.cos(3 * theta - 0.4) + 0.06 * Math.sin(5 * theta);
-      midRing.push([cos * xStretch * midRib, midY, -sin * zStretch * midRib * 0.92]);
-
-      // Länglicher 3-Gipfel-Kamm (Hauptgipfel + West-/Ost-Schultergrate statt einzelner Kegelspitze)
-      const ux = cos * (volcanic ? 0.32 : 0.9);
-      const uz = -sin * (volcanic ? 0.28 : 0.085);
-      let uy;
-      if (volcanic) {
-        uy = 0.88 + 0.12 * Math.cos(2 * theta + 0.4);
-      } else {
-        // Zentraler Hauptgipfel (~1.0), Nebengipfel links/rechts (~0.76–0.84), Sättel dazwischen (~0.66)
-        const centerPeak = Math.exp(-Math.pow((ux - 0.04) / 0.34, 2)) * 0.36;
-        const leftPeak = Math.exp(-Math.pow((ux + 0.66) / 0.26, 2)) * 0.2;
-        const rightPeak = Math.exp(-Math.pow((ux - 0.68) / 0.28, 2)) * 0.23;
-        uy = 0.64 + centerPeak + leftPeak + rightPeak;
-      }
-      crestRing.push([ux, uy, uz]);
-    }
-
-    /** @type {number[]} */
-    const positions = [];
-    const pushTri = (a, b, c) => {
-      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    };
-
-    // 1) Unterer Flanken-Gürtel (Base -> Mid) & oberer Grat-Gürtel (Mid -> Crest)
-    for (let i = 0; i < N; i++) {
-      const next = (i + 1) % N;
-      pushTri(baseRing[i], baseRing[next], midRing[next]);
-      pushTri(baseRing[i], midRing[next], midRing[i]);
-      pushTri(midRing[i], midRing[next], crestRing[next]);
-      pushTri(midRing[i], crestRing[next], crestRing[i]);
-    }
-
-    // 2) Schmaler Grat-Abschluss oben (wasserdicht von Ost- über Mittel- bis Westspitze, Normale +Y)
-    const half = N / 2;
-    pushTri(crestRing[0], crestRing[1], crestRing[N - 1]);
-    for (let i = 1; i < half - 1; i++) {
-      const northE = crestRing[i];
-      const northW = crestRing[i + 1];
-      const southE = crestRing[N - i];
-      const southW = crestRing[N - i - 1];
-      pushTri(northE, northW, southW);
-      pushTri(northE, southW, southE);
-    }
-    pushTri(crestRing[half - 1], crestRing[half], crestRing[half + 1]);
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.computeVertexNormals();
-
-    // Facettenfarben nach Höhe & Neigung (Civ-6-Plastizität: Talgrün -> Fels -> Schneegrat)
-    const posAttr = geo.attributes.position;
-    const normAttr = geo.attributes.normal;
-    const colors = new Float32Array(posAttr.count * 3);
-
-    const cBase = new THREE.Color(volcanic ? '#4c4643' : withSnow ? '#5c6b53' : '#617a4d');
-    const cRockLight = new THREE.Color(volcanic ? '#615853' : withSnow ? '#8a857d' : '#8c8678');
-    const cRockDark = new THREE.Color(volcanic ? '#423c3a' : withSnow ? '#5c6574' : '#6c6a63');
-    const cCrestStone = new THREE.Color(volcanic ? '#746c67' : '#a39c8e');
-    const cSnow = new THREE.Color('#f4f6f8');
-    const cSnowShadow = new THREE.Color('#cddbf0');
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < posAttr.count; i += 3) {
-      const cy = (posAttr.getY(i) + posAttr.getY(i + 1) + posAttr.getY(i + 2)) / 3;
-      const nx = (normAttr.getX(i) + normAttr.getX(i + 1) + normAttr.getX(i + 2)) / 3;
-      const ny = (normAttr.getY(i) + normAttr.getY(i + 1) + normAttr.getY(i + 2)) / 3;
-      const nz = (normAttr.getZ(i) + normAttr.getZ(i + 1) + normAttr.getZ(i + 2)) / 3;
-
-      // Warme Sonnenseite (SO) vs. kühle Schattenseite (NW) für starke Civ-6-Reliefwirkung
-      const sunFactor = Math.max(0, Math.min(1, 0.5 + (nx * 0.45 + nz * 0.45)));
-
-      if (withSnow && cy > 0.6 && ny > 0.42) {
-        const snowMix = Math.min(1, (cy - 0.58) / 0.28);
-        tmp.copy(cSnowShadow).lerp(cSnow, 0.35 + sunFactor * 0.65);
-        if (snowMix < 0.95) {
-          const rockCol = cRockDark.clone().lerp(cRockLight, sunFactor);
-          tmp.lerp(rockCol, (1 - snowMix) * 0.6);
-        }
-      } else if (cy < 0.24) {
-        const t = Math.max(0, Math.min(1, (cy + 0.1) / 0.34));
-        const rockCol = cRockDark.clone().lerp(cRockLight, sunFactor);
-        tmp.copy(cBase).lerp(rockCol, t * 0.78);
-      } else {
-        tmp.copy(cRockDark).lerp(cRockLight, sunFactor);
-        if (!withSnow && cy > 0.62) {
-          tmp.lerp(cCrestStone, Math.min(0.65, (cy - 0.62) * 1.8));
-        }
-      }
-
-      for (let k = 0; k < 3; k++) {
-        colors[(i + k) * 3] = tmp.r;
-        colors[(i + k) * 3 + 1] = tmp.g;
-        colors[(i + k) * 3 + 2] = tmp.b;
-      }
-    }
-
-    const rock = craggyRidge(positions, colors);
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(rock.positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(rock.colors, 3));
-    geo.deleteAttribute('normal');
-    geo.computeVertexNormals();
-    softenNormals(geo);
-    return geo;
-  }
-
-  /**
-   * Ermittelt den Tangenten-Winkel (in Radianten für rotation.y) entlang des nächsten
-   * Gebirgszugs, damit längliche Massive natürlich dem Alpenbogen folgen.
-   * @param {number} wx
-   * @param {number} wz
-   */
-  _getNearestMountainTangentAngle(wx, wz) {
-    let bestDist = Infinity;
-    let bestAngle = 0;
-
-    for (let r = 0; r < MOUNTAIN_RANGES.length; r++) {
-      const pts = MOUNTAIN_RANGES[r].points;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const ax = pts[i][0];
-        const az = pts[i][1];
-        const bx = pts[i + 1][0];
-        const bz = pts[i + 1][1];
-        const vx = bx - ax;
-        const vz = bz - az;
-        const lenSq = vx * vx + vz * vz;
-        const t = lenSq > 1e-9 ? Math.max(0, Math.min(1, ((wx - ax) * vx + (wz - az) * vz) / lenSq)) : 0;
-        const cx = ax + t * vx;
-        const cz = az + t * vz;
-        const d = Math.hypot(wx - cx, wz - cz);
-        if (d < bestDist) {
-          bestDist = d;
-          // Three.js rotation.y dreht +X auf (cos(a), 0, -sin(a)) => Winkel = atan2(-vz, vx)
-          bestAngle = Math.atan2(-vz, vx);
-        }
-      }
-    }
-    return bestAngle;
-  }
-
-  /**
-   * Erzeugt plastische, tief im DEM-Gelände verankerte Alpen-Hauptgrat-Akzente.
-   * Sizilien (Ätna), Sardinien und Korsika werden zu 100 % geschlossen und rissfrei
-   * direkt über das einheitliche 2D-Höhenfeld (_terrainMesh) modelliert — keinerlei
-   * aufgesetzte Einzel-Bergkegel mehr auf den Inseln!
-   */
-  _buildMountainPeaks() {
-    const grid = this._mapGrid;
-    /** @type {Array<{ gx: number, gz: number, wx: number, wz: number, elev: number }>} */
-    const candidates = [];
-
-    for (let gz = 2; gz < grid.rows - 2; gz++) {
-      for (let gx = 2; gx < grid.cols - 2; gx++) {
-        const idx = grid.index(gx, gz);
-        if (grid.terrain[idx] !== TERRAIN_ID.MOUNTAIN) continue;
-
-        const { wx, wz } = grid.gridToWorld(gx, gz);
-        // Ausschließlich für die hohen Alpen-Hauptkämme im Norden (keine aufgesetzten Kegel auf Inseln!)
-        if (wz >= -34) continue;
-
-        const elev = grid.elevation[idx];
-        if (elev < 4.75) continue;
-
-        let nearPass = false;
-        for (let dz = -2; dz <= 2 && !nearPass; dz++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            const nIdx = grid.index(gx + dx, gz + dz);
-            if (grid.terrain[nIdx] === TERRAIN_ID.MOUNTAIN_PASS) {
-              nearPass = true;
-              break;
-            }
-          }
-        }
-        if (nearPass) continue;
-
-        candidates.push({ gx, gz, wx, wz, elev });
-      }
-    }
-
-    candidates.sort((a, b) => {
-      if (b.elev !== a.elev) return b.elev - a.elev;
-      return a.gz !== b.gz ? a.gz - b.gz : a.gx - b.gx;
-    });
-
-    /** @type {Array<{ x: number, y: number, z: number, sx: number, sy: number, sz: number, rot: number, tint: THREE.Color }>} */
-    const snowRidges = [];
-    /** @type {Array<{ x: number, z: number }>} */
-    const placed = [];
-
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i];
-      let tooClose = false;
-      for (let p = 0; p < placed.length; p++) {
-        if (Math.hypot(c.wx - placed[p].x, c.wz - placed[p].z) < 4.6) {
-          tooClose = true;
-          break;
-        }
-      }
-      if (tooClose) continue;
-
-      const tangentAngle = this._getNearestMountainTangentAngle(c.wx, c.wz);
-      const angleJitter = (seededRand(c.gx, c.gz, 967) - 0.5) * 0.36;
-      const rot = tangentAngle + angleJitter;
-      const groundY = grid.getTerrainHeight(c.wx, c.wz);
-
-      const tint = new THREE.Color('#ffffff');
-      tint.offsetHSL(0, 0, (seededRand(c.gx, c.gz, 947) - 0.5) * 0.06);
-
-      const lengthScale = 2.0 + seededRand(c.gx, c.gz, 937) * 0.85;
-      const depthScale = 1.65 + seededRand(c.gx, c.gz, 953) * 0.55;
-      const heightScale = 2.15 + Math.min(1.65, (c.elev - 4.7) * 0.42) + seededRand(c.gx, c.gz, 929) * 0.65;
-
-      // Tief in den DEM-Sockel eingelassen (groundY - 1.15), sodass niemals Spalten/Löcher entstehen
-      snowRidges.push({
-        x: c.wx,
-        y: groundY - 1.15,
-        z: c.wz,
-        sx: lengthScale,
-        sy: heightScale,
-        sz: depthScale,
-        rot,
-        tint,
-      });
-      placed.push({ x: c.wx, z: c.wz });
-    }
-
-    if (snowRidges.length === 0) return;
-
-    const geo = this._createSculptedRidgeGeometry({ withSnow: true });
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.82,
-      metalness: 0.0,
-    });
-    this._peakMaterial = mat;
-    this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
-
-    const mesh = new THREE.InstancedMesh(geo, mat, snowRidges.length);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.tiled = true;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < snowRidges.length; i++) {
-      const p = snowRidges[i];
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, p.rot, 0);
-      dummy.scale.set(p.sx, p.sy, p.sz);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, p.tint);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.scene.add(mesh);
   }
 
   /**
@@ -1053,9 +753,41 @@ export class MapRenderer3D {
       }
     }
 
+    this._addAlpineForest(trees.fir);
+
     const material = this._getFloraMaterial();
     for (const kind of /** @type {const} */ (['fir', 'cypress', 'pine', 'olive', 'oak'])) {
       addFlora(this.scene, kind, material, trees[kind]);
+    }
+  }
+
+  /** Bergwald an den unteren Alpenhängen: Tannen in Flecken, nach oben lichter. */
+  _addAlpineForest(firs) {
+    const grid = this._mapGrid;
+    for (let gz = 1; gz < grid.rows - 1 && grid.gridToWorld(0, gz).wz < ALPINE_MAX_Z; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        if (valueNoise(wx / 3.1, wz / 3.1, 1361) < 0.56) continue;
+        for (let t = 0; t < 2; t++) {
+          const x = wx + (seededRand(gx, gz, 1367 + t * 7) - 0.5) * 1.1;
+          const z = wz + (seededRand(gx, gz, 1373 + t * 11) - 0.5) * 1.1;
+          const y = this._surfaceHeight(x, z);
+          // Baumgrenze unregelmäßig; keine Bäume in Wänden und auf dem Weg
+          if (y < 0.3 || y > 2.7 + seededRand(gx, gz, 1381 + t) * 0.9) continue;
+          if (Math.abs(this._surfaceHeight(x + 0.25, z) - y) > 0.3 || Math.abs(this._surfaceHeight(x, z + 0.25) - y) > 0.3) continue;
+          if (this._relief.roadDistance(x, z) < 0.5) continue;
+          const light = 0.78 + seededRand(gx, gz, 1399 + t) * 0.26;
+          firs.push({
+            x,
+            y: y - 0.05,
+            z,
+            scale: 0.34 + seededRand(gx, gz, 1409 + t) * 0.24,
+            rot: seededRand(gx, gz, 1423 + t) * Math.PI * 2,
+            color: new THREE.Color(light, light, light),
+          });
+        }
+      }
     }
   }
 
@@ -1126,7 +858,7 @@ export class MapRenderer3D {
   /** Flüsse und Passwege; die Straße Roma–Hafen prüft _canPlaceFlora punktgenau. */
   _isRiverOrRoad(col, row) {
     const grid = this._mapGrid;
-    return grid.hasRiverAtTile(col, row) || grid.terrain[grid.index(col, row)] === TERRAIN_ID.MOUNTAIN_PASS;
+    return grid.hasRiverAtTile(col, row);
   }
 
   /** Verbindliche Prüfung für jede Vegetations-Instanz an ihrer endgültigen Position. */
@@ -1137,6 +869,7 @@ export class MapRenderer3D {
     return (
       grid.isPassable(col, row, 'land') &&
       !this._isRiverOrRoad(col, row) &&
+      this._relief.roadDistance(x, z) > 0.4 &&
       !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
       !this._cityEnsembles.isOccupied(x, z) &&
       this._cityEnsembles.roadDistance(x, z) > 0.3 &&
@@ -1394,72 +1127,13 @@ export class MapRenderer3D {
     addFlora(this.scene, 'stone', this._getFloraMaterial(), list, { castShadow: false });
   }
 
-  /**
-   * Grenzsteine entlang der Alpenpass-Ränder plus je ein hoher Wegweiser pro Pass (2 Draw-Calls).
-   */
-  _buildAlpinePassMarkers() {
-    const grid = this._mapGrid;
-    const stones = [];
-    const caps = [];
-    const addStone = (x, z, width, height) => {
-      const y = this._surfaceHeight(x, z) - 0.08;
-      stones.push({ x, y, z, width, height });
-      caps.push({ x, y: y + height, z, width, height: width });
-    };
-
-    // Kleine Steine an den Facetten, an denen der Passweg an die Felswand stößt
-    for (let gz = 1; gz < grid.rows - 1; gz++) {
-      for (let gx = 1; gx < grid.cols - 1; gx++) {
-        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN_PASS || (gx + gz) % 2 !== 0) continue;
-        const { wx, wz } = grid.gridToWorld(gx, gz);
-        for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-          if (grid.terrain[grid.index(gx + dx, gz + dz)] !== TERRAIN_ID.MOUNTAIN) continue;
-          addStone(wx + dx * 0.36, wz + dz * 0.36, 0.34, 0.85);
-          break;
-        }
-      }
-    }
-
-    // Hoher Wegweiser neben der Mitte jedes benannten Passes
-    for (const pass of MOUNTAIN_PASSES) {
-      let best = null;
-      let bestDist = Infinity;
-      for (let gz = 0; gz < grid.rows; gz++) {
-        for (let gx = 0; gx < grid.cols; gx++) {
-          if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
-          const { wx, wz } = grid.gridToWorld(gx, gz);
-          const dist = Math.hypot(wx - pass.center[0], wz - pass.center[1]);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = { wx, wz };
-          }
-        }
-      }
-      if (best) addStone(best.wx + 0.34, best.wz + 0.34, 0.72, 3);
-    }
-
-    const add = (name, geo, color, list) => {
-      if (list.length === 0) return;
-      const mat = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.82 });
-      this._fogMaterialTargets.push({ material: mat, mode: 'prop' });
-      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-      mesh.name = name;
-      mesh.castShadow = true;
-      mesh.userData.tiled = true;
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < list.length; i++) {
-        const p = list[i];
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.scale.set(p.width, p.height, p.width);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
+  /** Gewundene Passwege durch die Alpentäler samt Passstationen (2 Draw-Calls). */
+  _buildPassRoads() {
+    for (const mesh of createPassRoads(this._relief.roads, (x, z) => this._surfaceHeight(x, z))) {
+      // 'river': legt sich im Unerkundeten mit ins flache Pergament ('prop' ginge nur je Instanz)
+      this._fogMaterialTargets.push({ material: mesh.material, mode: 'river' });
       this.scene.add(mesh);
-    };
-
-    add('PassStones', new THREE.CylinderGeometry(0.34, 0.5, 1, 6).translate(0, 0.5, 0), '#e6dfcf', stones);
-    add('PassStoneCaps', new THREE.ConeGeometry(0.62, 0.8, 4).translate(0, 0.4, 0), '#a8432f', caps);
+    }
   }
 
   /** Ortsschild ohne Stadt-Visual (Roma, Kothon): merkt sich Ankerpunkt & Grundmaß. */
@@ -1961,7 +1635,7 @@ export class MapRenderer3D {
         const idx = grid.index(gx, gz);
         const tid = grid.terrain[idx];
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        const y = grid.elevation[idx] + 0.18;
+        const y = this._surfaceHeight(wx, wz) + 0.18;
 
         if (tid === TERRAIN_ID.MOUNTAIN || tid === TERRAIN_ID.STEEP_DUNES) {
           blockades.push({ x: wx, y: y + 0.65, z: wz });
@@ -2145,7 +1819,7 @@ export class MapRenderer3D {
     if (this._hoverCursor) {
       this._hoverCursor.visible = true;
       const seaShift = cell.meta.category === 'sea' ? this._waterOffset : 0;
-      const cursorY = this._mapGrid.getTerrainHeight(cell.wx, cell.wz) + seaShift + 0.14;
+      const cursorY = this._surfaceHeight(cell.wx, cell.wz) + seaShift + 0.14;
       this._hoverCursor.position.set(cell.wx, cursorY, cell.wz);
       const cursorMat = /** @type {THREE.MeshBasicMaterial} */ (this._hoverCursor.material);
       if (cell.meta.isMountainBlockade) {
@@ -2275,12 +1949,6 @@ export class MapRenderer3D {
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
-    if (this._peakMaterial) {
-      applySurfaceShading(this._peakMaterial, { clouds });
-      applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
-      applyRockDetail(this._peakMaterial, detail);
-      ground.apply(this._peakMaterial);
-    }
     this._patchBounceLight();
   }
 
@@ -2288,7 +1956,6 @@ export class MapRenderer3D {
   _patchBounceLight() {
     const bounce = this._bounce;
     bounce.patch(this._terrainMesh.material, 'ground');
-    bounce.patch(this._peakMaterial, 'prop');
     const city = this._cityEnsembles.materials;
     for (const material of [city.stone, city.marble, city.roof, city.model]) bounce.patch(material, 'prop');
     bounce.patch(this._getFloraMaterial(), 'prop');

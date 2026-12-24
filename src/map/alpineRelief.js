@@ -1,0 +1,369 @@
+// @ts-check
+
+/**
+ * Sichtbares Relief der Alpen samt Passtälern und Passwegen. Reine Darstellung: liest das MapGrid,
+ * verändert weder Höhenfeld noch Begehbarkeit.
+ *
+ * Statt einzelner aufgesetzter Gipfel entsteht eine Höhenfunktion für das ganze Gebirge:
+ * sanfter Anstieg vom begehbaren Land, Hauptkamm mit wechselnder Höhe, quer abzweigende Grate
+ * mit Tälern dazwischen und je Pass ein Einschnitt, durch den der Weg führt.
+ */
+
+import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
+
+/** Nördlich davon liegt nur der Alpenbogen (Ätna und Sardinien bleiben, wie sie sind). */
+export const ALPINE_MAX_Z = -18;
+
+/**
+ * Wegpunkte in Kachelkoordinaten, jeweils von der italienischen Seite nach außen.
+ * Die mittleren Punkte liegen auf den begehbaren Passfeldern der 2D-Karte.
+ */
+const PASS_ROUTES = Object.freeze([
+  // Mont-Cenis: von Osten (Po-Ebene) nach Westen
+  [[19.5, 30.8], [17, 29.6], [15, 30.4], [13, 29.2], [11.8, 29.6], [11, 29], [10.2, 28.4], [8.6, 29.2], [7, 28.6], [5.4, 29.4]],
+  // Brenner: von Süden nach Norden
+  [[52.6, 24.6], [51.6, 22.4], [53, 20.6], [51, 18.6], [52.2, 16.4], [50.6, 15], [50.4, 13.5], [50.2, 12.6], [51.2, 11], [49.8, 9.6], [50.8, 8], [50.4, 6.6]],
+  // Isonzo: von Südwesten nach Nordosten
+  [[68, 23.3], [69.8, 22.8], [70, 21.6], [72.4, 20.4], [73, 19.4], [73.2, 18.4], [75, 17], [74.2, 15], [76.4, 13.6], [75.8, 11.8], [77.6, 10.4], [78, 8.6]],
+]);
+
+/** Halbe Breite des ebenen Talbodens um den Weg. */
+const FLOOR_HALF = 0.55;
+/** Auflösung der vorberechneten Felder (Welt-Einheiten). */
+const STEP = 0.25;
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (a, b, v) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+const hash = (x, z) => {
+  let n = Math.imul(x, 374761393) + Math.imul(z, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+};
+
+function noise(x, z) {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  let tx = x - x0;
+  let tz = z - z0;
+  tx = tx * tx * (3 - 2 * tx);
+  tz = tz * tz * (3 - 2 * tz);
+  const a = hash(x0, z0) + (hash(x0 + 1, z0) - hash(x0, z0)) * tx;
+  const b = hash(x0, z0 + 1) + (hash(x0 + 1, z0 + 1) - hash(x0, z0 + 1)) * tx;
+  return a + (b - a) * tz;
+}
+
+/** Grate: folgende Oktaven wirken vor allem auf den Kämmen, die Täler bleiben ruhig. */
+function ridged(x, z) {
+  let sum = 0;
+  let weight = 1;
+  let amp = 0.58;
+  for (let o = 0; o < 4; o++) {
+    // Leicht gerundeter Kamm statt Messerschneide
+    let r = 1 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.012);
+    r = r * r * weight;
+    sum += r * amp;
+    weight = clamp01(r * 1.8);
+    amp *= 0.5;
+    const nx = x * 1.62 - z * 1.18 + 13.1;
+    z = x * 1.18 + z * 1.62 + 7.7;
+    x = nx;
+  }
+  return sum;
+}
+
+/** Weicher Catmull-Rom-Verlauf durch die Wegpunkte, etwa alle 0,2 Einheiten ein Punkt. */
+function spline(points) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    const steps = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.2);
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const at = (k) =>
+        0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t
+          + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t * t * t);
+      out.push([at(0), at(1)]);
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+export class AlpineRelief {
+  /** @param {import('./mapGrid.js').MapGrid} grid */
+  constructor(grid) {
+    this._grid = grid;
+    this._ridge = MOUNTAIN_RANGES.find((r) => r.id === 'alps').points;
+    this._walk = this._spreadWalkableHeights();
+    this._cols = Math.ceil((grid.cols * grid.cellSize) / STEP);
+    this._rows = Math.ceil((-ALPINE_MAX_Z + grid.halfHeight) / STEP) + 8;
+    this._edge = this._distanceToOpenLand();
+    /** @type {Array<Array<[number, number]>>} Passwege in Weltkoordinaten */
+    this.roads = PASS_ROUTES.map((route) =>
+      spline(route.map(([c, r], i) => {
+        // Leichtes Schlängeln, die Enden bleiben ruhig
+        const bend = i === 0 || i === route.length - 1 ? 0 : (hash(Math.round(c * 7), Math.round(r * 7)) - 0.5) * 0.5;
+        return [c - grid.halfWidth + 0.5 + bend, r - grid.halfHeight + 0.5 - bend * 0.5];
+      }))
+    );
+    this._road = new Float32Array(this._cols * this._rows).fill(99);
+    this._floor = new Float32Array(this._cols * this._rows);
+    for (const road of this.roads) this._stampRoad(road);
+  }
+
+  /** Höhen des begehbaren Landes weich ins Gebirge hinein fortgesetzt (Ausgangsfläche der Berge). */
+  _spreadWalkableHeights() {
+    const g = this._grid;
+    const rows = Math.min(g.rows, 60);
+    const h = new Float32Array(g.cols * rows);
+    const fixed = new Uint8Array(g.cols * rows);
+    for (let i = 0; i < h.length; i++) {
+      const t = g.terrain[i];
+      const land = TERRAIN_META[t].landPassable;
+      fixed[i] = t === TERRAIN_ID.MOUNTAIN ? 0 : 1;
+      h[i] = land ? g.elevation[i] : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
+    }
+    for (let pass = 0; pass < 60; pass++) {
+      for (let r = 1; r < rows - 1; r++) {
+        for (let c = 1; c < g.cols - 1; c++) {
+          const i = r * g.cols + c;
+          if (!fixed[i]) h[i] = (h[i - 1] + h[i + 1] + h[i - g.cols] + h[i + g.cols]) / 4;
+        }
+      }
+    }
+    this._walkRows = rows;
+    return h;
+  }
+
+  _walkHeight(x, z) {
+    const g = this._grid;
+    const u = Math.max(0, Math.min(g.cols - 1.001, x + g.halfWidth - 0.5));
+    const v = Math.max(0, Math.min(this._walkRows - 1.001, z + g.halfHeight - 0.5));
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const i = r * g.cols + c;
+    const tx = u - c;
+    const top = this._walk[i] * (1 - tx) + this._walk[i + 1] * tx;
+    const bottom = this._walk[i + g.cols] * (1 - tx) + this._walk[i + g.cols + 1] * tx;
+    return top * (1 - (v - r)) + bottom * (v - r);
+  }
+
+  /** Abstand jedes Punktes zum nächsten Feld, das kein Gebirge ist (Zwei-Durchlauf-Näherung). */
+  _distanceToOpenLand() {
+    const g = this._grid;
+    const w = this._cols;
+    const h = this._rows;
+    const d = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) {
+      const r = Math.min(g.rows - 1, Math.floor((j + 0.5) * STEP));
+      for (let i = 0; i < w; i++) {
+        d[j * w + i] = g.terrain[r * g.cols + Math.floor((i + 0.5) * STEP)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
+      }
+    }
+    const relax = (k, n, cost) => {
+      if (d[n] + cost < d[k]) d[k] = d[n] + cost;
+    };
+    const diag = STEP * Math.SQRT2;
+    for (let j = 1; j < h; j++) {
+      for (let i = 1; i < w - 1; i++) {
+        const k = j * w + i;
+        relax(k, k - 1, STEP);
+        relax(k, k - w, STEP);
+        relax(k, k - w - 1, diag);
+        relax(k, k - w + 1, diag);
+      }
+    }
+    for (let j = h - 2; j >= 0; j--) {
+      for (let i = w - 2; i >= 1; i--) {
+        const k = j * w + i;
+        relax(k, k + 1, STEP);
+        relax(k, k + w, STEP);
+        relax(k, k + w + 1, diag);
+        relax(k, k + w - 1, diag);
+      }
+    }
+    return d;
+  }
+
+  /** Bilinear aus einem der vorberechneten Felder. */
+  _sample(field, x, z) {
+    const u = Math.max(0, Math.min(this._cols - 1.001, (x + this._grid.halfWidth) / STEP - 0.5));
+    const v = Math.max(0, Math.min(this._rows - 1.001, (z + this._grid.halfHeight) / STEP - 0.5));
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const i = r * this._cols + c;
+    const tx = u - c;
+    const top = field[i] * (1 - tx) + field[i + 1] * tx;
+    const bottom = field[i + this._cols] * (1 - tx) + field[i + this._cols + 1] * tx;
+    return top * (1 - (v - r)) + bottom * (v - r);
+  }
+
+  /** Trägt Abstand und Talboden-Höhe eines Weges ins Raster ein. */
+  _stampRoad(road) {
+    const [sx, sz] = road[0];
+    const [ex, ez] = road[road.length - 1];
+    const from = this._walkHeight(sx, sz);
+    const to = this._walkHeight(ex, ez);
+    const g = this._grid;
+    const reach = Math.ceil(5 / STEP);
+    road.forEach(([x, z], n) => {
+      const t = n / (road.length - 1);
+      // Gleichmäßiger Anstieg zur Passhöhe und wieder hinab
+      const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, 2.35 - (from + to) / 2);
+      const ci = Math.floor((x + g.halfWidth) / STEP);
+      const cj = Math.floor((z + g.halfHeight) / STEP);
+      for (let j = Math.max(0, cj - reach); j <= Math.min(this._rows - 1, cj + reach); j++) {
+        for (let i = Math.max(0, ci - reach); i <= Math.min(this._cols - 1, ci + reach); i++) {
+          const dist = Math.hypot((i + 0.5) * STEP - g.halfWidth - x, (j + 0.5) * STEP - g.halfHeight - z);
+          const k = j * this._cols + i;
+          if (dist < this._road[k]) {
+            this._road[k] = dist;
+            this._floor[k] = floor;
+          }
+        }
+      }
+    });
+  }
+
+  /** Abstand zum nächsten Passweg (99 = weit weg). */
+  roadDistance(x, z) {
+    return z > ALPINE_MAX_Z ? 99 : this._sample(this._road, x, z);
+  }
+
+  /** Höhe über dem begehbaren Land, die das Gebirge an dieser Stelle hätte. */
+  _rise(x, z, edge) {
+    // Lage zum Hauptkamm: entlang (s) und quer (a)
+    let best = Infinity;
+    let s = 0;
+    let a = 0;
+    let done = 0;
+    const pts = this._ridge;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const vx = pts[i + 1][0] - ax;
+      const vz = pts[i + 1][1] - az;
+      const len = Math.hypot(vx, vz);
+      const t = clamp01(((x - ax) * vx + (z - az) * vz) / (len * len));
+      const d = Math.hypot(x - ax - vx * t, z - az - vz * t);
+      if (d < best) {
+        best = d;
+        s = done + len * t;
+        a = d * Math.sign((z - az) * vx - (x - ax) * vz || 1);
+      }
+      done += len;
+    }
+    // Verbiegen, damit Grate nicht schnurgerade laufen
+    const ws = s + (noise(x * 0.23 + 5, z * 0.23) - 0.5) * 4.2;
+    const wa = a + (noise(x * 0.23, z * 0.23 + 31) - 0.5) * 3.4;
+    // Hauptkamm: hohe Gipfel und tiefe Sättel im Wechsel
+    const massif = noise(ws * 0.17 + 2.3, 0.5) * 0.65 + noise(ws * 0.43 + 9.1, 3.5) * 0.35;
+    const crest = Math.exp(-((wa + (noise(ws * 0.2, 7.5) - 0.5) * 3) ** 2) / 19);
+    // Seitengrate zweigen quer ab (entlang dichter als quer)
+    const spurs = ridged(ws * 0.33 + 11, wa * 0.16 + 3);
+    const crags = ridged(x * 0.55 + 41, z * 0.55 + 17);
+    const body = 0.9 + spurs * 1.8 + crags * 0.45 + crest * (0.8 + massif * 2.7) * (0.75 + crags * 0.38);
+    // Ausläufer: nahe am Land niedrig und in Rücken aufgelöst
+    const foot = smooth(0.1, 5.2, edge + (spurs - 0.45) * 2.2);
+    return body * foot * (0.35 + 0.65 * foot) + smooth(0.15, 1.6, edge) * spurs * 0.5;
+  }
+
+  /**
+   * Sichtbare Höhe an (x, z). `y` ist die Höhe aus der 2D-Karte.
+   * @returns {number}
+   */
+  height(x, z, y) {
+    if (z > ALPINE_MAX_Z || y <= 0.12) return y;
+    const edge = this._sample(this._edge, x, z);
+    const road = this._sample(this._road, x, z);
+    // Am Weg ganz formen, sonst bleiben auf den Passfeldern alte Buckel stehen
+    const near = edge > 0.01 ? 1 : Math.max(this._nearMountain(x, z), 1 - smooth(1.2, 2.2, road));
+    if (near <= 0) return y;
+    let h = this._walkHeight(x, z) + (edge > 0.01 ? this._rise(x, z, edge) : 0);
+    if (road < 5) {
+      const floor = this._sample(this._floor, x, z);
+      // Talboden flach, daneben steigen die Hänge unregelmäßig an
+      const out = Math.max(0, road - FLOOR_HALF);
+      const wall = floor + out * (0.55 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
+      h = Math.min(h, wall);
+      h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.9, road));
+    }
+    // Zur Küste hin auslaufen
+    const coast = smooth(0.12, 0.7, y);
+    return y + (Math.max(0.2, h) - y) * near * coast;
+  }
+
+  /** 1 direkt am Gebirge, 0 ab 1,5 Einheiten Abstand. */
+  _nearMountain(x, z) {
+    const g = this._grid;
+    let best = 1.5;
+    const col = Math.floor(x + g.halfWidth);
+    const row = Math.floor(z + g.halfHeight);
+    for (let r = row - 2; r <= row + 2; r++) {
+      for (let c = col - 2; c <= col + 2; c++) {
+        if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) continue;
+        if (g.terrain[r * g.cols + c] !== TERRAIN_ID.MOUNTAIN) continue;
+        const dx = Math.max(0, Math.abs(x + g.halfWidth - c - 0.5) - 0.5);
+        const dz = Math.max(0, Math.abs(z + g.halfHeight - r - 0.5) - 0.5);
+        best = Math.min(best, Math.hypot(dx, dz));
+      }
+    }
+    return 1 - smooth(0, 1.5, best);
+  }
+
+  /**
+   * Teilt die Dreiecke am Gebirge nochmals in vier (feinere Grate, kein Kanten-Look) und hebt sie.
+   * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
+   * @param {ArrayLike<number>} colors eine Farbe je Ecke
+   * @returns {{ positions: number[], colors: number[] }}
+   */
+  shape(positions, colors) {
+    const outPos = [];
+    const outCol = [];
+    // Gemeinsame Ecken nur einmal rechnen
+    const seen = new Map();
+    const heightAt = (x, y, z) => {
+      if (z > ALPINE_MAX_Z) return y;
+      const key = `${Math.round(x * 100)},${Math.round(z * 100)}`;
+      let h = seen.get(key);
+      if (h === undefined) seen.set(key, (h = this.height(x, z, y)));
+      return h;
+    };
+    const emit = (p) => {
+      outPos.push(p[0], p[1], p[2]);
+      outCol.push(p[3], p[4], p[5]);
+    };
+    // Fein wird nur im Berg und am Weg. Die Regel hängt allein an der Kantenmitte, damit beide
+    // Nachbarn gleich entscheiden und keine Spalten klaffen.
+    const fine = (p) => p[2] <= ALPINE_MAX_Z
+      && (this._sample(this._edge, p[0], p[2]) > 0.9 || this._sample(this._road, p[0], p[2]) < 1.3);
+    const raised = (p) => [p[0], heightAt(p[0], p[1], p[2]), p[2], p[3], p[4], p[5]];
+    const mid = (p, q) => p.map((v, n) => (v + q[n]) / 2);
+    for (let i = 0; i < positions.length; i += 9) {
+      const tri = [0, 3, 6].map((k) => [0, 1, 2, 3, 4, 5].map((c) => (c < 3 ? positions : colors)[i + k + (c % 3)]));
+      const [a, b, c] = tri;
+      const [A, B, C] = tri.map(raised);
+      if (a[2] > ALPINE_MAX_Z) {
+        [A, B, C].forEach(emit);
+        continue;
+      }
+      const mids = [mid(a, b), mid(b, c), mid(c, a)];
+      const split = mids.map(fine);
+      if (!split.some(Boolean)) {
+        [A, B, C].forEach(emit);
+        continue;
+      }
+      // Ungeteilte Kanten bleiben gerade
+      const [AB, BC, CA] = [[A, B], [B, C], [C, A]].map(([P, Q], n) => (split[n] ? raised(mids[n]) : mid(P, Q)));
+      for (const p of [A, AB, CA, AB, B, BC, CA, BC, C, AB, BC, CA]) emit(p);
+    }
+    return { positions: outPos, colors: outCol };
+  }
+}

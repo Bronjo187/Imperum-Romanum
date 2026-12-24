@@ -47,7 +47,8 @@ export class MapModule {
     this.cameraController = new CameraController3D({
       canvas,
       camera: this.renderer3D.camera,
-      getGroundHeight: (x, z) => this.grid.getTerrainHeight(x, z),
+      // Sichtbare Höhe: die Berge sind anders geformt als das 2D-Höhenfeld
+      getGroundHeight: (x, z) => this.renderer3D.getSurfaceHeight(x, z),
       gameState,
       onHoverMove: (clientX, clientY) => this._handleHover(clientX, clientY),
       onHoverLeave: () => this._clearHover(),

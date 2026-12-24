@@ -1138,7 +1138,7 @@ export class UnitRenderer {
    */
   flashRejectedTile(col, row) {
     const world = this._mapGrid.gridToWorld(col, row);
-    const y = this._mapGrid.getTerrainHeight(world.x, world.z) + 0.26;
+    const y = this._surfaceHeight(world.x, world.z) + 0.26;
     this._rejectMarker.group.position.set(world.x, y, world.z);
     this._rejectMarker.group.scale.setScalar(1);
     this._rejectMarker.group.visible = true;

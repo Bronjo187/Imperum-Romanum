@@ -235,49 +235,6 @@ export function createSoftColors(positions, colors, map) {
 }
 
 /**
- * Macht aus den wenigen großen Flächen eines Bergmassivs eine zerklüftete Felsform: fein geteilt,
- * mit Graten und Rinnen, Farben und Normalen über die Ecken geglättet.
- *
- * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
- * @param {ArrayLike<number>} colors eine Farbe je Ecke
- */
-export function craggyRidge(positions, colors) {
-  const N = 4;
-  const corner = new Map();
-  for (let i = 0; i < positions.length; i += 3) {
-    const key = positions.slice(i, i + 3).join();
-    let s = corner.get(key);
-    if (!s) corner.set(key, (s = [0, 0, 0, 0]));
-    s[0] += colors[i];
-    s[1] += colors[i + 1];
-    s[2] += colors[i + 2];
-    s[3] += 1;
-  }
-  const outPos = [];
-  const outCol = [];
-  for (let i = 0; i < positions.length; i += 9) {
-    const c = [0, 3, 6].map((k) => corner.get(positions.slice(i + k, i + k + 3).join()));
-    const point = (u, v) => {
-      const w = [(N - u - v) / N, u / N, v / N];
-      const mix = (k) => positions[i + k] * w[0] + positions[i + 3 + k] * w[1] + positions[i + 6 + k] * w[2];
-      const x = mix(0);
-      const y = mix(1);
-      const z = mix(2);
-      const amount = smooth(-0.1, 0.5, y);
-      const ridge = valueNoise(x * 5 + y * 2, z * 7) * 0.65 + valueNoise(x * 11 + 9, z * 13 + y * 6) * 0.35;
-      const out = 1 + (ridge - 0.5) * 0.34 * amount;
-      const col = [0, 1, 2].map((k) => c.reduce((sum, s, j) => sum + (s[k] / s[3]) * w[j], 0));
-      return [x * out, y + (ridge - 0.5) * 0.16 * amount, z * out, ...col];
-    };
-    forEachSubTriangle(N, point, (p) => {
-      outPos.push(p[0], p[1], p[2]);
-      outCol.push(p[3], p[4], p[5]);
-    });
-  }
-  return { positions: outPos, colors: outCol };
-}
-
-/**
  * Glättet die Normalen über gemeinsame Ecken; nur im Hochgebirge bleibt ein Hauch Kantigkeit.
  * @param {import('../../vendor/three/three.module.min.js').BufferGeometry} geometry nicht-indiziert, mit Normalen
  */
@@ -298,7 +255,8 @@ export function softenNormals(geometry) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    const f = 0.35 * highness(pos[i + 1]);
+    // Die Alpen bleiben ganz glatt
+    const f = pos[i + 2] < -18 ? 0 : 0.35 * highness(pos[i + 1]);
     for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
   }
   geometry.attributes.normal.needsUpdate = true;
@@ -335,7 +293,7 @@ export function roughenPeaks(positions, colors, weight) {
   const outCol = [];
   for (let i = 0; i < positions.length; i += 9) {
     // Die Wüste bekommt keine Grate
-    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5 || isDesertAt(positions[i], positions[i + 2])) {
+    if (positions[i + 2] < -18 || Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5 || isDesertAt(positions[i], positions[i + 2])) {
       for (let k = 0; k < 9; k++) {
         outPos.push(positions[i + k]);
         outCol.push(colors[i + k]);
@@ -461,7 +419,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v15`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v16`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -529,20 +487,36 @@ export function applyPaintedGround(material, towns) {
           vec3 sandTone = mix(vec3(0.50, 0.40, 0.22), vec3(0.64, 0.52, 0.30), smoothstep(0.3, 0.7, wide));
           diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab), beach);
 
-          // Hochgebirge: Grate, Rinnen und unregelmäßige Schneegrenze je Pixel statt je Dreieck
-          float high = smoothstep(2.5, 3.5, vSurfPos.y);
-          if (high > 0.0) {
+          // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
+          float alps = step(vSurfPos.z, -18.0);
+          float high = smoothstep(2.5, 3.5, vSurfPos.y) * (1.0 - alps);
+          float mount = smoothstep(1.5, 2.3, vSurfPos.y) * alps;
+          if (high + mount > 0.0) {
             // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
-            float h0 = paintRidge(p * 1.9 + warp * 1.6 + vec2(1.3, -0.9) * vSurfPos.y);
+            float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
-            vec3 rock = mix(vec3(0.105, 0.088, 0.075), vec3(0.27, 0.225, 0.175), smoothstep(0.15, 0.9, h0));
-            float crack = paintRidge(vec2(p.x + p.y, vSurfPos.y * 1.7) * 2.1 + warp * 2.0);
-            rock *= (0.88 + 0.24 * strata) * (0.9 + 0.2 * paintNoise(p * 4.0)) * (0.78 + 0.34 * crack);
-            // Schnee nur in den Alpen (Norden)
-            float line = vSurfPos.y + (h0 - 0.5) * 0.8 + (wide - 0.5) * 0.8 + (paintNoise(p * 3.1) - 0.5) * 0.4 - (1.0 - wn.y) * 1.2;
-            float cap = smoothstep(4.85, 5.05, line) * step(vSurfPos.z, -28.0);
-            vec3 alpine = mix(rock, vec3(0.78, 0.81, 0.86), cap);
-            diffuseColor.rgb = mix(diffuseColor.rgb, alpine, high * 0.9);
+            vec3 rock = mix(vec3(0.105, 0.092, 0.078), vec3(0.255, 0.222, 0.178), smoothstep(0.1, 0.9, h0));
+            rock *= (0.9 + 0.2 * strata) * (0.9 + 0.2 * paintNoise(p * 3.0));
+            if (mount > 0.0) {
+              float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
+              float level = vSurfPos.y + ragged;
+              float steep = 1.0 - wn.y;
+              vec3 wood = mix(vec3(0.022, 0.05, 0.022), vec3(0.062, 0.105, 0.036), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
+              vec3 alm = mix(vec3(0.1, 0.14, 0.045), vec3(0.19, 0.17, 0.075), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
+              vec3 slopes = mix(wood, alm, smoothstep(0.52, 0.66, paintSoft(p * 0.62 + 57.0)));
+              vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
+              land = mix(land, alm, smoothstep(3.0, 3.9, level));
+              // Fels bricht zuerst an steilen Stellen durch, darüber überall
+              float bare = max(smoothstep(3.4, 4.9, level), smoothstep(0.22, 0.5, steep + ragged * 0.12) * smoothstep(2.1, 3.4, level));
+              land = mix(land, rock, bare);
+              // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
+              float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
+              float cap = smoothstep(4.25, 5.9, line);
+              land = mix(land, vec3(0.74, 0.78, 0.84), cap);
+              diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
+            } else {
+              diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
+            }
           }
         }`
       );
