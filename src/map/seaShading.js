@@ -391,6 +391,8 @@ const COLOR = `
   seaCol = mix(seaCol, uOpen, smoothstep(0.65, 1.7, seaDepth));
   // Tiefenverlauf auch weit draußen: mit dem Uferabstand wird das Meer dunkler
   seaCol = mix(seaCol, uAbyss, smoothstep(1.4, 12.0, seaData.g + (seaPatch.g - 0.5) * 5.0) * 0.9);
+  // Heller türkiser Saum nach Uferabstand, auch wo der Grund steil abfällt
+  seaCol = mix(seaCol, uShallow, (1.0 - smoothstep(0.1, 2.3, seaData.g)) * 0.5);
   // Sandiger Grund schimmert im seichten Saum durch
   seaCol = mix(seaCol, uSand, (1.0 - smoothstep(0.04, 0.34, seaDepth)) * 0.7);
   // Weiche Windfelder, ohne Streifen
@@ -428,7 +430,7 @@ const LIGHT = `
   float glint = pow(max(dot(reflect(-seaV, seaM), normalize(vec3(-0.22, 0.8, -0.56))), 0.0), 110.0);
   float spark = smoothstep(0.62, 0.86, seaNoise(vec2(seaXZ.x * 9.0 + uTime * 1.1, seaXZ.y * 26.0 - uTime * 1.8)).g);
   // Die gestreckten Lichtstriche nur aus der Ferne; nah wären es weiße Schmierer
-  outgoingLight += vec3(1.0, 0.92, 0.74) * glint * (0.02 + 0.02 * seaCalm + spark * 0.14 * seaCalm * (1.0 - seaNear));
+  outgoingLight += vec3(1.0, 0.92, 0.74) * glint * (0.02 + 0.02 * seaCalm + spark * 0.22 * seaCalm * (1.0 - seaNear));
   // Nah: kleine Glanzlichter auf den Wellenrücken
   float twinkle = smoothstep(0.52, 0.74, seaNoise(seaXZ * 13.0 + vec2(uTime * 0.5, -uTime * 0.35)).b);
   float ridge = smoothstep(0.2, 0.42, seaCrest);
@@ -443,7 +445,7 @@ const LIGHT = `
   float ragged = seaNoise(seaXZ * 2.6 + vec2(uTime * 0.16, -uTime * 0.11)).r - 0.5;
   float swash = sin(uTime * 1.15 + seaPatch.b * 14.0);
   float reach = shoreD - swash * 0.07;
-  float line = 1.0 - smoothstep(0.04, 0.19 + seaPx, reach + ragged * 0.16);
+  float line = 1.0 - smoothstep(0.04, 0.17 + seaPx, reach + ragged * 0.14);
   float band = fract(shoreD * 1.35 + uTime * 0.27 + seaNoise(seaXZ * 0.42).g * 1.8);
   float roll = smoothstep(0.0, 0.07, band) * (1.0 - smoothstep(0.07, 0.5, band));
   float lace = seaNoise(seaXZ * 5.5 + vec2(-uTime * 0.2, uTime * 0.26)).a;
@@ -453,7 +455,7 @@ const LIGHT = `
   surf *= 1.0 - smoothstep(0.06, 0.15, seaPx);
   float thin = clamp(0.11 / max(seaPx, 1e-4), 0.4, 1.0);
   float open_ = 1.0 - smoothstep(0.05, 0.5, seaData.b);
-  float foam = clamp((line * (0.6 + ragged * 0.5 + lace * 0.3) * thin + surf * 0.45) * open_, 0.0, 0.9);
+  float foam = clamp((line * (0.82 + ragged * 0.4 + lace * 0.25) * thin + surf * 0.45) * open_, 0.0, 0.9);
   // Nah zerfällt der Ufersaum in ein feines Netz statt in milchige Flächen
   vec2 seaFroth = seaXZ + vec2(seaD.x, seaE.y) * 0.06;
   float froth = seaNoise(seaFroth * 9.0 + vec2(uTime * 0.25, -uTime * 0.18)).r * 0.6
@@ -503,13 +505,13 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uSeaLevel: { value: grid.waterSurfaceY },
     uTime: time,
     uTide: tide,
-    uShallow: color('#3f97a0'),
-    uShelf: color('#2b7b93'),
-    uOpen: color('#1b5878'),
-    uAbyss: color('#10344f'),
-    uSand: color('#9db59a'),
-    uSky: color('#9dbcc6'),
-    uFoam: color('#dfe9e4'),
+    uShallow: color('#52cfc2'),
+    uShelf: color('#2a9fb0'),
+    uOpen: color('#1b74a4'),
+    uAbyss: color('#14558a'),
+    uSand: color('#c9dca6'),
+    uSky: color('#b6dbe8'),
+    uFoam: color('#fbfdf8'),
   };
 
   loadHdTextures(uniforms);
@@ -517,7 +519,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
   });
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v5`;
+  material.customProgramCacheKey = () => `${baseKey}|sea-v6`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);

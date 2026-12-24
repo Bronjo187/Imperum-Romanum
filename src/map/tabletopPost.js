@@ -77,7 +77,7 @@ export class TabletopPost {
       void main() {
         // strength 0.22, radius 0.45 = Anteil des breiten Halos
         vec3 bloom = mix(texture2D(uNear, vUv).rgb, texture2D(uWide, vUv).rgb, 0.45) * 0.22;
-        float vignette = 1.0 - 0.24 * smoothstep(0.55, 1.0, length(vUv - 0.5) * 1.4142);
+        float vignette = 1.0 - 0.12 * smoothstep(0.6, 1.0, length(vUv - 0.5) * 1.4142);
         #ifdef GOD_RAYS
         // Strahlenfächer von der Sonne über dem oberen Bildrand; zur Bildmitte hin ausgeblendet
         vec2 d = vUv - uSun;
