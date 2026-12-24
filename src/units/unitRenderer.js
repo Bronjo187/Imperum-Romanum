@@ -26,6 +26,7 @@ import { applyWind } from '../map/windCloth.js';
 import { clothTime } from './clothTime.js';
 import { seaSwell } from '../map/seaShading.js';
 import { ContactShadows } from './contactShadows.js';
+import { UnitStacks } from './unitStacks.js';
 
 const MAX_ARROW_POINTS = 512;
 /** Farben der Marschlinien je Befehlsart. */
@@ -178,6 +179,7 @@ export class UnitRenderer {
     this._sharedGeos = this._createSharedGeometries();
     this._effects = new UnitEffects(this._rootGroup, mapGrid);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
+    this._stacks = new UnitStacks(this._rootGroup, unitsModule);
     // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
     this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
     // Wehende Standarten der übrigen Völker (eigene Materialien, da Purpur auch Figuren färbt)
@@ -1068,6 +1070,11 @@ export class UnitRenderer {
     }
   }
 
+  /** @param {number} unitId @returns {number[]} alle Verbände im selben Stapel */
+  getStackUnitIds(unitId) {
+    return this._stacks.idsOf(unitId);
+  }
+
   /**
    * Setzt eine temporäre Vorschau-Auswahl während des Rechteck-Aufziehens (oder null zum Beenden).
    * @param {number[] | null} unitIds
@@ -1107,7 +1114,8 @@ export class UnitRenderer {
       if (!unit.alive || unit.faction !== 'rome') continue;
       if (unit.type !== 'legion' && unit.type !== 'fleet') continue;
       const visual = this._unitVisuals.get(unit.id);
-      if (!visual || !visual.group.visible) continue;
+      // Im Stapel verdeckte Einheiten zählen mit (sie sitzen beim Vertreter)
+      if (!visual || (!visual.group.visible && !this._stacks.isHidden(unit.id))) continue;
 
       proj.set(visual.worldX, visual.worldY + 0.85 * (visual.ringScale || 1), visual.worldZ);
       proj.project(this._camera);
@@ -1175,7 +1183,7 @@ export class UnitRenderer {
         devRevealAll ||
         !this._fogOfWar ||
         this._fogOfWar.isUnitVisibleToFaction(unit, 'rome');
-      if (visible) return unit.id;
+      if (visible) return this._stacks.leaderIdOf(unit.id);
     }
     return null;
   }
@@ -1270,7 +1278,7 @@ export class UnitRenderer {
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
       const visual = this._unitVisuals.get(unit.id);
-      if (!visual || unit.domain !== 'sea') continue;
+      if (!visual || unit.domain !== 'sea' || this._stacks.isHidden(unit.id)) continue;
       if (!revealAll && this._fogOfWar && !this._fogOfWar.isUnitVisibleToFaction(unit, 'rome')) continue;
       visual.col = unit.prevPos.x + (unit.currPos.x - unit.prevPos.x) * alpha;
       visual.row = unit.prevPos.y + (unit.currPos.y - unit.prevPos.y) * alpha;
@@ -1372,6 +1380,12 @@ export class UnitRenderer {
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
     const contact = this._contactShadows.enabled ? this._contactShadows : null;
     contact?.begin();
+    this._stacks.layout(
+      units,
+      alpha,
+      (unit) => devRevealAll || !this._fogOfWar || this._fogOfWar.isUnitVisibleToFaction(unit, 'rome'),
+      activeSelectionSet
+    );
     this._layoutShipGroups(units, alpha);
 
     for (let i = 0; i < units.length; i++) {
@@ -1390,6 +1404,11 @@ export class UnitRenderer {
         if (visual.arrow) visual.arrow.group.visible = false;
         visual.hpBarGroup.visible = false;
         visual.combatRing.visible = false;
+        visual.fxX = undefined;
+        continue;
+      }
+      if (this._stacks.isHidden(unit.id)) {
+        visual.group.visible = false;
         visual.fxX = undefined;
         continue;
       }
@@ -1578,10 +1597,11 @@ export class UnitRenderer {
       }
 
       // 3c) Schwebender kompakter HP-Balken (nur bei HP < maxHp oder aktivem Kampf)
-      const showHp = unit.hp < unit.maxHp || isFighting;
+      const [hp, maxHp] = this._stacks.healthOf(unit);
+      const showHp = hp < maxHp || isFighting;
       visual.hpBarGroup.visible = showHp;
       if (showHp) {
-        const ratio = unit.maxHp > 0 ? Math.max(0.02, Math.min(1, unit.hp / unit.maxHp)) : 0;
+        const ratio = maxHp > 0 ? Math.max(0.02, Math.min(1, hp / maxHp)) : 0;
         visual.hpFill.scale.x = ratio;
         if (unit.faction === 'rome') {
           visual.hpFillMat.color.set(ratio < 0.45 ? '#f5c76b' : '#4ade80');
@@ -1626,6 +1646,9 @@ export class UnitRenderer {
         this._updateFormingBadgeText(overlay, `Formierung · ${remDays} T`);
       }
     }
+
+    this._placeStacked();
+    this._stacks.updateBadges(this._unitVisuals, this._camera, this._canvas.clientHeight);
 
     this._effects.end();
     contact?.end();
@@ -1679,6 +1702,31 @@ export class UnitRenderer {
       this._materials.rejectRed.opacity = t * 0.95;
       if (this._rejectTimer <= 0) {
         this._rejectMarker.group.visible = false;
+      }
+    }
+  }
+
+  /**
+   * Verdeckte Stapel-Mitglieder sitzen beim Vertreter (Auswahl, Klickfläche, Auseinanderlaufen);
+   * Marschlinien bleiben nur für ausgewählte sichtbar.
+   */
+  _placeStacked() {
+    const selection = this._previewSelectedUnitIds || this._selectedUnitIds;
+    for (const stack of this._stacks.stacks) {
+      const head = this._unitVisuals.get(stack.leader.id);
+      if (!head) continue;
+      for (const unit of stack.members) {
+        const visual = this._unitVisuals.get(unit.id);
+        if (!visual || visual === head) continue;
+        visual.worldX = head.worldX;
+        visual.worldY = head.worldY;
+        visual.worldZ = head.worldZ;
+        visual.ringScale = head.ringScale;
+        visual.group.position.copy(head.group.position);
+        visual.offX = visual.offZ = undefined;
+        if (!visual.arrow) continue;
+        if (selection.has(unit.id)) this._updateMarchArrow(unit, visual, 1.5);
+        else visual.arrow.group.visible = false;
       }
     }
   }
@@ -1862,6 +1910,7 @@ export class UnitRenderer {
     this._effects.dispose();
     this._flames.dispose();
     this._contactShadows.dispose();
+    this._stacks.dispose();
     this._scene.remove(this._rootGroup);
     for (let i = 0; i < this._ownedGeometries.length; i++) {
       this._ownedGeometries[i].dispose();

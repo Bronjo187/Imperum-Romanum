@@ -4,27 +4,50 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 
 /**
  * Weiche Kontaktschatten unter Truppen und Schiffen: ein einziges InstancedMesh
- * (1 Draw-Call, 2 Dreiecke je Einheit). Rein optisch; ausgeblendet kostet es nichts.
+ * (1 Draw-Call, 2 Dreiecke je Einheit; Überlappungen werden nicht dunkler). Rein optisch; ausgeblendet kostet es nichts.
  */
 
 const CAPACITY = 96;
 
-function createBlobTexture() {
-  const size = 64;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2);
-      const t = Math.min(1, Math.max(0, (1 - d) / 0.65));
-      // alphaMap liest den Grünkanal
-      data.fill(Math.round(t * t * (3 - 2 * t) * 255), (y * size + x) * 4, (y * size + x) * 4 + 4);
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
+const OPACITY = 0.42;
+
+/**
+ * Überlappende Schatten dürfen sich nicht aufaddieren: Jeder Bildpunkt kennt alle Scheiben
+ * und zeichnet nur, wenn seine eigene dort die stärkste ist (Maximum statt Summe).
+ */
+function useStrongestOnly(material, uniforms) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vShadowPos;
+varying float vShadowId;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+vShadowPos = (instanceMatrix * vec4(transformed, 1.0)).xz;
+vShadowId = float(gl_InstanceID);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec4 uBlobA[${CAPACITY}];
+uniform vec2 uBlobB[${CAPACITY}];
+uniform int uBlobCount;
+varying vec2 vShadowPos;
+varying float vShadowId;
+float blobStrength(int i) {
+  vec2 d = vShadowPos - uBlobA[i].xy;
+  float r = 2.0 * length(vec2(dot(d, uBlobA[i].zw), dot(d, uBlobB[i])));
+  float t = clamp((1.0 - r) / 0.65, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}`)
+      .replace('#include <alphamap_fragment>', `int self = int(vShadowId + 0.5);
+float strength = blobStrength(self);
+for (int i = 0; i < ${CAPACITY}; i++) {
+  if (i >= uBlobCount) break;
+  if (i == self) continue;
+  float other = blobStrength(i);
+  if (other > strength || (other == strength && i < self)) discard;
+}
+diffuseColor.a *= strength;`);
+  };
 }
 
 export class ContactShadows {
@@ -40,14 +63,19 @@ export class ContactShadows {
     const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const material = new THREE.MeshBasicMaterial({
       color: '#0c100a',
-      alphaMap: createBlobTexture(),
       transparent: true,
-      opacity: 0.48,
+      opacity: OPACITY,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    this._blobs = {
+      uBlobA: { value: Array.from({ length: CAPACITY }, () => new THREE.Vector4()) },
+      uBlobB: { value: Array.from({ length: CAPACITY }, () => new THREE.Vector2()) },
+      uBlobCount: { value: 0 },
+    };
+    useStrongestOnly(material, this._blobs);
     this.mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
     this.mesh.name = 'ContactShadows';
     this.mesh.frustumCulled = false;
@@ -98,11 +126,15 @@ export class ContactShadows {
       y = level + 0.03;
     }
     this._matrix.set(ax, 0, bx, x, ay, 1, by, y, az, 0, bz, z, 0, 0, 0, 1);
+    // Mitte und Kehrwert-Achsen, damit der Shader die Stärke an jedem Ort kennt
+    this._blobs.uBlobA.value[this._count].set(x, z, ax / (width * width), az / (width * width));
+    this._blobs.uBlobB.value[this._count].set(bx / (length * length), bz / (length * length));
     this.mesh.setMatrixAt(this._count++, this._matrix);
   }
 
   end() {
     this.mesh.count = this._count;
+    this._blobs.uBlobCount.value = this._count;
     this.mesh.visible = this._count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -111,7 +143,6 @@ export class ContactShadows {
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     const material = /** @type {THREE.MeshBasicMaterial} */ (this.mesh.material);
-    material.alphaMap?.dispose();
     material.dispose();
     this.mesh.dispose();
   }
