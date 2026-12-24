@@ -188,7 +188,7 @@ export class DetailLod {
                  transformed.x += sway * ${wind.toFixed(2)} * transformed.y * transformed.y * 8.0;`
               : ''
           }
-          ${paint ? '// Äcker bleiben glatt\n          transformed *= 1.0 - detailCrop;' : ''}
+          ${paint ? '// Auf Äckern niedrigerer Wuchs\n          transformed *= 1.0 - 0.5 * detailCrop;' : ''}
           transformed *= detailGrow(detailOrigin);
           ${foam ? 'transformed.y += uTide / max(length(instanceMatrix[1].xyz), 0.001);' : ''}`
         );
@@ -205,8 +205,9 @@ export class DetailLod {
             float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
             float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
             vec3 ground = paintTone(instanceColor, wide, dab, patchy, smoothstep(0.12, 0.35, o.y));
-            vec3 sown = paintFields(ground, p, warp, o.y, 1.0);
-            detailCrop = step(0.02, distance(sown, ground));
+            vec3 meadow = paintMeadow(ground, p, smoothstep(0.12, 0.35, o.y));
+            vec3 sown = paintFields(ground, meadow, p, warp, o.y, 1.0, 0.0);
+            detailCrop = smoothstep(0.02, 0.08, distance(sown, meadow));
             ground = paintNatural(sown);
             // Jedes Büschel etwas heller, dunkler, trockener oder frischer
             float mood = paintNoise(p * 2.7 + 13.0);

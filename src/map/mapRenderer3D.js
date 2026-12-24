@@ -19,6 +19,7 @@ import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
 import { useFoliage } from './foliageTexture.js';
+import { GroundTextures } from './groundTextures.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
@@ -184,6 +185,7 @@ export class MapRenderer3D {
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
     this._buildRegionalFlora();
+    this._buildOutcrops();
     this._buildSecondaryPoiMarkers();
     this._buildCityConquestStatusMarkers();
     this._territoryBorderRenderer = new TerritoryBorderRenderer({
@@ -1358,6 +1360,40 @@ export class MapRenderer3D {
     addFlora(this.scene, 'rock', material, rocks);
   }
 
+  /** Sparsame Felsnasen an steilen Hügelflanken (reine Optik, kleine Steine mit 80 Dreiecken). */
+  _buildOutcrops() {
+    const grid = this._mapGrid;
+    const tone = new THREE.Color('#a59a86');
+    const list = [];
+    for (let gz = 1; gz < grid.rows - 1; gz++) {
+      for (let gx = 1; gx < grid.cols - 1; gx++) {
+        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.HILLS || seededRand(gx, gz, 4101) > 0.2) continue;
+        const { wx, wz } = grid.gridToWorld(gx, gz);
+        const cx = wx + (seededRand(gx, gz, 4102) - 0.5) * 0.6;
+        const cz = wz + (seededRand(gx, gz, 4103) - 0.5) * 0.6;
+        // Nur an Hängen: in der Ebene wirken Felsen wie hingestreut
+        const dx = this._surfaceHeight(cx + 0.3, cz) - this._surfaceHeight(cx - 0.3, cz);
+        const dz = this._surfaceHeight(cx, cz + 0.3) - this._surfaceHeight(cx, cz - 0.3);
+        if (Math.hypot(dx, dz) < 0.16) continue;
+        for (let k = 0; k < 3; k++) {
+          const x = cx + (seededRand(gx, gz, 4110 + k) - 0.5) * 0.45;
+          const z = cz + (seededRand(gx, gz, 4120 + k) - 0.5) * 0.45;
+          if (!this._canPlaceFlora(x, z)) continue;
+          const scale = (k ? 0.7 : 1.5) + seededRand(gx, gz, 4130 + k) * 0.9;
+          list.push({
+            x,
+            z,
+            y: this._surfaceHeight(x, z) - 0.02 * scale,
+            scale,
+            rot: seededRand(gx, gz, 4140 + k) * Math.PI * 2,
+            color: tone.clone().multiplyScalar(0.8 + seededRand(gx, gz, 4150 + k) * 0.35),
+          });
+        }
+      }
+    }
+    addFlora(this.scene, 'stone', this._getFloraMaterial(), list, { castShadow: false });
+  }
+
   /**
    * Grenzsteine entlang der Alpenpass-Ränder plus je ein hoher Wegweiser pro Pass (2 Draw-Calls).
    */
@@ -2221,6 +2257,8 @@ export class MapRenderer3D {
     applySurfaceShading(this._terrainMesh.material, { clouds });
     applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
     applyRockDetail(this._terrainMesh.material, detail);
+    const ground = new GroundTextures();
+    ground.apply(this._terrainMesh.material);
     this._details.finishShaders(clouds);
     this._floraLod.finishShaders(this._seaTime);
     applySurfaceShading(this._skirtMaterial, { clouds });
@@ -2230,6 +2268,7 @@ export class MapRenderer3D {
       applySurfaceShading(this._peakMaterial, { clouds });
       applyPaintedGround(this._peakMaterial, this._mapGrid.getAllCities());
       applyRockDetail(this._peakMaterial, detail);
+      ground.apply(this._peakMaterial);
     }
     this._patchBounceLight();
   }

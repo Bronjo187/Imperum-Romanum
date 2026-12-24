@@ -18,6 +18,8 @@ import {
   isUnitVisibleToFaction,
   getFogStats,
   markFogDirty,
+  getItalyCoastSeaDistance,
+  ITALY_COAST_SEA_RADIUS,
 } from '../src/fog/fogOfWar.js';
 
 function createFogHarness({ startPaused = false, initialSpeedLevel = 1 } = {}) {
@@ -201,4 +203,31 @@ test('Schritt 4A (4): Feind-Sichtbarkeit (0/1 => false, 2 => true, eigene Einhei
 
   // 4) Eigene Einheit -> immer true
   assert.equal(isUnitVisibleToFaction(legion, 'rome'), true);
+});
+
+test('Küstenmeer vor Italien ist bekannt, aber nicht beobachtet; ferne Küsten bleiben verdeckt', () => {
+  const { mapGrid, fogOfWar } = createFogHarness();
+  const distance = getItalyCoastSeaDistance(mapGrid);
+  const fog = () => fogOfWar._getFactionFog('rome').grid;
+
+  const check = () => {
+    let hidden = null;
+    for (let i = 0; i < distance.length; i++) {
+      if (distance[i] > ITALY_COAST_SEA_RADIUS) continue;
+      assert.notEqual(fog()[i], FOG_UNEXPLORED);
+      if (fog()[i] === FOG_EXPLORED) hidden = { col: i % mapGrid.cols, row: Math.floor(i / mapGrid.cols) };
+    }
+    assert.ok(hidden);
+    assert.equal(isUnitVisibleToFaction({ faction: 'pirates', currentTile: hidden }, 'rome'), false);
+    for (const id of ['syracusePort', 'pirateCove']) {
+      const poi = mapGrid.getPoi(id);
+      assert.equal(getFogState('rome', poi.col, poi.row), FOG_UNEXPLORED, id);
+    }
+    const carthage = mapGrid.getCitiesByFaction('carthage')[0];
+    assert.equal(getFogState('rome', carthage.col, carthage.row), FOG_UNEXPLORED);
+  };
+
+  check();
+  fogOfWar.resetFactionFog('rome');
+  check();
 });
