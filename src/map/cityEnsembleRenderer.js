@@ -16,7 +16,10 @@ import {
   layoutTempleDetail,
   towerDetail,
   wallStretch,
+  rand,
 } from './cityDetail.js';
+import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
+import * as models from './cityBlenderLayout.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
 export const CITY_CLEAR_RADIUS = 1.15;
@@ -29,14 +32,6 @@ const SOCKET = 0.25;
 const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse']);
 const ROOFS = ['#b84a32', '#c85a3a', '#9e3b26'];
 const CROPS = ['#c8a54e', '#bb9743', '#d2b260'];
-
-/** Deterministischer Pseudo-Zufallswert [0..1] (rein optisch, unabhängig von der Simulation). */
-function rand(a, b, seed) {
-  let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
-  n = (n ^ (n >>> 13)) >>> 0;
-  n = Math.imul(n, 1274126177) >>> 0;
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-}
 
 function hashId(id) {
   let h = 0;
@@ -167,6 +162,11 @@ function signatureOf(city) {
   return ((city.occupied || city.italianCore) && city.faction === 'rome' ? 1 : 0) + 2 * villa + 64 * densityOf(city);
 }
 
+/** Unter diesem Kameraabstand (bzw. wieder darüber) steht die feine Fassung der Blender-Modelle. */
+const MODEL_NEAR_ON = 10;
+const MODEL_NEAR_OFF = 11.5;
+const MODEL_NEAR_RADIUS = 7;
+
 /** Rechenzeit je Bild für den Neubau geänderter Städte. */
 const REBUILD_BUDGET_MS = 3;
 
@@ -226,6 +226,15 @@ export class CityEnsembleRenderer {
       roughness: 0.82,
       side: THREE.DoubleSide,
     });
+    // Blender-Modelle: ein Material, je Stadt/Hafen/Lager ein Netz fein und eines einfach
+    this._modelMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide });
+    /** @type {import('./cityBlenderModels.js').CityKit | null} */
+    this._kit = null;
+    /** @type {import('./cityBlenderModels.js').Placement[]} Bausteine des laufenden Schritts */
+    this._items = [];
+    /** @type {Array<{ owner: string, x: number, z: number, hi: THREE.Mesh, lo: THREE.Mesh, near: boolean }>} */
+    this._models = [];
+    this._view = { distance: Infinity, x: 0, z: 0 };
     this._swell = { h: 0, sx: 0, sz: 0 };
     /** @type {Set<string>} */
     this._visible = new Set(['rome', 'portusOstiae']);
@@ -256,11 +265,26 @@ export class CityEnsembleRenderer {
     /** Belegte Kreise im Umland (Felder, Garnisonsplatz) für die Vegetations-Freihaltung. */
     this._occupied = [];
     this._build();
+    if (useBlenderCities && globalThis.document) this._loadModels();
+  }
+
+  /** Lädt den Blender-Bausatz und baut damit neu; scheitert etwas, bleibt die alte Darstellung. */
+  async _loadModels() {
+    try {
+      this._kit = await loadCityKit();
+      this._job = null;
+      this._build();
+    } catch (error) {
+      console.error('Blender-Städte nicht ladbar, alte Darstellung bleibt:', error);
+      this._kit = null;
+      this._job = null;
+      this._build();
+    }
   }
 
   /** Materialien für PBR-Detail (werden bei Neuaufbau der Städte wiederverwendet). */
   get materials() {
-    return { stone: this._material, marble: this._marbleMaterial, roof: this._roofMaterial };
+    return { stone: this._material, marble: this._marbleMaterial, roof: this._roofMaterial, model: this._modelMaterial };
   }
 
   /**
@@ -274,6 +298,20 @@ export class CityEnsembleRenderer {
     this.effectVersion++;
     this._detail.invalidate();
     this._culler.invalidate();
+    this._showModels();
+  }
+
+  /** Sichtbarkeit und Detailstufe der Blender-Netze. */
+  _showModels() {
+    const { distance, x, z } = this._view;
+    for (let i = 0; i < this._models.length; i++) {
+      const m = this._models[i];
+      m.near =
+        distance < (m.near ? MODEL_NEAR_OFF : MODEL_NEAR_ON) && Math.hypot(m.x - x, m.z - z) < MODEL_NEAR_RADIUS;
+      const shown = this._visible.has(m.owner);
+      m.hi.visible = shown && m.near;
+      m.lo.visible = shown && !m.near;
+    }
   }
 
   isShown(ownerId) {
@@ -310,6 +348,10 @@ export class CityEnsembleRenderer {
   /** Echtzeit (auch in Pause): Nah-Details passend zum Kameraabstand einblenden. */
   updateDetail(distance, x, z, realDeltaTime) {
     this._detail.update(distance, x, z, realDeltaTime, this._visible);
+    this._view.distance = distance;
+    this._view.x = x;
+    this._view.z = z;
+    this._showModels();
   }
 
   /** Alles, was `build` anlegt, gehört zum Nahzoom. */
@@ -359,14 +401,24 @@ export class CityEnsembleRenderer {
       signatures: new Int32Array(this._cities.length),
       detailParts: new Map(),
       detailSites: new Map(),
+      models: [],
+      items: [],
     };
     const steps = [
       ...this._cities.map((city, i) => () => {
         this._signatures[i] = signatureOf(city);
         this._layoutCity(city);
+        this._bakeModels(city.id, city.x, city.z);
       }),
-      ...this._camps.map((camp) => () => this._layoutCamp(camp)),
-      ...this.harbors.map((harbor) => () => (harbor.cothon ? this._layoutCothon(harbor) : this._layoutQuay(harbor))),
+      ...this._camps.map((camp) => () => {
+        this._layoutCamp(camp);
+        this._bakeModels(camp.id, camp.x, camp.z);
+      }),
+      ...this.harbors.map((harbor) => () => {
+        if (harbor.cothon) this._layoutCothon(harbor);
+        else this._layoutQuay(harbor);
+        this._bakeModels(harbor.owner, harbor.x, harbor.z);
+      }),
       () => this.road && this._layoutRomaRoad(this.road),
     ];
     for (let i = 0; i < steps.length; i++) {
@@ -391,9 +443,31 @@ export class CityEnsembleRenderer {
     for (const [type, geometry] of Object.entries(stage.geometries)) {
       if (type.startsWith('quay:')) geometry.dispose();
     }
+    for (const m of stage.models) {
+      this._scene.remove(m.hi, m.lo);
+      m.hi.geometry.dispose();
+      m.lo.geometry.dispose();
+    }
+    for (const m of this._models) this._scene.add(m.hi, m.lo);
+    this._showModels();
     this.effectVersion++;
     this._detail.invalidate();
     this._buildMeshes();
+  }
+
+  /** Verschmilzt die im Schritt gesammelten Blender-Bausteine (leer ohne Bausatz). */
+  _bakeModels(owner, x, z) {
+    if (!this._kit || this._items.length === 0) return;
+    const [hi, lo] = [false, true].map((simple) => {
+      const mesh = new THREE.Mesh(this._kit.bake(this._items, x, z, simple), this._modelMaterial);
+      mesh.name = `CityModel_${owner}${simple ? '_lo' : ''}`;
+      mesh.position.set(x, 0, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.visible = false;
+      return mesh;
+    });
+    this._models.push({ owner, x, z, hi, lo, near: false });
+    this._items.length = 0;
   }
 
   _swapStage(stage) {
@@ -408,6 +482,8 @@ export class CityEnsembleRenderer {
     swap(this, '_trails', 'trails');
     swap(this, 'effects', 'effects');
     swap(this, '_signatures', 'signatures');
+    swap(this, '_models', 'models');
+    swap(this, '_items', 'items');
     swap(this._detail, '_parts', 'detailParts');
     swap(this._detail, '_sites', 'detailSites');
   }
@@ -709,7 +785,7 @@ export class CityEnsembleRenderer {
       low = Math.min(low, h);
     }
     const top = high + 0.03;
-    this._add('cyl', id, cx, low - SOCKET, cz, 0.44, top - low + SOCKET, 0.44, '#e6dcc8');
+    if (!this._kit) this._add('cyl', id, cx, low - SOCKET, cz, 0.44, top - low + SOCKET, 0.44, '#e6dcc8');
 
     // Lokales Koordinatensystem: +f zeigt zum Haupttor, +s quer dazu
     const fx = Math.cos(front);
@@ -721,21 +797,29 @@ export class CityEnsembleRenderer {
       this._add(type, id, x, y, z, w, h, d, color, rot + turn);
     };
 
-    this._layoutTemple(culture, put, top);
+    if (this._kit) models.center(this, culture, cx, cz, low - SOCKET, top, rot);
+    else this._layoutTemple(culture, put, top);
     for (const side of [-0.075, 0.075]) {
-      put('cyl', side, 0.15, top, 0.016, 0.034, 0.016, '#8a6a3c');
+      if (!this._kit) put('cyl', side, 0.15, top, 0.016, 0.034, 0.016, '#8a6a3c');
       const [x, z] = at(side, 0.15);
       this._effect('torch', id, x, top + 0.044, z);
     }
-    this._nearOnly(() => {
-      layoutTempleDetail(culture, put, top);
-      layoutForum(this, id, put, top, seed);
-    });
+    if (!this._kit) {
+      this._nearOnly(() => {
+        layoutTempleDetail(culture, put, top);
+        layoutForum(this, id, put, top, seed);
+      });
+    }
 
     // Nebengebäude (Basilika / Stoa), max. 0.16 hoch
     const sides = city.type === 'capital' || densityOf(city) > 0 ? 2 : 1;
     for (let i = 0; i < sides; i++) {
       const s = i ? -0.145 : 0.145;
+      if (this._kit) {
+        const [x, z] = at(s, -0.02);
+        this._items.push([`${culture}.stoa`, x, top, z, rot + (i ? Math.PI : 0), 1, 1, 1, null]);
+        continue;
+      }
       put('box', s, -0.02, top, 0.065, 0.1, 0.15, style.house[0]);
       if (culture === 'punic') {
         put('box', s, -0.02, top + 0.1, 0.075, 0.015, 0.16, '#6e2c4a');
@@ -753,13 +837,27 @@ export class CityEnsembleRenderer {
     const aqueduct = culture === 'rome' && densityOf(city) >= 6;
     const monumentAngle = front + Math.PI * 0.72;
 
-    if (theatre) this._layoutTheatre(id, cx, cz, monumentAngle);
-    if (arena) this._layoutArena(id, cx, cz, monumentAngle);
-    if (aqueduct) this._layoutAqueduct(id, cx, cz, front - Math.PI * 0.72);
+    if (this._kit) {
+      if (theatre || arena) models.monument(this, theatre ? 'theatre' : 'arena', cx, cz, monumentAngle);
+      if (aqueduct) models.aqueduct(this, cx, cz, front - Math.PI * 0.72);
+    } else {
+      if (theatre) this._layoutTheatre(id, cx, cz, monumentAngle);
+      if (arena) this._layoutArena(id, cx, cz, monumentAngle);
+      if (aqueduct) this._layoutAqueduct(id, cx, cz, front - Math.PI * 0.72);
+    }
 
     const monument = theatre || arena ? monumentAngle : null;
     const houses = this._layoutHouses(city, seed, culture, style, front, monument);
-    this._nearOnly(() =>
+    if (this._kit) {
+      models.quarter(this, city, {
+        seed,
+        culture,
+        front,
+        gateAngles: gates.map((k) => ((k + 0.5) / WALL_SIDES) * Math.PI * 2),
+        monumentAngle: monument,
+        houses,
+      });
+    } else this._nearOnly(() =>
       layoutQuarter(this, city, {
         seed,
         culture,
@@ -880,6 +978,10 @@ export class CityEnsembleRenderer {
     const seed = hashId(id);
     const cx = camp.x;
     const cz = camp.z;
+    if (this._kit) {
+      models.camp(this, camp, style, seed);
+      return;
+    }
     for (let i = 0; i < 40; i++) {
       // Tor nach Süden
       if (i >= 8 && i <= 11) continue;
@@ -934,6 +1036,10 @@ export class CityEnsembleRenderer {
         const low = Math.min(h0, h1) - SOCKET;
         const top = Math.max(h0, h1) + 0.07;
         const w = len * (t1 - t0);
+        if (this._kit) {
+          models.wall(this, culture, px, pz, qx, qz, low, top);
+          return;
+        }
         this._add('box', id, mx, low, mz, w + 0.008, top - low, 0.036, style.wall, rot);
         this._nearOnly(() => wallStretch(this, id, lerp, t0, t1, len, low, top, rot, style.wall));
         if (culture === 'samnite') {
@@ -956,26 +1062,26 @@ export class CityEnsembleRenderer {
         let base = 0;
         for (const t of [0.3, 0.7]) {
           const [x, z] = lerp(t);
-          const pillar = this._footed('box', id, x, z, 0.05, 0.115, 0.065, style.tower, rot);
+          const pillar = this._kit
+            ? this._height(x, z) + 0.115
+            : this._footed('box', id, x, z, 0.05, 0.115, 0.065, style.tower, rot);
           base = Math.max(base, pillar - 0.115);
           const out = 0.045 / (Math.hypot(x - cx, z - cz) || 1);
           this._effect('torch', id, x + (x - cx) * out, pillar - 0.035, z + (z - cz) * out);
         }
         const [mx, mz] = lerp(0.5);
-        this._nearOnly(() => gateDetail(this, id, mx, mz, base, len * 0.4, rot, style.tower));
-        this._add('box', id, mx, base + 0.075, mz, len * 0.4 + 0.05, 0.04, 0.065, style.tower, rot);
-        if (culture === 'punic') {
-          this._add('box', id, mx, base + 0.115, mz, len * 0.4 + 0.06, 0.012, 0.075, '#6e2c4a', rot);
-        } else {
-          const roof = culture === 'samnite' ? SAMNITE_ROOFS[0] : ROOFS[0];
-          this._add('gable', id, mx, base + 0.115, mz, len * 0.4 + 0.07, 0.035, 0.085, roof, rot);
-        }
+        if (this._kit) this._items.push([`${culture}.gate`, mx, base, mz, rot, 1, 1, 1, null]);
+        else this._gateTop(id, mx, mz, base, len, rot, culture, style);
       } else {
         stretch(0, 0.5);
         stretch(0.5, 1);
       }
 
       // Eck-Wachturm
+      if (this._kit) {
+        models.tower(this, culture, ax, az, rot);
+        continue;
+      }
       const top = this._footed('box', id, ax, az, 0.08, 0.125, 0.08, style.tower, rot);
       this._nearOnly(() => towerDetail(this, id, ax, az, top, (k / WALL_SIDES) * Math.PI * 2, rot));
       if (culture === 'punic') {
@@ -990,6 +1096,18 @@ export class CityEnsembleRenderer {
       } else {
         this._add('pyramid', id, ax, top, az, 0.1, 0.045, 0.1, ROOFS[k % 3], rot);
       }
+    }
+  }
+
+  /** Sturz und Dach eines Tors (alte Darstellung). */
+  _gateTop(id, mx, mz, base, len, rot, culture, style) {
+    this._nearOnly(() => gateDetail(this, id, mx, mz, base, len * 0.4, rot, style.tower));
+    this._add('box', id, mx, base + 0.075, mz, len * 0.4 + 0.05, 0.04, 0.065, style.tower, rot);
+    if (culture === 'punic') {
+      this._add('box', id, mx, base + 0.115, mz, len * 0.4 + 0.06, 0.012, 0.075, '#6e2c4a', rot);
+    } else {
+      const roof = culture === 'samnite' ? SAMNITE_ROOFS[0] : ROOFS[0];
+      this._add('gable', id, mx, base + 0.115, mz, len * 0.4 + 0.07, 0.035, 0.085, roof, rot);
     }
   }
 
@@ -1125,7 +1243,9 @@ export class CityEnsembleRenderer {
       const d = 0.052 + rand(seed, i, 11) * 0.012;
       const body = 0.075 + rand(seed, i, 13) * 0.015;
       const rot = -a + Math.PI / 2 + (rand(seed, i, 17) - 0.5) * 0.9;
-      const y = this._footed('box', id, x, z, w, body, d, style.house[i % 2], rot);
+      const y = this._kit
+        ? models.house(this, culture, x, z, w, body, d, rot + Math.PI, i + (seed & 3), i * 7 + seed)
+        : this._footed('box', id, x, z, w, body, d, style.house[i % 2], rot);
       houses.push({ x, z, w, d });
       const developed = city.type === 'capital' || densityOf(city) > 0;
       if (developed && n % 4 === 1) this._effect('hearth', id, x, y + 0.045, z);
@@ -1137,6 +1257,7 @@ export class CityEnsembleRenderer {
         const out = face * (d / 2 + 0.008);
         this._effect('window', id, x + nx * out, y - body * 0.45, z + nz * out);
       }
+      if (this._kit) continue;
       this._nearOnly(() => houseFront(this, id, x, y - body, z, w, body, d, rot, seed + i));
       if (culture === 'punic') {
         this._add('box', id, x, y, z, w + 0.008, 0.012, d + 0.008, '#c59a62', rot);
@@ -1223,9 +1344,13 @@ export class CityEnsembleRenderer {
       ];
       const rot = -a;
       const [hx, hz] = spot(0.22, 0.82);
-      let y = this._footed('box', id, hx, hz, 0.09, 0.07, 0.12, '#dcc9a0', rot);
-      this._nearOnly(() => houseFront(this, id, hx, y - 0.07, hz, 0.09, 0.07, 0.12, rot, seed + 5));
-      this._add('gable', id, hx, y, hz, 0.14, 0.04, 0.11, '#9e3b26', rot + Math.PI / 2);
+      let y;
+      if (this._kit) models.house(this, cultureOf(city), hx, hz, 0.12, 0.07, 0.09, rot + Math.PI / 2, 2, seed);
+      else {
+        y = this._footed('box', id, hx, hz, 0.09, 0.07, 0.12, '#dcc9a0', rot);
+        this._nearOnly(() => houseFront(this, id, hx, y - 0.07, hz, 0.09, 0.07, 0.12, rot, seed + 5));
+        this._add('gable', id, hx, y, hz, 0.14, 0.04, 0.11, '#9e3b26', rot + Math.PI / 2);
+      }
       const [bx, bz] = spot(0.33, 0.73);
       y = this._footed('box', id, bx, bz, 0.06, 0.055, 0.07, '#a9855a', rot);
       this._add('pyramid', id, bx, y, bz, 0.085, 0.05, 0.095, '#c9a44e', rot);
@@ -1476,11 +1601,21 @@ export class CityEnsembleRenderer {
     }
     g.sweep(rows, 0.1);
 
-    // Mauerwerk: versetzte Quaderlagen, Deckplatten und ein paar Pflastersteine
     const along = (a) => {
       const slope = (front(a + 0.02) - front(a - 0.02)) / 0.04;
       return -Math.atan2(tz + h.sz * slope, tx + h.sx * slope);
     };
+    const city = this._cities.find((c) => c.id === h.cityId);
+    if (this._kit) {
+      const beacon = BEACON_CITIES.has(h.cityId);
+      const culture = h.punic ? 'punic' : city ? cultureOf(city) : 'etruscan';
+      const big = h.cityId === 'rome' || h.cityId === 'tarentum';
+      models.harbor(this, h, { culture, g, front, topAt, along, world, quayTop, half, city, beacon, big });
+      this._harborBoats(h, world, front);
+      return;
+    }
+
+    // Mauerwerk: versetzte Quaderlagen, Deckplatten und ein paar Pflastersteine
     const block = (a, o, y, w, height, d, color) => {
       const [x, z] = world(a, o);
       g.stone(x, y, z, w, height, d, along(a), color);
@@ -1576,13 +1711,18 @@ export class CityEnsembleRenderer {
     if (BEACON_CITIES.has(h.cityId)) this._effect('beacon', id, lx, quayTop + 0.2, lz);
 
     // Sandiger Weg vom Kai in Richtung Stadt (Rom hat bereits die Straße mit Brücke)
-    const city = this._cities.find((c) => c.id === h.cityId);
     if (city && !(h.cityId === 'rome' && this.road)) this._harborPath(g, h, city, world(0, front(0) - 0.15), quayTop);
 
     this._addHarborMesh(id, h, g);
+    this._harborBoats(h, world, front);
+  }
 
-    // 1–2 vor Anker liegende Boote, längs zum Steg
-    const [mx, mz] = world(0, o0 - 0.02);
+  /** 1–2 vor Anker liegende Boote, längs zum Steg. */
+  _harborBoats(h, world, front) {
+    const id = h.owner;
+    const tx = -h.sz;
+    const tz = h.sx;
+    const [mx, mz] = world(0, front(0) - 0.03);
     const boats = h.cityId === 'syracuse' ? 1 : 2;
     for (let b = 0; b < boats; b++) {
       const side = b ? -0.21 : 0.21;
@@ -1664,6 +1804,22 @@ export class CityEnsembleRenderer {
     const rot = -Math.atan2(tz, tx);
     const at = (side, out) => [h.x + tx * side + h.sx * out, h.z + tz * side + h.sz * out];
     const g = new HarborGeometry(h.x, h.z);
+
+    const boats = () => {
+      for (let b = 0; b < 2; b++) {
+        const [x, z] = at(b ? -0.27 : 0.27, 0.94);
+        this._boat(id, x, z, h.sx, h.sz, true, b * 2.6);
+      }
+      const [mx, mz] = at(0, 0.27);
+      this._boat(id, mx, mz, tx, tz, true, 1.3);
+    };
+    if (this._kit) {
+      models.cothon(this, h);
+      const [x, z] = at(-0.31, 0.49);
+      this._effect('beacon', id, x, top + 0.235, z);
+      boats();
+      return;
+    }
 
     /** Steinmauer mit Fußstufe und runden Köpfen entlang eines Linienzugs. */
     const wall = (points, width) => {
@@ -1792,13 +1948,7 @@ export class CityEnsembleRenderer {
       g.rock(x, Math.max(waterY - 0.004, Math.min(this._height(x, z), waterY + 0.08)), z, 0.016 + jitter(i, 59) * 0.03, style.rock);
     }
     this._addHarborMesh(id, h, g);
-
-    for (let b = 0; b < 2; b++) {
-      const [x, z] = at(b ? -0.27 : 0.27, 0.94);
-      this._boat(id, x, z, h.sx, h.sz, true, b * 2.6);
-    }
-    const [mx, mz] = at(0, 0.27);
-    this._boat(id, mx, mz, tx, tz, true, 1.3);
+    boats();
   }
 
   // ------------------------------------------------------------------ Meshes

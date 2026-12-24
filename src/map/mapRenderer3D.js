@@ -2282,7 +2282,7 @@ export class MapRenderer3D {
     bounce.patch(this._terrainMesh.material, 'ground');
     bounce.patch(this._peakMaterial, 'prop');
     const city = this._cityEnsembles.materials;
-    for (const material of [city.stone, city.marble, city.roof]) bounce.patch(material, 'prop');
+    for (const material of [city.stone, city.marble, city.roof, city.model]) bounce.patch(material, 'prop');
     bounce.patch(this._getFloraMaterial(), 'prop');
     for (const { material } of this._floraLod.fogTargets) bounce.patch(material, 'prop');
   }
