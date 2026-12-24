@@ -19,6 +19,8 @@ import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
 import { addFlora } from './floraModels.js';
 import { FloraLod } from './floraLod.js';
+import { loadRockModels } from './rockModels.js';
+import { useBlenderCities } from './cityBlenderModels.js';
 import { useFoliage } from './foliageTexture.js';
 import { GroundTextures } from './groundTextures.js';
 import { DetailLod } from './detailLod.js';
@@ -199,8 +201,23 @@ export class MapRenderer3D {
     this._bounce = new BounceLight({ mapGrid: this._mapGrid, scene: this.scene });
     this._registerCulling();
     this._shadows = new ShadowCache(this._renderer, this.scene);
+    if (useBlenderCities) this._loadRocks();
 
     this.resize();
+  }
+
+  /** Tauscht die runden Steine gegen die Blender-Felsen; scheitert das Laden, bleiben sie. */
+  async _loadRocks() {
+    try {
+      await loadRockModels();
+    } catch (error) {
+      console.error('Blender-Felsen nicht ladbar, alte Steine bleiben:', error);
+      return;
+    }
+    this._floraLod.refreshStones();
+    this._details.refreshStones();
+    this._pirateCove?.refreshStones();
+    this._shadows.invalidate();
   }
 
   /** Alle festen InstancedMeshes (Pflanzen, Steine, Gipfel) beim Kachel-Culling anmelden. */
@@ -1063,8 +1080,8 @@ export class MapRenderer3D {
     const grid = this._mapGrid;
     const stones = [];
     const rocks = [];
-    const cStone = new THREE.Color('#75625a');
-    const cRock = new THREE.Color('#a4785a');
+    const cStone = new THREE.Color('#94806c');
+    const cRock = new THREE.Color('#c29a72');
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const tid = grid.reliefTerrain[grid.index(gx, gz)];
@@ -1096,7 +1113,7 @@ export class MapRenderer3D {
   /** Sparsame Felsnasen an steilen Hügelflanken (reine Optik, kleine Steine mit 80 Dreiecken). */
   _buildOutcrops() {
     const grid = this._mapGrid;
-    const tone = new THREE.Color('#a59a86');
+    const tone = new THREE.Color('#beb094');
     const list = [];
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {

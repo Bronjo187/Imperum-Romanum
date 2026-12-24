@@ -176,15 +176,16 @@ export function harbor(r, h, q) {
     if (i % 2 === 0) at(`${culture}.bollard`, a, front(a) - 0.022, top);
   }
   // Uferfelsen: dicht an den auslaufenden Enden, vereinzelt am Mauerfuß
-  for (let i = 0; i < 40; i++) {
-    const end = i < 30;
+  // Weniger, aber sehr unterschiedlich große Blöcke, etwas eingesunken
+  for (let i = 0; i < 22; i++) {
+    const end = i < 16;
     const a = end ? (i % 2 ? 1 : -1) * (half - 0.11 + jitter(i, 11) * 0.22) : (jitter(i, 13) - 0.5) * 1.1;
     const o = front(Math.max(-half, Math.min(half, a))) + (end ? 0.09 - jitter(i, 17) * 0.19 : 0.085 + jitter(i, 17) * 0.035);
     const [x, z] = world(a, o);
-    const size = 0.016 + jitter(i, 19) * jitter(i, 19) * (end ? 0.045 : 0.022);
-    const y = Math.max(waterY - 0.006, Math.min(r._height(x, z), waterY + 0.1));
-    put(r, `rock${i % 3}`, x, y, z, i * 2.4, size, size, size);
-    if (i % 4 === 0 && r._onWater(x, z)) foam(x, z, size * 2 + 0.12, size * 2 + 0.12, i, i);
+    const size = 0.016 + jitter(i, 19) ** 2 * (end ? 0.062 : 0.03);
+    const y = Math.max(waterY - 0.006, Math.min(r._height(x, z), waterY + 0.1)) - size * 0.2;
+    put(r, `rock${i % 3}`, x, y, z, jitter(i, 23) * 6.28, size, size * (0.75 + jitter(i, 29) * 0.5), size);
+    if (i % 3 === 0 && r._onWater(x, z)) foam(x, z, size * 2 + 0.12, size * 2 + 0.12, i, i);
   }
 
   const o0 = front(0) - 0.01;
