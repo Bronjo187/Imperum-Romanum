@@ -496,8 +496,9 @@ function shrub(seed) {
 function grassTuft(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const root = new THREE.Color(0.82, 0.82, 0.82);
-  const tip = new THREE.Color(1.45, 1.4, 1.1);
+  // Wurzel in Bodenfarbe, Spitze nur wenig heller: keine harten dunklen Striche
+  const root = new THREE.Color(1, 1, 1);
+  const tip = new THREE.Color(1.22, 1.2, 1.06);
   const up = V(0, 1, 0);
   for (let i = 0; i < 11; i++) {
     const a = random() * Math.PI * 2;

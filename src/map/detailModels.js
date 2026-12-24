@@ -38,9 +38,9 @@ export function createGrassBladeTuft(seed = 7) {
   const push = (v, t) => {
     p.push(v[0], v[1], v[2]);
     n.push(0, 1, 0);
-    // Halbschatten in der Mitte gibt dem Polster Tiefe, nur die Spitzen fangen Licht
-    const shade = 1 - 0.16 * Math.sin(Math.PI * t) + 0.24 * t * t;
-    c.push(shade, shade, shade * (1 - 0.14 * t));
+    // Wurzel in Bodenfarbe, Spitzen etwas heller; kein dunkler Halbschatten, sonst wirken die Halme hart
+    const shade = 1 + 0.18 * t * t;
+    c.push(shade, shade, shade * (1 - 0.08 * t));
   };
   const BLADES = 24;
   for (let i = 0; i < BLADES; i++) {

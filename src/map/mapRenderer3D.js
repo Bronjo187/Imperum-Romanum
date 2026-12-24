@@ -42,9 +42,6 @@ function valueNoise(x, z, seed) {
   return top * (1 - tz) + bottom * tz;
 }
 
-/** Gleicht Grasbüschel an die gedämpften Bodentöne an. */
-const GRASS_TINT = Object.freeze(new THREE.Color(1.02, 0.9, 0.82));
-
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
   rome: Object.freeze({ banner: '#b91c1c', border: '#e5a93c' }),
@@ -1013,8 +1010,8 @@ export class MapRenderer3D {
             z: tz,
             scale: 0.7 + seededRand(gx, gz, 1663 + k) * 0.5,
             rot: seededRand(gx, gz, 1693 + k) * Math.PI * 2,
-            // Wie der Boden leicht gedämpft; im Feldergürtel der Städte wächst kein Büschel
-            color: this._groundColors(tx, tz, new THREE.Color()).multiply(GRASS_TINT),
+            // Reine Bodenfarbe (der Shader malt sie wie den Boden); im Feldergürtel der Städte wächst kein Büschel
+            color: this._groundColors(tx, tz, new THREE.Color()),
           });
         }
       }

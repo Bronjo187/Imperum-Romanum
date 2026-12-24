@@ -1,6 +1,6 @@
 // @ts-check
 
-/** Schalter für die Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
+/** Schwenktempo-Regler und Schalter für die Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
 
 const OPTIONS = [
   { key: 'bounce', label: 'Umgebungslicht', title: 'Farbiges Bodenlicht und weiche Schatten unter Bäumen, Mauern, Truppen und Schiffen' },
@@ -18,13 +18,63 @@ function read(key) {
   }
 }
 
+const PAN = { key: 'pan-speed', min: 40, max: 150, step: 5, standard: 70 };
+
+/** @returns {number} Gespeichertes Schwenktempo in Prozent. */
+function readPanSpeed() {
+  try {
+    const value = Number(localStorage.getItem(storageKey(PAN.key)) ?? PAN.standard);
+    return value >= PAN.min && value <= PAN.max ? value : PAN.standard;
+  } catch {
+    return PAN.standard;
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(storageKey(key), value);
+  } catch {
+    // Speicher gesperrt (privater Modus): Einstellung gilt nur für diese Sitzung.
+  }
+}
+
+/** @param {(factor: number) => void} apply */
+function panSlider(apply) {
+  const row = document.createElement('label');
+  row.className = 'dev-chip settings-slider';
+  row.title = 'Tempo beim Schwenken mit WASD, Pfeiltasten und Bildschirmrand';
+  const text = document.createElement('span');
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.id = 'range-pan-speed';
+  input.min = String(PAN.min);
+  input.max = String(PAN.max);
+  input.step = String(PAN.step);
+  input.value = String(readPanSpeed());
+  const show = () => {
+    text.textContent = `Schwenktempo: ${input.value} %`;
+    apply(Number(input.value) / 100);
+  };
+  input.addEventListener('input', () => {
+    write(PAN.key, input.value);
+    show();
+  });
+  // Nach der Maus gehören Pfeiltasten & WASD sofort wieder der Karte
+  input.addEventListener('pointerup', () => input.blur());
+  show();
+  row.append(text, input);
+  return row;
+}
+
 export class GfxSettings {
   /**
    * @param {object} params
    * @param {HTMLElement | null} params.host Einstellungsmenü
    * @param {Record<'bounce' | 'rays', (enabled: boolean) => void>} params.apply
+   * @param {(factor: number) => void} params.applyPanSpeed
    */
-  constructor({ host, apply }) {
+  constructor({ host, apply, applyPanSpeed }) {
+    host?.appendChild(panSlider(applyPanSpeed));
     for (const { key, label, title } of OPTIONS) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -40,11 +90,7 @@ export class GfxSettings {
       };
       button.addEventListener('click', () => {
         enabled = !enabled;
-        try {
-          localStorage.setItem(storageKey(key), enabled ? '1' : '0');
-        } catch {
-          // Speicher gesperrt (privater Modus): Einstellung gilt nur für diese Sitzung.
-        }
+        write(key, enabled ? '1' : '0');
         show();
         button.blur();
       });

@@ -6794,6 +6794,22 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   box-shadow: none;
 }
 
+.settings-menu .settings-slider {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  height: auto;
+  padding-block: 6px;
+}
+
+.settings-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent-gold);
+  cursor: pointer;
+}
+
 /* Fensterkopf: eine Höhe, ein Titel, ein Schließen-Knopf */
 #right-drawer .right-drawer-header,
 .rf-header {

@@ -57,6 +57,41 @@ function noise(x, z, seed) {
   return top * (1 - tz) + bottom * tz;
 }
 
+/** Gras-Instanzen bekommen exakt dieselbe Farbwolke und Feldereinteilung wie der Boden darunter. */
+function paintLikeGround(shader) {
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <color_vertex>',
+    `#include <color_vertex>
+          {
+            vec3 o = instanceMatrix[3].xyz;
+            vec2 p = o.xz;
+            vec2 warp = vec2(paintNoise(p * 0.55), paintNoise(p * 0.55 + 17.3)) - 0.5;
+            float wide = paintNoise(p * 0.16 + warp * 0.9);
+            float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
+            float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
+            vec3 ground = paintTone(instanceColor, wide, dab, patchy, smoothstep(0.12, 0.35, o.y));
+            vec3 meadow = paintMeadow(ground, p, smoothstep(0.12, 0.35, o.y));
+            vec3 sown = paintFields(ground, meadow, p, warp, o.y, 1.0, 0.0);
+            detailCrop = smoothstep(0.02, 0.08, distance(sown, meadow));
+            ground = paintNatural(sown);
+            // Jedes Büschel eine Spur trockener oder frischer, nie dunkler als der Boden
+            float mood = paintNoise(p * 2.7 + 13.0);
+            ground *= mix(vec3(1.0, 1.04, 1.02), vec3(1.18, 1.14, 1.02), mood) * (0.97 + 0.06 * paintHash(p));
+            vColor.rgb = ground * color.rgb;
+          }`
+  );
+}
+
+/**
+ * Halme von beiden Seiten wie den Boden beleuchten (keine dunklen Rückseiten) und im Schatten
+ * leicht aufhellen, damit sie nie als schwarze Striche stehen.
+ */
+function softGrassLight(shader) {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.1;');
+}
+
 /** Wachsen/Schrumpfen je Instanz (kein Aufploppen) und optional Wind. */
 const GROW_PARS = `
   uniform vec2 uFocus;
@@ -199,30 +234,7 @@ export class DetailLod {
           transformed *= detailGrow(detailOrigin);
           ${foam ? 'transformed.y += uTide / max(length(instanceMatrix[1].xyz), 0.001);' : ''}`
         );
-      if (paint) {
-        // Exakt dieselbe Farbwolke und Feldereinteilung wie der Boden darunter
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <color_vertex>',
-          `#include <color_vertex>
-          {
-            vec3 o = instanceMatrix[3].xyz;
-            vec2 p = o.xz;
-            vec2 warp = vec2(paintNoise(p * 0.55), paintNoise(p * 0.55 + 17.3)) - 0.5;
-            float wide = paintNoise(p * 0.16 + warp * 0.9);
-            float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
-            float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
-            vec3 ground = paintTone(instanceColor, wide, dab, patchy, smoothstep(0.12, 0.35, o.y));
-            vec3 meadow = paintMeadow(ground, p, smoothstep(0.12, 0.35, o.y));
-            vec3 sown = paintFields(ground, meadow, p, warp, o.y, 1.0, 0.0);
-            detailCrop = smoothstep(0.02, 0.08, distance(sown, meadow));
-            ground = paintNatural(sown);
-            // Jedes Büschel etwas heller, dunkler, trockener oder frischer
-            float mood = paintNoise(p * 2.7 + 13.0);
-            ground *= mix(vec3(0.84, 0.9, 0.9), vec3(1.14, 1.08, 0.92), mood) * (0.93 + 0.14 * paintHash(p));
-            vColor.rgb = ground * color.rgb;
-          }`
-        );
-      }
+      if (paint) paintLikeGround(shader);
     };
   }
 
@@ -278,14 +290,10 @@ export class DetailLod {
     const { grass, shrub, pebble, foam } = this._layers;
     const rocks = ROCKS.map((name) => this._layers[name]);
     this._injectGrow(grass.material, { wind: 0.16, paint: true });
-    // Halme von beiden Seiten wie den Boden beleuchten (keine dunklen Rückseiten)
     const compile = grass.material.onBeforeCompile;
     grass.material.onBeforeCompile = (shader, renderer) => {
       compile.call(grass.material, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <normal_fragment_begin>',
-        '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'
-      );
+      softGrassLight(shader);
     };
     this._injectGrow(shrub.material, { wind: 0.035 });
     injectFoliage(shrub.material, null);
@@ -296,6 +304,7 @@ export class DetailLod {
     for (const mesh of [...rocks, pebble]) this._injectWet(mesh.material);
     const far = this._distantGrass;
     if (far) {
+      const towns = this._towns.length;
       const base = far.onBeforeCompile;
       const key = far.customProgramCacheKey();
       far.customProgramCacheKey = () => `${key}|distant-grass`;
@@ -303,8 +312,10 @@ export class DetailLod {
         base.call(far, shader, renderer);
         Object.assign(shader.uniforms, this._uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', `#include <common>\n${GROW_PARS}`)
+          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - detailGrow(instanceMatrix[3].xyz);');
+        paintLikeGround(shader);
+        softGrassLight(shader);
       };
       applySurfaceShading(far, { clouds });
     }
@@ -327,6 +338,8 @@ export class DetailLod {
    */
   adoptDistantGrass(source) {
     this._distantGrass = source.clone();
+    // Ohne die Laub-Abdunklung: Grasbüschel tragen die Bodenfarbe
+    this._distantGrass.color.set(0xffffff);
     this.fogTargets.push({ material: this._distantGrass, mode: 'prop' });
     return this._distantGrass;
   }
