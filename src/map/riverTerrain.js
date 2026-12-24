@@ -190,6 +190,12 @@ export class TerrainSurface {
     this._grid = grid;
     /** @type {Array<number[] | undefined>} */
     this._bins = new Array(grid.cols * grid.rows);
+    this._minY = Infinity;
+    this._maxY = -Infinity;
+    for (let i = 1; i < positions.length; i += 3) {
+      if (positions[i] < this._minY) this._minY = positions[i];
+      if (positions[i] > this._maxY) this._maxY = positions[i];
+    }
     for (let i = 0; i < positions.length; i += 9) {
       const c0 = this._col(Math.min(positions[i], positions[i + 3], positions[i + 6]));
       const c1 = this._col(Math.max(positions[i], positions[i + 3], positions[i + 6]));
@@ -209,6 +215,93 @@ export class TerrainSurface {
 
   _row(z) {
     return Math.max(0, Math.min(this._grid.rows - 1, Math.floor((z + this._grid.halfHeight) / this._grid.cellSize)));
+  }
+
+  /**
+   * Erster Treffer eines Strahls auf dem Gelände (nur Vorderseiten, wie der Mesh-Raycast).
+   * Läuft die Kacheln entlang des Strahls ab und prüft nur deren Dreiecke statt aller.
+   * @param {{ x: number, y: number, z: number }} o Ursprung
+   * @param {{ x: number, y: number, z: number }} d Richtung (normiert)
+   * @returns {number} Abstand entlang des Strahls, Infinity ohne Treffer
+   */
+  raycast(o, d) {
+    const { cols, rows, cellSize, halfWidth, halfHeight } = this._grid;
+    // Strahl auf den Quader um das Gelände zuschneiden
+    let enter = 0;
+    let exit = Infinity;
+    const clip = (from, dir, lo, hi) => {
+      if (dir === 0) {
+        if (from < lo || from > hi) exit = -1;
+        return;
+      }
+      const a = (lo - from) / dir;
+      const b = (hi - from) / dir;
+      enter = Math.max(enter, Math.min(a, b));
+      exit = Math.min(exit, Math.max(a, b));
+    };
+    clip(o.x, d.x, -halfWidth - 0.01, halfWidth + 0.01);
+    clip(o.y, d.y, this._minY - 0.01, this._maxY + 0.01);
+    clip(o.z, d.z, -halfHeight - 0.01, halfHeight + 0.01);
+    if (enter > exit) return Infinity;
+
+    let col = this._col(o.x + d.x * enter);
+    let row = this._row(o.z + d.z * enter);
+    const stepC = d.x > 0 ? 1 : -1;
+    const stepR = d.z > 0 ? 1 : -1;
+    const deltaC = d.x === 0 ? Infinity : cellSize / Math.abs(d.x);
+    const deltaR = d.z === 0 ? Infinity : cellSize / Math.abs(d.z);
+    let nextC = d.x === 0 ? Infinity : ((col + (stepC > 0 ? 1 : 0)) * cellSize - halfWidth - o.x) / d.x;
+    let nextR = d.z === 0 ? Infinity : ((row + (stepR > 0 ? 1 : 0)) * cellSize - halfHeight - o.z) / d.z;
+
+    let best = Infinity;
+    while (col >= 0 && col < cols && row >= 0 && row < rows) {
+      const list = this._bins[row * cols + col];
+      if (list) {
+        for (const i of list) {
+          const t = this._hit(i, o, d);
+          if (t < best) best = t;
+        }
+      }
+      const leave = Math.min(nextC, nextR);
+      // Ein Treffer innerhalb dieser Kachel kann von späteren nicht unterboten werden
+      if (best <= leave || leave > exit) break;
+      if (nextC < nextR) {
+        col += stepC;
+        nextC += deltaC;
+      } else {
+        row += stepR;
+        nextR += deltaR;
+      }
+    }
+    return best;
+  }
+
+  /** Möller-Trumbore für das Dreieck ab Index `i`, Rückseiten zählen nicht. */
+  _hit(i, o, d) {
+    const p = this._pos;
+    const e1x = p[i + 3] - p[i];
+    const e1y = p[i + 4] - p[i + 1];
+    const e1z = p[i + 5] - p[i + 2];
+    const e2x = p[i + 6] - p[i];
+    const e2y = p[i + 7] - p[i + 1];
+    const e2z = p[i + 8] - p[i + 2];
+    const hx = d.y * e2z - d.z * e2y;
+    const hy = d.z * e2x - d.x * e2z;
+    const hz = d.x * e2y - d.y * e2x;
+    const det = e1x * hx + e1y * hy + e1z * hz;
+    if (det <= 1e-12) return Infinity;
+    const sx = o.x - p[i];
+    const sy = o.y - p[i + 1];
+    const sz = o.z - p[i + 2];
+    const u = (sx * hx + sy * hy + sz * hz) / det;
+    if (u < -1e-6 || u > 1 + 1e-6) return Infinity;
+    const qx = sy * e1z - sz * e1y;
+    const qy = sz * e1x - sx * e1z;
+    const qz = sx * e1y - sy * e1x;
+    const v = (d.x * qx + d.y * qy + d.z * qz) / det;
+    if (v < -1e-6 || u + v > 1 + 1e-6) return Infinity;
+    const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+    return t >= 0 ? t : Infinity;
   }
 
   /** Geländehöhe, mindestens der Meeresspiegel. */
