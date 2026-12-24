@@ -87,6 +87,7 @@ export function buildLiburnaModel(palette) {
 /**
  * 2) TRIREME — Klassisches Allround-Kriegsschiff, Aufbau in `triremeModel.js`.
  * Rumpf, Segelstreifen und Schilde tragen die Fraktionsfarbe.
+ * Roms Trireme ist das Blender-Modell (`triremeBlenderModel.js`, abschaltbar mit `?blender=0`).
  *
  * @param {ShipPalette} palette
  * @returns {THREE.Group}
@@ -94,7 +95,7 @@ export function buildLiburnaModel(palette) {
 export function buildTriremeModel(palette) {
   const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.accent);
   const color = palette.factionColor || `#${accent.color.getHexString()}`;
-  return useBlenderTrireme ? buildBlenderTrireme(color) : buildTrireme(color);
+  return palette.roman && useBlenderTrireme ? buildBlenderTrireme(color) : buildTrireme(color);
 }
 
 /**
