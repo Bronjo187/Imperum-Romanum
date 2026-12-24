@@ -332,8 +332,9 @@ export class RecruitmentModule {
     }
 
     if (order.kind === 'fleet') {
+      const wanted = order.portId ? this._mapGrid.getPort(order.portId) : null;
       const port =
-        (order.portId ? this._mapGrid.getPort(order.portId) : null) ||
+        (wanted?.faction === order.faction ? wanted : null) ||
         this._mapGrid.getPortsByFaction(order.faction)[0] ||
         null;
       if (!port) return;
