@@ -84,7 +84,7 @@ function cluster(leaf, random, { count, length, half, radius, twigs }) {
   }
   for (let i = 0; i < count; i++) {
     const a = i * 2.4 + random() * 0.6;
-    const d = Math.sqrt((i + 0.5) / count) * (radius - length * 0.95) * (0.85 + random() * 0.3);
+    const d = Math.sqrt((i + 0.5) / count) * (radius - length * 0.6) * (0.85 + random() * 0.3);
     const out = a + (random() - 0.5) * 1.5;
     const size = 0.8 + random() * 0.4;
     // Außen liegende (später gemalte) Blätter heller
