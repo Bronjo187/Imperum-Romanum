@@ -156,7 +156,7 @@ export class DetailLod {
           layer(name, createFloraGeometry('rock', 101 + v * 37), standard({ roughness: 0.86 }), { castShadow: true }),
         ])
       ),
-      pebble: layer('pebble', createFloraGeometry('stone', 175, { hi: true }), standard({ roughness: 0.84 })),
+      pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
     };
     meshes.foam.renderOrder = 2;

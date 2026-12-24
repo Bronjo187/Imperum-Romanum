@@ -516,8 +516,7 @@ function grassTuft(seed) {
 function stone(seed) {
   const random = rng(seed);
   const b = new Builder();
-  // Von weitem nur ein paar Pixel groß: ein Viertel der Dreiecke reicht
-  boulder(b, random, V(0, 0.018, 0), 0.075, 0.046, 0.062, new THREE.Color('#ffffff'), HI ? 1 : 0);
+  boulder(b, random, V(0, 0.018, 0), 0.075, 0.046, 0.062, new THREE.Color('#ffffff'), 1);
   return b.geometry();
 }
 
