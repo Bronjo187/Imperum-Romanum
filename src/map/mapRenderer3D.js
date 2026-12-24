@@ -1702,6 +1702,15 @@ export class MapRenderer3D {
     // Bereits an ihren Platz verschoben, damit beide Tücher dieselbe Windwelle tragen
     const bannerGeo = new THREE.PlaneGeometry(0.86, 0.96, 6, 10).translate(0, 1.58, 0);
     const goldBandGeo = new THREE.PlaneGeometry(0.88, 0.14, 6, 2).translate(0, 1.15, 0);
+    // Tuch hängt vor dem Mast (Radius 0,065) und unten weiter davor, weil der Wind es dort bis 0,12 bewegt
+    for (const [geo, lift] of [[bannerGeo, 0], [goldBandGeo, 0.008]]) {
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const hang = Math.min(1, Math.max(0, (2.06 - pos.getY(i)) / 0.96));
+        pos.setZ(i, 0.075 + 0.13 * hang + lift);
+      }
+      geo.computeVertexNormals();
+    }
 
     const scorchGeo = createScorchGeometry();
     const rubbleGeo = createRubbleGeometry();
@@ -1749,13 +1758,11 @@ export class MapRenderer3D {
       const pole = new THREE.Mesh(poleGeo, goldMat);
       pole.position.y = 1.18;
       const crossbar = new THREE.Mesh(crossGeo, goldMat);
-      crossbar.position.y = 2.08;
+      crossbar.position.set(0, 2.08, 0.035);
       const finial = new THREE.Mesh(finialGeo, goldMat);
       finial.position.y = 2.44;
       const cloth = new THREE.Mesh(bannerGeo, romanRedMat);
-      cloth.position.set(0, 0, 0.04);
       const goldTrim = new THREE.Mesh(goldBandGeo, bandMat);
-      goldTrim.position.set(0, 0, 0.05);
       const romanRing = new THREE.Mesh(
         new THREE.RingGeometry(1.18, 1.42, 20),
         goldTrimMat
@@ -1889,7 +1896,7 @@ export class MapRenderer3D {
       if (city && marker) {
         this._syncCityFactionVisual(city);
         const isRazed = Boolean(city.razed);
-        const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied);
+        const isRomanOccupied = !isRazed && city.faction === 'rome' && Boolean(city.occupied || city.italianCore);
         poi.group.visible = revealed && !isRazed;
         marker.razedGroup.visible = revealed && isRazed;
         marker.romanBannerGroup.visible = revealed && isRomanOccupied;

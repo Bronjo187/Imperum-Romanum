@@ -48,6 +48,7 @@ import {
 } from '../map/territoryModule.js';
 import {
   canAttackFaction,
+  ITALIAN_RIVAL_FACTIONS,
   processDiplomacyDailyTick,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
@@ -711,26 +712,28 @@ export class CampaignModule {
   }
 
   /**
-   * Prüft, ob alle drei italischen Rivalen-Hauptstädte (`veii`, `bovianum`, `tarentum`)
-   * von Rom erobert oder unterworfen wurden, und setzt `italyUnified = true`.
+   * Prüft, ob Rom alle italischen Rivalen-Hauptstädte (`veii`, `bovianum`, `tarentum`) hält oder
+   * zerstört hat, und vereint dann Italien (einmalig, auch für bestehende Spielstände).
+   * Während der Kampfschleife wartet die Prüfung bis zum Ende desselben Ticks, weil die
+   * Auflösung der Staaten Verbände entfernt.
    * @param {number} tick
    * @returns {boolean}
    */
   _checkItalyUnification(tick) {
     const campaign = this._gameState?.campaign;
-    if (!campaign || campaign.italyUnified === true) return false;
+    if (!campaign || campaign.italyIntegrated === true || this._inCombat) return false;
     if (typeof this._mapGrid?.getCity !== 'function') return false;
 
     for (let i = 0; i < ITALIAN_RIVAL_CAPITALS.length; i++) {
       const city = this._mapGrid.getCity(ITALIAN_RIVAL_CAPITALS[i]);
-      if (!city) continue;
-      if (city.faction !== 'rome' && city.razed !== true) {
-        return false;
-      }
+      if (!city || (city.faction !== 'rome' && city.razed !== true)) return false;
     }
 
     campaign.italyUnified = true;
-    const toastText = 'Italien geeint! Alle italischen Rivalen wurden unterworfen.';
+    campaign.italyIntegrated = true;
+    this._integrateItaly();
+
+    const toastText = 'Italien geeint! Die italischen Staaten sind in Rom aufgegangen.';
     if (typeof this._gameState.pushLog === 'function') {
       this._gameState.pushLog('system', 'Italien geeint', toastText);
     }
@@ -738,6 +741,83 @@ export class CampaignModule {
       this._eventBus.emit('campaign:italyUnified', { tick, toastText });
     }
     return true;
+  }
+
+  /**
+   * Löst die italischen Staaten auf: Hauptstädte werden römische Kernstädte (voller Ertrag, kein
+   * Unterhalt, keine Unruhe; zerstörte werden wieder aufgebaut), ihre Verbände lösen sich auf.
+   */
+  _integrateItaly() {
+    const factions = this._gameState.factions;
+
+    for (const factionId of ITALIAN_RIVAL_FACTIONS) {
+      const faction = factions[factionId];
+      if (!faction) continue;
+      faction.dissolved = true;
+      faction.isAI = false;
+      faction.barracksQueue = [];
+      faction.shipyardQueue = [];
+      faction.constructionQueue = [];
+    }
+
+    for (const city of this._mapGrid.getAllCities()) {
+      if (ITALIAN_RIVAL_CAPITALS.includes(city.id)) {
+        city.italianCore = true;
+        city.razed = false;
+        city.occupied = false;
+        city.loyalty = 100;
+        city.garrisonHp = city.maxGarrisonHp;
+        city.upkeepGoldPerDay = 0;
+        city.upkeepGrainPerDay = 0;
+        city.revoltRiskDays = 0;
+        city.nextCombatAtTick = 0;
+        city.respawnReadyAtTick = -1;
+        this._setCityOwnership(city, 'rome');
+      } else if (ITALIAN_RIVAL_FACTIONS.includes(city.faction)) {
+        // Von einem Italiker eroberte fremde Stadt geht an den ursprünglichen Besitzer zurück.
+        this._setCityOwnership(city, city.initialFaction);
+      }
+    }
+
+    const removedIds = new Set(
+      this._unitsModule.getAllUnits().filter((u) => ITALIAN_RIVAL_FACTIONS.includes(u.faction)).map((u) => u.id)
+    );
+    for (const id of removedIds) this._unitsModule.removeUnit(id);
+    for (const unit of this._unitsModule.getAllUnits()) {
+      // Gefechte und Verfolgungen gegen aufgelöste Verbände beenden
+      if (unit.combatState === 'fighting') {
+        unit.combatState = 'none';
+        unit.nextCombatAtTick = 0;
+      }
+      if (removedIds.has(unit.interceptTargetId)) {
+        unit.interceptTargetId = null;
+        if (unit.patrolZone) {
+          this._unitsModule.resumePatrol(unit.id);
+        } else {
+          unit.path.length = 0;
+          unit.pathIndex = 0;
+          unit.state = 'idle';
+        }
+      }
+    }
+
+    const relations = this._gameState.diplomacy?.relations || {};
+    for (const rel of Object.values(relations)) {
+      if (!factions[rel.factionA]?.dissolved && !factions[rel.factionB]?.dissolved) continue;
+      Object.assign(rel, {
+        status: 'neutral',
+        relation: 0,
+        warScore: 0,
+        truceUntilBaseTick: 0,
+        tributePerDay: 0,
+        tributePayer: null,
+        casusBelli: null,
+        hasCasusBelli: false,
+        fabricatingUntilBaseTick: 0,
+      });
+    }
+
+    this.recomputeTerritory();
   }
 
   /**
@@ -1164,6 +1244,15 @@ export class CampaignModule {
   }
 
   /**
+   * Erster befahrbarer Hafen im Besitz der Fraktion (oder `null`).
+   * @param {string} factionId
+   */
+  _findOwnPort(factionId) {
+    const ports = this._mapGrid.getPortsByFaction?.(factionId) || [];
+    return ports.find((p) => this._mapGrid.isPassable(p.col, p.row, 'sea')) || null;
+  }
+
+  /**
    * Legt einen deterministischen Schiffbau-Auftrag in `factions[faction].shipyardQueue` an.
    *
    * @param {object} params
@@ -1270,10 +1359,12 @@ export class CampaignModule {
       const spec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (order.shipClass)];
       if (!spec || spec.isPoolOnly) continue;
 
-      const resolvedPort = this._resolveShipyardPort(order.faction, order.portId);
-      const spawnCol = resolvedPort ? resolvedPort.col : order.col;
-      const spawnRow = resolvedPort ? resolvedPort.row : order.row;
-      if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'sea')) continue;
+      // Hafen inzwischen verloren: auf einen eigenen ausweichen, nie im fremden Hafen spawnen
+      const resolvedPort =
+        this._resolveShipyardPort(order.faction, order.portId) || this._findOwnPort(order.faction);
+      if (!resolvedPort) continue;
+      const spawnCol = resolvedPort.col;
+      const spawnRow = resolvedPort.row;
 
       const fleetNum = toRomanNumeral(this._nextShipyardFleetNum++);
       const unit = this._unitsModule.spawnUnit({
@@ -1875,7 +1966,9 @@ export class CampaignModule {
     this._updateCarthageAI(tick);
 
     // 5) Land- & Seekampf inkl. Städte-/Lager-Belagerung (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
+    this._inCombat = true;
     this._updateCombat(tick);
+    this._inCombat = false;
 
     // 6) Absicherung Meilenstein-Freischaltung Kriegshelden (Zero-GC nach Freischaltung)
     checkHeroUnlockMilestones(this._gameState, this._mapGrid, tick, this._eventBus);
@@ -2186,9 +2279,15 @@ export class CampaignModule {
    * @param {{ id: number, name: string, faction: string, allegiance?: 'senate' | 'personal', type: 'legion' | 'fleet', shipClass: any, shipCount: number }} spec
    */
   _spawnRomanReplacement(spec) {
-    const poiId = spec.type === 'fleet' ? 'ostiaPort' : 'rome';
-    const poi = this._mapGrid.getPoi(poiId);
-    if (!poi) return null;
+    const poi =
+      spec.type === 'fleet'
+        ? this._resolveShipyardPort(spec.faction) || this._findOwnPort(spec.faction)
+        : this._mapGrid.getPoi('rome');
+    if (!poi) {
+      // Kein eigener Hafen: später erneut versuchen
+      this.respawns.romanQueue.push({ readyAtTick: this._currentBaseTick + 50, spec });
+      return null;
+    }
 
     return this._unitsModule.spawnUnit({
       id: spec.id,
@@ -2568,6 +2667,8 @@ export class CampaignModule {
             b.alive = false;
             defeated.push(b.id);
           }
+          // Versenkte Einheit kämpft nicht weiter (sonst doppelt in `defeated`)
+          if (!a.alive) break;
         }
       }
     }
@@ -2620,7 +2721,7 @@ export class CampaignModule {
               (u.faction === 'rome' && city.faction !== 'rome') ||
               (areHostile('rome', u.faction, this._gameState) &&
                 city.faction === 'rome' &&
-                (city.occupied || city.id === 'rome'));
+                (city.occupied || city.italianCore || city.id === 'rome'));
             if (!hostileCity) continue;
             const dx = u.currPos.x - city.col;
             const dy = u.currPos.y - city.row;
@@ -2660,7 +2761,8 @@ export class CampaignModule {
     const rome = this._gameState.factions.rome;
     let respawnedImmediately = false;
 
-    if (unit.type === 'fleet' || unit.type === 'legion') {
+    // Nur Roms Verbände erhalten Ersatz; KI-Flotten tragen ebenfalls den Typ 'fleet'
+    if (unit.faction === 'rome' && (unit.type === 'fleet' || unit.type === 'legion')) {
       // Verlust einer römischen Haupt-Einheit verbuchen
       rome.stats.romanUnitsLost += 1;
       rome.senate = clamp(
@@ -3108,7 +3210,7 @@ export class CampaignModule {
       }
 
       // Fall B: Schutzpflicht — feindliche Landtrupps greifen unbewachte besetzte römische Stadt oder Rom selbst an
-      if (city.faction === 'rome' && (city.occupied || city.id === 'rome')) {
+      if (city.faction === 'rome' && (city.occupied || city.italianCore || city.id === 'rome')) {
         attackers.length = 0;
         for (let i = 0; i < unitCount; i++) {
           const u = units[i];
@@ -3278,9 +3380,10 @@ export class CampaignModule {
     }
 
     city.razed = false;
-    city.occupied = true;
+    // Zurückeroberte Kernstädte sind sofort wieder Teil Italiens (keine Besatzung).
+    city.occupied = !city.italianCore;
     city.respawnReadyAtTick = -1;
-    city.loyalty = CAMPAIGN_CONFIG.OCCUPY_INITIAL_LOYALTY;
+    city.loyalty = city.italianCore ? 100 : CAMPAIGN_CONFIG.OCCUPY_INITIAL_LOYALTY;
     city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.OCCUPY_GARRISON_RATIO));
     city.revoltRiskDays = 0;
     city.nextCombatAtTick = 0;
@@ -3457,7 +3560,7 @@ export class CampaignModule {
 
     for (let i = 0; i < cities.length; i++) {
       const city = cities[i];
-      if (city.faction !== 'rome' || !city.occupied || city.razed) continue;
+      if (city.faction !== 'rome' || (!city.occupied && !city.italianCore) || city.razed) continue;
 
       // a) Tägliche Steuereinnahmen (+15% bei Optimaten-Ausrichtung, +25% bei Wirtschaft Stufe 3) & Garnisons-Sold
       if (politics) {
@@ -3475,7 +3578,8 @@ export class CampaignModule {
 
       // b) Tägliche Versorgung (Getreide-Unterhalt wird zentral über getRomeGrainEconomy im Tages-Tick abgezogen)
 
-      // c) Ordnung & Loyalität
+      // c) Ordnung & Loyalität (Kernstädte sind stabil)
+      if (city.italianCore) continue;
       const hasGrain = rome.grain > 0;
       const hasRomanGuard = this._hasRomanLandGuardNear(
         city,

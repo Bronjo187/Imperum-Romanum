@@ -12,7 +12,7 @@ const ENTRIES = Object.freeze({
   italy: {
     scene: 'italy',
     title: 'Italien ist geeint',
-    text: 'Etrusker, Samniten und Griechen beugen sich. Von den Alpen bis nach Tarent spricht Italien mit einer Stimme: der Roms. Der Blick des Senats wandert nun über das Meer.',
+    text: 'Etrusker, Samniten und Griechen gehen in Rom auf. Vom Apennin bis nach Tarent gibt es nur noch ein Land: Italien, das Kernland Roms. Der Blick des Senats wandert nun über das Meer.',
   },
   war: {
     scene: 'war',
