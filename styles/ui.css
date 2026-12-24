@@ -6988,7 +6988,8 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   background: rgba(15, 21, 32, 0.85);
   color: #fff8e7;
   font: 12px/1.45 ui-monospace, monospace;
-  white-space: pre;
+  white-space: pre-wrap;
+  max-width: min(640px, calc(100vw - 48px));
   pointer-events: none;
 }
 

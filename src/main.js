@@ -203,6 +203,7 @@ function bootstrap() {
   const perfOverlay = new PerfOverlay({
     button: document.getElementById('btn-toggle-perf-overlay'),
     stats: () => mapModule.renderer3D.renderStats,
+    display: () => mapModule.renderer3D.displayInfo(),
   });
 
   const hotkeys = new HotkeyController({
@@ -233,7 +234,7 @@ function bootstrap() {
   // 3) Render-Pass
   engine.registerRenderer((realDeltaTime) => {
     mapModule.render(realDeltaTime);
-    perfOverlay.frame();
+    perfOverlay.frame(realDeltaTime, mapModule.renderer3D.camera.position);
   });
 
   // Initialer System-Eintrag
