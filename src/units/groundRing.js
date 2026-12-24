@@ -24,6 +24,7 @@ export function createGroundRing() {
   let lastZ = NaN;
   let lastRadius = NaN;
   let lastWidth = NaN;
+  let lastShape = NaN;
 
   return {
     mesh,
@@ -36,11 +37,16 @@ export function createGroundRing() {
      * @param {number} radius Außenradius
      * @param {number} width
      * @param {(x: number, z: number) => number} height sichtbare Geländehöhe
+     * @param {import('./groundFigures.js').Column | null} [column] Marschkolonne: Ring längs um den Weg
+     * @param {number} [halfLength] halbe Kolonnenlänge (Welt)
+     * @param {number} [halfWidth] halbe Kolonnenbreite (Welt)
      */
-    show(material, x, z, radius, width, height) {
+    show(material, x, z, radius, width, height, column = null, halfLength = 0, halfWidth = 0) {
       mesh.material = material;
       mesh.visible = true;
-      if (x === lastX && z === lastZ && radius === lastRadius && width === lastWidth) return;
+      const shape = column ? column.weight + column.s * 7 + halfLength * 131 : 0;
+      if (x === lastX && z === lastZ && radius === lastRadius && width === lastWidth && shape === lastShape) return;
+      lastShape = shape;
       lastX = x;
       lastZ = z;
       lastRadius = radius;
@@ -52,7 +58,18 @@ export function createGroundRing() {
         const sin = Math.sin(angle);
         for (let k = 0; k < 2; k++) {
           const r = radius - k * width;
-          position.setXYZ(i * 2 + k, cos * r, height(x + cos * r, z + sin * r) + LIFT, sin * r);
+          let px = x + cos * r;
+          let pz = z + sin * r;
+          if (column && column.weight > 0) {
+            // Langgezogener Ring, der den Kurven des Weges folgt
+            const inset = k * width;
+            const along = (halfLength - inset) * Math.sign(cos) * Math.abs(cos) ** 0.3;
+            const side = (halfWidth - inset) * Math.sign(sin) * Math.abs(sin) ** 0.5;
+            const spot = column.path.point(column.road, column.s + along, side);
+            px += (spot.x - px) * column.weight;
+            pz += (spot.z - pz) * column.weight;
+          }
+          position.setXYZ(i * 2 + k, px - x, height(px, pz) + LIFT, pz - z);
         }
       }
       position.needsUpdate = true;

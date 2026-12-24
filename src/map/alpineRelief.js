@@ -17,10 +17,12 @@ import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 export const ALPINE_MAX_Z = -18;
 
 /** Halbe Breite des ebenen Talbodens um den Weg. */
-const FLOOR_HALF = 0.55;
+const FLOOR_HALF = 0.32;
 /** Höhe der Passmitte und Auf und Ab des Weges davor und danach. */
 const SUMMIT = 3.05;
 const ROLL = 0.75;
+/** So weit vom Weg entfernt reichen die Kuppen. */
+const HILL_REACH = 9;
 /** Auflösung der vorberechneten Felder (Welt-Einheiten). */
 const STEP = 0.25;
 
@@ -84,6 +86,8 @@ export class AlpineRelief {
     this._floor = new Float32Array(this._cols * this._rows);
     /** 1 im Gebirgsteil des Weges, 0 an den Enden (dort bleibt das Land ruhig) */
     this._inner = new Float32Array(this._cols * this._rows);
+    /** 1 südlich des Weges (zur Kamera hin), 0 nördlich und längs */
+    this._south = new Float32Array(this._cols * this._rows);
     for (const road of this.roads) this._stampRoad(road);
   }
 
@@ -181,13 +185,13 @@ export class AlpineRelief {
     const from = this._walkHeight(sx, sz);
     const to = this._walkHeight(ex, ez);
     const g = this._grid;
-    const reach = Math.ceil(5 / STEP);
+    const reach = Math.ceil(HILL_REACH / STEP);
     let length = 0;
     road.forEach(([x, z], n) => {
       const t = n / (road.length - 1);
       if (n > 0) length += Math.hypot(x - road[n - 1][0], z - road[n - 1][1]);
       // Anstieg zur Passhöhe und wieder hinab, unterwegs kleine Kuppen und Senken
-      const inner = smooth(0, 0.18, t) * smooth(0, 0.18, 1 - t);
+      const inner = smooth(0, 0.14, t) * smooth(0, 0.14, 1 - t);
       const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, SUMMIT - (from + to) / 2)
         + (noise(length * 0.42 + sx, 4.2) - 0.5) * ROLL * inner;
       const ci = Math.floor((x + g.halfWidth) / STEP);
@@ -200,6 +204,7 @@ export class AlpineRelief {
             this._road[k] = dist;
             this._floor[k] = floor;
             this._inner[k] = inner;
+            this._south[k] = clamp01(((j + 0.5) * STEP - g.halfHeight - z) / (dist || 1) * 1.6);
           }
         }
       }
@@ -264,24 +269,38 @@ export class AlpineRelief {
       const floor = this._sample(this._floor, x, z);
       // Talboden flach, daneben steigen die Hänge unregelmäßig an
       const out = Math.max(0, road - FLOOR_HALF);
-      const wall = floor + out * (0.55 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
+      const wall = floor + out * (1.1 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
       h = Math.min(h, wall);
-      h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.9, road));
-      h += this._knolls(x, z, road) * this._sample(this._inner, x, z);
+      // Auch wo das Gebirge niedrig ist, fassen Böschungen den Weg ein
+      const inner = this._sample(this._inner, x, z);
+      const bank = floor + (0.4 + noise(x * 1.1 + 31, z * 1.1) * 0.6) * smooth(FLOOR_HALF, 1.1, road);
+      h += Math.max(0, bank - h) * (1 - smooth(1.4, 2.8, road)) * inner;
+      h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.45, road));
+    }
+    if (road < HILL_REACH) {
+      h += this._knolls(x, z, road, h) * this._sample(this._inner, x, z);
+      // Zur Kamera hin niedrig halten, damit die Hänge Weg und Truppen nicht verdecken
+      const front = this._sample(this._south, x, z) * (1 - smooth(3, 5.5, road));
+      const limit = this._sample(this._floor, x, z) + 0.12 + road * 0.26 + noise(x * 1.3, z * 1.3) * 0.45;
+      if (front > 0 && h > limit) h += (limit - h) * front;
     }
     // Zur Küste hin auslaufen
     const coast = smooth(0.12, 0.7, y);
     return y + (Math.max(0.2, h) - y) * near * coast;
   }
 
-  /** Kuppen, Mulden und Felsrippen neben dem Weg; unter den Truppen auf dem Weg bleibt es ruhig. */
-  _knolls(x, z, road) {
-    const beside = smooth(0.75, 1.8, road) * (1 - smooth(2.8, 4.6, road));
+  /** Kuppen, Mulden und Felsrippen bis weit neben den Weg; auf dem Weg selbst 0. */
+  _knolls(x, z, road, h) {
+    const beside = smooth(0.55, 1.5, road) * (1 - smooth(HILL_REACH - 2.5, HILL_REACH, road));
     if (beside <= 0) return 0;
-    const hill = smooth(0.42, 0.82, noise(x * 0.95 + 3.7, z * 0.95 + 8.1));
-    const hollow = smooth(0.55, 0.85, noise(x * 0.8 + 19.3, z * 0.8 + 2.9));
-    const crag = ridged(x * 1.3 + 7, z * 1.3 + 23);
-    return (hill * 0.95 - hollow * 0.25 + (crag - 0.3) * 0.45) * beside;
+    const hill = smooth(0.4, 0.78, noise(x * 0.8 + 3.7, z * 0.8 + 8.1));
+    const hollow = smooth(0.52, 0.82, noise(x * 0.7 + 19.3, z * 0.7 + 2.9));
+    const crag = ridged(x * 0.75 + 7, z * 0.75 + 23);
+    const lumps = noise(x * 2.1 + 11, z * 2.1 + 5) - 0.5;
+    // Mulden nur zwischen den Kuppen: auf einer Kuppe sähen sie wie ein Krater aus
+    const add = (hill * 1.35 - hollow * (1 - hill) * 0.6 + (crag - 0.3) * 0.9 + lumps * 0.25) * beside;
+    // Unter der Schneegrenze bleiben
+    return add > 0 ? add * (1 - smooth(3.6, 4.9, h)) : add;
   }
 
   /** 1 direkt am Gebirge, 0 ab 1,5 Einheiten Abstand. */

@@ -120,6 +120,7 @@ function bootstrap() {
     canvas,
     mapGrid: mapModule.grid,
     surfaceHeight: (x, z) => mapModule.renderer3D.getSurfaceHeight(x, z),
+    passRoads: mapModule.renderer3D.passRoads,
     unitsModule,
     timeSystem,
     eventBus,
