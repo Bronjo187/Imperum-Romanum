@@ -3,6 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildLiburna } from './liburnaModel.js';
 import { buildTrireme } from './triremeModel.js';
+import { buildBlenderTrireme, useBlenderTrireme } from './triremeBlenderModel.js';
 import { buildQuinquereme } from './quinqueremeModel.js';
 import { FACTION_BORDER_STYLES } from '../map/territoryBorderRenderer.js';
 
@@ -92,7 +93,8 @@ export function buildLiburnaModel(palette) {
  */
 export function buildTriremeModel(palette) {
   const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.accent);
-  return buildTrireme(palette.factionColor || `#${accent.color.getHexString()}`);
+  const color = palette.factionColor || `#${accent.color.getHexString()}`;
+  return useBlenderTrireme ? buildBlenderTrireme(color) : buildTrireme(color);
 }
 
 /**
