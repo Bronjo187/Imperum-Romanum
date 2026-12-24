@@ -97,6 +97,7 @@ export class DetailLod {
     /** @type {Map<number, Record<string, { matrix: Float32Array, color: Float32Array, count: number }>>} */
     this._chunks = new Map();
     this._signature = '';
+    this._rockSignature = '';
     this._wanted = [];
     this._box = new THREE.Box3();
     this._scratch = {
@@ -148,7 +149,7 @@ export class DetailLod {
       grass: layer('grass', createGrassBladeTuft(), standard({ side: THREE.DoubleSide })),
       shrub: layer('shrub', createFloraGeometry('shrub', 23), useFoliage(standard())),
       rock: layer('rock', createFloraGeometry('rock', 138), standard({ roughness: 0.86 }), { castShadow: true }),
-      pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
+      pebble: layer('pebble', createFloraGeometry('stone', 175, { hi: true }), standard({ roughness: 0.84 })),
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
     };
     meshes.foam.renderOrder = 2;
@@ -223,7 +224,9 @@ export class DetailLod {
   get shadowKey() {
     if (!this._layers.rock.visible) return 0;
     const { uDetail, uFocus, uRadius } = this._uniforms;
-    return Math.fround(uDetail.value * 1000 + uFocus.value.x * 13 + uFocus.value.y * 7 + uRadius.value);
+    // Gerundet: Sonst würde jedes Bild beim Schwenken die ganze Schattenkarte neu zeichnen
+    const step = (v, size) => Math.round(v / size);
+    return step(uDetail.value, 0.05) * 1e6 + step(uFocus.value.x, 2) * 1e4 + step(uFocus.value.y, 2) * 100 + step(uRadius.value, 1);
   }
 
   /** Uniform mit dem Blend-Faktor (für das Felsdetail des Geländes). */
@@ -368,7 +371,13 @@ export class DetailLod {
   }
 
   _fill(keys) {
+    // Felsen werfen als einzige Ebene Schatten: nur neu laden, wenn sich ihr Bestand ändert
+    let rocks = '';
+    for (let i = 0; i < keys.length; i++) if (this._chunks.get(keys[i]).rock.count > 0) rocks += `${keys[i]},`;
+    const sameRocks = rocks === this._rockSignature;
+    this._rockSignature = rocks;
     for (const name in this._layers) {
+      if (name === 'rock' && sameRocks) continue;
       const mesh = this._layers[name];
       const matrices = /** @type {Float32Array} */ (mesh.instanceMatrix.array);
       const colors = /** @type {Float32Array} */ (mesh.instanceColor.array);

@@ -11,6 +11,11 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 /** Kantenlänge der Kartenkacheln in Welt-Einheiten. */
 export const TILE = 8;
 
+/** Vorrat rund ums Bild: Beim Schwenken werden die Puffer (und damit die Schatten) nur selten neu gefüllt. */
+const PAD = 3;
+/** Erst wenn eine geladene Kachel so weit draußen liegt, wird aufgeräumt. */
+const DROP = 7;
+
 /** Sonne aus Südwesten, 32° hoch: Je Höhenmeter wandert der Schatten so weit nach +X und -Z. */
 const SHADOW_REACH = 1.15;
 
@@ -24,6 +29,7 @@ export class ViewCuller {
     this._entries = [];
     this._frustum = new THREE.Frustum();
     this._matrix = new THREE.Matrix4();
+    this._box = new THREE.Box3();
     this._dirty = true;
   }
 
@@ -135,14 +141,18 @@ export class ViewCuller {
     let changed = this._dirty;
     this._dirty = false;
     for (const cell of this._cells.values()) {
-      const seen = !cell.cast.isEmpty() && this._frustum.intersectsBox(cell.cast);
-      if (seen !== cell.seen) {
-        cell.seen = seen;
-        changed = true;
-      }
+      if (changed) break;
+      // Neu füllen, wenn etwas Sichtbares fehlt oder Geladenes weit aus dem Bild gewandert ist
+      changed = cell.seen ? !this._reaches(cell, DROP) : this._reaches(cell, 0);
     }
     if (!changed) return;
+    for (const cell of this._cells.values()) cell.seen = this._reaches(cell, PAD);
     for (let i = 0; i < this._entries.length; i++) this._fill(this._entries[i], allowed);
+  }
+
+  /** Liegt die Kachel (samt Schattenwurf), um `pad` vergrößert, im Bild? */
+  _reaches(cell, pad) {
+    return !cell.cast.isEmpty() && this._frustum.intersectsBox(this._box.copy(cell.cast).expandByScalar(pad));
   }
 
   _fill(entry, allowed) {

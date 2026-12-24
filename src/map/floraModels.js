@@ -469,7 +469,8 @@ function bush(seed) {
     spots.push({ c: V(Math.cos(a) * 0.15, s * 0.8, Math.sin(a) * 0.15), s });
   }
   spots.forEach(({ c, s }, i) => {
-    limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
+    // Die Triebe stecken im Laub und sind erst ganz nah zu erahnen
+    if (HI) limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
     const share = i === 0 ? 2 : 1;
     foliage(b, leafRandom(seed, i), 'macchia', c, s, s * 0.85, s, leafGreen, (HI ? 26 : 8) * share, HI ? s * 0.42 : s * 0.68, hub);
   });
@@ -514,7 +515,8 @@ function grassTuft(seed) {
 function stone(seed) {
   const random = rng(seed);
   const b = new Builder();
-  boulder(b, random, V(0, 0.018, 0), 0.075, 0.046, 0.062, new THREE.Color('#ffffff'), 1);
+  // Von weitem nur ein paar Pixel groß: ein Viertel der Dreiecke reicht
+  boulder(b, random, V(0, 0.018, 0), 0.075, 0.046, 0.062, new THREE.Color('#ffffff'), HI ? 1 : 0);
   return b.geometry();
 }
 
