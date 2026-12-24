@@ -18,6 +18,12 @@ const VERTEX = `
   attribute vec4 aTiming; // Lebensdauer, Phase bzw. Geburtszeit, Größe Anfang, Größe Ende
   attribute vec4 aColor;
   attribute vec4 aLook; // glow, far, Art (0 Wolke, 1 Flackerschein, 2 flach auf dem Wasser), Fall
+  #ifdef SHROUD
+    uniform sampler2D uFogTex;
+    uniform vec2 uFogHalfSize;
+    uniform vec2 uFogWorldSize;
+    uniform float uFogEnabled;
+  #endif
   varying vec2 vUv;
   varying vec4 vColor;
   varying vec3 vLook;
@@ -50,6 +56,11 @@ const VERTEX = `
     alpha *= 1.0 - smoothstep(aLook.y * 0.72, aLook.y, eye);
     // Direkt vor der Linse ausblenden, sonst wird aus einem Wölkchen ein Schleier
     alpha *= smoothstep(size * 5.0, size * 14.0, eye);
+    #ifdef SHROUD
+      // Nur bei freier Sicht: Sonst leuchten alte Spuren im abgedunkelten Gebiet als helle Linie auf
+      float sight = texture2D(uFogTex, clamp((center.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998)).g;
+      alpha *= mix(1.0, smoothstep(0.45, 0.85, sight), uFogEnabled);
+    #endif
     if (age < 0.0 || t > 1.0 || alpha <= 0.002) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
@@ -99,8 +110,9 @@ export class ParticleField {
    * @param {number} params.capacity
    * @param {boolean} params.looping `true`: ortsfeste Dauerschleifen, `false`: einmalige Stöße (Ringpuffer)
    * @param {string} [params.name]
+   * @param {Record<string, { value: any }> | null} [params.fog] Nebel-Uniforms: Teilchen nur bei freier Sicht
    */
-  constructor(parent, { capacity, looping, name = 'Particles' }) {
+  constructor(parent, { capacity, looping, name = 'Particles', fog = null }) {
     this._parent = parent;
     this._capacity = capacity;
     this._count = 0;
@@ -119,8 +131,8 @@ export class ParticleField {
     this._material = new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      uniforms: { uTime: this.time },
-      defines: looping ? { LOOPING: '' } : {},
+      uniforms: { uTime: this.time, ...fog },
+      defines: { ...(looping && { LOOPING: '' }), ...(fog && { SHROUD: '' }) },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
