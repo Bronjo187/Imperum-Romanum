@@ -5,6 +5,9 @@ Aufruf (Blender als Python-Paket, in einer venv außerhalb des Repos):
     ~/bpy-venv/bin/python tools/blender/build_trireme.py
 
 Alle Formen und Texturen entstehen hier im Skript (keine fremden Modelle oder Bilder).
+Damit je Schiff nur 5 Zeichenaufrufe anfallen, teilen sich alle Teile ein Material: ein
+Texturatlas aus fünf waagrechten Streifen (in u kachelbar), die Farben stecken in den Ecken.
+Gebaut wird nur das römische Schiff (rot fest eingebacken).
 Gerechnet wird in Spiel-Koordinaten: x = Seite, y = oben, z = Bug, Wasserlinie y = 0.
 """
 
@@ -37,13 +40,12 @@ def noise(h, w, cells_y, cells_x):
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 
-def save_image(name, rgb, alpha=None):
+def save_image(name, rgb, fmt="JPEG"):
     h, w = rgb.shape[:2]
-    a = np.ones((h, w)) if alpha is None else alpha
-    img = bpy.data.images.new(name, w, h, alpha=alpha is not None)
-    img.pixels = np.dstack([np.clip(rgb, 0, 1), a]).astype(np.float32).ravel()
-    img.file_format = "JPEG" if alpha is None else "PNG"
-    img.filepath_raw = str(TMP / f"{name}.{'jpg' if alpha is None else 'png'}")
+    img = bpy.data.images.new(name, w, h, alpha=False)
+    img.pixels = np.dstack([np.clip(rgb, 0, 1), np.ones((h, w))]).astype(np.float32).ravel()
+    img.file_format = fmt
+    img.filepath_raw = str(TMP / f"{name}.{'jpg' if fmt == 'JPEG' else 'png'}")
     img.save()
     loaded = bpy.data.images.load(img.filepath_raw)
     loaded.pack()
@@ -60,58 +62,48 @@ def wood_texture():
         v[:, x : x + 2] *= 0.55
         for y in range(10, h, 32):
             v[y : y + 4, x + 7 : x + 11] *= 0.5
-    return save_image("holz", np.dstack([v, v * 0.985, v * 0.96]))
+    return np.dstack([v, v * 0.985, v * 0.96])
 
 
 def paint_texture():
-    h, w = 128, 256
+    h, w = 128, 512
     v = 0.93 + (noise(h, w, 6, 12) - 0.5) * 0.2 + (noise(h, w, 64, 16) - 0.5) * 0.14
     v[noise(h, w, 24, 48) > 0.82] *= 0.86
-    return save_image("anstrich", np.dstack([v, v, v]))
+    return np.dstack([v, v, v])
 
 
 def cloth_texture():
-    h, w = 256, 256
+    h, w = 128, 512
     y, x = np.mgrid[0:h, 0:w]
     v = 0.94 + ((x % 4 < 2) ^ (y % 4 < 2)) * 0.035 - 0.02
     v = v + (noise(h, w, 8, 8) - 0.5) * 0.14 + (noise(h, w, 64, 4) - 0.5) * 0.06
-    for row in range(40, h, 52):  # Nähte
+    for row in range(20, h, 26):  # Nähte
         v[row : row + 2, :] *= 0.8
-        v[row + 4 : row + 5, :] *= 0.9
-    return save_image("tuch", np.dstack([v, v, v]))
+        v[row + 3 : row + 4, :] *= 0.9
+    return np.dstack([v, v, v])
 
 
 def bronze_texture():
-    s = 128
-    m = noise(s, s, 8, 8) * 0.6 + noise(s, s, 32, 32) * 0.4
+    h, w = 128, 512
+    m = noise(h, w, 8, 32) * 0.6 + noise(h, w, 32, 128) * 0.4
     base = np.array([0.62, 0.45, 0.22])
     patina = np.array([0.27, 0.40, 0.33])
     k = np.clip((m - 0.6) * 3, 0, 0.55)[..., None]
-    rgb = base * (0.82 + noise(s, s, 48, 48)[..., None] * 0.34)
-    return save_image("bronze", rgb * (1 - k) + patina * k)
+    rgb = base * (0.82 + noise(h, w, 48, 192)[..., None] * 0.34)
+    return rgb * (1 - k) + patina * k
 
 
 def eye_texture():
     s = 128
     y, x = np.mgrid[0:s, 0:s] / (s - 1) * 2 - 1  # y nach oben (Blender-Bildzeile 0 = unten)
-    rgb = np.zeros((s, s, 3))
-    alpha = np.zeros((s, s))
-
-    def fill(mask, color):
-        rgb[mask] = color
-        alpha[mask] = 1
-
-    lid = lambda k: np.abs(y + 0.08) < k * np.clip(1 - (x / 0.93) ** 2, 0, 1)
-    fill(lid(0.62) & (np.abs(x) < 0.93), (0.10, 0.06, 0.04))
+    rgb = np.zeros((s, s, 3)) + (0.10, 0.06, 0.04)  # Lidrand; die Mandelform macht das Netz
     white = (np.abs(y + 0.08) < 0.47 * np.clip(1 - (x / 0.8) ** 2, 0, 1)) & (np.abs(x) < 0.8)
-    fill(white, (0.93, 0.89, 0.78))
+    rgb[white] = (0.93, 0.89, 0.78)
     r = np.hypot(x - 0.08, y + 0.08)
-    fill(white & (r < 0.33), (0.45, 0.23, 0.08))
-    fill(white & (r < 0.17), (0.05, 0.03, 0.02))
-    fill(np.hypot(x - 0.17, y - 0.02) < 0.06, (1, 1, 1))
-    brow = (np.abs(y - (0.78 - 0.34 * x**2)) < 0.085) & (np.abs(x) < 0.92)
-    fill(brow, (0.12, 0.07, 0.04))
-    return save_image("auge", rgb, alpha)
+    rgb[white & (r < 0.33)] = (0.45, 0.23, 0.08)
+    rgb[white & (r < 0.17)] = (0.05, 0.03, 0.02)
+    rgb[np.hypot(x - 0.17, y - 0.02) < 0.06] = (1, 1, 1)
+    return np.tile(rgb, (1, 4, 1))  # nur das linke Viertel wird benutzt
 
 
 # ---------------------------------------------------------------- Materialien
@@ -123,38 +115,61 @@ def lin(hex_color):
     return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
 
 
-def material(name, image, rough, metal=0.0, tint=None, vertex_color=False, clip=False):
-    mat = bpy.data.materials.new(name)
+# Streifen im Atlas von unten nach oben: (Rauheit, Metall)
+REGIONS = {"Wood": (0.78, 0.0), "Paint": (0.68, 0.0), "Cloth": (0.91, 0.0), "Bronze": (0.42, 0.7), "Eye": (0.6, 0.0)}
+ACCENT = "#a82020"  # römisches Rot wie im Spiel
+# Name im Modellbau -> (Streifen, eingebackene Grundfarbe)
+SURFACES = {
+    "Wood": ("Wood", "#ffffff"),
+    "Accent": ("Paint", ACCENT),
+    "Bronze": ("Bronze", "#ffffff"),
+    "Cloth": ("Cloth", "#ece1c3"),
+    "ClothAccent": ("Cloth", ACCENT),
+    "Eye": ("Eye", "#ffffff"),
+}
+
+
+def atlas_material():
+    atlas = save_image("atlas", np.vstack([wood_texture(), paint_texture(), cloth_texture(), bronze_texture(), eye_texture()]))
+    rows = np.array([[1.0, rough, metal] for rough, metal in REGIONS.values()])
+    surface = save_image("oberflaeche", np.repeat(np.repeat(rows[:, None, :], 8, axis=0), 8, axis=1), "PNG")
+
+    mat = bpy.data.materials.new("Atlas")
     mat.use_nodes = True
     mat.use_backface_culling = False
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = nodes["Principled BSDF"]
-    bsdf.inputs["Roughness"].default_value = rough
-    bsdf.inputs["Metallic"].default_value = metal
-    tex = nodes.new("ShaderNodeTexImage")
-    tex.image = image
-    out = tex.outputs["Color"]
-    if vertex_color or tint:
-        mix = nodes.new("ShaderNodeMix")
-        mix.data_type = "RGBA"
-        mix.blend_type = "MULTIPLY"
-        mix.inputs["Factor"].default_value = 1.0
-        links.new(out, mix.inputs["A"])
-        if vertex_color:
-            attr = nodes.new("ShaderNodeVertexColor")
-            attr.layer_name = "Col"
-            links.new(attr.outputs["Color"], mix.inputs["B"])
-        else:
-            mix.inputs["B"].default_value = (*lin(tint), 1)
-        out = mix.outputs["Result"]
-    links.new(out, bsdf.inputs["Base Color"])
-    if clip:  # alphaMode MASK im glTF
-        cut = nodes.new("ShaderNodeMath")
-        cut.operation = "GREATER_THAN"
-        cut.inputs[1].default_value = 0.5
-        links.new(tex.outputs["Alpha"], cut.inputs[0])
-        links.new(cut.outputs[0], bsdf.inputs["Alpha"])
+
+    color = nodes.new("ShaderNodeTexImage")
+    color.image = atlas
+    attr = nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Col"
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    links.new(color.outputs["Color"], mix.inputs["A"])
+    links.new(attr.outputs["Color"], mix.inputs["B"])
+    links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+
+    # glTF: Grün = Rauheit, Blau = Metall
+    orm = nodes.new("ShaderNodeTexImage")
+    orm.image = surface
+    orm.image.colorspace_settings.name = "Non-Color"
+    split = nodes.new("ShaderNodeSeparateColor")
+    links.new(orm.outputs["Color"], split.inputs["Color"])
+    links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
+    links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
     return mat
+
+
+def atlas_uv(region, uv):
+    """v auf den Streifen der Fläche abbilden (mit Rand gegen Farbbluten); u kachelt frei."""
+    i = list(REGIONS).index(region)
+    pad = 3 / 128
+    u, v = uv
+    if region == "Eye":
+        u *= 0.25
+    return (u, (i + pad + min(1.0, max(0.0, v)) * (1 - 2 * pad)) / len(REGIONS))
 
 
 # ---------------------------------------------------------------- Netz-Sammler
@@ -165,33 +180,31 @@ class Part:
 
     def __init__(self, name):
         self.name = name
-        self.verts, self.faces, self.uvs, self.mats, self.cols = [], [], [], [], []
+        self.verts, self.faces, self.uvs, self.cols = [], [], [], []
 
     def add(self, verts, faces, uvs, mat, color="#ffffff"):
         base = len(self.verts)
         rgb = lin(color)
         self.verts += verts
-        self.cols += [rgb] * len(verts)
         for i, face in enumerate(faces):
+            region, tint = SURFACES[mat[i] if isinstance(mat, list) else mat]
             self.faces.append([base + k for k in face])
-            self.uvs.append([uvs[k] for k in face])
-            self.mats.append(mat[i] if isinstance(mat, list) else mat)
+            self.uvs.append([atlas_uv(region, uvs[k]) for k in face])
+            self.cols.append(tuple(a * b for a, b in zip(rgb, lin(tint))))
 
-    def build(self):
+    def build(self, material):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata([(x, -z, y) for x, y, z in self.verts], [], self.faces)
-        slots = list(dict.fromkeys(self.mats))
-        for name in slots:
-            mesh.materials.append(MATS[name])
-        uv = mesh.uv_layers.new(name="UVMap")
-        for poly, face_uv, mat in zip(mesh.polygons, self.uvs, self.mats):
-            poly.material_index = slots.index(mat)
+        mesh.materials.append(material)
+        mesh.uv_layers.new(name="UVMap")
+        mesh.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+        # erst nach beiden Anlegen holen: ein neues Attribut macht alte Verweise ungültig
+        uv, col = mesh.uv_layers["UVMap"], mesh.color_attributes["Col"]
+        for poly, face_uv, rgb in zip(mesh.polygons, self.uvs, self.cols):
             poly.use_smooth = True
             for loop, coord in zip(poly.loop_indices, face_uv):
                 uv.data[loop].uv = coord
-        col = mesh.color_attributes.new("Col", "BYTE_COLOR", "POINT")
-        for i, rgb in enumerate(self.cols):
-            col.data[i].color = (*rgb, 1)
+                col.data[loop].color = (*rgb, 1)
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
         return obj
@@ -329,12 +342,16 @@ def build_hull():
         for u, r, color in ((0.69, 0.017, "#3b2413"), (1.0, 0.018, "#7a5030")):
             tube(hull, [skin(side, z_at(i / 20), u, 0.006) for i in range(21)], r, r, "Wood", color, sides=5)
 
-        # Auge am Bug
+        # Auge am Bug: mandelförmiges Netz auf der Bordwand, darüber die Braue
+        def eye_point(x, y, lift=0.022):
+            return skin(side, 0.9 + (x + 1) / 2 * 0.34, 0.43 + (y + 1) / 2 * 0.47, lift)
+
+        almond = lambda t, c: (-0.93 + 1.86 * t, -0.08 + (2 * c - 1) * 0.62 * (1 - (2 * t - 1) ** 2))
         grid(
-            hull, 12, 6,
-            lambda t, c: skin(side, 0.9 + t * 0.34, 0.43 + c * 0.47, 0.022),
-            "Eye", uv=lambda t, c: (t, c), flip=side < 0,
+            hull, 12, 6, lambda t, c: eye_point(*almond(t, c)), "Eye",
+            uv=lambda t, c: tuple((q + 1) / 2 for q in almond(t, c)), flip=side < 0,
         )
+        tube(hull, [eye_point(x, 0.78 - 0.34 * x * x) for x in np.linspace(-0.92, 0.92, 9)], 0.011, 0.011, "Wood", "#22140a", sides=5)
 
         # Pforten der unteren Riemenreihen
         for row in (1, 2):
@@ -396,7 +413,7 @@ def build_hull():
         w, top, _ = section(z)
         return ((1 - 2 * c) * (w - 0.012), top - 0.014 + 0.018 * (1 - (2 * c - 1) ** 2), z)
 
-    grid(hull, 36, 6, deck, "Wood", "#b98d5e", uv=lambda t, c: (t * 2, c * 2))
+    grid(hull, 36, 6, deck, "Wood", "#b98d5e", uv=lambda t, c: (t * 2, c))
     grid(hull, 16, 1, lambda t, c: (0.065 - c * 0.13, section(-0.78 + t * 1.7)[1] + 0.012, -0.78 + t * 1.7), "Wood", "#70482a")
 
     # Kielbalken, Vorsteven mit Bronzekappe
@@ -468,7 +485,7 @@ def build_ram(part):
         return (w * math.copysign(abs(ca) ** 0.6, ca), y + h * math.copysign(abs(sa) ** 0.85, sa), z)
 
     last = len(stations) - 1
-    grid(part, last, sides, lambda t, c: ring(round(t * last), c), "Bronze", uv=lambda t, c: (t * 1.5, c * 2), flip=True)
+    grid(part, last, sides, lambda t, c: ring(round(t * last), c), "Bronze", uv=lambda t, c: (t * 1.5, c), flip=True)
     face = [ring(last, k / sides) for k in range(sides)]
     part.add(face, [list(range(sides))], [(0.5 + p[0] * 4, 0.5 + p[1] * 4) for p in face], "Bronze")
     tube(part, [ring(3, c / 16) for c in range(17)], 0.012, 0.012, "Bronze", "#8a8a8a", sides=6, caps=False)  # Bund zum Holz
@@ -555,25 +572,7 @@ def build_sail(name, width, height, belly, yard_r, stripes):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
-WOOD, PAINT, CLOTH = wood_texture(), paint_texture(), cloth_texture()
-ACCENT = "#a82020"  # römisches Rot; das Spiel setzt hier die Fraktionsfarbe ein
-MATS = {
-    "Wood": material("Wood", WOOD, 0.78, vertex_color=True),
-    "Accent": material("Accent", PAINT, 0.68, vertex_color=True),
-    "Bronze": material("Bronze", bronze_texture(), 0.42, metal=0.7, vertex_color=True),
-    "Cloth": material("Cloth", CLOTH, 0.92, tint="#ece1c3"),
-    "ClothAccent": material("ClothAccent", CLOTH, 0.9, tint=ACCENT),
-    "Eye": material("Eye", eye_texture(), 0.6, clip=True),
-}
-# Das Anstrich-Material bekommt seine Grundfarbe über die Vertexfarben mal Fraktionsfarbe
-nodes, links = MATS["Accent"].node_tree.nodes, MATS["Accent"].node_tree.links
-mix = next(n for n in nodes if n.type == "MIX")
-tint = nodes.new("ShaderNodeMix")
-tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
-tint.inputs["Factor"].default_value = 1.0
-tint.inputs["B"].default_value = (*lin(ACCENT), 1)
-links.new(mix.outputs["Result"], tint.inputs["A"])
-links.new(tint.outputs["Result"], nodes["Principled BSDF"].inputs["Base Color"])
+ATLAS = atlas_material()
 
 stripes = {1, 5, 6, 7, 8, 12}
 parts = [
@@ -584,7 +583,7 @@ parts = [
     build_sail("Artemon", 0.58, 0.4, 0.13, 0.014, stripes),
 ]
 for part in parts:
-    part.build()
+    part.build(ATLAS)
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(OUT), export_format="GLB", export_yup=True, export_animations=False)
