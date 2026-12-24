@@ -12,19 +12,19 @@ import { getUnitHeroBonuses } from '../gameplay/heroesModule.js';
 /** Abstand (Tiles), ab dem zusammengefasst wird; erst ab `SPLIT` trennt sich ein Stapel wieder. */
 const JOIN = 1.1;
 const SPLIT = 1.4;
-const BADGE_HEIGHT_PX = 24;
+const BADGE_HEIGHT_PX = 20;
 /** Abstände auf dem Bildschirm: Figuren -> Schild, Schild -> ausweichender Ortsname. */
 const BADGE_GAP_PX = 3;
 const LABEL_GAP_PX = 2;
 /** Ungefähre Schildbreite: Überdecken sich Schilder eines Volks, werden sie zu einem. */
-const MERGE_WIDTH_PX = 170;
+const MERGE_WIDTH_PX = 140;
 /** Sichtbarer Anteil eines Ortsschilds (siehe Canvas in mapRenderer3D: 256×76 mit 10 px Rand). */
 const LABEL_INK_X = 236 / 256;
 const LABEL_INK_BOTTOM = 10 / 76;
 const LABEL_INK_TOP = 66 / 76;
 /** Höchstzahl geprüfter Eckpunkte je Einzelteil. */
 const MAX_SAMPLES = 600;
-const FONT = 'bold 30px system-ui, -apple-system, sans-serif';
+const FONT = '500 30px system-ui, -apple-system, sans-serif';
 
 /** Volk, Land/See/Fähre — nur Gleiches kommt zusammen. */
 function stackKind(unit) {
@@ -382,16 +382,16 @@ export class UnitStacks {
     const { canvas, sprite } = badge;
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     ctx.font = FONT;
-    canvas.width = Math.ceil(ctx.measureText(label).width) + 34;
+    canvas.width = Math.ceil(ctx.measureText(label).width) + 28;
     canvas.height = 52;
-    ctx.fillStyle = own ? 'rgba(45, 29, 19, 0.94)' : 'rgba(66, 16, 16, 0.94)';
-    ctx.strokeStyle = own ? '#d9b25a' : '#ef6a5a';
-    ctx.lineWidth = 3;
+    ctx.fillStyle = own ? 'rgba(38, 26, 18, 0.68)' : 'rgba(58, 18, 18, 0.68)';
+    ctx.strokeStyle = own ? 'rgba(217, 178, 90, 0.65)' : 'rgba(239, 106, 90, 0.7)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(2, 2, canvas.width - 4, canvas.height - 4, 12);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#fff3da';
+    ctx.fillStyle = 'rgba(255, 243, 218, 0.95)';
     ctx.font = FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
