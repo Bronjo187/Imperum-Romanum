@@ -51,7 +51,44 @@ function roadGeometry(roads, height) {
   return geometry;
 }
 
-/** Steinhaus mit flachem Ziegeldach je Passhöhe, Meilensteine am Wegrand. */
+const fract = (v) => v - Math.floor(v);
+/** Fester Zufallswert 0..1 je Stelle. */
+const chance = (n, k) => fract(Math.sin(n * 12.9898 + k * 78.233) * 43758.5453);
+const ROCK_TONES = ['#746d63', '#625c54', '#857b6c'];
+
+/** Einzelne Felsen und kleine Gruppen neben den Wegen, weit genug weg für Truppen auf dem Weg. */
+function scatterRocks(roads, height, add) {
+  const clear = (x, z) => roads.every((road) => road.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > 0.6));
+  roads.forEach((road, r) => {
+    for (let n = 4; n < road.length - 4; n += 3) {
+      const seed = r * 1000 + n;
+      if (chance(seed, 1) > 0.7) continue;
+      const [x, z] = road[n];
+      const [bx, bz] = road[n + 1];
+      const len = Math.hypot(bx - x, bz - z) || 1;
+      const offset = (chance(seed, 2) < 0.5 ? -1 : 1) * (0.85 + chance(seed, 3) ** 1.5 * 1.8);
+      const cx = x - ((bz - z) / len) * offset;
+      const cz = z + ((bx - x) / len) * offset;
+      // Die flachen Enden außerhalb des Gebirges bleiben frei
+      if (height(cx, cz) < 1.7) continue;
+      const count = chance(seed, 4) < 0.3 ? 3 : 1;
+      for (let i = 0; i < count; i++) {
+        const size = (i === 0 ? 0.1 + chance(seed, 5) ** 2 * 0.16 : 0.05 + chance(seed, 6 + i) * 0.05);
+        const px = cx + (i === 0 ? 0 : (chance(seed, 8 + i) - 0.5) * 0.55);
+        const pz = cz + (i === 0 ? 0 : (chance(seed, 11 + i) - 0.5) * 0.55);
+        if (!clear(px, pz)) continue;
+        const rock = new THREE.DodecahedronGeometry(size)
+          .scale(1.25, 0.55 + chance(seed, 14 + i) * 0.55, 0.9)
+          .rotateX((chance(seed, 17 + i) - 0.5) * 0.6)
+          .rotateZ((chance(seed, 20 + i) - 0.5) * 0.6);
+        // Tief eingesunken, damit am Hang nichts schwebt
+        add(rock, ROCK_TONES[(seed + i) % 3], px, height(px, pz) + size * 0.1, pz, chance(seed, 23 + i) * Math.PI);
+      }
+    }
+  });
+}
+
+/** Steinhaus mit flachem Ziegeldach je Passhöhe, Meilensteine am Wegrand, Felsen an den Hängen. */
 function stationGeometry(roads, height) {
   const positions = [];
   const colors = [];
@@ -96,6 +133,7 @@ function stationGeometry(roads, height) {
       add(new THREE.CylinderGeometry(0.03, 0.038, 0.13, 7).translate(0, 0.065, 0), '#b3ab9a', x, height(x, z) - 0.015, z, 0);
     }
   }
+  scatterRocks(roads, height, add);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
