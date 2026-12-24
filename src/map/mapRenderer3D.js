@@ -1,7 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { TERRAIN_ID } from './terrainTypes.js';
+import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
 import { createPassRoads } from './passRoads.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
@@ -633,7 +633,7 @@ export class MapRenderer3D {
         const c = col + dx;
         const r = row + dz;
         if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) continue;
-        if (grid.terrain[grid.index(c, r)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
+        if (grid.reliefTerrain[grid.index(c, r)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
         const w = grid.gridToWorld(c, r);
         nearest = Math.min(nearest, Math.hypot(x - w.wx, z - w.wz));
       }
@@ -694,7 +694,7 @@ export class MapRenderer3D {
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
-        const tid = grid.terrain[idx];
+        const tid = grid.reliefTerrain[idx];
         if (tid !== TERRAIN_ID.FOREST && tid !== TERRAIN_ID.HILLS && tid !== TERRAIN_ID.PLAINS) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
@@ -766,7 +766,7 @@ export class MapRenderer3D {
     const grid = this._mapGrid;
     for (let gz = 1; gz < grid.rows - 1 && grid.gridToWorld(0, gz).wz < ALPINE_MAX_Z; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
-        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN) continue;
+        if (grid.reliefTerrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
         if (valueNoise(wx / 3.1, wz / 3.1, 1361) < 0.56) continue;
         for (let t = 0; t < 2; t++) {
@@ -867,7 +867,7 @@ export class MapRenderer3D {
     const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
     const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
     return (
-      grid.isPassable(col, row, 'land') &&
+      TERRAIN_META[grid.reliefTerrain[grid.index(col, row)]]?.landPassable &&
       !this._isRiverOrRoad(col, row) &&
       this._relief.roadDistance(x, z) > 0.4 &&
       !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
@@ -898,7 +898,7 @@ export class MapRenderer3D {
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
-        const tid = grid.terrain[idx];
+        const tid = grid.reliefTerrain[idx];
         const isDesert = tid === TERRAIN_ID.DESERT_PLAINS || tid === TERRAIN_ID.DUNES;
         if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS && !isDesert) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
@@ -910,10 +910,10 @@ export class MapRenderer3D {
           grid.hasRiverAtTile(gx, gz - 1) ||
           grid.hasRiverAtTile(gx, gz + 1);
         const foothill =
-          grid.terrain[grid.index(gx - 1, gz)] === TERRAIN_ID.MOUNTAIN ||
-          grid.terrain[grid.index(gx + 1, gz)] === TERRAIN_ID.MOUNTAIN ||
-          grid.terrain[grid.index(gx, gz - 1)] === TERRAIN_ID.MOUNTAIN ||
-          grid.terrain[grid.index(gx, gz + 1)] === TERRAIN_ID.MOUNTAIN;
+          grid.reliefTerrain[grid.index(gx - 1, gz)] === TERRAIN_ID.MOUNTAIN ||
+          grid.reliefTerrain[grid.index(gx + 1, gz)] === TERRAIN_ID.MOUNTAIN ||
+          grid.reliefTerrain[grid.index(gx, gz - 1)] === TERRAIN_ID.MOUNTAIN ||
+          grid.reliefTerrain[grid.index(gx, gz + 1)] === TERRAIN_ID.MOUNTAIN;
         const patch = seededRand(Math.floor(gx / 3), Math.floor(gz / 3), 2401);
 
         let kind = null;
@@ -971,7 +971,7 @@ export class MapRenderer3D {
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
-        const tid = grid.terrain[idx];
+        const tid = grid.reliefTerrain[idx];
         if (tid !== TERRAIN_ID.PLAINS && tid !== TERRAIN_ID.HILLS && tid !== TERRAIN_ID.FOREST) continue;
         if (grid.coastDistance[idx] < 1.05) continue;
 
@@ -1020,7 +1020,7 @@ export class MapRenderer3D {
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         const idx = grid.index(gx, gz);
-        const tid = grid.terrain[idx];
+        const tid = grid.reliefTerrain[idx];
         if (tid !== TERRAIN_ID.OASIS && tid !== TERRAIN_ID.DESERT_PLAINS) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
@@ -1067,7 +1067,7 @@ export class MapRenderer3D {
     const cRock = new THREE.Color('#a4785a');
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
-        const tid = grid.terrain[grid.index(gx, gz)];
+        const tid = grid.reliefTerrain[grid.index(gx, gz)];
         if (tid !== TERRAIN_ID.DESERT_PLAINS && tid !== TERRAIN_ID.DUNES) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
         const add = (list, seed, color, min, range) => {
@@ -1100,7 +1100,7 @@ export class MapRenderer3D {
     const list = [];
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
-        if (grid.terrain[grid.index(gx, gz)] !== TERRAIN_ID.HILLS || seededRand(gx, gz, 4101) > 0.2) continue;
+        if (grid.reliefTerrain[grid.index(gx, gz)] !== TERRAIN_ID.HILLS || seededRand(gx, gz, 4101) > 0.2) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
         const cx = wx + (seededRand(gx, gz, 4102) - 0.5) * 0.6;
         const cz = wz + (seededRand(gx, gz, 4103) - 0.5) * 0.6;

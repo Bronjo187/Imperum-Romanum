@@ -10,23 +10,11 @@
  */
 
 import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 
 /** Nördlich davon liegt nur der Alpenbogen (Ätna und Sardinien bleiben, wie sie sind). */
 export const ALPINE_MAX_Z = -18;
-
-/**
- * Wegpunkte in Kachelkoordinaten, jeweils von der italienischen Seite nach außen.
- * Die mittleren Punkte liegen auf den begehbaren Passfeldern der 2D-Karte.
- */
-const PASS_ROUTES = Object.freeze([
-  // Mont-Cenis: von Osten (Po-Ebene) nach Westen
-  [[19.5, 30.8], [17, 29.6], [15, 30.4], [13, 29.2], [11.8, 29.6], [11, 29], [10.2, 28.4], [8.6, 29.2], [7, 28.6], [5.4, 29.4]],
-  // Brenner: von Süden nach Norden
-  [[52.6, 24.6], [51.6, 22.4], [53, 20.6], [51, 18.6], [52.2, 16.4], [50.6, 15], [50.4, 13.5], [50.2, 12.6], [51.2, 11], [49.8, 9.6], [50.8, 8], [50.4, 6.6]],
-  // Isonzo: von Südwesten nach Nordosten
-  [[68, 23.3], [69.8, 22.8], [70, 21.6], [72.4, 20.4], [73, 19.4], [73.2, 18.4], [75, 17], [74.2, 15], [76.4, 13.6], [75.8, 11.8], [77.6, 10.4], [78, 8.6]],
-]);
 
 /** Halbe Breite des ebenen Talbodens um den Weg. */
 const FLOOR_HALF = 0.55;
@@ -76,27 +64,6 @@ function ridged(x, z) {
   return sum;
 }
 
-/** Weicher Catmull-Rom-Verlauf durch die Wegpunkte, etwa alle 0,2 Einheiten ein Punkt. */
-function spline(points) {
-  const out = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[Math.max(0, i - 1)];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[Math.min(points.length - 1, i + 2)];
-    const steps = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.2);
-    for (let s = 0; s < steps; s++) {
-      const t = s / steps;
-      const at = (k) =>
-        0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t
-          + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t * t * t);
-      out.push([at(0), at(1)]);
-    }
-  }
-  out.push(points[points.length - 1]);
-  return out;
-}
-
 export class AlpineRelief {
   /** @param {import('./mapGrid.js').MapGrid} grid */
   constructor(grid) {
@@ -107,12 +74,8 @@ export class AlpineRelief {
     this._rows = Math.ceil((-ALPINE_MAX_Z + grid.halfHeight) / STEP) + 8;
     this._edge = this._distanceToOpenLand();
     /** @type {Array<Array<[number, number]>>} Passwege in Weltkoordinaten */
-    this.roads = PASS_ROUTES.map((route) =>
-      spline(route.map(([c, r], i) => {
-        // Leichtes Schlängeln, die Enden bleiben ruhig
-        const bend = i === 0 || i === route.length - 1 ? 0 : (hash(Math.round(c * 7), Math.round(r * 7)) - 0.5) * 0.5;
-        return [c - grid.halfWidth + 0.5 + bend, r - grid.halfHeight + 0.5 - bend * 0.5];
-      }))
+    this.roads = PASS_ROADS.map((road) =>
+      road.map(([c, r]) => /** @type {[number, number]} */ ([c - grid.halfWidth + 0.5, r - grid.halfHeight + 0.5]))
     );
     this._road = new Float32Array(this._cols * this._rows).fill(99);
     this._floor = new Float32Array(this._cols * this._rows);
@@ -126,7 +89,7 @@ export class AlpineRelief {
     const h = new Float32Array(g.cols * rows);
     const fixed = new Uint8Array(g.cols * rows);
     for (let i = 0; i < h.length; i++) {
-      const t = g.terrain[i];
+      const t = g.reliefTerrain[i];
       const land = TERRAIN_META[t].landPassable;
       fixed[i] = t === TERRAIN_ID.MOUNTAIN ? 0 : 1;
       h[i] = land ? g.elevation[i] : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
@@ -165,7 +128,7 @@ export class AlpineRelief {
     for (let j = 0; j < h; j++) {
       const r = Math.min(g.rows - 1, Math.floor((j + 0.5) * STEP));
       for (let i = 0; i < w; i++) {
-        d[j * w + i] = g.terrain[r * g.cols + Math.floor((i + 0.5) * STEP)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
+        d[j * w + i] = g.reliefTerrain[r * g.cols + Math.floor((i + 0.5) * STEP)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
       }
     }
     const relax = (k, n, cost) => {
@@ -309,7 +272,7 @@ export class AlpineRelief {
     for (let r = row - 2; r <= row + 2; r++) {
       for (let c = col - 2; c <= col + 2; c++) {
         if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) continue;
-        if (g.terrain[r * g.cols + c] !== TERRAIN_ID.MOUNTAIN) continue;
+        if (g.reliefTerrain[r * g.cols + c] !== TERRAIN_ID.MOUNTAIN) continue;
         const dx = Math.max(0, Math.abs(x + g.halfWidth - c - 0.5) - 0.5);
         const dz = Math.max(0, Math.abs(z + g.halfHeight - r - 0.5) - 0.5);
         best = Math.min(best, Math.hypot(dx, dz));

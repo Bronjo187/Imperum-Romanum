@@ -18,6 +18,7 @@ import {
   RIVER_DEFINITIONS,
   geoToWorld,
 } from './italyGeography.js';
+import { PASS_ROADS, roadTiles } from './passRoutes.js';
 
 /**
  * Deterministisches 2D-Value-Noise (ohne externe Abhängigkeiten) für
@@ -318,6 +319,7 @@ export class MapGrid {
 
     this._generate();
     this._resolveRivers();
+    this._openPassRoads();
     this._resolveAndValidatePois();
     this._resolveAndValidateCitiesAndPorts();
   }
@@ -952,11 +954,9 @@ export class MapGrid {
    */
   getRegionNameAtWorld(wx, wz, terrainId) {
     if (terrainId === TERRAIN_ID.MOUNTAIN_PASS) {
-      for (const pass of MOUNTAIN_PASSES) {
-        if (Math.hypot(wx - pass.center[0], wz - pass.center[1]) <= pass.radius + 1.5) {
-          return { name: pass.name, subtitle: 'Strategischer Engpass' };
-        }
-      }
+      const { col, row } = this.worldToGrid(wx, wz);
+      const pass = MOUNTAIN_PASSES[this.passRoadId[this.index(col, row)] - 1];
+      if (pass) return { name: pass.name, subtitle: 'Strategischer Engpass' };
     }
 
     let best = null;
@@ -1387,6 +1387,97 @@ export class MapGrid {
 
     // Ursprüngliche Reihenfolge aus RIVER_DEFINITIONS beibehalten
     this.rivers = Object.freeze(RIVER_DEFINITIONS.map((d) => resolvedById.get(d.id)));
+  }
+
+  /**
+   * Öffnet die drei Alpenpässe entlang der gezeichneten Wege (passRoutes.js) als schmalen,
+   * durchgehenden Pfad. `reliefTerrain` behält den Stand davor für die Darstellung.
+   * `isItalyPeninsula` bleibt unverändert (Startsicht und italisches Kernland).
+   */
+  _openPassRoads() {
+    /** @type {Uint8Array} Gelände für die 3D-Darstellung des Gebirges */
+    this.reliefTerrain = this.terrain.slice();
+    /** @type {Uint8Array} 0 = kein Passweg, sonst Nummer des Passes (1–3) */
+    this.passRoadId = new Uint8Array(this.terrain.length);
+    /** @type {Uint8Array} Wie passRoadId, dazu die flachen Zufahrtsfelder (nur Darstellung) */
+    this._roadCell = new Uint8Array(this.terrain.length);
+
+    PASS_ROADS.forEach((road, n) => {
+      // Auch die Passmitte gehört dazu (beim Isonzo liegt sie direkt neben dem Weg)
+      const mid = this.worldToGrid(...MOUNTAIN_PASSES[n].center);
+      for (const [col, row] of [...roadTiles(road), [mid.col, mid.row]]) {
+        const i = this.index(col, row);
+        this._roadCell[i] = n + 1;
+        const t = this.reliefTerrain[i];
+        if (t !== TERRAIN_ID.MOUNTAIN && t !== TERRAIN_ID.MOUNTAIN_PASS) continue;
+        this.terrain[i] = TERRAIN_ID.MOUNTAIN_PASS;
+        this.passRoadId[i] = n + 1;
+      }
+    });
+
+    // Alte Passfelder abseits der Wege sind wieder Gebirge
+    let passCells = 0;
+    let blocked = 0;
+    for (let i = 0; i < this.terrain.length; i++) {
+      if (this.terrain[i] === TERRAIN_ID.MOUNTAIN_PASS && this.passRoadId[i] === 0) {
+        this.terrain[i] = TERRAIN_ID.MOUNTAIN;
+      }
+      if (this.terrain[i] === TERRAIN_ID.MOUNTAIN_PASS) passCells += 1;
+      else if (this.terrain[i] === TERRAIN_ID.MOUNTAIN) blocked += 1;
+    }
+    this.stats.landPassableCells += passCells - this.stats.mountainPassCells;
+    this.stats.mountainPassCells = passCells;
+    this.stats.mountainBlockadeCells = blocked + this.stats.steepDuneCells;
+  }
+
+  /**
+   * Nur für die Darstellung: rückt eine Position an einem Pass genau auf den gezeichneten Weg.
+   * Zum offenen Land hin geht der Versatz weich auf null.
+   * @param {number} col
+   * @param {number} row
+   * @param {{ col: number, row: number }} out
+   */
+  toPassRoad(col, row, out) {
+    out.col = col;
+    out.row = row;
+    const c0 = Math.floor(col);
+    const r0 = Math.floor(row);
+    let on = 0;
+    let sum = 0;
+    let id = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = c0 + (k & 1);
+      const r = r0 + (k >> 1);
+      const w = (1 - Math.abs(col - c)) * (1 - Math.abs(row - r));
+      if (w <= 0 || !this.isPassable(c, r, 'land')) continue;
+      sum += w;
+      const road = this._roadCell[this.index(c, r)];
+      if (road) {
+        on += w;
+        id = road;
+      }
+    }
+    if (!id) return out;
+
+    const road = PASS_ROADS[id - 1];
+    let best = Infinity;
+    let x = col;
+    let y = row;
+    for (let i = 1; i < road.length; i++) {
+      const [ax, ay] = road[i - 1];
+      const vx = road[i][0] - ax;
+      const vy = road[i][1] - ay;
+      const t = Math.max(0, Math.min(1, ((col - ax) * vx + (row - ay) * vy) / (vx * vx + vy * vy || 1)));
+      const d = (ax + vx * t - col) ** 2 + (ay + vy * t - row) ** 2;
+      if (d < best) {
+        best = d;
+        x = ax + vx * t;
+        y = ay + vy * t;
+      }
+    }
+    out.col += (x - col) * (on / sum);
+    out.row += (y - row) * (on / sum);
+    return out;
   }
 
   /**
