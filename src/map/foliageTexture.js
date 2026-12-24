@@ -269,6 +269,8 @@ export function foliageTexture() {
 export function useFoliage(material) {
   material.map = foliageTexture();
   material.alphaTest = ALPHA_TEST;
+  // Weiche Blattkanten über die Kantenglättung: flimmert beim Schwenken weniger
+  material.alphaToCoverage = true;
   material.side = THREE.DoubleSide;
   return material;
 }

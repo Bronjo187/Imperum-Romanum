@@ -470,7 +470,8 @@ function bush(seed) {
     spots.push({ c: V(Math.cos(a) * 0.15, s * 0.8, Math.sin(a) * 0.15), s });
   }
   spots.forEach(({ c, s }, i) => {
-    limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
+    // Die Triebe stecken im Laub und sind erst ganz nah zu erahnen
+    if (HI) limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
     const share = i === 0 ? 2 : 1;
     foliage(b, leafRandom(seed, i), 'macchia', c, s, s * 0.85, s, leafGreen, (HI ? 26 : 8) * share, HI ? s * 0.42 : s * 0.68, hub);
   });

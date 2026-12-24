@@ -99,6 +99,7 @@ export class DetailLod {
     /** @type {Map<number, Record<string, { matrix: Float32Array, color: Float32Array, count: number }>>} */
     this._chunks = new Map();
     this._signature = '';
+    this._rockSignature = '';
     this._wanted = [];
     this._box = new THREE.Box3();
     this._scratch = {
@@ -251,7 +252,9 @@ export class DetailLod {
   get shadowKey() {
     if (!ROCKS.some((name) => this._layers[name].visible)) return 0;
     const { uDetail, uFocus, uRadius } = this._uniforms;
-    return Math.fround(uDetail.value * 1000 + uFocus.value.x * 13 + uFocus.value.y * 7 + uRadius.value);
+    // Gerundet: Sonst würde jedes Bild beim Schwenken die ganze Schattenkarte neu zeichnen
+    const step = (v, size) => Math.round(v / size);
+    return step(uDetail.value, 0.05) * 1e6 + step(uFocus.value.x, 2) * 1e4 + step(uFocus.value.y, 2) * 100 + step(uRadius.value, 1);
   }
 
   /** Nach dem Laden der Blender-Felsen: Formen austauschen (Küste und Hänge mit Moos). */
@@ -409,7 +412,13 @@ export class DetailLod {
   }
 
   _fill(keys) {
+    // Felsen werfen als einzige Ebene Schatten: nur neu laden, wenn sich ihr Bestand ändert
+    let rocks = '';
+    for (let i = 0; i < keys.length; i++) if (ROCKS.some((name) => this._chunks.get(keys[i])[name].count > 0)) rocks += `${keys[i]},`;
+    const sameRocks = rocks === this._rockSignature;
+    this._rockSignature = rocks;
     for (const name in this._layers) {
+      if (sameRocks && ROCKS.includes(name)) continue;
       const mesh = this._layers[name];
       const matrices = /** @type {Float32Array} */ (mesh.instanceMatrix.array);
       const colors = /** @type {Float32Array} */ (mesh.instanceColor.array);

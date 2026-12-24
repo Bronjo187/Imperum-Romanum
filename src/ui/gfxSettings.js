@@ -1,8 +1,9 @@
 // @ts-check
 
-/** Schalter für die Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
+/** Schalter für Grafikstufe und Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
 
 const OPTIONS = [
+  { key: 'quality', label: 'Grafik', values: ['SCHÖN', 'SPARSAM'], title: 'Sparsam läuft flüssiger: geringere Auflösung, gröbere Schatten, kein Glühen und keine Lichtstrahlen' },
   { key: 'bounce', label: 'Umgebungslicht', title: 'Farbiges Bodenlicht und weiche Schatten unter Bäumen, Mauern, Truppen und Schiffen' },
   { key: 'rays', label: 'Lichtstrahlen', title: 'Dezente Sonnenstrahlen beim Blick Richtung Sonne' },
 ];
@@ -22,10 +23,10 @@ export class GfxSettings {
   /**
    * @param {object} params
    * @param {HTMLElement | null} params.host Einstellungsmenü
-   * @param {Record<'bounce' | 'rays', (enabled: boolean) => void>} params.apply
+   * @param {Record<'quality' | 'bounce' | 'rays', (enabled: boolean) => void>} params.apply
    */
   constructor({ host, apply }) {
-    for (const { key, label, title } of OPTIONS) {
+    for (const { key, label, title, values = ['AN', 'AUS'] } of OPTIONS) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'dev-chip';
@@ -33,7 +34,7 @@ export class GfxSettings {
       button.title = title;
       let enabled = read(key);
       const show = () => {
-        button.textContent = `${label}: ${enabled ? 'AN' : 'AUS'}`;
+        button.textContent = `${label}: ${values[enabled ? 0 : 1]}`;
         button.setAttribute('aria-pressed', String(enabled));
         button.classList.toggle('is-active', enabled);
         apply[key](enabled);
