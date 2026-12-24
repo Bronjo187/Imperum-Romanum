@@ -133,9 +133,9 @@ function foliage(b, random, tile, center, rx, ry, rz, color, count, size, hub = 
     const y = 1 - ((i + 0.5) / count) * 2;
     const a = i * 2.4 + random() * 1.2;
     const ring = Math.sqrt(Math.max(0, 1 - y * y));
-    const reach = 0.45 + random() * 0.55;
+    const reach = 0.45 + random() * 0.45;
     const out = V(Math.cos(a) * ring, y, Math.sin(a) * ring);
-    const at = V(center.x + out.x * rx * reach, center.y + out.y * ry * reach, center.z + out.z * rz * reach);
+    const at = V(center.x + out.x * rx * reach, center.y + out.y * ry * (0.55 + reach * 0.4), center.z + out.z * rz * reach);
     const normal = at.clone().sub(hub).normalize().addScaledVector(UP, 0.55).normalize();
     const facing = out
       .clone()
@@ -150,7 +150,9 @@ function foliage(b, random, tile, center, rx, ry, rz, color, count, size, hub = 
       .multiplyScalar(light)
       .lerp(HIGHLIGHT, Math.max(0, y) * random() * 0.12);
     const s = size * (0.75 + random() * 0.5);
-    card(b, tile, at, up, facing, s, s, normal, tone, 0.6 + random() * 0.8);
+    // Wind wächst gleichmäßig mit der Höhe: Nachbarblätter bewegen sich gemeinsam
+    card(b, tile, at, up, facing, s, s, normal, tone, Math.min(1.1, 0.35 + Math.max(0, at.y) * 0.7));
+    random();
   }
 }
 
@@ -264,7 +266,8 @@ function umbrellaPine(seed) {
   limb(b, V(0, -0.06, 0), mid, 0.072, 0.05, bark);
   limb(b, mid, top, 0.05, 0.038, bark);
   const clumps = 5 + Math.floor(random() * 2);
-  const spots = [{ c: V(top.x, 1.13, top.z), r: 0.27 }];
+  const spots = [{ c: V(top.x, 1.1, top.z), r: 0.27 }];
+  limb(b, top, spots[0].c, 0.03, 0.01, bark, 3);
   for (let i = 0; i < clumps; i++) {
     const a = (i / clumps) * Math.PI * 2 + random() * 0.7;
     const d = 0.29 + random() * 0.15;
@@ -276,7 +279,7 @@ function umbrellaPine(seed) {
     spots.push({ c, r: 0.19 + random() * 0.06 });
   }
   spots.forEach(({ c, r }, i) => {
-    foliage(b, leafRandom(seed, i), 'needle', c, r, r * 0.42, r, green, HI ? 34 : 11, HI ? r * 0.36 : r * 0.55, V(top.x, 0.82, top.z), 0.55);
+    foliage(b, leafRandom(seed, i), 'needle', c, r, r * 0.42, r, green, HI ? 38 : 15, HI ? r * 0.38 : r * 0.55, V(top.x, 0.82, top.z), 0.55);
   });
   return b.geometry();
 }
@@ -302,7 +305,7 @@ function olive(seed) {
     limb(b, fork, elbow, 0.033, 0.021, bark, 3);
     limb(b, elbow, c, 0.021, 0.008, bark, 3);
     const s = 0.15 + random() * 0.05;
-    foliage(b, leafRandom(seed, i), 'olive', c, s, s * 0.82, s, green, HI ? 34 : 9, HI ? s * 0.45 : s * 0.72, hub);
+    foliage(b, leafRandom(seed, i), 'olive', c, s, s * 0.82, s, green, HI ? 36 : 11, HI ? s * 0.45 : s * 0.72, hub);
   }
   return b.geometry();
 }
@@ -323,7 +326,7 @@ function broadleaf(seed) {
     spots.push({ c: V(fork.x + Math.cos(a) * d, 0.54 + random() * 0.26, fork.z + Math.sin(a) * d), s: 0.16 + random() * 0.07 });
   }
   spots.forEach(({ c, s }, i) => {
-    if (i < 5) {
+    {
       const elbow = fork.clone().lerp(c, 0.5);
       elbow.y += 0.04;
       limb(b, fork, elbow, 0.036, 0.022, BARK, 3);
@@ -440,9 +443,15 @@ function poplar(seed) {
   const random = rng(seed);
   const b = new Builder();
   const green = new THREE.Color('#739a3f');
-  limb(b, V(0, -0.05, 0), V(0, 0.6, 0), 0.045, 0.018, BARK);
   const lean = (random() - 0.5) * 0.06;
-  foliage(b, leafRandom(seed, 1), 'broad', V(lean, 0.68, 0), 0.15, 0.5, 0.15, green, HI ? 150 : 40, HI ? 0.06 : 0.095);
+  limb(b, V(0, -0.05, 0), V(0, 0.6, 0), 0.045, 0.022, BARK);
+  limb(b, V(0, 0.6, 0), V(lean, 1.04, 0), 0.022, 0.006, BARK);
+  // Überlappende Ballen übereinander: keine Lücken, die Spitze sitzt auf dem Stamm
+  const tiers = [[0.36, 0.11], [0.54, 0.15], [0.72, 0.15], [0.89, 0.125], [1.03, 0.08]];
+  tiers.forEach(([y, r], i) => {
+    const count = Math.round((HI ? 1150 : 300) * r * r) + (HI ? 8 : 4);
+    foliage(b, leafRandom(seed, i + 1), 'broad', V(lean * y, y, 0), r, r * 1.25, r, green, count, HI ? 0.06 : 0.085, V(0, 0.68, 0));
+  });
   return b.geometry();
 }
 
