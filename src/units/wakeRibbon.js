@@ -8,9 +8,10 @@ import * as THREE from '../../vendor/three/three.module.min.js';
  * ein nicht mehr gezeichnetes Schiff löst sie ab. Jeder Punkt verblasst mit seinem Alter und mit
  * dem Abstand zum Schiff.
  *
- * Gezeichnet werden viele weiche, überlappende Flecken (ein instanzierter Draw-Call): Es gibt keine
- * Kanten, keine eckigen Enden und in engen Kurven nichts Verdrehtes. Die Schaumflocken stammen aus
- * einem weltfesten Rauschen, laufen also nicht mit. Puffer sind vorab angelegt.
+ * Gezeichnet werden viele lange, weiche, stark überlappende Flecken (ein instanzierter Draw-Call),
+ * die zu einem glatten Streifen verschmelzen: keine Kanten, keine eckigen Enden, in engen Kurven
+ * nichts Verdrehtes. Die einzige Struktur sind feine Schlieren längs der Fahrt, die quer zur Spur
+ * festliegen und deshalb weder Löcher noch Klumpen bilden. Puffer sind vorab angelegt.
  */
 
 const STRANDS = 32;
@@ -23,19 +24,18 @@ const LENGTHS = 2.5;
 const FADE_FROM = 0.8;
 const FADE_TO = 2.2;
 /** Abstand der Flecken bei Maßstab 1. */
-const FOAM_STEP = 0.11;
+const FOAM_STEP = 0.055;
 const WAVE_STEP = 0.11;
 /** Ausbreitung der Bugwellen nach außen je Spielsekunde (bei Maßstab 1). */
 const WAVE_SPEED = 1.5;
-const CAPACITY = STRANDS * 240;
+const CAPACITY = STRANDS * 320;
 
 const VERTEX = `
-  attribute vec4 aPlace; // Mitte xyz, Flockigkeit 0..1
+  attribute vec4 aPlace; // Mitte xyz, Stärke der Schlieren 0..1
   attribute vec4 aShape; // Richtung xz, halbe Länge, halbe Breite
   attribute float aAlpha;
   varying vec2 vUv;
-  varying vec2 vWorld;
-  varying vec2 vLook; // Deckkraft, Flockigkeit
+  varying vec3 vLook; // Deckkraft, Schlieren, Querlage zur Spur
   #ifdef SHROUD
     uniform sampler2D uFogTex;
     uniform vec2 uFogHalfSize;
@@ -53,33 +53,20 @@ const VERTEX = `
       alpha *= mix(1.0, smoothstep(0.45, 0.85, sight), uFogEnabled);
     #endif
     vUv = position.xy;
-    vWorld = at.xz;
-    vLook = vec2(alpha, aPlace.w);
+    vLook = vec3(alpha, aPlace.w, position.y);
     gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   }`;
 
 const FRAGMENT = `
   varying vec2 vUv;
-  varying vec2 vWorld;
-  varying vec2 vLook;
-  float hash(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
-  }
+  varying vec3 vLook;
   void main() {
     float a = vLook.x * (1.0 - smoothstep(0.0, 1.0, length(vUv)));
-    // Schaumflocken: je weiter hinten, desto stärker aufgelöst
-    float n = noise(vWorld * 11.0) * 0.6 + noise(vWorld * 27.0 + 7.3) * 0.4;
-    a *= mix(1.0, smoothstep(0.34, 0.7, n) * 1.7, vLook.y);
-    if (a <= 0.003) discard;
-    gl_FragColor = vec4(vec3(0.88, 0.95, 0.95) + 0.1 * smoothstep(0.55, 0.8, n), min(a, 1.0));
+    // Schlieren hängen nur von der Querlage ab: entlang der Fahrt durchgehend, nichts flackert
+    float y = vLook.z;
+    a *= 1.0 + vLook.y * (0.1 * sin(y * 9.0 + 0.7) + 0.05 * sin(y * 17.0 + 2.1));
+    if (a <= 0.001) discard;
+    gl_FragColor = vec4(0.91, 0.97, 0.97, min(a, 1.0));
   }`;
 
 const smooth = (from, to, x) => {
@@ -172,10 +159,11 @@ export class WakeRibbon {
   }
 
   /** Das Schiff wird noch gezeichnet (auch liegend): Spur behalten. */
-  touch(unitId, yaw) {
+  touch(unitId, y, yaw) {
     const strand = this._byUnit.get(unitId);
     if (!strand) return;
     strand.touched = true;
+    strand.y = y + 0.035;
     strand.yaw = yaw;
   }
 
@@ -253,7 +241,7 @@ export class WakeRibbon {
     const p = strand.points;
     const at = (back) => ((strand.newest + POINTS - back) % POINTS) * 4;
     let back = this._cursor;
-    while (back > 0 && p[at(back) + 2] > s) back--;
+    while (back > 0 && p[at(back) + 2] < s) back--;
     while (back < strand.count - 2 && p[at(back + 1) + 2] > s) back++;
     this._cursor = back;
     const b = at(back);
@@ -298,7 +286,7 @@ export class WakeRibbon {
         const out = r[i + 6] * scale * side * 0.55;
         const swell = 0.5 + 0.5 * Math.sin(this._time * 4 + side + i);
         this._add(
-          r[i] + sin * along + cos * out, r[i + 1], r[i + 2] + cos * along - sin * out, 0.6,
+          r[i] + sin * along + cos * out, r[i + 1], r[i + 2] + cos * along - sin * out, 0,
           sin, cos, (0.16 + 0.06 * swell) * scale, 0.13 * scale, 0.22 + 0.2 * swell
         );
       }
@@ -344,14 +332,15 @@ export class WakeRibbon {
         const u = Math.min(1, Math.max(0, (d - stern) / length));
         const fade = (1 - smooth(FADE_FROM, FADE_TO, age)) * (1 - smooth(0.2, 1, u));
         if (!layer) {
-          const width = (0.22 + 0.34 * u) * scale * (0.3 + 0.7 * (1 - smooth(0.75, 1, u)));
+          const width = (0.27 + 0.55 * u) * scale;
+          const half = 0.3 * scale;
           // Deckkraft je Fleck so, dass die Überlappung zusammen den Zielwert ergibt
-          const target = (0.82 - 0.42 * u) * fade * smooth(0, stern * 0.8, d);
-          this._add(x, y, z, 0.3 + 0.7 * smooth(0, 0.5, u), dirX, dirZ, width, width, 1 - Math.pow(1 - target, step / width));
+          const target = (0.76 - 0.46 * u) * fade * smooth(0, stern * 0.8, d);
+          this._add(x, y, z, 1, dirX, dirZ, half, width, 1 - Math.pow(1 - target, step / half));
           continue;
         }
         const out = hull.beam * scale * 0.8 + age * WAVE_SPEED * scale;
-        const wave = 0.24 * fade * smooth(0, stern * 1.4, d);
+        const wave = 0.18 * fade * smooth(0, stern * 1.4, d);
         for (let side = -1; side <= 1; side += 2) {
           this._add(x - dirZ * out * side, y, z + dirX * out * side, 0, dirX, dirZ, step * 2.4, 0.09 * scale, wave * 0.6);
         }
@@ -371,7 +360,7 @@ export class WakeRibbon {
       const out = hull.beam * scale * side;
       this._add(
         strand.points[head] + sin * along + cos * out, strand.y,
-        strand.points[head + 1] + cos * along - sin * out, 0.6,
+        strand.points[head + 1] + cos * along - sin * out, 0,
         sin, cos, 0.45 * scale, 0.16 * scale, alpha
       );
     }

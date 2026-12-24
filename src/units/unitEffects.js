@@ -81,7 +81,7 @@ export class UnitEffects {
         const key = unit.isEmbarked ? 'ferry' : visual.shipSubModel?.userData.shipClass || 'merchant';
         const scale = visual.bodyGroup.scale.x;
         this._ribbon.move(unit.id, x, visual.worldY, z, step, scale, HULLS[key] || HULLS.merchant, visual.yaw);
-      } else this._ribbon.touch(unit.id, visual.yaw);
+      } else this._ribbon.touch(unit.id, visual.worldY, visual.yaw);
       return;
     }
     // Halt (Abbruch oder Ankunft) und Sprünge beenden die Staubfahne
