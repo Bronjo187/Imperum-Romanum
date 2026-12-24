@@ -480,12 +480,13 @@ function bush(seed) {
 function shrub(seed) {
   const random = rng(seed);
   const b = new Builder();
-  const green = new THREE.Color(1.3, 1.32, 1.18);
-  const hub = V(0, 0, 0);
-  foliage(b, random, 'macchia', V(0, 0.085, 0), 0.11, 0.09, 0.11, green, 20, 0.062, hub);
+  const green = new THREE.Color(1.55, 1.58, 1.4);
+  const hub = V(0, -0.04, 0);
+  // Flach und geschlossen auf dem Boden: lose Seitenbüschel sahen wie schwebende Blätter aus
+  foliage(b, random, 'macchia', V(0, 0.05, 0), 0.11, 0.085, 0.11, green, 22, 0.066, hub);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + random();
-    foliage(b, random, 'macchia', V(Math.cos(a) * 0.12, 0.045, Math.sin(a) * 0.12), 0.055, 0.045, 0.055, green, 6, 0.042, hub);
+    foliage(b, random, 'macchia', V(Math.cos(a) * 0.075, 0.025, Math.sin(a) * 0.075), 0.055, 0.045, 0.055, green, 6, 0.048, hub);
   }
   return b.geometry();
 }
