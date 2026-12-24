@@ -347,6 +347,8 @@ const POLE_X = -0.02;
 const POLE_Z = 0.17;
 /** Drehpunkt des Feldzeichens am oberen Ende der Stange. */
 const HEAD_Y = 2.1;
+/** Abstand des Tuchs vor der Stange samt Ringen. */
+const CLOTH_Z = 0.058;
 
 /** Beide Arme des Trägers und die Stange mit Ringen. */
 function buildPole(purple) {
@@ -369,7 +371,7 @@ function buildPole(purple) {
 function buildBanner(purple) {
   const point = (from, to) => (r, c) => {
     const t = from + (to - from) * r;
-    return [(c - 0.5) * 0.52, -0.1 - t * 0.52 - 0.035 * Math.abs(Math.sin(c * Math.PI * 4)) * t ** 6, Math.sin(c * 9 + t * 2) * 0.012 * t];
+    return [(c - 0.5) * 0.52, -0.1 - t * 0.52 - 0.035 * Math.abs(Math.sin(c * Math.PI * 4)) * t ** 6, CLOTH_Z + Math.sin(c * 9 + t * 2) * 0.012 * t];
   };
   return merge([
     sheet(6, 16, point(0, 0.86), purple),
@@ -383,14 +385,14 @@ function buildBanner(purple) {
  */
 function buildEmblem() {
   const parts = [
-    rod([-0.31, -0.08, 0], [0.31, -0.08, 0], 0.022, GOLD, 8),
-    blob(-0.32, -0.08, 0, 0.038, 0.038, 0.038, GOLD),
-    blob(0.32, -0.08, 0, 0.038, 0.038, 0.038, GOLD),
+    rod([-0.31, -0.08, 0.035], [0.31, -0.08, 0.035], 0.022, GOLD, 8),
+    blob(-0.32, -0.08, 0.035, 0.038, 0.038, 0.038, GOLD),
+    blob(0.32, -0.08, 0.035, 0.038, 0.038, 0.038, GOLD),
     rod([0, -0.1, 0], [0, 0.55, 0], 0.024, GOLD_DARK, 8),
     // Quasten
     ...[-1, 1].flatMap((side) => [
-      rod([side * 0.31, -0.1, 0], [side * 0.33, -0.34, 0], 0.01, GOLD_DARK, 5),
-      blob(side * 0.333, -0.38, 0, 0.026, 0.055, 0.026, FEATHER),
+      rod([side * 0.31, -0.1, 0.035], [side * 0.33, -0.34, 0.035], 0.01, GOLD_DARK, 5),
+      blob(side * 0.333, -0.38, 0.035, 0.026, 0.055, 0.026, FEATHER),
     ]),
     // Sonnenscheibe mit Reif
     blob(0, 0.17, 0, 0.165, 0.165, 0.042, GOLD, { w: 20, h: 10 }),
@@ -410,13 +412,13 @@ function buildEmblem() {
   }
   parts.push(blob(0, 0.57, 0, 0.042, 0.042, 0.042, GOLD));
   // Tanit: Dreieck, waagrechter Balken mit hochgebogenen Enden, Kopfscheibe
-  for (const z of [0.038, -0.038]) {
+  for (const z of [CLOTH_Z + 0.022, CLOTH_Z - 0.022]) {
     const bar = 0.017;
     parts.push(
       tube([[-0.14, -0.55, z], [0, -0.55, z], [0.14, -0.55, z]], bar, GOLD, 2),
       rod([-0.14, -0.55, z], [0, -0.33, z], bar, GOLD, 6),
       rod([0.14, -0.55, z], [0, -0.33, z], bar, GOLD, 6),
-      sheet(1, 1, (r, c) => [(c - 0.5) * 0.25 * r, -0.34 - r * 0.2, z * 0.8], GOLD_DARK),
+      sheet(1, 1, (r, c) => [(c - 0.5) * 0.25 * r, -0.34 - r * 0.2, CLOTH_Z + (z - CLOTH_Z) * 0.8], GOLD_DARK),
       tube([[-0.165, -0.265, z], [-0.15, -0.33, z], [0, -0.33, z], [0.15, -0.33, z], [0.165, -0.265, z]], bar, GOLD, 20),
       blob(0, -0.245, z, 0.063, 0.063, 0.018, GOLD, { w: 14, h: 8 })
     );

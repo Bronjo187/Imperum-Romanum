@@ -220,7 +220,7 @@ function buildSimpleCohors(palette) {
   // Klientel-Streifen an der Standarte
   if (palette.isPersonal) {
     const stripe = makePart(new THREE.BoxGeometry(0.34, 0.09, 0.05), palette.personalAccent, false);
-    stripe.position.set(0.42, 1.24, -0.34);
+    stripe.position.set(0.42, 1.24, -0.274);
     stripe.userData.standard = true;
     stripe.userData.anchor = [0.42, -0.34];
     group.add(stripe);
@@ -290,7 +290,8 @@ function buildSimpleCohors(palette) {
 
   // Kleiner roter Querbalken / Wimpel unter den Scheiben
   const tassel = makePart(new THREE.BoxGeometry(0.32, 0.12, 0.04), palette.banner, false);
-  tassel.position.set(sigX, 1.38, sigZ);
+  // Vor der Stange befestigt, nicht mitten durch
+  tassel.position.set(sigX, 1.38, sigZ + 0.066);
   tassel.userData.standard = true;
   group.add(tassel);
 

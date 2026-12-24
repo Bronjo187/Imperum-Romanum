@@ -2,6 +2,7 @@
 
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
+import { getQueueProgress } from '../gameplay/queueProgress.js';
 import {
   CURIA_CONFIG,
   computeCuriaSeats,
@@ -1192,18 +1193,18 @@ export class RightDrawer {
               startedAtBaseTick: o.startedAtBaseTick,
               readyAtBaseTick: o.readyAtBaseTick,
             })),
+          // Werft baut je Hafen nacheinander
           ...shipyardQueue.map((o) => ({
+            ...getQueueProgress(o, currentTick),
             id: o.id,
             queueKey: `s-${o.id}`,
             isShipyard: true,
             isBarracks: false,
-            isActive: true,
             allegiance: 'senate',
             label: o.label || SHIP_CLASSES[o.shipClass]?.label || o.shipClass,
             locationName: o.portName || o.portId || 'Ostia',
             costGold: o.buildCost,
-            buildTicks: o.buildTicks || Math.max(1, o.readyAtBaseTick - o.startedAtBaseTick),
-            startedAtBaseTick: o.startedAtBaseTick,
+            buildTicks: o.buildTicks,
             readyAtBaseTick: o.readyAtBaseTick,
           })),
         ].sort((a, b) => a.readyAtBaseTick - b.readyAtBaseTick)
@@ -1618,7 +1619,7 @@ export class RightDrawer {
                     <div class="drawer-queue-main">
                       <div class="drawer-queue-top">
                         <strong>${esc(order.label)}${allegianceBadge}</strong>
-                        <span data-queue-rem>${esc(order.locationName)} · ${remDaysLabel}</span>
+                        <span data-queue-rem>${esc(order.locationName)}${order.isActive ? '' : ' · Wartet'} · ${remDaysLabel}</span>
                       </div>
                       <div class="drawer-progress-track">
                         <div class="drawer-progress-fill" data-queue-progress style="width:${pct}%"></div>
@@ -1857,7 +1858,7 @@ export class RightDrawer {
         : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
 
       const remEl = itemEl.querySelector('[data-queue-rem]');
-      const remText = `${order.locationName} · ${remDaysLabel}`;
+      const remText = `${order.locationName}${order.isActive ? '' : ' · Wartet'} · ${remDaysLabel}`;
       if (remEl && remEl.textContent !== remText) {
         remEl.textContent = remText;
       }
