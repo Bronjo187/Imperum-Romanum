@@ -1,5 +1,7 @@
 // @ts-check
 
+import { TERRAIN_ID } from '../map/terrainTypes.js';
+
 /**
  * Reine 2D-Logik für den zweistufigen Kriegsnebel (Fog of War).
  *
@@ -16,6 +18,64 @@ export const FOG_EXPLORED = 1;
 export const FOG_VISIBLE = 2;
 
 export const ROME_CITY_VISION_RADIUS = 9;
+
+/** Breite (Felder) des von Anfang an bekannten Meeresstreifens vor Italiens Küste. */
+export const ITALY_COAST_SEA_RADIUS = 4;
+/** Breite (Felder), über die der Streifen optisch ins Pergament ausläuft (nur Darstellung). */
+export const ITALY_COAST_FADE_WIDTH = 4;
+
+const coastDistanceCache = new WeakMap();
+
+/** Deterministisches Rauschen [-1..1], damit der Rand organisch statt wie ein Lineal verläuft. */
+function coastNoise(col, row) {
+  const x = col / 6;
+  const y = row / 6;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = (x - ix) * (x - ix) * (3 - 2 * (x - ix));
+  const fy = (y - iy) * (y - iy) * (3 - 2 * (y - iy));
+  const h = (a, b) => {
+    let n = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const top = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * fx;
+  const bottom = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * fx;
+  return (top + (bottom - top) * fy) * 2 - 1;
+}
+
+/**
+ * Abstand jedes Meeresfelds zur italienischen Küste (leicht verrauscht), einmal je Karte berechnet.
+ * Land und Felder außerhalb von Streifen + Auslauf bleiben Infinity.
+ * @param {import('../map/mapGrid.js').MapGrid} mapGrid
+ * @returns {Float32Array}
+ */
+export function getItalyCoastSeaDistance(mapGrid) {
+  let dist = coastDistanceCache.get(mapGrid);
+  if (dist) return dist;
+
+  const { cols, rows, terrain, isItalyPeninsula } = mapGrid;
+  dist = new Float32Array(cols * rows).fill(Infinity);
+  const reach = ITALY_COAST_SEA_RADIUS + ITALY_COAST_FADE_WIDTH + 2;
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const idx = row * cols + col;
+      if (terrain[idx] !== TERRAIN_ID.COASTAL_SEA && terrain[idx] !== TERRAIN_ID.DEEP_SEA) continue;
+      let bestSq = Infinity;
+      for (let r = Math.max(0, row - reach); r <= Math.min(rows - 1, row + reach); r++) {
+        for (let c = Math.max(0, col - reach); c <= Math.min(cols - 1, col + reach); c++) {
+          if (isItalyPeninsula[r * cols + c] !== 1) continue;
+          const dSq = (c - col) * (c - col) + (r - row) * (r - row);
+          if (dSq < bestSq) bestSq = dSq;
+        }
+      }
+      if (bestSq <= reach * reach) dist[idx] = Math.sqrt(bestSq) + coastNoise(col, row) * 1.3;
+    }
+  }
+  coastDistanceCache.set(mapGrid, dist);
+  return dist;
+}
 
 /** @type {FogOfWarModule | null} */
 let activeFogModule = null;
@@ -111,7 +171,8 @@ export class FogOfWarModule {
 
   /**
    * Initialisiert alle Land-Tiles der italienischen Halbinsel (ohne Inseln, Nordafrika &
-   * Alpenhinterland) direkt als FOG_EXPLORED (1) für Rom (Kampagnen-Start 500 v. Chr.).
+   * Alpenhinterland) direkt als FOG_EXPLORED (1) für Rom (Kampagnen-Start 500 v. Chr.),
+   * dazu einen Streifen Meer vor der Küste (bekannt, aber nicht beobachtet).
    * @param {string} factionId
    */
   _applyInitialItalyExplored(factionId) {
@@ -121,8 +182,10 @@ export class FogOfWarModule {
     if (!fog || !italyMask) return;
     const grid = fog.grid;
     const len = Math.min(grid.length, italyMask.length);
+    const seaDistance = getItalyCoastSeaDistance(this._mapGrid);
     for (let i = 0; i < len; i++) {
-      if (italyMask[i] === 1 && grid[i] === FOG_UNEXPLORED) {
+      const known = italyMask[i] === 1 || seaDistance[i] <= ITALY_COAST_SEA_RADIUS;
+      if (known && grid[i] === FOG_UNEXPLORED) {
         grid[i] = FOG_EXPLORED;
       }
     }
