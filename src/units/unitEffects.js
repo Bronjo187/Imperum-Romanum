@@ -38,10 +38,11 @@ export class UnitEffects {
   /**
    * @param {import('../../vendor/three/three.module.min.js').Object3D} parent
    * @param {import('../map/mapGrid.js').MapGrid} grid für die Bodenhöhe der Staubwolken
+   * @param {Record<string, { value: any }> | null} [fog] Nebel-Uniforms des FogRenderer
    */
-  constructor(parent, grid) {
+  constructor(parent, grid, fog = null) {
     this._grid = grid;
-    this._field = new ParticleField(parent, { capacity: 4000, looping: false, name: 'UnitEffects' });
+    this._field = new ParticleField(parent, { capacity: 4000, looping: false, name: 'UnitEffects', fog });
     this._time = 0;
     this._seed = 0;
     this._dirty = false;
