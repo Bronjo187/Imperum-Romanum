@@ -70,6 +70,11 @@ export class FogRenderer {
     this.syncTexture(true);
   }
 
+  /** Gemeinsame Nebel-Uniforms für eigene Shader (z. B. Kielwasser und Marschstaub). */
+  get uniforms() {
+    return this._sharedUniforms;
+  }
+
   /** @returns {boolean} */
   get isDevFogDisabled() {
     return this._devFogDisabled;

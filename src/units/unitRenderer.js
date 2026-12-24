@@ -176,7 +176,7 @@ export class UnitRenderer {
     /** @type {THREE.BufferGeometry[]} */
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
-    this._effects = new UnitEffects(this._rootGroup, mapGrid);
+    this._effects = new UnitEffects(this._rootGroup, mapGrid, fogRenderer?.uniforms);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
     // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
     this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
