@@ -42,16 +42,6 @@ function valueNoise(x, z, seed) {
   return top * (1 - tz) + bottom * tz;
 }
 
-/** Obergrenze der Bildauflösung: Darüber kostet jedes Bild viel und zeigt kaum mehr. */
-const MAX_PIXEL_RATIO = 1.5;
-
-/**
- * Fehlersuche auf echter Hardware, z. B. `?schattenimmer&hartekanten`:
- * `schattenimmer` zeichnet die Schatten in jedem Bild neu, `alles` füllt die Sichtbereiche in jedem Bild neu,
- * `hartekanten` schaltet die weichen Blattkanten ab.
- */
-const DIAG = new URLSearchParams(globalThis.location?.search ?? '');
-
 /** Gleicht Grasbüschel an die gedämpften Bodentöne an. */
 const GRASS_TINT = Object.freeze(new THREE.Color(1.02, 0.9, 0.82));
 
@@ -103,8 +93,7 @@ export class MapRenderer3D {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
-    this._postEnabled = true;
+    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -261,7 +250,6 @@ export class MapRenderer3D {
     sun.shadow.normalBias = 0.022;
     this._fitShadowFrustum(sun);
     this.scene.add(sun);
-    this._sun = sun;
     this._sunDirection = sun.position.clone().normalize();
 
     // Kühles Nordost-Streiflicht für plastische Gebirgskanten
@@ -2002,23 +1990,6 @@ export class MapRenderer3D {
     this._bounce.setEnabled(enabled);
   }
 
-  /**
-   * Grafikstufe. Sparsam: einfache Bildschirmauflösung, halb so feine Schatten, kein Glühen und Randschatten.
-   * @param {boolean} high
-   */
-  setQuality(high) {
-    this._postEnabled = high;
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? MAX_PIXEL_RATIO : 1));
-    const size = high ? 2048 : 1024;
-    if (this._sun.shadow.mapSize.width !== size) {
-      this._sun.shadow.mapSize.set(size, size);
-      this._sun.shadow.map?.dispose();
-      this._sun.shadow.map = null;
-      this._shadows?.invalidate();
-    }
-    this.resize();
-  }
-
   /** @param {boolean} enabled */
   setGodRays(enabled) {
     this._post.setRays(enabled);
@@ -2039,7 +2010,7 @@ export class MapRenderer3D {
       cssHeight: this._canvas.clientHeight,
       devicePixelRatio: window.devicePixelRatio || 1,
       pixelRatio: this._renderer.getPixelRatio(),
-      quality: this._postEnabled ? 'Schön' : 'Sparsam',
+      quality: 'Standard',
     };
   }
 
@@ -2080,13 +2051,11 @@ export class MapRenderer3D {
 
   render() {
     this._scaleMapLabels();
-    if (DIAG.has('alles')) this._culler.invalidate();
-    if (DIAG.has('schattenimmer')) this._shadows.invalidate();
     this._culler.update(this.camera, this._cityEnsembles.isKeyShown);
     this._shadows.update(this.camera, this._details.shadowKey);
     this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);
-    if (this._postEnabled) this._post.render(this.camera, this._sunDirection);
+    this._post.render(this.camera, this._sunDirection);
     this._lastRenderStats.drawCalls = this._renderer.info.render.calls;
     this._lastRenderStats.triangles = this._renderer.info.render.triangles;
   }
