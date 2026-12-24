@@ -1,7 +1,20 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { FOG_EXPLORED, FOG_VISIBLE } from './fogOfWar.js';
+import {
+  FOG_EXPLORED,
+  FOG_VISIBLE,
+  ITALY_COAST_FADE_WIDTH,
+  ITALY_COAST_SEA_RADIUS,
+  getItalyCoastSeaDistance,
+} from './fogOfWar.js';
+
+/**
+ * Höhe der Pergament-Ebene: knapp unter dem Meeresspiegel (das Wasser ist dort durchsichtig).
+ * Läge sie darüber, verdeckte ihre Kante das Meer dahinter als harte, eckige Linie.
+ */
+const PARCHMENT_Y = 0.04;
+const SEA_FLOOR_Y = '-0.35';
 
 /**
  * 3D-Renderer für den zweistufigen Kriegsnebel im Antike-Pergament-Look.
@@ -10,6 +23,7 @@ import { FOG_EXPLORED, FOG_VISIBLE } from './fogOfWar.js';
  * - Eine einzige THREE.DataTexture (cols × rows, LinearFilter) mit 2 geglätteten Kanälen:
  *     R = Erkundet-Maske (0 = Unerkundet/Pergament, 1 = Erkundet/Sichtbar)
  *     G = Aktiv-Sichtbar-Maske (0 = Nebel/Abgedunkelt, 1 = Voll beleuchtet)
+ *     B = Küstenzone vor Italien (dort kein Tusche-Saum, damit das Meer weich ausläuft)
  * - GPU-Upload erfolgt NUR, wenn fogOfWar.renderDirty === true (niemals blind pro Frame).
  * - Welt-XZ-Shader-Injection (onBeforeCompile) auf bestehenden Materialien (Terrain, Wasser,
  *   Berge, Schneegipfel, Bäume) -> 0 zusätzliche Draw-Calls & 0 Parallax-Versatz beim Drehen/Kippen.
@@ -40,6 +54,19 @@ export class FogRenderer {
     this._tmpExplored = new Uint8Array(total);
     this._tmpVisible = new Uint8Array(total);
     this._texData = new Uint8Array(total * 4);
+
+    // Feste Küstenmasken: weicher Auslauf des bekannten Meeres ins Pergament (nur Optik)
+    this._coastFade = new Uint8Array(total);
+    this._coastZone = new Uint8Array(total);
+    if (viewerFactionId === 'rome') {
+      const seaDistance = getItalyCoastSeaDistance(mapGrid);
+      for (let i = 0; i < total; i++) {
+        if (seaDistance[i] === Infinity) continue;
+        const t = 1 - (seaDistance[i] - ITALY_COAST_SEA_RADIUS) / ITALY_COAST_FADE_WIDTH;
+        this._coastFade[i] = Math.round(Math.max(0, Math.min(1, t)) * 255);
+        this._coastZone[i] = 255;
+      }
+    }
 
     this.fogTexture = new THREE.DataTexture(
       this._texData,
@@ -125,7 +152,7 @@ export class FogRenderer {
     // 1) Roh-Masken extrahieren: R = Explored (>=1), G = Visible (===2)
     for (let i = 0; i < total; i++) {
       const state = grid[i];
-      rawE[i] = state >= FOG_EXPLORED ? 255 : 0;
+      rawE[i] = state >= FOG_EXPLORED ? 255 : this._coastFade[i];
       rawV[i] = state === FOG_VISIBLE ? 255 : 0;
     }
 
@@ -155,7 +182,7 @@ export class FogRenderer {
         const p = idx << 2;
         out[p] = smoothE;
         out[p + 1] = smoothV;
-        out[p + 2] = 0;
+        out[p + 2] = this._coastZone[idx];
         out[p + 3] = 255;
       }
     }
@@ -204,8 +231,12 @@ export class FogRenderer {
           vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
           float fogExploredV = texture2D(uFogTex, vFogUv).r;
           float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, fogExploredV), uFogEnabled);
-          float parchmentY = 0.34 + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.05${riverExtra};
-          transformed.y = mix(parchmentY, transformed.y, fogRevealV);`
+          float parchmentY = ${PARCHMENT_Y} + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.02${riverExtra};
+          // Meeresboden flach halten (unter Wasser unsichtbar), sonst verdeckt der Abhang zum
+          // Pergament das Meer als harte Kante; am Kartenrand bleibt er passend zur Schnittwand
+          vec2 fogRim = uFogHalfSize - abs(fogWPos.xz);
+          float floorY = uFogEnabled > 0.5 && min(fogRim.x, fogRim.y) > 0.6 ? max(transformed.y, ${SEA_FLOOR_Y}) : transformed.y;
+          transformed.y = mix(parchmentY, floorY, fogRevealV);`
         );
       } else if (mode === 'skirt') {
         // Querschnittswand: nur die Oberkante folgt der Pergament-Ebene, der Fuß bleibt stehen
@@ -216,7 +247,7 @@ export class FogRenderer {
           vFogWorldXZ = fogWPos.xz;
           vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
           float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, texture2D(uFogTex, vFogUv).r), uFogEnabled);
-          float parchmentY = 0.34 + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.05;
+          float parchmentY = ${PARCHMENT_Y} + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.02;
           // Oberkanten (ab Meeresspiegel) schließen bündig an das Pergament an
           float hiddenY = transformed.y > 0.11 ? parchmentY : transformed.y;
           transformed.y = mix(hiddenY, transformed.y, fogRevealV);`
@@ -335,7 +366,7 @@ export class FogRenderer {
           '#include <dithering_fragment>',
           `#include <dithering_fragment>
           if (uFogEnabled > 0.5) {
-            vec2 fogVal = texture2D(uFogTex, vFogUv).rg;
+            vec3 fogVal = texture2D(uFogTex, vFogUv).rgb;
             float exploredF = smoothstep(0.08, 0.68, fogVal.r);
             float visibleF  = smoothstep(0.18, 0.82, fogVal.g);
 
@@ -346,7 +377,7 @@ export class FogRenderer {
             // Dezenter antiker Tusche-Saum an der Grenze zwischen Pergament und erkundeter Welt
             float borderInk = smoothstep(0.06, 0.36, exploredF) * (1.0 - smoothstep(0.42, 0.84, exploredF));
             vec3 blended = mix(parchmentCol, worldCol, exploredF);
-            blended = mix(blended, vec3(0.42, 0.33, 0.22), borderInk * 0.28);
+            blended = mix(blended, vec3(0.42, 0.33, 0.22), borderInk * 0.28 * (1.0 - fogVal.b));
 
             gl_FragColor.rgb = blended;
           }`
