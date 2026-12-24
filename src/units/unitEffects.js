@@ -72,12 +72,28 @@ export class UnitEffects {
     const step = visual.fxX === undefined ? 0 : Math.hypot(x - visual.fxX, z - visual.fxZ);
     visual.fxX = x;
     visual.fxZ = z;
+    this._field.owner = unit.id;
+    // Halt (Abbruch oder Ankunft): Die alte Spur verblasst kurz, statt liegen zu bleiben
+    const halted = unit.state === 'idle';
+    if (halted && visual.fxDirX !== undefined) this._retire(visual, unit);
     // Liegende Schiffe: am Bug plätschert leise Schaum
     if (onWater && !moving && visual.shipSubModel) this._lap(visual, unit);
     // Sprünge (Spawn, Laden) hinterlassen keine Spur
-    if (!moving || step > 1.5) {
+    if (halted || !moving || step > 1.5) {
       visual.fxTravel = 0;
       return;
+    }
+    // Echte Fahrtrichtung statt Modelldrehung: Beim Wenden läge der Schaum sonst vor dem Schiff
+    const dx = unit.currPos.x - unit.prevPos.x;
+    const dz = unit.currPos.y - unit.prevPos.y;
+    const length = Math.hypot(dx, dz) || 1;
+    const sin = dx / length;
+    const cos = dz / length;
+    if (step > 1e-5) {
+      // Kehrtwende durch neuen Befehl: alte Spur weg, sonst entsteht eine Schleife
+      if (visual.fxDirX !== undefined && sin * visual.fxDirX + cos * visual.fxDirZ < 0.5) this._retire(visual, unit);
+      visual.fxDirX = sin;
+      visual.fxDirZ = cos;
     }
     const scale = visual.bodyGroup.scale.x;
     const spacing = (onWater ? WAKE_STEP : DUST_STEP) * Math.max(0.4, scale);
@@ -85,12 +101,17 @@ export class UnitEffects {
     if (visual.fxTravel < spacing) return;
     const count = Math.min(MAX_WAKE_PER_FRAME, Math.floor(visual.fxTravel / spacing));
     visual.fxTravel %= spacing;
-    const sin = Math.sin(visual.yaw);
-    const cos = Math.cos(visual.yaw);
     if (onWater) {
       // Auch die seit dem letzten Bild übersprungene Strecke füllen, sonst wird die Spur getupft
       for (let i = 0; i < count; i++) this._wake(visual, unit, sin, cos, scale, visual.fxTravel + i * spacing, i === 0);
     } else this._dust(visual, sin, cos, scale);
+    this._dirty = true;
+  }
+
+  _retire(visual, unit) {
+    this._field.retire(unit.id);
+    visual.fxDirX = undefined;
+    visual.fxTravel = 0;
     this._dirty = true;
   }
 
@@ -143,7 +164,7 @@ export class UnitEffects {
     const back = hull.stern * scale * 0.8;
     const jitter = (this._random() - 0.5) * hull.beam * scale;
     field.add(
-      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 3.6, t,
+      x + sin * back + cos * jitter, y - 0.005, z + cos * back - sin * jitter, 0, 0, 0, 2.2, t,
       0.16 * scale, 0.42 * scale, '#cfe6e8', 0.09, FAR_WAKE, 0, 2
     );
     // Schmaler, heller Schraubenstreifen direkt hinter dem Heck

@@ -24,6 +24,7 @@ const VERTEX = `
     uniform vec2 uFogWorldSize;
     uniform float uFogEnabled;
   #endif
+  attribute float aCut; // 0 = keiner, sonst Spielzeit, bis zu der das Teilchen vorzeitig verblasst ist
   varying vec2 vUv;
   varying vec4 vColor;
   varying vec3 vLook;
@@ -52,6 +53,7 @@ const VERTEX = `
       center.x += sin(age * 1.9 + seed) * aTiming.w * 0.22 * t;
       center.z += cos(age * 1.4 + seed * 1.3) * aTiming.w * 0.22 * t;
     }
+    if (aCut > 0.0) alpha *= 1.0 - smoothstep(aCut - CUT_FADE, aCut, uTime);
     float eye = distance(cameraPosition, center);
     alpha *= 1.0 - smoothstep(aLook.y * 0.72, aLook.y, eye);
     // Direkt vor der Linse ausblenden, sonst wird aus einem Wölkchen ein Schleier
@@ -99,7 +101,11 @@ const ATTRIBUTES = [
   ['aTiming', 4],
   ['aColor', 4],
   ['aLook', 4],
+  ['aCut', 1],
 ];
+
+/** Dauer des vorzeitigen Verblassens (Spielsekunden). */
+const CUT_FADE = 0.8;
 
 const color = new THREE.Color();
 
@@ -118,6 +124,9 @@ export class ParticleField {
     this._count = 0;
     this._next = 0;
     this._until = 0;
+    /** Besitzer der folgenden `add`-Teilchen, siehe `retire` */
+    this.owner = 0;
+    this._owners = new Int32Array(capacity);
     this.time = { value: 0 };
     this._geometry = new THREE.InstancedBufferGeometry();
     this._geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -132,7 +141,7 @@ export class ParticleField {
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       uniforms: { uTime: this.time, ...fog },
-      defines: { ...(looping && { LOOPING: '' }), ...(fog && { SHROUD: '' }) },
+      defines: { CUT_FADE: CUT_FADE.toFixed(2), ...(looping && { LOOPING: '' }), ...(fog && { SHROUD: '' }) },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -178,7 +187,18 @@ export class ParticleField {
     color.set(hex).convertLinearToSRGB();
     at.aColor.setXYZW(i, color.r, color.g, color.b, alpha);
     at.aLook.setXYZW(i, glow, far, kind, fall);
+    at.aCut.setX(i, 0);
+    this._owners[i] = this.owner;
     this._until = Math.max(this._until, phase + life);
+  }
+
+  /** Lässt alle bisherigen Teilchen eines Besitzers rasch verblassen (danach `commit`). */
+  retire(owner) {
+    const cut = this._geometry.attributes.aCut;
+    const until = this.time.value + CUT_FADE;
+    for (let i = 0; i < this._count; i++) {
+      if (this._owners[i] === owner && cut.getX(i) === 0) cut.setX(i, until);
+    }
   }
 
   /** Nach einer Reihe von `add` aufrufen. */
