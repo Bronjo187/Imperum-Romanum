@@ -792,6 +792,7 @@ export class MapGrid {
         id: def.id,
         name: def.name,
         cityId: def.cityId,
+        poiId: def.poiId,
         faction: def.faction,
         initialFaction: def.faction,
         waterType: def.waterType,
