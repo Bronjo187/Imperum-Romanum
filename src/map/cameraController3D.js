@@ -22,6 +22,8 @@ export const CAMERA_LIMITS = Object.freeze({
   /** Schwenktempo (Tasten & Bildschirmrand): Sockel + Anteil je Zoom-Abstand, in Welt-Einheiten/s. */
   PAN_SPEED_BASE: 1.5,
   PAN_SPEED_PER_DISTANCE: 0.75,
+  /** Standard des Reglers "Schwenktempo" (1 = volles Tempo der beiden Werte oben). */
+  PAN_SPEED_DEFAULT: 0.7,
   EDGE_SCROLL_MARGIN_PX: 168,
   EDGE_SCROLL_SPEED_MULT: 1.05,
   EDGE_SCROLL_CURVE_POWER: 1.15,
@@ -91,6 +93,7 @@ export class CameraController3D {
 
     // HOI4 Edge-Scrolling Zustand (nur aktiv wenn Mauszeiger >= 200 ms über dem Karten-Canvas am Rand steht)
     this._edgeScrollEnabled = true;
+    this._panSpeed = CAMERA_LIMITS.PAN_SPEED_DEFAULT;
     this._edgeScrollDwellSec = 0.2;
     this._edgeScrollDwellTime = 0;
     this._pointerOverCanvas = false;
@@ -111,6 +114,14 @@ export class CameraController3D {
     if (!this._edgeScrollEnabled) {
       this._edgeScrollDwellTime = 0;
     }
+  }
+
+  /**
+   * Tempo für Tasten & Bildschirmrand (Maus-Ziehen bleibt 1:1).
+   * @param {number} factor
+   */
+  setPanSpeed(factor) {
+    this._panSpeed = factor;
   }
 
   get isEdgeScrollEnabled() {
@@ -421,6 +432,7 @@ export class CameraController3D {
       const speed =
         (CAMERA_LIMITS.PAN_SPEED_BASE + this._current.distance * CAMERA_LIMITS.PAN_SPEED_PER_DISTANCE) *
         realDeltaTime *
+        this._panSpeed *
         PAN_FACTOR;
 
       const sinY = Math.sin(this._current.yaw);

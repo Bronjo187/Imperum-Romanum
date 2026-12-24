@@ -197,6 +197,7 @@ function bootstrap() {
       },
       rays: (enabled) => mapModule.renderer3D.setGodRays(enabled),
     },
+    applyPanSpeed: (factor) => mapModule.cameraController.setPanSpeed(factor),
   });
 
   const perfOverlay = new PerfOverlay({
