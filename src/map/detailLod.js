@@ -30,7 +30,9 @@ const CHUNK_BUDGET_MS = 2;
 const VIEW_PAD = 1.5;
 
 /** Obergrenze je Ebene (Instanzen im Umkreis). */
-const CAPACITY = Object.freeze({ grass: 26000, shrub: 2600, rock: 2600, pebble: 3200, foam: 700 });
+const CAPACITY = Object.freeze({ grass: 26000, shrub: 2600, rock0: 900, rock1: 900, rock2: 900, pebble: 3200, foam: 700 });
+/** Drei Felsgruppen-Formen, damit nicht überall derselbe Stein liegt. */
+const ROCKS = /** @type {const} */ (['rock0', 'rock1', 'rock2']);
 
 function hash(a, b, seed) {
   let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(seed, 1442695041);
@@ -97,6 +99,7 @@ export class DetailLod {
     /** @type {Map<number, Record<string, { matrix: Float32Array, color: Float32Array, count: number }>>} */
     this._chunks = new Map();
     this._signature = '';
+    this._rockSignature = '';
     this._wanted = [];
     this._box = new THREE.Box3();
     this._scratch = {
@@ -147,7 +150,12 @@ export class DetailLod {
     const meshes = {
       grass: layer('grass', createGrassBladeTuft(), standard({ side: THREE.DoubleSide })),
       shrub: layer('shrub', createFloraGeometry('shrub', 23), useFoliage(standard())),
-      rock: layer('rock', createFloraGeometry('rock', 138), standard({ roughness: 0.86 }), { castShadow: true }),
+      ...Object.fromEntries(
+        ROCKS.map((name, v) => [
+          name,
+          layer(name, createFloraGeometry('rock', 101 + v * 37), standard({ roughness: 0.86 }), { castShadow: true }),
+        ])
+      ),
       pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
     };
@@ -155,7 +163,7 @@ export class DetailLod {
     // Der Schatten der Felsen schrumpft mit ihnen
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this._injectGrow(depth, {});
-    meshes.rock.customDepthMaterial = depth;
+    for (const name of ROCKS) meshes[name].customDepthMaterial = depth;
     return meshes;
   }
 
@@ -219,11 +227,45 @@ export class DetailLod {
     };
   }
 
+  /** Steine sind an der Wasserlinie dunkel und glänzend nass (läuft mit der Brandung mit). */
+  _injectWet(material) {
+    const compile = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => `${key}|wet`;
+    material.onBeforeCompile = (shader, renderer) => {
+      compile.call(material, shader, renderer);
+      shader.uniforms.uTide = this._uniforms.uTide;
+      shader.uniforms.uWetLevel = { value: this._grid.waterSurfaceY };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uTide, uWetLevel;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float wet = 1.0 - smoothstep(0.014, 0.05, vSurfPos.y - uWetLevel - uTide);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.46, 0.47, 0.45), wet);`
+        )
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.38, wet);');
+    };
+  }
+
   /** Fasst zusammen, was die Schatten der Nah-Felsen allein im Shader verändert. */
   get shadowKey() {
-    if (!this._layers.rock.visible) return 0;
+    if (!ROCKS.some((name) => this._layers[name].visible)) return 0;
     const { uDetail, uFocus, uRadius } = this._uniforms;
-    return Math.fround(uDetail.value * 1000 + uFocus.value.x * 13 + uFocus.value.y * 7 + uRadius.value);
+    // Gerundet: Sonst würde jedes Bild beim Schwenken die ganze Schattenkarte neu zeichnen
+    const step = (v, size) => Math.round(v / size);
+    return step(uDetail.value, 0.05) * 1e6 + step(uFocus.value.x, 2) * 1e4 + step(uFocus.value.y, 2) * 100 + step(uRadius.value, 1);
+  }
+
+  /** Nach dem Laden der Blender-Felsen: Formen austauschen (Küste und Hänge mit Moos). */
+  refreshStones() {
+    const swap = (mesh, kind, seed) => {
+      const geo = createFloraGeometry(kind, seed, { hi: true, moss: true });
+      mesh.geometry.dispose();
+      mesh.geometry = geo;
+    };
+    ROCKS.forEach((name, v) => swap(this._layers[name], 'rock', 101 + v * 37));
+    swap(this._layers.pebble, 'stone', 101);
   }
 
   /** Uniform mit dem Blend-Faktor (für das Felsdetail des Geländes). */
@@ -236,7 +278,8 @@ export class DetailLod {
    * @param {{ uCloudMap: { value: any }, uCloudOffset: { value: any } }} clouds
    */
   finishShaders(clouds) {
-    const { grass, shrub, rock, pebble, foam } = this._layers;
+    const { grass, shrub, pebble, foam } = this._layers;
+    const rocks = ROCKS.map((name) => this._layers[name]);
     this._injectGrow(grass.material, { wind: 0.16, paint: true });
     // Halme von beiden Seiten wie den Boden beleuchten (keine dunklen Rückseiten)
     const compile = grass.material.onBeforeCompile;
@@ -249,10 +292,11 @@ export class DetailLod {
     };
     this._injectGrow(shrub.material, { wind: 0.035 });
     injectFoliage(shrub.material, null);
-    this._injectGrow(rock.material, {});
+    for (const rock of rocks) this._injectGrow(rock.material, {});
     this._injectGrow(pebble.material, {});
     this._injectGrow(foam.material, { foam: true });
-    for (const mesh of [grass, shrub, rock, pebble]) applySurfaceShading(mesh.material, { clouds });
+    for (const mesh of [grass, shrub, ...rocks, pebble]) applySurfaceShading(mesh.material, { clouds });
+    for (const mesh of [...rocks, pebble]) this._injectWet(mesh.material);
     const far = this._distantGrass;
     if (far) {
       const base = far.onBeforeCompile;
@@ -368,7 +412,13 @@ export class DetailLod {
   }
 
   _fill(keys) {
+    // Felsen werfen als einzige Ebene Schatten: nur neu laden, wenn sich ihr Bestand ändert
+    let rocks = '';
+    for (let i = 0; i < keys.length; i++) if (ROCKS.some((name) => this._chunks.get(keys[i])[name].count > 0)) rocks += `${keys[i]},`;
+    const sameRocks = rocks === this._rockSignature;
+    this._rockSignature = rocks;
     for (const name in this._layers) {
+      if (sameRocks && ROCKS.includes(name)) continue;
       const mesh = this._layers[name];
       const matrices = /** @type {Float32Array} */ (mesh.instanceMatrix.array);
       const colors = /** @type {Float32Array} */ (mesh.instanceColor.array);
@@ -389,6 +439,18 @@ export class DetailLod {
       mesh.instanceColor.addUpdateRange(0, count * 3);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** In Nordafrika sind die Steine wärmer, passend zum Sand. */
+  _warmInAfrica(x, z, color) {
+    const grid = this._grid;
+    const gx = Math.floor((x + grid.halfWidth) / grid.cellSize);
+    const gz = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    if (gx >= 0 && gz >= 0 && gx < grid.cols && gz < grid.rows && grid.isNorthAfrica[grid.index(gx, gz)]) {
+      color.r *= 1.06;
+      color.g *= 0.92;
+      color.b *= 0.74;
     }
   }
 
@@ -432,14 +494,14 @@ export class DetailLod {
     for (const name in CAPACITY) lists[name] = { matrix: [], color: [], count: 0 };
     const { dummy, color, up, normal, slope } = this._scratch;
     // `tilt` legt die Instanz an den Hang an, damit nichts darüber schwebt
-    const add = (name, x, y, z, sx, sy, rot, tint, tilt = false) => {
+    const add = (name, x, y, z, sx, sy, rot, tint, tilt = false, sz = sx, lean = 0) => {
       dummy.position.set(x, y, z);
-      dummy.rotation.set(0, rot, 0);
+      dummy.rotation.set(lean, rot, lean * 0.7, 'YXZ');
       if (tilt) {
         normal.set(this._height(x - 0.12, z) - this._height(x + 0.12, z), 0.24, this._height(x, z - 0.12) - this._height(x, z + 0.12));
         dummy.quaternion.premultiply(slope.setFromUnitVectors(up, normal.normalize()));
       }
-      dummy.scale.set(sx, sy, sx);
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       const list = lists[name];
       for (let i = 0; i < 16; i++) list.matrix.push(dummy.matrix.elements[i]);
@@ -498,8 +560,7 @@ export class DetailLod {
       }
     }
 
-    // Gerundete Felsbrocken, die aus steilen Hängen hervortreten
-    const rot = (a, b, k) => hash(a, b, 141 + k) * 6.28;
+    // Kantige Felsen, die aus steilen Hängen hervortreten
     const CRAG = 0.55;
     const q = Math.round(CHUNK / CRAG);
     const crag = CHUNK / q;
@@ -516,23 +577,27 @@ export class DetailLod {
         const steep = smooth(0.14, 0.55, Math.hypot(gx, gz));
         // Felsige Bänder statt gleichmäßiger Streuung
         const band = hash(Math.floor(x / 1.8 + 200), Math.floor(z / 1.8 + 200), 117);
-        if (hash(a, b, 119) > steep * (band > 0.55 ? 0.62 : 0.08) || !this._isFree(x, z)) continue;
-        const size = 0.2 + hash(a, b, 121) * 0.34;
-        color.set(hash(a, b, 123) < 0.4 ? '#7d705d' : '#6d665c').multiplyScalar(0.8 + hash(a, b, 127) * 0.35);
-        add('rock', x, y - size * 0.13, z, size, size * (0.55 + hash(a, b, 129) * 0.4), hash(a, b, 131) * 6.28, color, true);
-        // Kleiner Nachbarbrocken und Geröll am Fuß: liest sich als Felsnase, nicht als Einzelstein
+        if (hash(a, b, 119) > steep * (band > 0.55 ? 0.46 : 0.05) || !this._isFree(x, z)) continue;
+        const size = 0.22 + hash(a, b, 121) ** 2 * 0.62;
+        color.set(hash(a, b, 123) < 0.4 ? '#bcae92' : '#a6a193').multiplyScalar(0.85 + hash(a, b, 127) * 0.3);
+        this._warmInAfrica(x, z, color);
+        const rock = ROCKS[Math.floor(hash(a, b, 125) * 3) % 3];
+        const tall = size * (0.7 + hash(a, b, 129) * 0.55);
+        add(rock, x, y - size * 0.07, z, size, tall, hash(a, b, 131) * 6.28, color, true, size * (0.8 + hash(a, b, 133) * 0.4));
+        // Geröll darunter: hangabwärts verstreut
+        const down = Math.hypot(gx, gz) || 1;
         for (let k = 0; k < 3; k++) {
-          const px = x + (hash(a, b, 133 + k) - 0.5) * 0.55;
-          const pz = z + (hash(a, b, 137 + k) - 0.5) * 0.55;
+          const reach = size * (0.35 + hash(a, b, 135 + k) * 0.6);
+          const px = x - (gx / down) * reach + (hash(a, b, 138 + k) - 0.5) * size * 0.6;
+          const pz = z - (gz / down) * reach + (hash(a, b, 141 + k) - 0.5) * size * 0.6;
           if (!this._isFree(px, pz)) continue;
-          const part = size * (k === 0 ? 0.6 : 0.3);
-          const name = k === 0 ? 'rock' : 'pebble';
-          add(name, px, this._height(px, pz) - 0.02, pz, k === 0 ? part : 0.5 + part, k === 0 ? part : 0.5, rot(a, b, k), color, true);
+          const part = 0.35 + hash(a, b, 144 + k) * 0.7;
+          add('pebble', px, this._height(px, pz) - 0.014 * part, pz, part, part, hash(a, b, 147 + k) * 6.28, color, true);
         }
       }
     }
 
-    // Uferfelsen, Kiesel und Gischt entlang der Küstenlinie
+    // Uferfelsen, Geröll und Gischt entlang der Küstenlinie
     const SHORE = 0.34;
     const m = Math.round(CHUNK / SHORE);
     const shore = CHUNK / m;
@@ -557,24 +622,45 @@ export class DetailLod {
           this._height(x, z + 1.1), this._height(x, z - 1.1)
         ) - level;
         const cliff = smooth(0.35, 1.1, rise);
-        // Felsige Abschnitte wechseln mit offenen Stränden
+        // Felsige Abschnitte wechseln mit offenen Stränden, darin liegen die Steine in Haufen
         const stretch = hash(Math.floor(x / 2.4 + 100), Math.floor(z / 2.4 + 100), 61);
-        const y = this._height(x, z);
+        const heap = smooth(0.42, 0.72, noise(x * 1.5, z * 1.5, 63));
         const rot = hash(a, b, 67) * Math.PI * 2;
-        const light = 0.8 + hash(a, b, 71) * 0.35;
-        if (hash(a, b, 73) < cliff * 0.55 + (stretch > 0.68 ? 0.24 : 0.025)) {
-          const size = 0.18 + hash(a, b, 79) * 0.24 + cliff * hash(a, b, 83) * 0.3;
-          color.set('#857a6a').multiplyScalar(light);
-          add('rock', x, (wet ? level : y) - size * 0.05, z, size, size * (0.75 + cliff * 0.7), rot, color);
-          if (wet) add('foam', x, level + 0.008, z, size * 0.42, 1, rot, color.set('#ffffff'));
+        const light = 0.84 + hash(a, b, 71) * 0.3;
+        const tone = hash(a, b, 75);
+        const stone = tone < 0.4 ? '#bdb29a' : tone < 0.75 ? '#a9a699' : '#c6b28c';
+        if (hash(a, b, 73) < (cliff * 0.55 + (stretch > 0.68 ? 0.24 : 0.02)) * (0.15 + heap * 1.25)) {
+          // Wenige große, viele kleine Blöcke
+          const size = 0.17 + hash(a, b, 79) ** 2.2 * 0.48 + cliff * hash(a, b, 83) * 0.24;
+          const ground = wet ? level : this._height(x, z);
+          this._warmInAfrica(x, z, color.set(stone).multiplyScalar(light));
+          const rock = ROCKS[Math.floor(hash(a, b, 77) * 3) % 3];
+          add(
+            rock, x, ground - size * (0.035 + hash(a, b, 81) * 0.06), z,
+            size, size * (0.6 + hash(a, b, 85) * 0.4 + cliff * 0.4), rot, color, false,
+            size * (0.8 + hash(a, b, 87) * 0.4), (hash(a, b, 91) - 0.5) * 0.3
+          );
+          if (wet) add('foam', x, level + 0.008, z, size * 0.4, 1, rot, color.set('#ffffff'));
+          // Geröll, das sich um den Block sammelt
+          for (let k = 0; k < 4; k++) {
+            const angle = hash(a, b, 151 + k) * Math.PI * 2;
+            const reach = size * (0.35 + hash(a, b, 155 + k) * 0.5);
+            const px = x + Math.cos(angle) * reach;
+            const pz = z + Math.sin(angle) * reach;
+            const part = 0.3 + hash(a, b, 159 + k) * 0.55;
+            const bed = this._isWater(px, pz) ? level - 0.012 : this._height(px, pz) - 0.016 * part;
+            this._warmInAfrica(px, pz, color.set(stone).multiplyScalar(light * (0.85 + hash(a, b, 163 + k) * 0.25)));
+            add('pebble', px, bed, pz, part, part, angle * 3, color);
+          }
         }
-        for (let k = 0; k < 2; k++) {
-          if (hash(a, b, 89 + k) > 0.45) continue;
-          const px = x + (hash(a, b, 97 + k) - 0.5) * 0.4;
-          const pz = z + (hash(a, b, 101 + k) - 0.5) * 0.4;
+        // Vereinzelte Kiesel auf dem Strand
+        if (hash(a, b, 89) < 0.1 + heap * 0.12) {
+          const px = x + (hash(a, b, 97) - 0.5) * 0.4;
+          const pz = z + (hash(a, b, 101) - 0.5) * 0.4;
           if (this._isWater(px, pz)) continue;
-          color.set(hash(a, b, 103 + k) < 0.5 ? '#a89a82' : '#877d70').multiplyScalar(light);
-          add('pebble', px, this._height(px, pz) - 0.008, pz, 0.28 + hash(a, b, 107 + k) * 0.5, 0.4, rot + k, color);
+          const part = 0.22 + hash(a, b, 107) * 0.4;
+          this._warmInAfrica(px, pz, color.set(stone).multiplyScalar(light));
+          add('pebble', px, this._height(px, pz) - 0.014 * part, pz, part, part, rot, color);
         }
       }
     }

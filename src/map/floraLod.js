@@ -58,6 +58,19 @@ export class FloraLod {
     for (const pair of this._pairs) if (!pair.high) pair.high = this._createHigh(pair.low);
   }
 
+  /** Nach dem Laden der Blender-Felsen: Fern- und Nahmodelle der Steine austauschen. */
+  refreshStones() {
+    for (const { low, high } of this._pairs) {
+      const { kind, seed } = low.userData.flora;
+      if (kind !== 'rock' && kind !== 'stone') continue;
+      for (const [mesh, hi] of /** @type {const} */ ([[low, false], [high, true]])) {
+        if (!mesh) continue;
+        mesh.geometry.dispose();
+        mesh.geometry = createFloraGeometry(kind, seed, { hi });
+      }
+    }
+  }
+
   /** Ein Nah-Mesh je Fern-Mesh, groß genug für den ganzen Bestand. */
   _createHigh(low) {
     const { kind, seed } = low.userData.flora;

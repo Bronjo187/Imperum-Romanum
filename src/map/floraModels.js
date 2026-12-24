@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { tileUv } from './foliageTexture.js';
+import { rockGeometry } from './rockModels.js';
 
 /**
  * Prozedurale, deterministische Pflanzen mit selbst gezeichneten Blattflächen (keine externen Assets).
@@ -469,7 +470,8 @@ function bush(seed) {
     spots.push({ c: V(Math.cos(a) * 0.15, s * 0.8, Math.sin(a) * 0.15), s });
   }
   spots.forEach(({ c, s }, i) => {
-    limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
+    // Die Triebe stecken im Laub und sind erst ganz nah zu erahnen
+    if (HI) limb(b, V(0, -0.02, 0), c, 0.012, 0.005, wood, 3);
     const share = i === 0 ? 2 : 1;
     foliage(b, leafRandom(seed, i), 'macchia', c, s, s * 0.85, s, leafGreen, (HI ? 26 : 8) * share, HI ? s * 0.42 : s * 0.68, hub);
   });
@@ -532,6 +534,20 @@ function rock(seed) {
   return b.geometry();
 }
 
+/** Blender-Felsen im Format der übrigen Modelle; null, solange sie nicht geladen sind. */
+function blenderStone(kind, seed, hi, moss) {
+  if (kind !== 'rock' && kind !== 'stone') return null;
+  const name = `${kind === 'rock' ? 'group' : 'pebble'}${Math.round((seed - 101) / 37) % VARIANTS}`;
+  const geo = rockGeometry(hi ? name : `${name}~lo`, { moss });
+  if (!geo) return null;
+  const count = geo.attributes.position.count;
+  const uv = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) uv.set(SOLID, i * 2);
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('sway', new THREE.BufferAttribute(new Float32Array(count), 1));
+  return geo;
+}
+
 const BUILDERS = { stone, rock, cypress, pine: umbrellaPine, olive, oak: broadleaf, fir, palm, poplar, bush, shrub, grass: grassTuft };
 
 /** @typedef {keyof typeof BUILDERS} FloraKind */
@@ -565,7 +581,9 @@ export function createFloraGroup(plants) {
  * @param {FloraKind} kind
  * @param {number} [seed]
  */
-export function createFloraGeometry(kind, seed = 101, { hi = false } = {}) {
+export function createFloraGeometry(kind, seed = 101, { hi = false, moss = false } = {}) {
+  const loaded = blenderStone(kind, seed, hi, moss);
+  if (loaded) return loaded;
   HI = hi;
   try {
     return BUILDERS[kind](seed);
@@ -589,7 +607,7 @@ export function addFlora(scene, kind, material, list, { castShadow = true } = {}
     // Feste, ortsabhängige Variantenwahl (deterministisch)
     const items = list.filter((p) => Math.abs(Math.floor(p.x * 97.3) + Math.floor(p.z * 61.7)) % VARIANTS === v);
     if (items.length === 0) continue;
-    const mesh = new THREE.InstancedMesh(BUILDERS[kind](101 + v * 37), material, items.length);
+    const mesh = new THREE.InstancedMesh(createFloraGeometry(kind, 101 + v * 37), material, items.length);
     mesh.name = `Flora_${kind}_${v}`;
     mesh.userData.flora = { kind, seed: 101 + v * 37 };
     mesh.castShadow = castShadow;

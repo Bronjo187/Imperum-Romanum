@@ -191,6 +191,7 @@ function bootstrap() {
   new GfxSettings({
     host: document.getElementById('settings-menu'),
     apply: {
+      quality: (high) => mapModule.renderer3D.setQuality(high),
       bounce: (enabled) => {
         mapModule.renderer3D.setBounceLight(enabled);
         unitRenderer.setContactShadows(enabled);
