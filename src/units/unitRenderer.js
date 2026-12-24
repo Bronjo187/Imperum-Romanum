@@ -6,6 +6,7 @@ import { buildShipModel, createShipPalette, disposeShipModel } from './shipModel
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
+import { disposeBlenderTrireme } from './triremeBlenderModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
@@ -1848,6 +1849,7 @@ export class UnitRenderer {
     disposeLiburnaKits();
     disposePirateKit();
     disposeTriremeKits();
+    disposeBlenderTrireme();
     disposeQuinqueremeKits();
     disposeCenturiaKits();
     disposeManipelKits();

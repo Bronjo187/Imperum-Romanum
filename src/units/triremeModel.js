@@ -294,6 +294,39 @@ function getKit(accent) {
   return kit;
 }
 
+/**
+ * Ruderschlag und Segelatmen; `time` ist Spielzeit und steht in der Pause.
+ * @param {THREE.Object3D} oarsLeft
+ * @param {THREE.Object3D} oarsRight
+ * @param {THREE.Object3D} sail
+ * @param {THREE.Object3D} artemon
+ */
+export function triremeAnimator(oarsLeft, oarsRight, sail, artemon) {
+  return (/** @type {number} */ time, /** @type {boolean} */ rowing) => {
+    const reach = rowing ? 1 : 0.2;
+    const phase = time * 3.8;
+    const sweep = Math.sin(phase) * 0.045 * reach;
+    const lift = Math.max(0, Math.cos(phase)) * 0.03 * reach;
+    oarsLeft.position.set(0, lift, sweep);
+    oarsRight.position.set(0, lift, sweep);
+    sail.scale.z = 1 + Math.sin(time * 1.5) * 0.09;
+    artemon.scale.z = 1 + Math.sin(time * 2.0 + 1) * 0.11;
+  };
+}
+
+/**
+ * Stellt Rah und Vormarssegel wie am Schiff.
+ * @param {THREE.Object3D} sail
+ * @param {THREE.Object3D} artemon
+ */
+export function placeTriremeSails(sail, artemon) {
+  // Rah leicht angebrasst, damit die Wölbung auch von der Seite sichtbar ist
+  sail.position.set(0, 1.93, 0.085);
+  sail.rotation.y = 0.68;
+  artemon.position.set(0, 1.05, 1.625);
+  artemon.rotation.set(-0.38, 0.6, 0, 'YXZ');
+}
+
 /** Gibt alle geteilten Triremen-Geometrien und -Materialien frei. */
 export function disposeTriremeKits() {
   for (const kit of kits.values()) {
@@ -324,30 +357,11 @@ export function buildTrireme(accent) {
   const oarsLeft = add(kit.oarsLeft, false);
   const oarsRight = add(kit.oarsRight, false);
 
-  // Rah leicht angebrasst, damit die Wölbung auch von der Seite sichtbar ist
   const sail = add(kit.sail);
-  sail.position.set(0, 1.93, 0.085);
-  sail.rotation.y = 0.68;
-
   const artemon = add(kit.artemon);
-  artemon.position.set(0, 1.05, 1.625);
-  artemon.rotation.set(-0.38, 0.6, 0, 'YXZ');
+  placeTriremeSails(sail, artemon);
 
-  /**
-   * Ruderschlag und Segelatmen; `time` ist Spielzeit und steht in der Pause.
-   * @param {number} time
-   * @param {boolean} rowing
-   */
-  ship.userData.animate = (time, rowing) => {
-    const reach = rowing ? 1 : 0.2;
-    const phase = time * 3.8;
-    const sweep = Math.sin(phase) * 0.045 * reach;
-    const lift = Math.max(0, Math.cos(phase)) * 0.03 * reach;
-    oarsLeft.position.set(0, lift, sweep);
-    oarsRight.position.set(0, lift, sweep);
-    sail.scale.z = 1 + Math.sin(time * 1.5) * 0.09;
-    artemon.scale.z = 1 + Math.sin(time * 2.0 + 1) * 0.11;
-  };
+  ship.userData.animate = triremeAnimator(oarsLeft, oarsRight, sail, artemon);
 
   return ship;
 }
