@@ -24,8 +24,10 @@ export class PatrolRenderer {
    * @param {import('../map/mapGrid.js').MapGrid} params.mapGrid
    * @param {import('./unitsModule.js').UnitsModule} params.unitsModule
    * @param {import('../core/eventBus.js').EventBus | null} [params.eventBus]
+   * @param {((x: number, z: number) => number) | null} [params.surfaceHeight] sichtbare Geländehöhe
    */
-  constructor({ scene, mapGrid, unitsModule, eventBus = null }) {
+  constructor({ scene, mapGrid, unitsModule, eventBus = null, surfaceHeight = null }) {
+    this._surfaceHeight = surfaceHeight || ((x, z) => mapGrid.getTerrainHeight(x, z));
     this._scene = scene;
     this._mapGrid = mapGrid;
     this._unitsModule = unitsModule;
@@ -349,7 +351,7 @@ export class PatrolRenderer {
   setPreviewInvalid(col, row) {
     this.clearPreviewZoneOnly();
     const world = this._mapGrid.gridToWorld(col, row);
-    const y = this._mapGrid.getTerrainHeight(world.x, world.z) + 0.25;
+    const y = this._surfaceHeight(world.x, world.z) + 0.25;
     this._invalidGroup.position.set(world.x, y, world.z);
     this._invalidGroup.visible = true;
   }

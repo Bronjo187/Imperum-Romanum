@@ -141,6 +141,7 @@ function bootstrap() {
     mapGrid: mapModule.grid,
     unitsModule,
     eventBus,
+    surfaceHeight: (x, z) => mapModule.renderer3D.getSurfaceHeight(x, z),
   });
 
   const unitInput = new UnitInput({
