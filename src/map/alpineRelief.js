@@ -18,6 +18,9 @@ export const ALPINE_MAX_Z = -18;
 
 /** Halbe Breite des ebenen Talbodens um den Weg. */
 const FLOOR_HALF = 0.55;
+/** Höhe der Passmitte und Auf und Ab des Weges davor und danach. */
+const SUMMIT = 3.05;
+const ROLL = 0.75;
 /** Auflösung der vorberechneten Felder (Welt-Einheiten). */
 const STEP = 0.25;
 
@@ -79,6 +82,8 @@ export class AlpineRelief {
     );
     this._road = new Float32Array(this._cols * this._rows).fill(99);
     this._floor = new Float32Array(this._cols * this._rows);
+    /** 1 im Gebirgsteil des Weges, 0 an den Enden (dort bleibt das Land ruhig) */
+    this._inner = new Float32Array(this._cols * this._rows);
     for (const road of this.roads) this._stampRoad(road);
   }
 
@@ -177,10 +182,14 @@ export class AlpineRelief {
     const to = this._walkHeight(ex, ez);
     const g = this._grid;
     const reach = Math.ceil(5 / STEP);
+    let length = 0;
     road.forEach(([x, z], n) => {
       const t = n / (road.length - 1);
-      // Gleichmäßiger Anstieg zur Passhöhe und wieder hinab
-      const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, 2.35 - (from + to) / 2);
+      if (n > 0) length += Math.hypot(x - road[n - 1][0], z - road[n - 1][1]);
+      // Anstieg zur Passhöhe und wieder hinab, unterwegs kleine Kuppen und Senken
+      const inner = smooth(0, 0.18, t) * smooth(0, 0.18, 1 - t);
+      const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, SUMMIT - (from + to) / 2)
+        + (noise(length * 0.42 + sx, 4.2) - 0.5) * ROLL * inner;
       const ci = Math.floor((x + g.halfWidth) / STEP);
       const cj = Math.floor((z + g.halfHeight) / STEP);
       for (let j = Math.max(0, cj - reach); j <= Math.min(this._rows - 1, cj + reach); j++) {
@@ -190,6 +199,7 @@ export class AlpineRelief {
           if (dist < this._road[k]) {
             this._road[k] = dist;
             this._floor[k] = floor;
+            this._inner[k] = inner;
           }
         }
       }
@@ -257,10 +267,21 @@ export class AlpineRelief {
       const wall = floor + out * (0.55 + noise(x * 0.9, z * 0.9) * 0.9) + out * out * 0.12;
       h = Math.min(h, wall);
       h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.9, road));
+      h += this._knolls(x, z, road) * this._sample(this._inner, x, z);
     }
     // Zur Küste hin auslaufen
     const coast = smooth(0.12, 0.7, y);
     return y + (Math.max(0.2, h) - y) * near * coast;
+  }
+
+  /** Kuppen, Mulden und Felsrippen neben dem Weg; unter den Truppen auf dem Weg bleibt es ruhig. */
+  _knolls(x, z, road) {
+    const beside = smooth(0.75, 1.8, road) * (1 - smooth(2.8, 4.6, road));
+    if (beside <= 0) return 0;
+    const hill = smooth(0.42, 0.82, noise(x * 0.95 + 3.7, z * 0.95 + 8.1));
+    const hollow = smooth(0.55, 0.85, noise(x * 0.8 + 19.3, z * 0.8 + 2.9));
+    const crag = ridged(x * 1.3 + 7, z * 1.3 + 23);
+    return (hill * 0.95 - hollow * 0.25 + (crag - 0.3) * 0.45) * beside;
   }
 
   /** 1 direkt am Gebirge, 0 ab 1,5 Einheiten Abstand. */
@@ -306,7 +327,7 @@ export class AlpineRelief {
     // Fein wird nur im Berg und am Weg. Die Regel hängt allein an der Kantenmitte, damit beide
     // Nachbarn gleich entscheiden und keine Spalten klaffen.
     const fine = (p) => p[2] <= ALPINE_MAX_Z
-      && (this._sample(this._edge, p[0], p[2]) > 0.9 || this._sample(this._road, p[0], p[2]) < 1.3);
+      && (this._sample(this._edge, p[0], p[2]) > 0.9 || this._sample(this._road, p[0], p[2]) < 3.2);
     const raised = (p) => [p[0], heightAt(p[0], p[1], p[2]), p[2], p[3], p[4], p[5]];
     const mid = (p, q) => p.map((v, n) => (v + q[n]) / 2);
     for (let i = 0; i < positions.length; i += 9) {
