@@ -10,7 +10,7 @@ const PLAIN = [124, 134, 72], PLAIN_DRY = [152, 146, 92];
 const FOREST = [46, 68, 40], FOREST_LIGHT = [72, 92, 48];
 const MEADOW = [116, 122, 66], ALPINE = [134, 118, 82];
 const ROCK = [154, 148, 140], ROCK_DARK = [118, 112, 108], ROCK_WARM = [170, 154, 132];
-const SCREE = [164, 154, 136], SNOW = [222, 228, 236], WATER = [72, 112, 128];
+const SCREE = [164, 154, 136], SNOW = [222, 228, 236], WATER = [72, 112, 128], ROAD = [188, 164, 118];
 
 function blur(map, size, radius) {
   const tmp = new Float32Array(map.length), out = new Float32Array(map.length);
@@ -31,7 +31,7 @@ function blur(map, size, radius) {
 }
 
 /** RGB (0..255) je Rasterpunkt. map: Höhen 0..~0.21, area: Wassermenge je Punkt. */
-export function mountainColors(map, area, size) {
+export function mountainColors(map, area, size, road = null) {
   const around = blur(map, size, Math.round((5 * size) / 384));
   let peak = 0;
   for (const h of map) peak = Math.max(peak, h);
@@ -80,6 +80,15 @@ export function mountainColors(map, area, size) {
       mix(c, SNOW, snow);
 
       const grit = (noise(u * 260, v * 260) - 0.5) * bare * 0.2;
+      if (road) {
+        // Straße: Daten liegen auf dem groben Raster
+        const x = Math.min(road.size - 1.001, u * (road.size - 1)), y = Math.min(road.size - 1.001, v * (road.size - 1));
+        const a = (y | 0) * road.size + (x | 0), fx = x % 1, fy = y % 1;
+        const d = (road.distance[a] * (1 - fx) + road.distance[a + 1] * fx) * (1 - fy)
+          + (road.distance[a + road.size] * (1 - fx) + road.distance[a + road.size + 1] * fx) * fy;
+        mix(c, ROAD, (1 - smooth(1.2, 2.4, d)) * 0.9);
+      }
+
       const shade = 1 - clamp(hollow) * 0.18 * (1 - snow) + (fine * 0.22 + grit) * (1 - snow);
       for (let n = 0; n < 3; n++) out[k * 3 + n] = Math.max(0, Math.min(255, c[n] * shade));
     }

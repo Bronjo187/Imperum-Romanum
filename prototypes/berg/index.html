@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="de">
 <meta charset="utf-8">
-<title>Testberg</title>
+<title>Testgebirge</title>
 <style>
   body { margin: 0; overflow: hidden; background: #cfd6dc; font: 15px system-ui, sans-serif; }
   #info { position: fixed; left: 12px; top: 10px; color: #222; }
@@ -12,19 +12,23 @@
 import * as THREE from 'three';
 import { riverMountain, erodeWater } from './mountain.js';
 import { mountainColors } from './colors.js';
+import { chainSetup } from './chain.js';
 import { detailMap, normalPixels } from './detail.js';
 
 const SIZE = 384, FINE = 1536, WIDTH = 10;
 const params = new URLSearchParams(location.search);
 
 const t0 = performance.now();
-const mountainMap = riverMountain(SIZE);   // Täler wachsen durch Wasser
+// ?szene=berg zeigt den Einzelberg aus Schritt 1 bis 3
+const chain = params.get('szene') === 'berg' ? null : chainSetup(SIZE);
+const mountainMap = riverMountain(SIZE, 4, 220, chain);   // Täler wachsen durch Wasser
 erodeWater(mountainMap, SIZE, 25000);
 // ?details=aus zeigt zum Vergleich den Stand von Schritt 2
 const details = params.get('details') !== 'aus';
 const fine = details ? detailMap(mountainMap, mountainMap.area, SIZE, FINE) : null;
 const N = details ? FINE : SIZE;
-const colors = mountainColors(details ? fine.height : mountainMap, details ? fine.water : mountainMap.area, N);
+const colors = mountainColors(details ? fine.height : mountainMap, details ? fine.water : mountainMap.area, N,
+  chain && { distance: chain.road, size: SIZE });
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(devicePixelRatio);

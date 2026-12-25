@@ -114,9 +114,10 @@ function upliftField(size, seed) {
  * schneidet Täler, je mehr Wasser, desto tiefer. Daraus entstehen verzweigte Täler
  * und die Grate dazwischen. Höhen hier in Rasterzellen.
  */
-export function riverMountain(size, seed = 4, steps = 220) {
+export function riverMountain(size, seed = 4, steps = 220, setup = null) {
   const count = size * size;
-  const uplift = upliftField(size, seed);
+  const uplift = setup ? setup.uplift : upliftField(size, seed);
+  const cap = setup ? setup.limit : null;
   const random = rng(seed + 11);
   const h = new Float64Array(count);
   for (let k = 0; k < count; k++) h[k] = uplift[k] > 0 ? random() * 0.5 : 0;
@@ -170,6 +171,8 @@ export function riverMountain(size, seed = 4, steps = 220) {
       const limit = h[r] + 1.05 * dist[k];
       if (h[k] > limit) h[k] = limit;
     }
+    // vorgegebene Täler und Passstraßen freihalten
+    if (cap) for (let k = 0; k < count; k++) if (h[k] > cap[k]) h[k] = cap[k];
   }
 
   let peak = 0;
