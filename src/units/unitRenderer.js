@@ -1459,14 +1459,17 @@ export class UnitRenderer {
         shipScale *= this._placeInGroup(visual, wx, wz, shipScale, groupBlend);
         px += visual.offX;
         pz += visual.offZ;
+      } else if (isEmbarked) {
+        // Fähre folgt derselben Kameraskalierung wie Kriegsschiffe (Größe ~ Liburne)
+        shipScale = this._shipScale(wx, wy, wz) * 0.56;
       }
 
       visual.worldX = px;
       visual.worldY = wy;
       visual.worldZ = pz;
       visual.group.position.set(px, wy, pz);
-      const marker = unit.domain === 'sea' ? Math.max(0.55, shipScale) : 1;
-      visual.ringScale = unit.domain === 'sea' ? marker * 0.8 : 1;
+      const marker = unit.domain === 'sea' ? Math.max(0.55, shipScale) : isEmbarked ? Math.max(0.55, shipScale / 0.56) : 1;
+      visual.ringScale = unit.domain === 'sea' ? marker * 0.8 : isEmbarked ? marker * 0.72 : 1;
       if (unit.domain === 'sea') {
         if (visual.hitbox) {
           // flach, damit die Klickflächen einer Gruppe einander nicht verdecken
@@ -1477,12 +1480,13 @@ export class UnitRenderer {
         visual.hpBarGroup.scale.setScalar(marker);
       } else {
         // Jedes Bild zurücksetzen: Stapelschilder rücken den Balken an die Figuren
-        visual.hpBarGroup.position.set(0, 3.25, 0);
+        visual.hpBarGroup.position.set(0, isEmbarked ? 2.4 * marker : 3.25, 0);
       }
 
       // Miniatur-Maßstab: In Städten stehende Truppen verkleinern; Garnisonen treten
       // zusätzlich vor die Mauer (Logik bleibt). Alles gleitet mit dem Abstand zur Stadt.
       let standZ = 0;
+      let appliedScale = shipScale;
       if (visual.bodyGroup) {
         // Ein- und Ausschiffen blendet kurz über, statt die Größe umzuschalten
         const target = isEmbarked ? 1 : 0;
@@ -1505,9 +1509,10 @@ export class UnitRenderer {
             const maxGrowth = THREE.MathUtils.lerp(landGrowth, TOWN_MAX_GROWTH, town);
             landScale *= Math.min(maxGrowth, Math.max(1, far));
           }
-          scale = THREE.MathUtils.lerp(landScale, 1, boarded);
+          scale = THREE.MathUtils.lerp(landScale, shipScale, boarded);
           town *= 1 - boarded;
         }
+        appliedScale = scale;
         // Breite Verbände passen an Bord verkleinert und sauber vor dem Mast auf das Fährdeck
         const embarkedScale = visual.landSubModel?.userData.embarkedScale;
         if (embarkedScale) visual.landSubModel.scale.setScalar(THREE.MathUtils.lerp(1, embarkedScale, boarded));
@@ -1552,7 +1557,7 @@ export class UnitRenderer {
       // Sichtbares Y-Wippen sowie sanfte Roll- & Nick-Rotation für alle See-Einheiten
       // (Trireme, Karawane, Piraten & eingeschiffte Legionen) über gameDeltaTime; friert bei Pause sauber ein
       if (onWater) {
-        const deckLift = isEmbarked ? 0.22 : 0;
+        const deckLift = isEmbarked ? 0.22 * appliedScale : 0;
         // Das Schiff reitet auf derselben Dünung, die auch gezeichnet wird: Heben, Rollen, Stampfen
         const swell = seaSwell(wx, wz, this._simAnimTime, this._swell);
         const sin = Math.sin(visual.yaw);
