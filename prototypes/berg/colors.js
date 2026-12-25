@@ -10,7 +10,7 @@ const PLAIN = [124, 134, 72], PLAIN_DRY = [152, 146, 92];
 const FOREST = [46, 68, 40], FOREST_LIGHT = [72, 92, 48];
 const MEADOW = [116, 122, 66], ALPINE = [134, 118, 82];
 const ROCK = [154, 148, 140], ROCK_DARK = [118, 112, 108], ROCK_WARM = [170, 154, 132];
-const SCREE = [164, 154, 136], SNOW = [240, 243, 248], WATER = [72, 112, 128];
+const SCREE = [164, 154, 136], SNOW = [222, 228, 236], WATER = [72, 112, 128];
 
 function blur(map, size, radius) {
   const tmp = new Float32Array(map.length), out = new Float32Array(map.length);
@@ -32,7 +32,7 @@ function blur(map, size, radius) {
 
 /** RGB (0..255) je Rasterpunkt. map: Höhen 0..~0.21, area: Wassermenge je Punkt. */
 export function mountainColors(map, area, size) {
-  const around = blur(map, size, 5);
+  const around = blur(map, size, Math.round((5 * size) / 384));
   let peak = 0;
   for (const h of map) peak = Math.max(peak, h);
   const out = new Float32Array(size * size * 3);
@@ -79,7 +79,8 @@ export function mountainColors(map, area, size) {
         * (1 - smooth(1.6, 2.4, slope + fine * 2.2 - hollow * 0.5) * 0.75);
       mix(c, SNOW, snow);
 
-      const shade = 1 - clamp(hollow) * 0.18 * (1 - snow) + fine * 0.22 * (1 - snow);
+      const grit = (noise(u * 260, v * 260) - 0.5) * bare * 0.2;
+      const shade = 1 - clamp(hollow) * 0.18 * (1 - snow) + (fine * 0.22 + grit) * (1 - snow);
       for (let n = 0; n < 3; n++) out[k * 3 + n] = Math.max(0, Math.min(255, c[n] * shade));
     }
   }

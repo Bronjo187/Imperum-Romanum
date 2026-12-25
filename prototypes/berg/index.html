@@ -12,16 +12,19 @@
 import * as THREE from 'three';
 import { riverMountain, erodeWater } from './mountain.js';
 import { mountainColors } from './colors.js';
+import { detailMap, normalPixels } from './detail.js';
 
-const SIZE = 384, WIDTH = 10;
+const SIZE = 384, FINE = 1536, WIDTH = 10;
 const params = new URLSearchParams(location.search);
 
 const t0 = performance.now();
 const mountainMap = riverMountain(SIZE);   // Täler wachsen durch Wasser
 erodeWater(mountainMap, SIZE, 25000);
-const colors = mountainColors(mountainMap, mountainMap.area, SIZE);
-const computeMs = performance.now() - t0;
-
+// ?details=aus zeigt zum Vergleich den Stand von Schritt 2
+const details = params.get('details') !== 'aus';
+const fine = details ? detailMap(mountainMap, mountainMap.area, SIZE, FINE) : null;
+const N = details ? FINE : SIZE;
+const colors = mountainColors(details ? fine.height : mountainMap, details ? fine.water : mountainMap.area, N);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(devicePixelRatio);
@@ -40,21 +43,41 @@ sun.shadow.normalBias = 0.02;
 scene.add(sun, new THREE.HemisphereLight('#c6d6ee', '#7d7263', 1.6));
 
 const view = params.get('ansicht') || 'farbe';
-const material = new THREE.MeshStandardMaterial({ color: '#b7b2aa', roughness: 0.95 });
+const material = new THREE.MeshStandardMaterial({ color: '#b7b2aa', roughness: 1 });
 
 const geometry = new THREE.PlaneGeometry(WIDTH, WIDTH, SIZE - 1, SIZE - 1);
 geometry.rotateX(-Math.PI / 2);
 const pos = geometry.attributes.position;
-const paint = new Float32Array(pos.count * 3);
-const color = new THREE.Color();
-for (let k = 0; k < pos.count; k++) {
-  pos.setY(k, mountainMap[k] * WIDTH);
-  color.setRGB(colors[k * 3] / 255, colors[k * 3 + 1] / 255, colors[k * 3 + 2] / 255, THREE.SRGBColorSpace);
-  color.toArray(paint, k * 3);
-}
-geometry.setAttribute('color', new THREE.BufferAttribute(paint, 3));
+for (let k = 0; k < pos.count; k++) pos.setY(k, mountainMap[k] * WIDTH);
 geometry.computeVertexNormals();
-if (view !== 'form') { material.vertexColors = true; material.color.set('#ffffff'); }
+
+// Farbe und Feinstruktur liegen als Bilder auf dem groben Gitter
+function texture(data, colorSpace) {
+  const t = new THREE.DataTexture(data, N, N);
+  t.colorSpace = colorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.needsUpdate = true;
+  return t;
+}
+const pixels = new Uint8Array(N * N * 4);
+for (let y = 0; y < N; y++) {
+  for (let x = 0; x < N; x++) {
+    const from = (y * N + x) * 3, to = ((N - 1 - y) * N + x) * 4;
+    pixels[to] = colors[from];
+    pixels[to + 1] = colors[from + 1];
+    pixels[to + 2] = colors[from + 2];
+    pixels[to + 3] = 255;
+  }
+}
+if (view !== 'form') { material.color.set('#ffffff'); material.map = texture(pixels, THREE.SRGBColorSpace); }
+if (details) {
+  material.normalMap = texture(normalPixels(fine.height, N), THREE.NoColorSpace);
+  material.normalMapType = THREE.ObjectSpaceNormalMap;
+}
+const computeMs = performance.now() - t0;
 const mesh = new THREE.Mesh(geometry, material);
 mesh.castShadow = mesh.receiveShadow = true;
 scene.add(mesh);
