@@ -86,7 +86,7 @@ export function mountainColors(map, area, size, road = null) {
         const a = (y | 0) * road.size + (x | 0), fx = x % 1, fy = y % 1;
         const d = (road.distance[a] * (1 - fx) + road.distance[a + 1] * fx) * (1 - fy)
           + (road.distance[a + road.size] * (1 - fx) + road.distance[a + road.size + 1] * fx) * fy;
-        mix(c, ROAD, (1 - smooth(1.2, 2.4, d)) * 0.9);
+        mix(c, ROAD, (1 - smooth(0.7, 1.5, d)) * 0.95);
       }
 
       const shade = 1 - clamp(hollow) * 0.18 * (1 - snow) + (fine * 0.22 + grit) * (1 - snow);
