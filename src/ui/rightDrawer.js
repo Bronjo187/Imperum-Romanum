@@ -2880,14 +2880,14 @@ export class RightDrawer {
 
     const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
     const readinessKey = RESEARCH_BRANCH_IDS.map((bId) => {
-      const nextNode = (statuses[bId] || []).find((n) => n.isNext);
+      const nextNode = (statuses[bId] || []).find((n) => !n.isSpecial && n.isNext);
       const curLvl = getResearchLevel(this._gameState, bId, 'rome');
       return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}`;
     }).join(',');
 
     // 1) Kompakter Struktur-Schlüssel: keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
     const structureKey = `research-v3|armyU:${armyUnlocked ? 1 : 0}|${readinessKey}|active:${
-      active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
+      active ? `${active.id}:${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
     }`;
 
     if (force || structureKey !== this._lastRenderKey) {
@@ -2901,7 +2901,9 @@ export class RightDrawer {
         const remTicks = Math.max(0, active.readyAtBaseTick - currentTick);
         const remDays = Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY));
         const roman = ROMAN_LEVELS[active.targetLevel] || String(active.targetLevel);
-        const activeTitle = `${active.label} ${roman} — ${active.levelName || ''}`.trim();
+        const activeTitle = active.isSpecial
+          ? `${active.label} — ${active.levelName || ''}`.trim()
+          : `${active.label} ${roman} — ${active.levelName || ''}`.trim();
 
         statusHtml = `
           <div class="research-status-card is-running" data-research-status>
@@ -2929,7 +2931,8 @@ export class RightDrawer {
         const curRoman = curLvl > 0 ? ROMAN_LEVELS[curLvl] || String(curLvl) : '0';
         const branchNodes = statuses[branchId] || [];
         const isActiveBranch = Boolean(active && active.branch === branchId);
-        const nextNode = branchNodes.find((n) => n.isNext) || null;
+        const nextNode = branchNodes.find((n) => !n.isSpecial && n.isNext) || null;
+        const availableSpecial = branchNodes.find((n) => n.isSpecial && n.status === 'available') || null;
 
         let hintClass = 'is-muted';
         let hintText = 'Vollständig erforscht';
@@ -2938,11 +2941,16 @@ export class RightDrawer {
           hintText = 'Voraussetzung: Senatsbeschluss Dilectus';
         } else if (isActiveBranch && active) {
           hintClass = 'is-active';
-          hintText = `In Arbeit: Stufe ${ROMAN_LEVELS[active.targetLevel]} (${active.levelName})`;
+          hintText = active.isSpecial
+            ? `In Arbeit: ${active.levelName}`
+            : `In Arbeit: Stufe ${ROMAN_LEVELS[active.targetLevel]} (${active.levelName})`;
         } else if (nextNode) {
           if (nextNode.requirementsMet && !active) {
             hintClass = 'is-ready';
             hintText = `Bereit: Stufe ${ROMAN_LEVELS[nextNode.level]} (${nextNode.name})`;
+          } else if (availableSpecial && !active) {
+            hintClass = 'is-ready';
+            hintText = `Bereit: ${availableSpecial.name}`;
           } else if (nextNode.requirementsMet && active) {
             hintClass = 'is-muted';
             hintText = `Stufe ${ROMAN_LEVELS[nextNode.level]} bereit (andere Forschung aktiv)`;
@@ -2951,6 +2959,9 @@ export class RightDrawer {
             hintClass = 'is-locked';
             hintText = `Stufe ${ROMAN_LEVELS[nextNode.level]}: ${openCount} Voraussetzung${openCount === 1 ? '' : 'en'} offen`;
           }
+        } else if (availableSpecial && !active) {
+          hintClass = 'is-ready';
+          hintText = `Bereit: ${availableSpecial.name}`;
         } else {
           hintClass = 'is-done';
         }

@@ -28,6 +28,7 @@ import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
 import { ViewCuller } from './viewCulling.js';
+import { isAqueductResearched } from '../gameplay/researchModule.js';
 import { ShadowCache } from './shadowCache.js';
 import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
@@ -1634,7 +1635,7 @@ export class MapRenderer3D {
    * @param {boolean} devFogDisabled
    */
   updatePoiLandmarks(fogOfWar, devFogDisabled) {
-    this._cityEnsembles.sync();
+    this._cityEnsembles.sync(isAqueductResearched(this._gameState, 'rome'));
     if (this._territoryBorderRenderer) {
       this._territoryBorderRenderer.update(this._gameState, fogOfWar, devFogDisabled);
     }

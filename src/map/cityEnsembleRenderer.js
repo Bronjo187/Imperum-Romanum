@@ -248,6 +248,7 @@ export class CityEnsembleRenderer {
     this._cities = mapGrid.getAllCities().filter((c) => c.type !== 'camp');
     this._camps = mapGrid.getAllCities().filter((c) => c.type === 'camp');
     this._signatures = new Int32Array(this._cities.length);
+    this._aqueductUnlocked = false;
     /** @type {THREE.InstancedMesh[]} */
     this._meshes = [];
     /** @type {Generator | null} laufender Neubau */
@@ -335,10 +336,18 @@ export class CityEnsembleRenderer {
   }
 
   /**
-   * Baut die Dioramen neu, sobald sich Ausbaustufen oder Besitzer geändert haben. Der Neubau
+   * Baut die Dioramen neu, sobald sich Ausbaustufen, Besitzer oder Äquadukt-Status geändert haben. Der Neubau
    * ist auf mehrere Bilder verteilt; bis er fertig ist, bleiben die alten Städte stehen.
+   * @param {boolean} [aqueductUnlocked]
    */
-  sync() {
+  sync(aqueductUnlocked = this._aqueductUnlocked) {
+    const nextAqueduct = Boolean(aqueductUnlocked);
+    const aqueductChanged = nextAqueduct !== this._aqueductUnlocked;
+    if (aqueductChanged) {
+      this._aqueductUnlocked = nextAqueduct;
+      this._job = this._rebuildSteps();
+      return;
+    }
     if (this._job) {
       const start = performance.now();
       do {
@@ -849,7 +858,7 @@ export class CityEnsembleRenderer {
 
     const theatre = culture === 'greek';
     const arena = culture === 'rome' && densityOf(city) >= 4;
-    const aqueduct = culture === 'rome' && densityOf(city) >= 6;
+    const aqueduct = culture === 'rome' && this._aqueductUnlocked;
     const monumentAngle = front + Math.PI * 0.72;
 
     if (theatre) this._layoutTheatre(id, cx, cz, monumentAngle);
@@ -927,9 +936,9 @@ export class CityEnsembleRenderer {
       models.monument(this, monument, x, z, monument === 'theatre' ? -a : 0.15);
       circles.push([x, z, monument === 'theatre' ? 0.13 : 0.19]);
     }
-    if (culture === 'rome') {
+    if (culture === 'rome' && this._aqueductUnlocked) {
       this._plans.aqueducts.forEach((line, i) => {
-        // Rom hat von Anfang an eine Leitung; die zweite kommt mit dem Ausbau
+        // Äquadukt erscheint erst nach Erforschung; die zweite Leitung folgt mit dem Ausbau
         if (rome && (i === 0 || density >= 6)) models.aqueduct(this, line);
       });
     }

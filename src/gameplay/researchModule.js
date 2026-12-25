@@ -163,12 +163,36 @@ export const RESEARCH_CATALOG = Object.freeze({
 });
 
 /**
+ * Sonder-Forschungsknoten (Abzweigungen innerhalb eines Zweigs, 0 Gold Kosten).
+ */
+export const RESEARCH_SPECIAL_NODES = Object.freeze({
+  economy_aqueduct: Object.freeze({
+    id: 'economy_aqueduct',
+    branch: /** @type {'economy'} */ ('economy'),
+    parentId: 'economy_1',
+    name: 'Äquadukt (Aqua Appia)',
+    costGold: 0,
+    durationDays: 25,
+    durationTicks: 25 * TICKS_PER_DAY,
+    effectText: '+2 Getreide/Tag · +2 Gold/Tag · +0,05 Volks-Drift/Tag · Äquadukt auf der Karte',
+  }),
+});
+
+/** @type {ReadonlyArray<keyof typeof RESEARCH_SPECIAL_NODES>} */
+export const RESEARCH_SPECIAL_IDS = Object.freeze(
+  /** @type {Array<keyof typeof RESEARCH_SPECIAL_NODES>} */ (Object.keys(RESEARCH_SPECIAL_NODES))
+);
+
+/**
  * Effekt-Konstanten pro Forschungsstufe (Single Source of Truth).
  */
 export const RESEARCH_EFFECTS = Object.freeze({
   ECONOMY_L3_OCCUPIED_TAX_MULT: 1.25,
   ECONOMY_L4_MAX_GRAIN_BONUS: 100,
   ECONOMY_L4_PEOPLE_DAILY_DRIFT_BONUS: 0.08,
+  AQUEDUCT_GRAIN_BONUS: 2,
+  AQUEDUCT_GOLD_BONUS: 2,
+  AQUEDUCT_PEOPLE_DAILY_DRIFT_BONUS: 0.05,
   ARMY_L2_LAND_SPEED_MULT: 1.15,
   ARMY_L3_LAND_ATTACK_MULT: 1.15,
   ARMY_L4_LAND_ATTACK_MULT: 1.3,
@@ -226,6 +250,9 @@ export function createDefaultResearchState(options = {}) {
       army: armyUnlocked ? 1 : 0,
       navy: 1,
     },
+    specials: {
+      economy_aqueduct: false,
+    },
     active: null,
   };
 }
@@ -248,7 +275,7 @@ function normalizeLevel(value, minLevel = RESEARCH_MIN_LEVEL) {
 
 /**
  * Stellt sicher, dass ein Fraktions-Objekt einen gültigen `research`-Slice besitzt
- * (abwärtskompatibel für Alt-States ohne `research`).
+ * (abwärtskompatibel für Alt-States ohne `research` oder `specials`).
  *
  * @param {any} factionObj
  */
@@ -269,10 +296,49 @@ export function ensureResearchState(factionObj) {
     r.levels.army = armyLocked ? 0 : normalizeLevel(r.levels.army);
     r.levels.navy = normalizeLevel(r.levels.navy);
   }
+  if (!r.specials || typeof r.specials !== 'object') {
+    r.specials = { economy_aqueduct: false };
+  } else {
+    for (let i = 0; i < RESEARCH_SPECIAL_IDS.length; i++) {
+      const sid = RESEARCH_SPECIAL_IDS[i];
+      r.specials[sid] = Boolean(r.specials[sid]);
+    }
+  }
   if (!r.active || typeof r.active !== 'object') {
     r.active = null;
   }
   return r;
+}
+
+/**
+ * Prüft Zero-GC, ob ein Sonder-Forschungsknoten (z. B. `economy_aqueduct`) erforscht wurde.
+ * @param {any} factionObj
+ * @param {string} specialId
+ * @returns {boolean}
+ */
+export function isFactionResearchSpecialUnlocked(factionObj, specialId) {
+  return Boolean(factionObj?.research?.specials?.[specialId]);
+}
+
+/**
+ * Prüft Zero-GC, ob ein Sonder-Forschungsknoten im GameState erforscht wurde.
+ * @param {any} state
+ * @param {string} specialId
+ * @param {string} [factionId='rome']
+ * @returns {boolean}
+ */
+export function isResearchSpecialUnlocked(state, specialId, factionId = 'rome') {
+  return isFactionResearchSpecialUnlocked(state?.factions?.[factionId], specialId);
+}
+
+/**
+ * Prüft Zero-GC, ob das Äquadukt für eine Fraktion erforscht wurde.
+ * @param {any} state
+ * @param {string} [factionId='rome']
+ * @returns {boolean}
+ */
+export function isAqueductResearched(state, factionId = 'rome') {
+  return isResearchSpecialUnlocked(state, 'economy_aqueduct', factionId);
 }
 
 /**
@@ -672,19 +738,92 @@ export function getResearchNodeStatus(state, branch, level, options = {}) {
 export const getResearchNodeDetails = getResearchNodeStatus;
 
 /**
- * Liefert strukturierte Status- & Voraussetzungsdaten für alle 12 Forschungsknoten (3 Zweige × 4 Stufen).
+ * Liefert den strukturierten Status für einen Sonder-Forschungsknoten (z. B. `economy_aqueduct`).
+ *
+ * @param {any} state
+ * @param {string} specialId
+ * @param {{ factionId?: string, mapGrid?: any }} [options]
+ */
+export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
+  const factionId = options?.factionId || 'rome';
+  const spec = RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (specialId)];
+  if (!spec) return null;
+
+  const branchSpec = RESEARCH_CATALOG[spec.branch];
+  const factionObj = state?.factions?.[factionId];
+  const research = ensureResearchState(factionObj);
+  const active = research.active;
+
+  const isDone = Boolean(research.specials?.[spec.id]);
+  const isActive = Boolean(active && active.isSpecial && active.id === spec.id);
+
+  // Voraussetzung: Grundversorgung (Wirtschaft Stufe I) abgeschlossen
+  const currentEcoLvl = getResearchLevel(state, spec.branch, factionId);
+  const parentMet = currentEcoLvl >= 1;
+  const requirements = [
+    {
+      id: 'parent_economy_1',
+      label: 'Stufe I (Grundversorgung) abgeschlossen',
+      current: parentMet ? 1 : 0,
+      required: 1,
+      met: parentMet,
+      progressText: parentMet ? '1/1' : '0/1',
+    },
+  ];
+  const reqMet = parentMet;
+  const missingSummary = reqMet ? '' : `${requirements[0].label} (${requirements[0].progressText})`;
+
+  const dur = getEffectiveResearchDurationTicks(state, spec.durationTicks, options);
+
+  /** @type {'done' | 'active' | 'available' | 'locked'} */
+  let status = 'locked';
+  if (isDone) status = 'done';
+  else if (isActive) status = 'active';
+  else if (reqMet && !active) status = 'available';
+
+  return {
+    id: spec.id,
+    branch: spec.branch,
+    branchLabel: branchSpec?.label || spec.branch,
+    level: 0,
+    isSpecial: true,
+    parentId: spec.parentId,
+    name: spec.name,
+    effectText: spec.effectText,
+    costGold: 0,
+    baseDurationDays: spec.durationDays,
+    baseDurationTicks: spec.durationTicks,
+    effectiveDurationDays: dur.effectiveDays,
+    effectiveDurationTicks: dur.effectiveTicks,
+    academyReduction: dur.academyReduction,
+    status,
+    isNext: !isDone && !isActive && reqMet,
+    requirementsMet: reqMet,
+    requirements,
+    missingSummary,
+  };
+}
+
+/**
+ * Liefert strukturierte Status- & Voraussetzungsdaten für alle Forschungsknoten (3 Zweige × 4 Stufen + Sonderknoten).
  *
  * @param {any} state
  * @param {{ factionId?: string, mapGrid?: any }} [options]
  */
 export function getAllResearchNodeStatuses(state, options = {}) {
-  /** @type {Record<ResearchBranchId, Array<NonNullable<ReturnType<typeof getResearchNodeStatus>>>>} */
+  /** @type {Record<ResearchBranchId, Array<any>>} */
   const result = { economy: [], army: [], navy: [] };
   for (let i = 0; i < RESEARCH_BRANCH_IDS.length; i++) {
     const branch = RESEARCH_BRANCH_IDS[i];
     for (let lvl = 1; lvl <= RESEARCH_MAX_LEVEL; lvl++) {
       const node = getResearchNodeStatus(state, branch, lvl, options);
       if (node) result[branch].push(node);
+    }
+  }
+  for (let i = 0; i < RESEARCH_SPECIAL_IDS.length; i++) {
+    const sNode = getSpecialResearchNodeStatus(state, RESEARCH_SPECIAL_IDS[i], options);
+    if (sNode && result[sNode.branch]) {
+      result[sNode.branch].push(sNode);
     }
   }
   return result;
@@ -735,14 +874,20 @@ export function getResearchBonusesFromFaction(factionObj) {
   const economy = getFactionResearchLevel(factionObj, 'economy');
   const army = getFactionResearchLevel(factionObj, 'army');
   const navy = getFactionResearchLevel(factionObj, 'navy');
+  const aqueductUnlocked = isFactionResearchSpecialUnlocked(factionObj, 'economy_aqueduct');
 
   return {
     economyLevel: economy,
     armyLevel: army,
     navyLevel: navy,
+    aqueductUnlocked,
+    aqueductGrainBonus: aqueductUnlocked ? RESEARCH_EFFECTS.AQUEDUCT_GRAIN_BONUS : 0,
+    aqueductGoldBonus: aqueductUnlocked ? RESEARCH_EFFECTS.AQUEDUCT_GOLD_BONUS : 0,
     occupiedTaxMult: economy >= 3 ? RESEARCH_EFFECTS.ECONOMY_L3_OCCUPIED_TAX_MULT : 1,
     maxGrainBonus: economy >= 4 ? RESEARCH_EFFECTS.ECONOMY_L4_MAX_GRAIN_BONUS : 0,
-    peopleDailyDriftBonus: economy >= 4 ? RESEARCH_EFFECTS.ECONOMY_L4_PEOPLE_DAILY_DRIFT_BONUS : 0,
+    peopleDailyDriftBonus:
+      (economy >= 4 ? RESEARCH_EFFECTS.ECONOMY_L4_PEOPLE_DAILY_DRIFT_BONUS : 0) +
+      (aqueductUnlocked ? RESEARCH_EFFECTS.AQUEDUCT_PEOPLE_DAILY_DRIFT_BONUS : 0),
     landSpeedMult: army >= 2 ? RESEARCH_EFFECTS.ARMY_L2_LAND_SPEED_MULT : 1,
     landAttackMult:
       army >= 4
@@ -970,14 +1115,20 @@ export function checkMergeResearchUnlock(state, totalWeight, factionId = 'rome')
  */
 export function startResearch(
   state,
-  { faction = 'rome', branch, currentBaseTick, eventBus = null, mapGrid = null }
+  { faction = 'rome', branch, researchId = undefined, currentBaseTick, eventBus = null, mapGrid = null }
 ) {
   const factionObj = state?.factions?.[faction];
   if (!factionObj) {
     return { ok: false, reason: 'Ungültige Fraktion' };
   }
 
-  const normalizedBranch = normalizeResearchBranch(branch);
+  const specialSpec =
+    typeof researchId === 'string' &&
+    Object.prototype.hasOwnProperty.call(RESEARCH_SPECIAL_NODES, researchId)
+      ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (researchId)]
+      : null;
+
+  const normalizedBranch = specialSpec ? specialSpec.branch : normalizeResearchBranch(branch);
   const branchSpec = RESEARCH_CATALOG[/** @type {ResearchBranchId} */ (normalizedBranch)];
   if (!branchSpec) {
     return { ok: false, reason: 'Unbekannter Forschungszweig' };
@@ -997,6 +1148,78 @@ export function startResearch(
       ok: false,
       reason: 'Es läuft bereits eine Forschung',
       activeResearch: research.active,
+    };
+  }
+
+  const nowTick =
+    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
+      ? Math.floor(currentBaseTick)
+      : typeof state?.units?.baseTicksProcessed === 'number'
+        ? Math.floor(state.units.baseTicksProcessed)
+        : 0;
+
+  // Sonderknoten (z. B. Äquadukt im Wirtschaftszweig)
+  if (specialSpec) {
+    if (research.specials?.[specialSpec.id]) {
+      return {
+        ok: false,
+        reason: 'Forschung bereits abgeschlossen',
+        researchId: specialSpec.id,
+      };
+    }
+
+    const nodeStatus = getSpecialResearchNodeStatus(state, specialSpec.id, {
+      factionId: faction,
+      mapGrid,
+    });
+    if (!nodeStatus || !nodeStatus.requirementsMet) {
+      return {
+        ok: false,
+        reason: `Voraussetzungen nicht erfüllt: ${nodeStatus?.missingSummary || ''}`.trim(),
+        requirements: nodeStatus?.requirements || [],
+      };
+    }
+
+    const dur = getEffectiveResearchDurationTicks(state, specialSpec.durationTicks, {
+      factionId: faction,
+      mapGrid,
+    });
+
+    const order = {
+      id: specialSpec.id,
+      branch: specialSpec.branch,
+      label: branchSpec.label,
+      levelName: specialSpec.name,
+      targetLevel: 0,
+      isSpecial: true,
+      costGold: 0,
+      baseDurationDays: specialSpec.durationDays,
+      baseDurationTicks: specialSpec.durationTicks,
+      durationDays: dur.effectiveDays,
+      durationTicks: dur.effectiveTicks,
+      academyReduction: dur.academyReduction,
+      durationMultiplier: dur.totalMultiplier,
+      startedAtBaseTick: nowTick,
+      readyAtBaseTick: nowTick + dur.effectiveTicks,
+    };
+
+    research.active = order;
+
+    const treasury =
+      typeof factionObj.politics?.treasury === 'number' ? Math.round(factionObj.politics.treasury) : 0;
+
+    if (eventBus) {
+      eventBus.emit('research:started', {
+        faction,
+        research: order,
+        treasury,
+      });
+    }
+
+    return {
+      ok: true,
+      research: order,
+      treasury,
     };
   }
 
@@ -1031,13 +1254,6 @@ export function startResearch(
     factionId: faction,
     mapGrid,
   });
-
-  const nowTick =
-    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
-      ? Math.floor(currentBaseTick)
-      : typeof state?.units?.baseTicksProcessed === 'number'
-        ? Math.floor(state.units.baseTicksProcessed)
-        : 0;
 
   const order = {
     id: levelSpec.id,
@@ -1100,17 +1316,31 @@ export function processResearchProgress(state, currentBaseTick, eventBus = null)
 
     const research = ensureResearchState(factionObj);
     const branch = /** @type {ResearchBranchId} */ (active.branch);
-    const nextLevel = normalizeLevel(active.targetLevel);
-    research.levels[branch] = nextLevel;
-    research.active = null;
-
-    // Bei Wirtschaft Stufe 4 das gecachte maxGrain direkt mitziehen (+100)
-    if (branch === 'economy' && nextLevel === 4 && typeof factionObj.maxGrain === 'number') {
-      factionObj.maxGrain += RESEARCH_EFFECTS.ECONOMY_L4_MAX_GRAIN_BONUS;
-    }
-
     const branchLabel = RESEARCH_CATALOG[branch]?.label || branch;
-    const toastText = `Forschung abgeschlossen: ${branchLabel} Stufe ${nextLevel}`;
+    const isSpecial = Boolean(active.isSpecial && active.id);
+    let nextLevel = research.levels[branch] || RESEARCH_MIN_LEVEL;
+    let toastText = '';
+
+    if (isSpecial) {
+      research.specials[active.id] = true;
+      research.active = null;
+      const specName =
+        RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (active.id)]?.name ||
+        active.levelName ||
+        active.id;
+      toastText = `Forschung abgeschlossen: ${specName}`;
+    } else {
+      nextLevel = normalizeLevel(active.targetLevel);
+      research.levels[branch] = nextLevel;
+      research.active = null;
+
+      // Bei Wirtschaft Stufe 4 das gecachte maxGrain direkt mitziehen (+100)
+      if (branch === 'economy' && nextLevel === 4 && typeof factionObj.maxGrain === 'number') {
+        factionObj.maxGrain += RESEARCH_EFFECTS.ECONOMY_L4_MAX_GRAIN_BONUS;
+      }
+
+      toastText = `Forschung abgeschlossen: ${branchLabel} Stufe ${nextLevel}`;
+    }
 
     if (factionId === 'rome' && typeof state.pushLog === 'function') {
       state.pushLog('system', 'Forschung abgeschlossen', toastText);
@@ -1128,6 +1358,8 @@ export function processResearchProgress(state, currentBaseTick, eventBus = null)
         faction: factionId,
         branch,
         level: nextLevel,
+        researchId: active.id || `${branch}_${nextLevel}`,
+        isSpecial,
         completedAtBaseTick: currentBaseTick,
         toastText,
       });
@@ -1176,12 +1408,13 @@ export class ResearchModule {
   }
 
   /**
-   * @param {{ faction?: string, branch: string }} params
+   * @param {{ faction?: string, branch: string, researchId?: string }} params
    */
-  startResearch({ faction = 'rome', branch }) {
+  startResearch({ faction = 'rome', branch, researchId }) {
     return startResearch(this._gameState, {
       faction,
       branch,
+      researchId,
       currentBaseTick: this._currentBaseTick,
       eventBus: this._eventBus,
       mapGrid: this._mapGrid,
