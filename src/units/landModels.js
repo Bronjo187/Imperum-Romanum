@@ -78,7 +78,11 @@ function finish(group, landClass, palette, size) {
  * @param {LandPalette} palette
  */
 export function buildCenturiaModel(palette) {
-  return finish(buildCenturia(palette.color, palette.accent), 'centuria', palette, { maxGrowth: 2 });
+  return finish(buildCenturia(palette.color, palette.accent), 'centuria', palette, {
+    maxGrowth: 2,
+    embarkedScale: 0.68,
+    embarkedOffsetZ: 0.44,
+  });
 }
 
 /**
@@ -87,7 +91,11 @@ export function buildCenturiaModel(palette) {
  * @param {LandPalette} palette
  */
 export function buildCohorsModel(palette) {
-  return finish(buildManipel(palette.color, palette.accent), 'cohors', palette, { maxGrowth: 2 });
+  return finish(buildManipel(palette.color, palette.accent), 'cohors', palette, {
+    maxGrowth: 2,
+    embarkedScale: 0.62,
+    embarkedOffsetZ: 0.44,
+  });
 }
 
 /**
@@ -99,7 +107,8 @@ export function buildLegioModel(palette) {
   return finish(buildLegion(palette.color, palette.accent), 'legio', palette, {
     maxGrowth: 1.6,
     garrisonScale: 0.32,
-    embarkedScale: 0.7,
+    embarkedScale: 0.45,
+    embarkedOffsetZ: 0.34,
   });
 }
 
@@ -127,15 +136,18 @@ export function buildLandModel(landClass, palette) {
  * numidische Plänkler (1/4), Phalanx-Doppelreihe (2/4 und 3/4), Heilige Schar (4/4).
  */
 const CARTHAGE_MODELS = {
-  centuria: { build: () => buildSkirmishers(), size: { maxGrowth: 2 } },
+  centuria: {
+    build: () => buildSkirmishers(),
+    size: { maxGrowth: 2, embarkedScale: 0.68, embarkedOffsetZ: 0.44 },
+  },
   cohors: {
     build: (palette) =>
       buildCarthagePhalanx(palette.isPersonal ? palette.accent : undefined),
-    size: { maxGrowth: 2 },
+    size: { maxGrowth: 2, embarkedScale: 0.62, embarkedOffsetZ: 0.44 },
   },
   legio: {
     build: (palette) => buildSacredBand(palette.punicPurple),
-    size: { maxGrowth: 1.6, garrisonScale: 0.32, embarkedScale: 0.7 },
+    size: { maxGrowth: 1.6, garrisonScale: 0.32, embarkedScale: 0.45, embarkedOffsetZ: 0.34 },
   },
 };
 

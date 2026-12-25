@@ -15,11 +15,11 @@ import { merge, paint, rod, sheet, stem } from './shipParts.js';
  * Geometrien und Material werden je Akzentfarbe einmal gebaut und geteilt (4 Meshes pro Fähre).
  */
 
-const STERN_Z = -1.62;
-const BOW_Z = 1.72;
-const HALF_BEAM = 0.42; // Breite 0.84, Länge 3.34 -> Verhältnis ~4.0 : 1
+const STERN_Z = -1.95;
+const BOW_Z = 2.1;
+const HALF_BEAM = 0.58; // Breite 1.16, Länge 4.05 -> Verhältnis ~3.5 : 1 (bauchiger Truppentransporter)
 const DECK_Y = 0.22; // Offenes Mitteldeck (Truppen stehen direkt darauf)
-const GUNWALE_Y = 0.36; // Bordwand-Oberkante über dem offenen Deck
+const GUNWALE_Y = 0.38; // Bordwand-Oberkante über dem offenen Deck
 const OARS_PER_SIDE = 12;
 
 /** @type {Map<string, any>} */
@@ -273,11 +273,10 @@ function buildHull(accent) {
     }
   }
 
-  // 7) Einzelner Mast + Rah + Stehendes Gut (Wanten, Vor- und Achterstag)
-  const mastZ = -0.12;
-  const mastTopY = 1.98;
-  const yardY = 1.72;
-  parts.push(rod([0, DECK_Y, mastZ], [0, mastTopY, mastZ], 0.046, '#6e4526', 6, 0.026));
+  // 7) Einzelner Mast + Stehendes Gut (leicht achtern, damit das vordere Truppendeck frei bleibt)
+  const mastZ = -0.46;
+  const mastTopY = 2.08;
+  parts.push(rod([0, DECK_Y, mastZ], [0, mastTopY, mastZ], 0.048, '#6e4526', 6, 0.026));
   // Mast-Topp-Kappe
   parts.push(rod([0, mastTopY - 0.04, mastZ], [0, mastTopY + 0.06, mastZ], 0.028, '#b79147', 6, 0.014));
 
@@ -345,7 +344,7 @@ function buildSail(accent) {
 function buildOars(side) {
   const parts = [];
   for (let i = 0; i < OARS_PER_SIDE; i++) {
-    const z = 0.92 - i * (1.84 / (OARS_PER_SIDE - 1));
+    const z = 1.12 - i * (2.24 / (OARS_PER_SIDE - 1));
     const sec = section(z);
     const from = [side * (sec.w - 0.01), sec.top - 0.05, z];
     const tip = [side * (sec.w + 0.56), -0.04, z - 0.22];
@@ -409,7 +408,7 @@ export function buildFerry(accent = '#9b2226') {
   const oarsRight = add(kit.oarsRight, false);
 
   const sail = add(kit.sail);
-  sail.position.set(0, 1.24, -0.06);
+  sail.position.set(0, 1.32, -0.39);
 
   /**
    * Ruderschlag & Segelatmen über Spielzeit (friert bei Pause ein).
