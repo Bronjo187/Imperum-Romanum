@@ -321,11 +321,14 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
   }
 
   const armyConsumption = computeMilitaryGrainUpkeep(state, factionId);
-  const researchMaxGrainBonus = getResearchBonuses(state, factionId).maxGrainBonus;
+  const researchBonuses = getResearchBonuses(state, factionId);
+  const researchMaxGrainBonus = researchBonuses.maxGrainBonus;
+  const researchGrainBonus = researchBonuses.aqueductGrainBonus || 0;
   const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus + researchMaxGrainBonus;
   const netPerDay =
     baseProduction +
     buildingProduction +
+    researchGrainBonus +
     (caravanUnlocked ? caravanGrainPerDay : 0) -
     baseConsumption -
     armyConsumption -
@@ -334,6 +337,7 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
   return {
     baseProduction,
     buildingProduction,
+    researchGrainBonus,
     caravanGrainPerDay: caravanUnlocked ? caravanGrainPerDay : 0,
     caravanUnlocked,
     baseGoldPerDay,

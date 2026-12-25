@@ -8,18 +8,20 @@ import {
 import {
   RESEARCH_BRANCH_IDS,
   RESEARCH_CATALOG,
+  RESEARCH_SPECIAL_NODES,
   ensureResearchState,
   getAllResearchNodeStatuses,
   getResearchLevel,
   isArmyUnlocked,
 } from '../gameplay/researchModule.js';
 
-/** Historische Kurzbeschreibungen der 12 Reformen (reine UI-Texte). */
+/** Historische Kurzbeschreibungen der Reformen (reine UI-Texte). */
 const NODE_HISTORY = Object.freeze({
   economy_1: 'Rom lebt von den Bauernhöfen des Latium: Kleine Güter und der Markt am Forum tragen die junge Republik.',
   economy_2: 'Die Neuordnung von Pacht und Fruchtfolge steigert die Ernten – Vorbild sind die Reformen der frühen Republik.',
   economy_3: 'Steuerpächter und Statthalter ziehen Abgaben aus den Provinzen ein und füllen die Staatskasse.',
   economy_4: 'Die Annona sichert die Getreideversorgung der Hauptstadt – Brot und Ruhe für das Volk.',
+  economy_aqueduct: 'Die Aqua Appia leitet frisches Quellwasser über steinerne Bögen nach Rom – für gesunde Bürger, blühende Gärten und lebendige Märkte.',
   army_1: 'Der Bürger-Soldat: Landbesitzende Männer werden im Kriegsfall aufgeboten und stellen sich selbst.',
   army_2: 'Die Manipel- und Kohortengliederung macht das Heer beweglicher und im Kampf flexibler.',
   army_3: 'Mit der Legionsreform entsteht der große, einheitlich ausgerüstete Verband.',
@@ -52,6 +54,8 @@ const NODE_SVGS = Object.freeze({
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.500"/><path d="M10 9.500h4"/><path d="M12 9.500v5"/><path d="M10 14.500h4"/></svg>',
   economy_4:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20"/><path d="M2 9h20"/><path d="M3 21V9"/><path d="M9 21v-6a3 3 0 0 0-6 0"/><path d="M15 21v-6a3 3 0 0 0-6 0"/><path d="M21 21v-6a3 3 0 0 0-6 0"/><path d="M21 9v12"/></svg>',
+  economy_aqueduct:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h20"/><path d="M2 9h20"/><path d="M3 9v11"/><path d="M9 9v11"/><path d="M15 9v11"/><path d="M21 9v11"/><path d="M3 16a3 3 0 0 1 6 0"/><path d="M9 16a3 3 0 0 1 6 0"/><path d="M15 16a3 3 0 0 1 6 0"/><path d="M2 20h20"/></svg>',
   army_1:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14a7 7 0 0 1 14 0v2H5v-2z"/><path d="M5 16l1 5 3-2v-3"/><path d="M19 16l-1 5-3-2v-3"/><path d="M12 7V4"/><path d="M7 5c3-3 7-3 10 0"/></svg>',
   army_2:
@@ -82,6 +86,7 @@ const NODE_PILLS = Object.freeze({
   economy_2: 'Wirtschaftsgeb. II',
   economy_3: '+25 % Steuern',
   economy_4: '+100 Getreidelager',
+  economy_aqueduct: '+2 Prod. · Zufriedenheit',
   army_1: 'Kaserne I · Zenturie',
   army_2: '+15 % Marschtempo',
   army_3: 'Volle 4/4-Legion',
@@ -98,12 +103,21 @@ const LOCK_SVG =
 const ARROW_SVG =
   '<svg viewBox="0 0 32 16" aria-hidden="true"><path d="M0 5h19V0l13 8-13 8v-5H0z" fill="currentColor"/></svg>';
 
+const BRANCH_ARROW_SVG =
+  '<svg viewBox="0 0 42 48" fill="none" aria-hidden="true"><path d="M14 0v28h16v-5l12 8-12 8v-5H8V0h6z" fill="currentColor"/></svg>';
+
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
 const NODE_BONUSES = Object.freeze({
   economy_1: ['Landgüter, Marktplatz & Kornspeicher bis Stufe [I]'],
   economy_2: ['Landgüter, Marktplatz & Kornspeicher bis Stufe [II]'],
   economy_3: ['Wirtschaftsgebäude bis Stufe [III]', '[+25 %] Steuern aus besetzten Städten'],
   economy_4: ['Wirtschaftsgebäude bis Stufe [IV]', '[+100] Getreidelager', '[+0,08] Volks-Drift pro Tag'],
+  economy_aqueduct: [
+    '[+2] Getreide pro Tag (Produktion)',
+    '[+2] Gold pro Tag (Produktion)',
+    '[+0,05] Volks-Drift pro Tag (Zufriedenheit)',
+    'Äquadukt erscheint auf der 3D-Karte',
+  ],
   army_1: ['Kaserne (Stufe [I])', 'Einheit: Zenturie'],
   army_2: ['Kaserne Stufe [II]', 'Einheit: Kohorte', '[+15 %] Marschtempo an Land'],
   army_3: ['Kaserne Stufe [III]', 'Volle [4/4]-Legion inkl. Verschmelzen', '[+15 %] Kampfwerte'],
@@ -177,8 +191,8 @@ export class ResearchTreeModal {
     this._modalCountAtOpen = 0;
     /** @type {'economy' | 'army' | 'navy'} */
     this._activeBranch = 'economy';
-    /** @type {number} */
-    this._selectedLevel = 2;
+    /** @type {string} */
+    this._selectedNodeId = 'economy_2';
 
     /** @type {HTMLElement | null} */
     this._backdropEl = null;
@@ -228,7 +242,7 @@ export class ResearchTreeModal {
     const validBranch =
       branch === 'economy' || branch === 'army' || branch === 'navy' ? branch : 'economy';
     this._activeBranch = validBranch;
-    this._selectedLevel = this._pickDefaultLevelForBranch(validBranch);
+    this._selectedNodeId = this._pickDefaultNodeIdForBranch(validBranch);
 
     if (!this._isOpen) {
       this._isOpen = true;
@@ -296,16 +310,17 @@ export class ResearchTreeModal {
    * Wählt beim Öffnen oder Baumwechsel automatisch den sinnvollsten Knoten
    * (aktiv im Baum -> sonst nächste Stufe -> sonst Stufe IV).
    * @param {'economy' | 'army' | 'navy'} branch
-   * @returns {number}
+   * @returns {string}
    */
-  _pickDefaultLevelForBranch(branch) {
+  _pickDefaultNodeIdForBranch(branch) {
     const rome = this._gameState?.factions?.rome;
     const research = ensureResearchState(rome);
-    if (research.active && research.active.branch === branch) {
-      return research.active.targetLevel;
+    if (research.active && research.active.branch === branch && research.active.id) {
+      return research.active.id;
     }
     const cur = getResearchLevel(this._gameState, branch, 'rome');
-    return Math.min(4, cur + 1);
+    const nextLvl = Math.min(4, cur + 1);
+    return `${branch}_${nextLvl}`;
   }
 
   _mountOverlay() {
@@ -340,14 +355,30 @@ export class ResearchTreeModal {
       return;
     }
 
-    const nodeBtn = target.closest('[data-rt-select-level]');
+    const tabBtn = target.closest('[data-rt-switch-branch]');
+    if (tabBtn) {
+      const nextBranch = /** @type {'economy' | 'army' | 'navy'} */ (
+        tabBtn.getAttribute('data-rt-switch-branch')
+      );
+      if (
+        (nextBranch === 'economy' || nextBranch === 'army' || nextBranch === 'navy') &&
+        nextBranch !== this._activeBranch
+      ) {
+        this._activeBranch = nextBranch;
+        this._selectedNodeId = this._pickDefaultNodeIdForBranch(nextBranch);
+        this._render(true);
+      }
+      return;
+    }
+
+    const nodeBtn = target.closest('[data-rt-select-id]');
     if (nodeBtn) {
-      const lvl = Number(nodeBtn.getAttribute('data-rt-select-level'));
+      const nodeId = nodeBtn.getAttribute('data-rt-select-id') || '';
       const branch = /** @type {'economy' | 'army' | 'navy'} */ (nodeBtn.getAttribute('data-rt-branch'));
-      if (!Number.isFinite(lvl) || lvl < 1 || lvl > 4) return;
-      if (lvl !== this._selectedLevel || branch !== this._activeBranch) {
+      if (!nodeId) return;
+      if (nodeId !== this._selectedNodeId || branch !== this._activeBranch) {
         this._activeBranch = branch;
-        this._selectedLevel = lvl;
+        this._selectedNodeId = nodeId;
         this._render(true);
         // Fokus nach dem Neuaufbau auf der gewählten Karte halten (Tastaturbedienung)
         const card = /** @type {HTMLElement | null} */ (
@@ -399,15 +430,18 @@ export class ResearchTreeModal {
     });
     const branchNodes = statuses[this._activeBranch] || [];
     const selectedNode =
-      branchNodes.find((n) => n.level === this._selectedLevel) || branchNodes[0] || null;
+      branchNodes.find((n) => n.id === this._selectedNodeId) || branchNodes[0] || null;
     const durInfo = getRomeResearchDurationMultiplier(this._gameState, this._mapGrid);
 
     const armyUnlocked = isArmyUnlocked(this._gameState, 'rome');
     const reqMask = RESEARCH_BRANCH_IDS.flatMap((bId) => statuses[bId] || [])
-      .map((n) => `${n.status}:${n.requirements.map((r) => r.progressText).join('+')}`)
+      .map((n) => `${n.id}:${n.status}:${n.requirements.map((r) => r.progressText).join('+')}`)
       .join(',');
-    const structureKey = `b:${this._activeBranch}|sel:${this._selectedLevel}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|act:${
-      active ? `${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
+    const specialsMask = Object.entries(research.specials || {})
+      .map(([k, v]) => `${k}:${v ? 1 : 0}`)
+      .join(',');
+    const structureKey = `b:${this._activeBranch}|sel:${this._selectedNodeId}|armyU:${armyUnlocked ? 1 : 0}|lvls:${research.levels.economy},${research.levels.army},${research.levels.navy}|sp:${specialsMask}|act:${
+      active ? `${active.id}:${active.branch}:${active.targetLevel}:${active.readyAtBaseTick}` : 'none'
     }|akad:${durInfo.highestAcademyLevel}:${Math.round(durInfo.totalMultiplier * 100)}|${reqMask}`;
 
     if (force || structureKey !== this._lastStructureKey) {
@@ -440,34 +474,81 @@ export class ResearchTreeModal {
       <span class="rf-dot" aria-hidden="true"></span>
       <strong>Forschungsplatz frei · Alle Reformen kosten 0 Gold</strong>`;
     if (active) {
-      const activeSpec = RESEARCH_CATALOG[active.branch]?.levels?.[active.targetLevel - 1];
+      const activeSpec = active.isSpecial
+        ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (active.id)]
+        : RESEARCH_CATALOG[active.branch]?.levels?.[active.targetLevel - 1];
       bandHtml = `
-        <strong class="rf-band-name">${esc(activeSpec?.name || '')}</strong>
+        <strong class="rf-band-name">${esc(activeSpec?.name || active.levelName || '')}</strong>
         <div class="rf-bar"><div class="rf-bar-fill" data-rt-progress></div></div>
         <span class="rf-band-rem" data-rt-rem></span>`;
     }
 
-    const lanesHtml = RESEARCH_BRANCH_IDS.map((bId) => {
+    // Zweig-Auswahlleiste: immer nur ein Forschungszweig sichtbar (Wirtschaft, Heer, Flotte)
+    const tabsHtml = RESEARCH_BRANCH_IDS.map((bId) => {
       const nodes = statuses[bId] || [];
-      const cardsHtml = nodes
-        .map((node, i) => {
-          const arrow =
-            i === 0
-              ? ''
-              : `<span class="rt-arrow ${node.status === 'locked' ? '' : 'is-lit'}">${ARROW_SVG}</span>`;
-          return arrow + this._cardHtml(node, selectedNode);
-        })
-        .join('');
+      const doneCount = nodes.filter((n) => n.status === 'done').length;
+      const totalCount = nodes.length;
+      const isActiveTab = bId === this._activeBranch;
+      const isRunningBranch = Boolean(active && active.branch === bId);
+      const hasAvailable = !active && nodes.some((n) => n.status === 'available');
       return `
+        <button
+          type="button"
+          class="rt-tab rf-accent-${bId} ${isActiveTab ? 'is-active' : ''} ${isRunningBranch ? 'is-running' : ''}"
+          role="tab"
+          aria-selected="${isActiveTab}"
+          data-rt-switch-branch="${bId}"
+        >
+          <span class="rt-tab-ico">${RESEARCH_BRANCH_SVGS[bId]}</span>
+          <span class="rt-tab-label">${esc(RESEARCH_CATALOG[bId].label)}</span>
+          <span class="rt-tab-count">${doneCount}/${totalCount}</span>
+          ${isRunningBranch ? '<span class="rt-tab-dot is-running" title="Forschung läuft"></span>' : hasAvailable ? '<span class="rt-tab-dot is-ready" title="Forschung bereit"></span>' : ''}
+        </button>`;
+    }).join('');
+
+    // Nur den aktuell gewählten Forschungszweig darstellen
+    const bId = this._activeBranch;
+    const allBranchNodes = statuses[bId] || [];
+    const mainNodes = allBranchNodes.filter((n) => !n.isSpecial);
+    const specialNodes = allBranchNodes.filter((n) => n.isSpecial);
+
+    const mainCardsHtml = mainNodes
+      .map((node, i) => {
+        const arrow =
+          i === 0
+            ? ''
+            : `<span class="rt-arrow ${node.status === 'locked' ? '' : 'is-lit'}">${ARROW_SVG}</span>`;
+        return arrow + this._cardHtml(node, selectedNode);
+      })
+      .join('');
+
+    const specialRowHtml = specialNodes.length
+      ? `
+        <div class="rt-branch-row rf-accent-${bId}">
+          <div class="rt-branch-spacer" aria-hidden="true"></div>
+          ${specialNodes
+            .map(
+              (node) => `
+                <span class="rt-branch-connector ${node.status === 'locked' ? '' : 'is-lit'}" aria-hidden="true">${BRANCH_ARROW_SVG}</span>
+                <div class="rt-branch-card-wrap">${this._cardHtml(node, selectedNode)}</div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const doneCount = allBranchNodes.filter((n) => n.status === 'done').length;
+    const laneHtml = `
+      <div class="rt-single-tree rf-accent-${bId}" role="tabpanel" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
         <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
           <div class="rt-banner">
             ${RESEARCH_BRANCH_SVGS[bId]}
             <strong>${esc(LANE_TITLES[bId])}</strong>
-            <span>${research.levels[bId] || 0}/4</span>
+            <span>${doneCount}/${allBranchNodes.length}</span>
           </div>
-          ${cardsHtml}
-        </div>`;
-    }).join('');
+          ${mainCardsHtml}
+        </div>
+        ${specialRowHtml}
+      </div>`;
 
     this._backdropEl.innerHTML = `
       <div class="rf-modal">
@@ -477,8 +558,9 @@ export class ResearchTreeModal {
           <button type="button" class="rf-close" data-rt-close aria-label="Schließen" data-tip="Schließen (Esc)">✕</button>
         </header>
         <div class="rf-band ${active ? 'is-running' : ''}">${bandHtml}</div>
+        <nav class="rt-tabs" role="tablist" aria-label="Forschungszweige">${tabsHtml}</nav>
         <div class="rf-body">
-          <div class="rt-board">${lanesHtml}</div>
+          <div class="rt-board">${laneHtml}</div>
           <div class="rt-divider" aria-hidden="true"></div>
           ${selectedNode ? this._detailHtml(selectedNode, research, akadLvl, reductionPct) : '<div class="rf-detail"></div>'}
         </div>
@@ -494,6 +576,8 @@ export class ResearchTreeModal {
   _cardHtml(node, selectedNode) {
     const isSelected = Boolean(selectedNode && selectedNode.id === node.id);
     const status = /** @type {keyof typeof STATUS_LABELS} */ (node.status);
+    const levelLabel = node.isSpecial ? 'Bauwerk' : ROMAN_LEVELS[node.level];
+    const ariaLevel = node.isSpecial ? 'Sonderforschung' : `Stufe ${ROMAN_LEVELS[node.level]}`;
     const mark =
       status === 'done'
         ? '✓'
@@ -503,14 +587,14 @@ export class ResearchTreeModal {
             ? LOCK_SVG
             : '<span class="rt-ready-dot"></span>';
     return `
-      <button type="button" class="rt-card is-${status} ${isSelected ? 'is-selected' : ''}"
-        data-rt-branch="${esc(node.branch)}" data-rt-select-level="${node.level}" aria-pressed="${isSelected}"
-        aria-label="${esc(`${node.name}, Stufe ${ROMAN_LEVELS[node.level]}, ${STATUS_LABELS[status]}`)}">
+      <button type="button" class="rt-card is-${status} ${node.isSpecial ? 'is-special' : ''} ${isSelected ? 'is-selected' : ''}"
+        data-rt-branch="${esc(node.branch)}" data-rt-select-id="${esc(node.id)}" aria-pressed="${isSelected}"
+        aria-label="${esc(`${node.name}, ${ariaLevel}, ${STATUS_LABELS[status]}`)}">
         <span class="rt-plate">
           <span class="rt-face">
             <span class="rt-medal">${NODE_SVGS[/** @type {keyof typeof NODE_SVGS} */ (node.id)] || ''}</span>
             <span class="rt-text">
-              <span class="rt-level">${ROMAN_LEVELS[node.level]}</span>
+              <span class="rt-level">${esc(levelLabel)}</span>
               <strong>${esc(node.name)}</strong>
               <span class="rt-pill">${esc(NODE_PILLS[/** @type {keyof typeof NODE_PILLS} */ (node.id)] || '')}</span>
             </span>
@@ -539,7 +623,7 @@ export class ResearchTreeModal {
 
     const durationText = isDilectusLocked
       ? 'per Senatsbeschluss'
-      : node.level === 1
+      : !node.isSpecial && node.level === 1
         ? 'sofort'
         : formatDays(node.effectiveDurationDays);
 
@@ -564,7 +648,7 @@ export class ResearchTreeModal {
     if (node.status === 'done') lockReason = 'Bereits erforscht';
     else if (node.status === 'active') lockReason = 'Forschung läuft…';
     else if (isDilectusLocked) lockReason = 'Senatsbeschluss Dilectus nötig';
-    else if (!node.isNext) lockReason = `Zuerst Stufe ${ROMAN_LEVELS[node.level - 1]} abschließen`;
+    else if (!node.isSpecial && !node.isNext) lockReason = `Zuerst Stufe ${ROMAN_LEVELS[node.level - 1]} abschließen`;
     else if (!node.requirementsMet) {
       // Ein Meilenstein: sein Zähler; mehrere: Anzahl der erfüllten
       const reqs = node.requirements;
@@ -580,10 +664,14 @@ export class ResearchTreeModal {
         ? `<button type="button" class="rf-start" data-rt-start="${esc(node.id)}" data-rt-start-branch="${esc(node.branch)}">Reform starten (0 Gold)</button>`
         : `<div class="rf-status is-${node.status}">${esc(lockReason)}</div>`;
 
+    const kickerText = node.isSpecial
+      ? `${node.branchLabel} · Sonderforschung`
+      : `${node.branchLabel} · Stufe ${ROMAN_LEVELS[node.level]}`;
+
     return `
       <div class="rf-detail rf-accent-${esc(node.branch)}">
         <section class="rf-col-story">
-          <div class="rf-kicker">${esc(node.branchLabel)} · Stufe ${ROMAN_LEVELS[node.level]}</div>
+          <div class="rf-kicker">${esc(kickerText)}</div>
           <h4>${esc(node.name)}</h4>
           <p class="rf-history">${esc(NODE_HISTORY[id] || '')}</p>
         </section>

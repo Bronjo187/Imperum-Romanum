@@ -13,6 +13,7 @@ import {
   getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
 } from '../gameplay/buildingsModule.js';
+import { getResearchBonuses } from '../gameplay/researchModule.js';
 
 const ITALIAN_KINGDOM_TARGETS = Object.freeze([
   Object.freeze({ cityId: 'veii', label: 'Etrusker (Veji)' }),
@@ -172,7 +173,7 @@ export class TopbarTooltips {
       }
     }
 
-    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}/${buildingGoldUpkeep}/${grainEco.baseGoldPerDay}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${italyUnified ? 1 : 0}:${italyStatusKey}:${caravanUnlocked ? 1 : 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.researchGrainBonus || 0}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}/${buildingGoldUpkeep}/${grainEco.baseGoldPerDay}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${italyUnified ? 1 : 0}:${italyStatusKey}:${caravanUnlocked ? 1 : 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome') continue;
@@ -350,7 +351,15 @@ export class TopbarTooltips {
       }
     }
 
-    const netDaily = baseGoldPerDay + buildingGoldIncome - buildingGoldUpkeep + occupiedNetGold + coreNetGold - totalMilitaryCost;
+    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').aqueductGoldBonus || 0;
+    const netDaily =
+      baseGoldPerDay +
+      buildingGoldIncome +
+      researchGoldBonus -
+      buildingGoldUpkeep +
+      occupiedNetGold +
+      coreNetGold -
+      totalMilitaryCost;
     const netLabel =
       netDaily > 0 ? `+${netDaily} Gold/Tag` : netDaily < 0 ? `${netDaily} Gold/Tag` : '±0 Gold/Tag';
     const netCls = netDaily > 0 ? 'is-good' : netDaily < 0 ? 'is-danger' : 'is-neutral';
@@ -377,6 +386,14 @@ export class TopbarTooltips {
           <span>Marktplätze (Macellum)</span>
           <strong class="mono ${buildingGoldIncome > 0 ? 'is-good' : 'is-neutral'}">+${buildingGoldIncome} / Tag</strong>
         </div>
+        ${
+          researchGoldBonus > 0
+            ? `<div class="tip-kv">
+                <span>Äquadukt (Forschung)</span>
+                <strong class="mono is-good">+${researchGoldBonus} / Tag</strong>
+              </div>`
+            : ''
+        }
         ${
           buildingGoldUpkeep > 0
             ? `<div class="tip-kv">
@@ -458,6 +475,7 @@ export class TopbarTooltips {
       <div class="tip-kv-list">
         <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${eco.baseProduction} / Tag</strong></div>
         <div class="tip-kv"><span>Landgüter (Villa Rustica)</span><strong class="mono ${eco.buildingProduction > 0 ? 'is-good' : 'is-neutral'}">+${eco.buildingProduction} / Tag</strong></div>
+        ${eco.researchGrainBonus > 0 ? `<div class="tip-kv"><span>Äquadukt (Forschung)</span><strong class="mono is-good">+${eco.researchGrainBonus} / Tag</strong></div>` : ''}
         <div class="tip-kv"><span>Grundverbrauch (Rom)</span><strong class="mono is-danger">-${eco.baseConsumption} / Tag</strong></div>
         <div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono ${eco.armyConsumption > 0 ? 'is-danger' : 'is-neutral'}">${eco.armyConsumption > 0 ? `-${eco.armyConsumption} / Tag` : '0 / Tag'}</strong></div>
         ${eco.cityConsumption > 0 ? `<div class="tip-kv"><span>Besetzte Provinzen</span><strong class="mono is-danger">-${eco.cityConsumption} / Tag</strong></div>` : ''}

@@ -2358,6 +2358,7 @@ export class CampaignModule {
         : CAMPAIGN_CONFIG.DAILY_ROME_BASE_GOLD_INCOME;
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
+    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').aqueductGoldBonus || 0;
     if (politics) {
       const dipDaily = processDiplomacyDailyTick(
         this._gameState,
@@ -2369,7 +2370,7 @@ export class CampaignModule {
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
       politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;
       const netDirectGold =
-        baseGoldIncome + buildingGoldIncome - buildingGoldUpkeep + (dipDaily.tributeGold || 0);
+        baseGoldIncome + buildingGoldIncome + researchGoldBonus - buildingGoldUpkeep + (dipDaily.tributeGold || 0);
       if (netDirectGold !== 0) {
         politics.treasury = Math.max(0, Math.round(politics.treasury + netDirectGold));
         curiaChanged = true;
