@@ -17,7 +17,7 @@ import { buildBarbarians, disposeBarbarianKit } from './barbarianModel.js';
 import { ParticleField } from '../map/particleFx.js';
 import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
 import { disposeSacredBandKits } from './sacredBandModel.js';
-import { LAND_WEIGHT_STATS } from './unitTypes.js';
+import { LAND_WEIGHT_STATS, getEffectiveCombatDomain } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
 import { PassColumn } from './passColumn.js';
 import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
@@ -1223,7 +1223,7 @@ export class UnitRenderer {
       if (typeof unitId !== 'number') continue;
       const unit = this._unitsModule.getUnitById(unitId);
       if (!unit || !unit.alive || unit.faction === 'rome') continue;
-      if (unit.domain !== requiredDomain) continue;
+      if (getEffectiveCombatDomain(unit) !== requiredDomain) continue;
       const visible =
         devRevealAll ||
         !this._fogOfWar ||

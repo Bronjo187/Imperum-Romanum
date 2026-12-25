@@ -1,5 +1,6 @@
 // @ts-check
 
+import { getEffectiveCombatDomain } from '../units/unitTypes.js';
 import {
   acknowledgeHeroCard,
   assignHeroToUnit,
@@ -443,7 +444,10 @@ export class CommandDispatcher {
       return this._reject(cmd, 'diplomacy_peace_protected');
     }
 
-    if (target.domain !== unit.domain) {
+    if (unit.isEmbarked) {
+      return this._reject(cmd, 'domain_mismatch');
+    }
+    if (getEffectiveCombatDomain(target) !== getEffectiveCombatDomain(unit)) {
       return this._reject(cmd, 'domain_mismatch');
     }
 

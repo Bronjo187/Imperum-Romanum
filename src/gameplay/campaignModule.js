@@ -1,7 +1,13 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
-import { LAND_CLASSES, SHIP_CLASSES, applyMergedLandStats, getLandStatsForWeight } from '../units/unitTypes.js';
+import {
+  LAND_CLASSES,
+  SHIP_CLASSES,
+  applyMergedLandStats,
+  getEffectiveCombatDomain,
+  getLandStatsForWeight,
+} from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   applyBattleVictoryPeopleImpulse,
@@ -208,6 +214,7 @@ function areHostile(fa, fb, state = null) {
  * @param {any} [faction]
  */
 export function getEffectiveAttack(unit, faction = null) {
+  if (unit.isEmbarked) return SHIP_CLASSES.transport.attack;
   if (unit.attack <= 0) return 0;
   let atk = unit.attack;
   if (unit.type === 'fleet') {
@@ -2706,8 +2713,12 @@ export class CampaignModule {
             ? this._unitsModule.getUnitById(unit.interceptTargetId)
             : null;
 
-        // Ziel besiegt oder verschwunden -> sauber auf 'idle'
-        if (!target || !target.alive) {
+        // Ziel besiegt, verschwunden oder nicht mehr in derselben Gefechts-Domain (z. B. Fähre angelandet) -> sauber auf 'idle'
+        if (
+          !target ||
+          !target.alive ||
+          getEffectiveCombatDomain(target) !== getEffectiveCombatDomain(unit)
+        ) {
           unit.interceptTargetId = null;
           unit.path.length = 0;
           unit.pathIndex = 0;
@@ -2755,7 +2766,7 @@ export class CampaignModule {
         let targetEnemy = null;
         for (let j = 0; j < count; j++) {
           const other = units[j];
-          if (!areHostile('rome', other.faction) || other.domain !== 'sea' || !other.alive) continue;
+          if (!areHostile('rome', other.faction) || getEffectiveCombatDomain(other) !== 'sea' || !other.alive) continue;
           if (isTileInPatrolZone(unit, other.currentTile.col, other.currentTile.row)) {
             targetEnemy = other;
             break;
@@ -2958,7 +2969,7 @@ export class CampaignModule {
       for (let j = i + 1; j < count; j++) {
         const b = units[j];
         if (!b.alive) continue;
-        if (a.domain !== b.domain) continue;
+        if (getEffectiveCombatDomain(a) !== getEffectiveCombatDomain(b)) continue;
         if (!areHostile(a.faction, b.faction, this._gameState)) continue;
 
         const dx = a.currPos.x - b.currPos.x;
@@ -2980,8 +2991,12 @@ export class CampaignModule {
         if (tick >= a.nextCombatAtTick || tick >= b.nextCombatAtTick) {
           // Simultane Schadensberechnung (kein First-Strike-Bias durch Einheiten-ID!)
           const romeFaction = this._gameState.factions.rome;
-          const bonusA = getUnitHeroBonuses(this._gameState, a);
-          const bonusB = getUnitHeroBonuses(this._gameState, b);
+          const bonusA = a.isEmbarked
+            ? { attackMult: 1, damageTakenMult: 1 }
+            : getUnitHeroBonuses(this._gameState, a);
+          const bonusB = b.isEmbarked
+            ? { attackMult: 1, damageTakenMult: 1 }
+            : getUnitHeroBonuses(this._gameState, b);
           const atkA = getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null) * bonusA.attackMult;
           const atkB = getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null) * bonusB.attackMult;
           const dmgAtoB =
@@ -3040,7 +3055,11 @@ export class CampaignModule {
         for (let j = 0; j < remaining.length; j++) {
           if (i === j) continue;
           const other = remaining[j];
-          if (!other.alive || other.domain !== u.domain || !areHostile(u.faction, other.faction)) {
+          if (
+            !other.alive ||
+            getEffectiveCombatDomain(other) !== getEffectiveCombatDomain(u) ||
+            !areHostile(u.faction, other.faction)
+          ) {
             continue;
           }
           const dx = u.currPos.x - other.currPos.x;
@@ -3295,7 +3314,7 @@ export class CampaignModule {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome' || u.type === 'caravan') continue;
-      if (u.domain !== defeatedUnit.domain) continue;
+      if (getEffectiveCombatDomain(u) !== getEffectiveCombatDomain(defeatedUnit)) continue;
       const dx = u.currPos.x - defeatedUnit.currPos.x;
       const dy = u.currPos.y - defeatedUnit.currPos.y;
       const dSq = dx * dx + dy * dy;

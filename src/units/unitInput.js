@@ -15,6 +15,7 @@ import {
   pickRuinAtCell,
 } from '../ui/conquestUiLogic.js';
 import { getMergePreview } from '../gameplay/campaignModule.js';
+import { getEffectiveCombatDomain } from './unitTypes.js';
 
 const CLICK_THRESHOLD_PX = CONQUEST_CLICK_THRESHOLD_PX;
 const MERGE_CHIP_MAX_DIST_SQ = 2.5 * 2.5;
@@ -812,7 +813,7 @@ export class UnitInput {
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u.alive || u.faction === 'rome' || u.domain !== requiredDomain) continue;
+      if (!u.alive || u.faction === 'rome' || getEffectiveCombatDomain(u) !== requiredDomain) continue;
       const visible =
         devRevealAll ||
         !this._fogOfWar ||

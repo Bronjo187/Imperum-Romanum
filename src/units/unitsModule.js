@@ -8,6 +8,7 @@ import {
   UNIT_TYPES,
   applyLandClassStats,
   applyShipClassStats,
+  getEffectiveCombatDomain,
 } from './unitTypes.js';
 import { findPathAStar } from './pathfinding.js';
 import {
@@ -735,7 +736,10 @@ export class UnitsModule {
     if (target.faction === unit.faction) {
       return { ok: false, reason: 'not_hostile' };
     }
-    if (target.domain !== unit.domain) {
+    if (unit.isEmbarked) {
+      return { ok: false, reason: 'domain_mismatch' };
+    }
+    if (getEffectiveCombatDomain(target) !== getEffectiveCombatDomain(unit)) {
       return { ok: false, reason: 'domain_mismatch' };
     }
 
@@ -1047,6 +1051,15 @@ export class UnitsModule {
     const qty = unit.embarkedTransports || 0;
     unit.isEmbarked = false;
     unit.embarkedTransports = 0;
+    if (typeof unit.landMaxHpBeforeEmbark === 'number' && unit.landMaxHpBeforeEmbark > 0) {
+      unit.maxHp = unit.landMaxHpBeforeEmbark;
+      unit.hp =
+        typeof unit.landHpBeforeEmbark === 'number' && unit.landHpBeforeEmbark > 0
+          ? Math.min(unit.maxHp, unit.landHpBeforeEmbark)
+          : unit.maxHp;
+      unit.landHpBeforeEmbark = null;
+      unit.landMaxHpBeforeEmbark = null;
+    }
     if (qty > 0) {
       this._releaseTransports(unit.faction, qty, { destroyTransports: false });
     }
@@ -1188,6 +1201,11 @@ export class UnitsModule {
         unit.embarkReadyAtTick = 0;
         unit.embarkingAtPort = false;
         unit.isEmbarked = true;
+        unit.landHpBeforeEmbark = unit.hp;
+        unit.landMaxHpBeforeEmbark = unit.maxHp;
+        const ferryMaxHp = SHIP_CLASSES.transport.maxHp;
+        unit.maxHp = ferryMaxHp;
+        unit.hp = ferryMaxHp;
         if (this._eventBus) {
           this._eventBus.emit('units:embarkChanged', {
             unitId: unit.id,

@@ -384,7 +384,7 @@ export const SHIP_CLASSES = Object.freeze({
     role: 'Amphibische Fähre (Pool)',
     basePatrolTiles: 0,
     speedTilesPerDay: 4.2,
-    maxHp: 0,
+    maxHp: 85,
     attack: 0,
     visionRadius: 0,
     buildCost: 30,
@@ -395,6 +395,18 @@ export const SHIP_CLASSES = Object.freeze({
     buildDays: 3,
   }),
 });
+
+/**
+ * Liefert die effektive Gefechts-Domain einer Einheit:
+ * Eingeschiffte Land-Einheiten (Fähren) gelten auf See als `'sea'`, sodass Schiffe sie
+ * angreifen und versenken können.
+ * @param {{ domain?: string, isEmbarked?: boolean } | null | undefined} unit
+ * @returns {UnitDomain}
+ */
+export function getEffectiveCombatDomain(unit) {
+  if (!unit) return 'land';
+  return unit.domain === 'sea' || unit.isEmbarked ? 'sea' : 'land';
+}
 
 /**
  * Wendet alle Schiffsklassen-Werte aus SHIP_CLASSES konsistent auf eine See-Einheit an.
