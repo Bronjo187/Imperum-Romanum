@@ -141,6 +141,8 @@ export class UnitHud {
     this._mergeBodyEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-body]'));
     this._groupMergeWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-merge-wrap]'));
     this._groupMergeBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-group-merge-btn]'));
+    this._groupBindWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-bind-wrap]'));
+    this._groupBindBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-group-bind-btn]'));
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
@@ -230,6 +232,73 @@ export class UnitHud {
           });
         }
         this._groupMergeBtn?.blur();
+      });
+    }
+
+    if (this._groupBindBtn) {
+      this._groupBindBtn.addEventListener('click', () => {
+        if (this._groupBindBtn?.disabled || !this._commandDispatcher || !this._gameState) return;
+        const selectedIds = this._unitInput.selectedUnitIds || [];
+        /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+        const bindable = [];
+        for (let i = 0; i < selectedIds.length; i++) {
+          const u = this._unitsModule.getUnitById(selectedIds[i]);
+          if (
+            u &&
+            u.alive &&
+            u.faction === 'rome' &&
+            (u.type === 'legion' || u.type === 'fleet') &&
+            u.allegiance !== 'personal'
+          ) {
+            bindable.push(u);
+          }
+        }
+        if (bindable.length === 0) return;
+
+        const totalCost = bindable.length * CURIA_CONFIG.BIND_UNIT_COST;
+        const rome = this._gameState.factions?.rome || null;
+        const politics = rome ? ensureCuriaPolitics(rome) : null;
+        const treasury = politics ? politics.treasury : 0;
+        if (treasury < totalCost) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: `Nicht genug Gold (${totalCost} Gold für ${bindable.length} Einheiten benötigt)`,
+          });
+          this._groupBindBtn?.blur();
+          return;
+        }
+
+        let boundCount = 0;
+        let failedReason = null;
+        for (let i = 0; i < bindable.length; i++) {
+          const res = this._commandDispatcher.dispatch({
+            type: 'BIND_UNIT_PERSONAL',
+            faction: 'rome',
+            unitId: bindable[i].id,
+          });
+          if (res && res.ok) {
+            boundCount += 1;
+          } else if (!failedReason) {
+            failedReason =
+              res?.reason === 'insufficient_treasury'
+                ? `Nicht genug Gold (${totalCost} Gold benötigt)`
+                : 'Einheit konnte nicht gebunden werden';
+          }
+        }
+
+        if (boundCount > 0) {
+          this._lastGroupRenderKey = '';
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `${boundCount} ${boundCount === 1 ? 'Einheit' : 'Einheiten'} als Klientel gebunden (−${boundCount * CURIA_CONFIG.BIND_UNIT_COST} Gold)`,
+          });
+        } else if (failedReason) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: failedReason,
+          });
+        }
+        this._groupBindBtn?.blur();
       });
     }
 
@@ -974,6 +1043,42 @@ export class UnitHud {
         }
       } else {
         this._groupMergeWrapEl.hidden = true;
+      }
+    }
+
+    // Gruppen-Bind-Button (alle ausgewählten ungebundenen Einheiten auf einmal an sich binden)
+    if (this._groupBindWrapEl && this._groupBindBtn) {
+      let bindableCount = 0;
+      for (let i = 0; i < selectedUnits.length; i++) {
+        const u = selectedUnits[i];
+        if (
+          u.alive &&
+          u.faction === 'rome' &&
+          (u.type === 'legion' || u.type === 'fleet') &&
+          u.allegiance !== 'personal'
+        ) {
+          bindableCount += 1;
+        }
+      }
+      if (bindableCount > 0 && this._gameState) {
+        this._groupBindWrapEl.hidden = false;
+        const rome = this._gameState.factions?.rome || null;
+        const politics = rome ? ensureCuriaPolitics(rome) : null;
+        const treasury = politics ? politics.treasury : 0;
+        const totalCost = bindableCount * CURIA_CONFIG.BIND_UNIT_COST;
+        const canAfford = treasury >= totalCost;
+        const unitWord = bindableCount === 1 ? 'Einheit' : 'Einheiten';
+
+        this._groupBindBtn.disabled = !canAfford;
+        this._groupBindBtn.textContent =
+          bindableCount === selectedUnits.length
+            ? `Alle an mich binden · ${totalCost} G`
+            : `${bindableCount} an mich binden · ${totalCost} G`;
+        this._groupBindBtn.title = canAfford
+          ? `Bindet ${bindableCount} ${unitWord} für ${totalCost} Gold (${bindableCount} × ${CURIA_CONFIG.BIND_UNIT_COST} G) als eigene Klientel-Armee`
+          : `Nicht genug Gold (${totalCost} Gold für ${bindableCount} ${unitWord} benötigt)`;
+      } else {
+        this._groupBindWrapEl.hidden = true;
       }
     }
 
