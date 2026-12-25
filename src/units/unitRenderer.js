@@ -8,6 +8,7 @@ import { buildFerry, disposeFerryKits } from './ferryModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeBlenderTrireme } from './triremeBlenderModel.js';
+import { buildBlenderCorbita, disposeBlenderCorbita } from './corbitaBlenderModel.js';
 import { disposeQuinqueremeKits } from './quinqueremeModel.js';
 import { disposeCenturiaKits } from './centuriaModel.js';
 import { disposeManipelKits } from './manipelModel.js';
@@ -648,8 +649,8 @@ export class UnitRenderer {
   }
 
   /**
-   * 1) Getreide-Karawane: etwas breiteres Handelsschiff mit warmem Holzrumpf,
-   *    hellem beige-goldenem Segel und 3 stilisierten Getreide-Kisten auf Deck.
+   * 1) Getreide-Karawane (Navis Oneraria Corbita): Blender-Modell mit gedrungenem Rumpf,
+   *    Artemon-Bugsegel, Holzkajüte, Ladeluke, Getreidesäcken & Steuerrudern (Fallback bis GLB geladen).
    */
   _createCaravanVisual() {
     const g = this._sharedGeos;
@@ -658,18 +659,18 @@ export class UnitRenderer {
     const body = new THREE.Group();
     root.add(body);
 
+    const fallback = new THREE.Group();
     const hull = new THREE.Mesh(g.caravanHull, m.caravanWood);
     hull.position.set(0, 0.19, 0);
     hull.castShadow = true;
     hull.receiveShadow = true;
-    body.add(hull);
+    fallback.add(hull);
 
     const bow = new THREE.Mesh(g.caravanBow, m.caravanWood);
     bow.position.set(0, 0.2, 1.15);
     bow.castShadow = true;
-    body.add(bow);
+    fallback.add(bow);
 
-    // 3 stilisierte Getreide-/Amphoren-Kisten auf Deck
     const c1 = new THREE.Mesh(g.caravanCrate, m.grainCrate);
     c1.position.set(-0.24, 0.48, -0.38);
     const c2 = new THREE.Mesh(g.caravanCrate, m.grainCrate);
@@ -679,23 +680,26 @@ export class UnitRenderer {
     c1.castShadow = true;
     c2.castShadow = true;
     c3.castShadow = true;
-    body.add(c1, c2, c3);
+    fallback.add(c1, c2, c3);
 
     const mast = new THREE.Mesh(g.caravanMast, m.woodWarm);
     mast.position.set(0, 1.28, 0.2);
     mast.castShadow = true;
-    body.add(mast);
+    fallback.add(mast);
 
     const yard = new THREE.Mesh(g.caravanYard, m.woodWarm);
     yard.position.set(0, 2.02, 0.24);
-    body.add(yard);
+    fallback.add(yard);
 
     const sail = new THREE.Mesh(g.caravanSail, m.caravanSail);
     sail.position.set(0, 1.44, 0.3);
     sail.castShadow = true;
-    body.add(sail);
+    fallback.add(sail);
 
-    return { root, body, hitbox: null, sail };
+    const shipSubModel = buildBlenderCorbita(fallback);
+    body.add(shipSubModel);
+
+    return { root, body, hitbox: null, shipSubModel, sail };
   }
 
   /**
@@ -2024,6 +2028,7 @@ export class UnitRenderer {
     disposePirateKit();
     disposeTriremeKits();
     disposeBlenderTrireme();
+    disposeBlenderCorbita();
     disposeQuinqueremeKits();
     disposeCenturiaKits();
     disposeManipelKits();
