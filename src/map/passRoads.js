@@ -12,14 +12,55 @@ const HALF_WIDTH = 0.17;
 /** Querschnitt: dunkler Rand, helle Fahrspur, Mitte etwas bewachsen. */
 const LANES = [[-1, '#6b5a40'], [-0.66, '#a98f66'], [0, '#96825c'], [0.66, '#a98f66'], [1, '#6b5a40']];
 
+/**
+ * Stellen, an denen ein Weg über Wasser führt: je Brücke die Wegpunkte von Ufer zu Ufer und die
+ * Fahrbahnhöhe (leicht gewölbt zwischen beiden Ufern).
+ */
+function bridgeSpans(road, height, wet) {
+  const spans = [];
+  for (let n = 0; n < road.length; n++) {
+    if (!wet(...road[n])) continue;
+    let end = n;
+    while (end + 1 < road.length && wet(...road[end + 1])) end++;
+    const from = Math.max(0, n - 2);
+    const to = Math.min(road.length - 1, end + 2);
+    const a = height(...road[from]);
+    const b = height(...road[to]);
+    const deck = [];
+    for (let i = from; i <= to; i++) {
+      const u = (i - from) / (to - from || 1);
+      deck.push(a + (b - a) * u + Math.sin(Math.PI * u) * 0.09);
+    }
+    spans.push({ from, to, deck });
+    n = to;
+  }
+  return spans;
+}
+
+/** Weg auf den Brückenstücken gerade ziehen (nur das Bild). */
+function straighten(road, wet) {
+  const line = road.map(([x, z]) => /** @type {[number, number]} */ ([x, z]));
+  for (const { from, to } of bridgeSpans(road, () => 0, wet)) {
+    for (let n = from + 1; n < to; n++) {
+      const u = (n - from) / (to - from);
+      line[n] = [
+        road[from][0] + (road[to][0] - road[from][0]) * u,
+        road[from][1] + (road[to][1] - road[from][1]) * u,
+      ];
+    }
+  }
+  return line;
+}
+
 /** @param {Array<Array<[number, number]>>} roads @param {(x: number, z: number) => number} height */
-function roadGeometry(roads, height) {
+function roadGeometry(roads, height, wet) {
   const positions = [];
   const colors = [];
   const index = [];
   const color = new THREE.Color();
   for (const road of roads) {
     const first = positions.length / 3;
+    const spans = bridgeSpans(road, height, wet);
     road.forEach(([x, z], n) => {
       const [ax, az] = road[Math.max(0, n - 1)];
       const [bx, bz] = road[Math.min(road.length - 1, n + 1)];
@@ -28,10 +69,11 @@ function roadGeometry(roads, height) {
       const nz = (bx - ax) / len;
       // An den Enden schmal auslaufen
       const width = HALF_WIDTH * Math.min(1, 0.25 + Math.min(n, road.length - 1 - n) / 8);
+      const span = spans.find((s) => n >= s.from && n <= s.to);
       for (const [side, tone] of LANES) {
         const px = x + nx * side * width;
         const pz = z + nz * side * width;
-        positions.push(px, height(px, pz) + 0.035, pz);
+        positions.push(px, (span ? span.deck[n - span.from] + 0.01 : height(px, pz)) + 0.035, pz);
         color.set(tone).offsetHSL(0, 0, ((n * 7 + Math.round(side * 3)) % 5) * 0.006);
         colors.push(color.r, color.g, color.b);
       }
@@ -99,7 +141,7 @@ function scatterRocks(roads, height, add) {
 }
 
 /** Steinhaus mit flachem Ziegeldach je Passhöhe, Meilensteine am Wegrand, Felsen an den Hängen. */
-function stationGeometry(roads, height) {
+function stationGeometry(roads, height, wet) {
   const positions = [];
   const colors = [];
   const color = new THREE.Color();
@@ -152,6 +194,38 @@ function stationGeometry(roads, height) {
       add(new THREE.CylinderGeometry(0.03, 0.038, 0.13, 7).translate(0, 0.065, 0), '#b3ab9a', x, height(x, z) - 0.015, z, 0);
     }
   }
+  // Steinbrücken: gewölbte Fahrbahn, Brüstungen, Pfeiler an beiden Ufern
+  for (const road of roads) {
+    for (const { from, to, deck } of bridgeSpans(road, height, wet)) {
+      const [ax, az] = road[from];
+      const [bx, bz] = road[to];
+      const angle = Math.atan2(-(bz - az), bx - ax);
+      for (let n = from; n < to; n++) {
+        const [px, pz] = road[n];
+        const [qx, qz] = road[n + 1];
+        const length = Math.hypot(qx - px, qz - pz);
+        const rise = deck[n - from + 1] - deck[n - from];
+        const x = (px + qx) / 2;
+        const z = (pz + qz) / 2;
+        const top = deck[n - from] + rise / 2;
+        // Quader der Neigung folgen lassen (Scherung), damit keine Stufen entstehen
+        const slab = (w, h, d, lift, side) =>
+          new THREE.BoxGeometry(w, h, d)
+            .applyMatrix4(new THREE.Matrix4().makeShear(rise / length, 0, 0, 0, 0, 0))
+            .translate(0, lift, side);
+        add(slab(length, 0.08, HALF_WIDTH * 2.3, -0.015, 0), '#8f877a', x, top, z, angle);
+        for (const side of [-1, 1]) {
+          add(slab(length, 0.08, 0.04, 0.055, side * HALF_WIDTH * 1.13), '#a9a190', x, top, z, angle);
+        }
+      }
+      for (const n of [from + 1, to - 1]) {
+        const [x, z] = road[n];
+        const depth = deck[n - from] - height(x, z) + 0.12;
+        add(new THREE.BoxGeometry(0.14, depth, HALF_WIDTH * 2.2).translate(0, -depth / 2, 0),
+          '#827a6e', x, deck[n - from] - 0.02, z, angle);
+      }
+    }
+  }
   scatterRocks(roads, height, add);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -161,13 +235,15 @@ function stationGeometry(roads, height) {
 }
 
 /**
- * @param {Array<Array<[number, number]>>} roads Wege in Weltkoordinaten
+ * @param {Array<Array<[number, number]>>} input Wege in Weltkoordinaten
  * @param {(x: number, z: number) => number} height sichtbare Geländehöhe
+ * @param {(x: number, z: number) => boolean} wet führt der Punkt über Wasser?
  * @returns {THREE.Mesh[]}
  */
-export function createPassRoads(roads, height) {
+export function createPassRoads(input, height, wet) {
+  const roads = input.map((road) => straighten(road, wet));
   const road = new THREE.Mesh(
-    roadGeometry(roads, height),
+    roadGeometry(roads, height, wet),
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.95,
@@ -180,7 +256,7 @@ export function createPassRoads(roads, height) {
   road.name = 'PassRoads';
   road.receiveShadow = true;
   const stations = new THREE.Mesh(
-    stationGeometry(roads, height),
+    stationGeometry(roads, height, wet),
     new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88 })
   );
   stations.name = 'PassStations';
@@ -189,7 +265,7 @@ export function createPassRoads(roads, height) {
   // Nach dem Laden der Blender-Felsen neu zusammensetzen
   stations.userData.refreshStones = () => {
     stations.geometry.dispose();
-    stations.geometry = stationGeometry(roads, height);
+    stations.geometry = stationGeometry(roads, height, wet);
   };
   return [road, stations];
 }

@@ -10,6 +10,7 @@
  */
 
 import { alpsMeters } from './alpsRelief.js';
+import { geoToWorld } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 
@@ -48,6 +49,19 @@ function noise(x, z) {
   const a = hash(x0, z0) + (hash(x0 + 1, z0) - hash(x0, z0)) * tx;
   const b = hash(x0, z0 + 1) + (hash(x0 + 1, z0 + 1) - hash(x0, z0 + 1)) * tx;
   return a + (b - a) * tz;
+}
+
+/** Berühmte Gipfel: ragen aus dem Kamm heraus [Länge, Breite, Zuschlag]. */
+const PEAKS = [
+  [6.86, 45.83, 0.42], [7.87, 45.94, 0.38], [7.66, 45.98, 0.3], [9.9, 46.38, 0.34], [10.54, 46.51, 0.36],
+  [12.69, 47.07, 0.36], [7.09, 44.67, 0.32], [7.27, 45.52, 0.26], [8.12, 46.54, 0.3], [11.83, 46.43, 0.24],
+].map(([lon, lat, boost]) => [...geoToWorld(lon, lat), boost]);
+
+/** Höhenfaktor: Gipfelgruppen und Sättel statt überall gleich hoch. */
+function peakFactor(x, z) {
+  let f = 0.78 + noise(x * 0.23 + 4, z * 0.23) * 0.42 + (noise(x * 0.55, z * 0.55 + 8) - 0.5) * 0.18;
+  for (const [px, pz, boost] of PEAKS) f += boost * Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / 1.4);
+  return f;
 }
 
 /** Eine Lage gerundeter Kämme: 1 auf dem Rücken, 0 in der Rinne. */
@@ -213,7 +227,7 @@ export class AlpineRelief {
     const m = alpsMeters(x, z);
     // Grate und Täler betonen: Abweichung von der näheren Umgebung verstärken
     const around = (alpsMeters(x - 0.6, z) + alpsMeters(x + 0.6, z) + alpsMeters(x, z - 0.6) + alpsMeters(x, z + 0.6)) / 4;
-    const body = 1 + Math.max(0, m - 300) * 0.0022 + Math.max(-1.1, Math.min(1.1, (m - around) * 0.0042)) * smooth(400, 1100, m);
+    const body = 1 + Math.max(0, m - 300) * 0.0022 * peakFactor(x, z) + Math.max(-1.1, Math.min(1.1, (m - around) * 0.0042)) * smooth(400, 1100, m);
     // Gesperrtes Land bleibt auch dort hügelig, wo die echte Karte flach ist
     const hill = 0.2 + noise(x * 0.8 + 3, z * 0.8) * 0.45;
     const rise = Math.max(hill, body - this._walkHeight(x, z));

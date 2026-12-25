@@ -556,6 +556,8 @@ export class MapRenderer3D {
     const crest = new THREE.Color('#b3a56a');
     const basalt = new THREE.Color('#5c5148');
     const ash = new THREE.Color('#8d847c');
+    const ridge = new THREE.Color('#94846a');
+    const gorge = new THREE.Color('#3f6428');
     const color = new THREE.Color();
     const seen = new Map();
     for (let i = 0; i < positions.length; i += 3) {
@@ -567,10 +569,20 @@ export class MapRenderer3D {
         const y = land.height(x, z, positions[i + 1]);
         const { e, local } = land.meters(x, z);
         const amount = smooth(250, 800, e) * land.weight(x, z);
-        seen.set(key, (found = [y, amount, local]));
+        // Apennin: Höhe über dem Umland zeigt Kamm und Seitentäler auch in der Farbe
+        const chain = land.apennine(x, z);
+        const near = (land.apennine(x - 0.6, z) + land.apennine(x + 0.6, z)
+          + land.apennine(x, z - 0.6) + land.apennine(x, z + 0.6)) / 4;
+        seen.set(key, (found = [y, amount, local, chain * land.weight(x, z), chain - near]));
       }
       positions[i + 1] = found[0];
-      const [, amount, local] = found;
+      const [, amount, local, chain, crestness] = found;
+      if (chain > 150) {
+        color.fromArray(colors, i);
+        color.lerp(gorge, smooth(200, 700, chain) * smooth(20, -140, crestness) * 0.3);
+        color.lerp(ridge, smooth(500, 1150, chain) * 0.55);
+        color.toArray(colors, i);
+      }
       if (amount <= 0) continue;
       color.fromArray(colors, i);
       const up = smooth(-60, 280, local);
@@ -1172,7 +1184,8 @@ export class MapRenderer3D {
 
   /** Gewundene Passwege durch die Alpentäler samt Passstationen (2 Draw-Calls). */
   _buildPassRoads() {
-    for (const mesh of createPassRoads(this._relief.roads, (x, z) => this._surfaceHeight(x, z))) {
+    const wet = (x, z) => (this._riverTerrain.query(x, z)?.edge ?? 1) < 0.12;
+    for (const mesh of createPassRoads(this._relief.roads, (x, z) => this._surfaceHeight(x, z), wet)) {
       // 'river': legt sich im Unerkundeten mit ins flache Pergament ('prop' ginge nur je Instanz)
       this._fogMaterialTargets.push({ material: mesh.material, mode: 'river' });
       this.scene.add(mesh);
