@@ -355,7 +355,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v24`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v26`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -507,7 +507,7 @@ export function applyPaintedGround(material, towns) {
               land = mix(land, rock * (1.0 + gully * 0.18 + fine * 0.22), bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.6 - gully * 0.45 - steep * 0.85;
-              float cap = smoothstep(3.9, 4.5, line);
+              float cap = smoothstep(3.75, 4.5, line);
               // Schnee deckt die Rinnen weich zu
               rockSlope *= 1.0 - cap * 0.65;
               land = mix(land, vec3(0.86, 0.89, 0.93), cap);

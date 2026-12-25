@@ -11,6 +11,25 @@ import { LAKES, RIVER_COURSES } from './waterData.js';
 
 /** Seen sind oft nur ein paar Kilometer breit; so viel wird rundum verbreitert, damit man sie sieht. */
 export const LAKE_GROW = 0.14;
+/**
+ * Lage der Seen im Spiel: Größe und Verschiebung (Welt-Einheiten) gegenüber der echten Lage, damit
+ * kein begehbares Feld unter Wasser liegt. Der Gardasee rückt dafür ins Gebirge.
+ */
+const LAKE_PLACE = {
+  garda: { scale: 1, dx: 0.3, dz: -5.4 },
+  iseo: { scale: 1, dx: -0.4, dz: 0.3 },
+  trasimeno: { scale: 0.7, dx: 0.1, dz: -0.2 },
+  bolsena: { scale: 0.7, dx: -0.3, dz: 0.1 },
+  bracciano: { scale: 1, dx: 0.1, dz: 0.3 },
+};
+/** Nur diese Flüsse sind kräftig: [Breite an der Quelle, an der Mündung]. */
+const MAJOR = { po: [0.08, 0.86], tiber: [0.06, 0.6], adige: [0.05, 0.46], arno: [0.05, 0.46] };
+/** Alle anderen beginnen als Rinnsal und bleiben schmal. */
+const MINOR_SOURCE = 0.11;
+const MINOR_MOUTH = 0.24;
+/** Kleine Arme, die das Bild nur unruhig machen. */
+const SKIPPED = new Set(['sesia', 'taro', 'secchia', 'panaro', 'trebbia', 'chiana', 'metauro', 'tronto',
+  'biferno', 'tavignano', 'flumendosa']);
 /** Mündungsarme des Po: Abzweig bei, Ziel. */
 const DELTA = [
   ['po-delta-north', [[11.95, 44.98], [12.2, 45.03], [12.42, 45.05]]],
@@ -66,7 +85,15 @@ export function lakeDistance(ring, x, z) {
 
 export function lakeShapes() {
   return LAKES.map((lake) => {
-    const ring = lake.pts.map(([lon, lat]) => geoToWorld(lon, lat));
+    let ring = lake.pts.map(([lon, lat]) => geoToWorld(lon, lat));
+    const place = LAKE_PLACE[lake.id];
+    if (place) {
+      const mid = [0, 1].map((k) => (Math.min(...ring.map((p) => p[k])) + Math.max(...ring.map((p) => p[k]))) / 2);
+      ring = ring.map(([x, z]) => /** @type {[number, number]} */ ([
+        mid[0] + (x - mid[0]) * place.scale + place.dx,
+        mid[1] + (z - mid[1]) * place.scale + place.dz,
+      ]));
+    }
     const xs = ring.map((p) => p[0]);
     const zs = ring.map((p) => p[1]);
     return { id: lake.id, ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
@@ -156,13 +183,20 @@ export function riverCourses(grid) {
       const p = along[i] / (total || 1);
       const taper = startJunction ? 1 : Math.min(1, along[i] / 1.4);
       const flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
-      return { x, z, progress: p, halfW: (w0 + (w1 - w0) * p ** 0.8) * 0.45 * taper * flare };
+      return { x, z, progress: p, halfW: (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare };
     });
     done.set(id, { id, kind: parentId ? 'tributary' : fork ? 'delta' : 'main', splinePoints, startJunction, endJunction });
   };
 
+  // Der Mincio entspringt am Südende des (verschobenen) Gardasees
+  const garda = lakeShapes().find((l) => l.id === 'garda').ring;
+  const outlet = garda.reduce((a, b) => (b[1] > a[1] ? b : a));
+
   RIVER_COURSES.forEach((river, seed) => {
-    let line = dodge(course(river.pts.map(([lon, lat]) => geoToWorld(lon, lat)), seed));
+    if (SKIPPED.has(river.id)) return;
+    let points = river.pts.map(([lon, lat]) => geoToWorld(lon, lat));
+    if (river.id === 'mincio') points = [[outlet[0], outlet[1] - 0.2], ...points];
+    let line = dodge(course(points, seed));
     if (river.id === 'tiber') {
       const [, joinZ] = geoToWorld(TIBER_JOIN[0], TIBER_JOIN[1]);
       const lower = grid.getRiverById('tiber').splinePoints.filter((p) => p.z > joinZ);
@@ -175,10 +209,11 @@ export function riverCourses(grid) {
       if (i < line.length * 0.45 && roads.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 0.55)) cut = i + 2;
     });
     line = line.slice(cut);
-    add(river.id, river.w[0], river.w[1], line, river.parent, null);
+    const [w0, w1] = MAJOR[river.id] ?? [MINOR_SOURCE, Math.min(MINOR_MOUTH, river.w[1])];
+    add(river.id, w0, w1, line, river.parent, null);
   });
   DELTA.forEach(([id, pts], n) => {
-    add(id, 0.5, 0.5, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');
+    add(id, 0.36, 0.3, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');
   });
   return [...done.values()];
 }

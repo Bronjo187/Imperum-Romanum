@@ -6,6 +6,7 @@
  * also ohne Verzerrung; wo die vereinfachte Spielküste von der echten abweicht, läuft das Relief aus.
  */
 
+import { APENNINE_BASE64, APENNINE_SIZE, APENNINE_STEP, APENNINE_UNIT_M, APENNINE_X0, APENNINE_Z0 } from './apennineData.js';
 import { RELIEF_BASE64, RELIEF_COLS, RELIEF_ROWS, RELIEF_STEP, RELIEF_UNIT_M } from './reliefData.js';
 import { MOUNTAIN_RANGES } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
@@ -52,6 +53,9 @@ export class LandRelief {
     const raw = atob(RELIEF_BASE64);
     this._m = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) this._m[i] = raw.charCodeAt(i) * RELIEF_UNIT_M;
+    const chain = atob(APENNINE_BASE64);
+    this._chain = new Float32Array(chain.length);
+    for (let i = 0; i < chain.length; i++) this._chain[i] = chain.charCodeAt(i) * APENNINE_UNIT_M;
     /** Leicht gerundet: das Netz ist zu grob für jede einzelne Spitze */
     this._soft = this._blur(this._m, 1);
     /** Mittlere Umgebungshöhe: Unterschied dazu = Rücken (+) oder Tal (−). */
@@ -100,6 +104,20 @@ export class LandRelief {
     const wz = z + (noise(x * 2.1 + 17, z * 2.1) - 0.5) * 0.3;
     const e = this._sample(field, wx, wz);
     return { e, local: e - this._sample(this._avg, wx, wz) };
+  }
+
+  /** Zusätzliche Höhe des Apennin-Kamms in Metern (vorberechnet, scripts/bake-apennine.mjs). */
+  apennine(x, z) {
+    const u = (x - APENNINE_X0) / APENNINE_STEP;
+    const v = (z - APENNINE_Z0) / APENNINE_STEP;
+    if (u < 0 || v < 0 || u >= APENNINE_SIZE - 1 || v >= APENNINE_SIZE - 1) return 0;
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const i = r * APENNINE_SIZE + c;
+    const f = this._chain;
+    const top = f[i] + (f[i + 1] - f[i]) * (u - c);
+    const bottom = f[i + APENNINE_SIZE] + (f[i + APENNINE_SIZE + 1] - f[i + APENNINE_SIZE]) * (u - c);
+    return top + (bottom - top) * (v - r);
   }
 
   /** 0 an Küste, Kartenrand, Städten und Pässen, 1 wo das Relief voll wirkt. */
@@ -154,6 +172,8 @@ export class LandRelief {
     const g = this._grid;
     const i = Math.floor(z + g.halfHeight) * g.cols + Math.floor(x + g.halfWidth);
     if (g.reliefTerrain[i] === TERRAIN_ID.MOUNTAIN && z > -18) h = Math.max(h, 1.5 + (y - 1.5) * 0.5);
+    // Apennin: durchgehender, bewusst flacher Kamm mit Seitentälern
+    h += this.apennine(x, z) * 0.0015;
     h = y + (Math.max(0.3, h) - y) * w;
     // Ätna: ein großer, einzeln stehender Kegel (ohne Krater), knapp an der Ostküste
     const cone = this.etna(x, z);
