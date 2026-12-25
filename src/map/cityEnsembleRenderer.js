@@ -21,7 +21,8 @@ import {
 import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
 import * as models from './cityBlenderLayout.js';
 import { radiusAt, wallShape } from './cityShape.js';
-import { planCountryside } from './cityCountryside.js';
+import { planCountryside, plotCount } from './cityCountryside.js';
+import { GroundPaint, paintRoad } from './cityGroundPaint.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
 export const CITY_CLEAR_RADIUS = 1.15;
@@ -268,6 +269,8 @@ export class CityEnsembleRenderer {
     }
     /** Feste Umland-Pläne: Parzellen und (Rom) Wasserleitungen. */
     this._plans = this._planLand();
+    /** In den Boden gemalte Felder und Landstraßen (nur mit Blender-Modellen sichtbar). */
+    this.groundPaint = new GroundPaint(this._cities);
     /** Belegte Kreise im Umland (Felder, Garnisonsplatz) für die Vegetations-Freihaltung. */
     this._occupied = [];
     this._build();
@@ -317,6 +320,9 @@ export class CityEnsembleRenderer {
       const shown = this._visible.has(m.owner);
       m.hi.visible = shown && m.near;
       m.lo.visible = shown && !m.near;
+    }
+    for (let i = 0; i < this._cities.length; i++) {
+      this.groundPaint.show(i, this._kit !== null && this._visible.has(this._cities[i].id));
     }
   }
 
@@ -605,8 +611,8 @@ export class CityEnsembleRenderer {
       shape.moveTo(top[0][0], top[0][1] - 0.01);
       for (const [x, y] of top) shape.lineTo(x, y + 0.035);
       for (let i = top.length - 1; i > 0; i--) shape.lineTo(top[i][0], top[i][1] - 0.01);
-      const left = extrude(0.02, -0.095);
-      const right = extrude(0.02, 0.075);
+      const left = extrude(0.014, -0.064);
+      const right = extrude(0.014, 0.05);
       const geo = new THREE.BufferGeometry();
       for (const name of ['position', 'normal']) {
         geo.setAttribute(
@@ -643,7 +649,7 @@ export class CityEnsembleRenderer {
       }
       shape.holes.push(hole);
     }
-    return extrude(0.19, -0.095);
+    return extrude(0.128, -0.064);
   }
 
   /** Gelände folgendes Wegband inkl. Brückenfahrbahn (lokal zur Brückenmitte). */
@@ -698,13 +704,13 @@ export class CityEnsembleRenderer {
     // Eisbrecher vor den Strompfeilern, Pfosten an den Brückenköpfen
     const pierX = (bridge.length / 2) * 0.72 * 0.21 + 0.025;
     for (const along of [-pierX, pierX]) {
-      for (const across of [-0.095, 0.095]) {
+      for (const across of [-0.064, 0.064]) {
         const [x, z] = put(along, across);
         this._add('box', id, x, bridge.waterY - 0.3, z, 0.04, 0.36, 0.04, '#b3a585', bridge.rot + Math.PI / 4);
       }
     }
     for (const u of [-1, 1]) {
-      for (const across of [-0.09, 0.09]) {
+      for (const across of [-0.058, 0.058]) {
         const [x, z] = put(u * bridge.half, across);
         const y = this._deckY(bridge, u);
         this._add('box', id, x, y - 0.12, z, 0.036, 0.19, 0.036, '#e3d9c2', bridge.rot);
@@ -779,7 +785,14 @@ export class CityEnsembleRenderer {
     this._layoutWall(id, cx, cz, culture, style, gates);
     this._layoutTrails(city, gates);
     // Parzellen bleiben für Bäume und Gras gesperrt, auch solange sie noch nicht bestellt sind
-    for (const p of this._plans.plots.get(id)) this._occupied.push({ x: p.x, z: p.z, r: Math.hypot(p.w, p.d) * 0.5 });
+    for (const p of this._plans.plots.get(id)) this._occupied.push({ x: p.x, z: p.z, r: Math.hypot(p.width, p.depth) * 0.45 });
+    if (id === 'rome') {
+      for (const line of this._plans.aqueducts) {
+        for (let d = 0; d <= line.count * 0.12 + 0.2; d += 0.25) {
+          this._occupied.push({ x: line.x + Math.cos(line.angle) * d, z: line.z + Math.sin(line.angle) * d, r: 0.3 });
+        }
+      }
+    }
     if (this._kit) {
       this._layoutTown(city, { seed, culture, gates, front });
       return;
@@ -902,7 +915,7 @@ export class CityEnsembleRenderer {
       const to = radiusAt(shape, cx, cz, a) + 0.02;
       const line = [from, to].map((d) => [cx + Math.cos(a) * d, cz + Math.sin(a) * d]);
       streets.push(line);
-      models.paved(this, line.map(([x, z]) => ({ x, z })), 0.055);
+      models.paved(this, line.map(([x, z]) => ({ x, z })), 0.045);
     }
 
     const monument = culture === 'greek' ? 'theatre' : culture === 'rome' && density >= 4 ? 'circus' : null;
@@ -930,28 +943,34 @@ export class CityEnsembleRenderer {
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
         return Math.hypot(x - ax - dx * t, z - az - dz * t) < 0.028 + size;
       });
-    const count = (rome ? 165 : city.type === 'capital' ? 68 : 50) + 6 * density;
-    const placed = models.houses(this, { seed, culture, cx, cz, shape, count, blocked });
+    const fill = 0.92 + 0.02 * density;
+    const placed = models.houses(this, { seed, culture, cx, cz, shape, fill, blocked });
     const developed = city.type === 'capital' || density > 0;
     for (let n = 0; n < placed.length; n++) {
       const h = placed[n];
-      if (developed && n % 11 === 3 && n < 80) this._effect('hearth', id, h.x, h.y + 0.085, h.z);
+      if (developed && n % 7 === 3 && n < 56) this._effect('hearth', id, h.x, h.y + 0.13, h.z);
       // Fensterlicht auf der Südseite
-      if (n % 9 === 0 && n < 90) this._effect('window', id, h.x, h.y + 0.026, h.z + h.r * 0.8);
+      if (n % 6 === 0 && n < 60) this._effect('window', id, h.x, h.y + 0.04, h.z + h.r);
     }
 
     if (rome && this.road) this._layoutFarBank(city, seed);
     if (rome && this.road) {
-      const points = this.road.points.map((p) => ({ x: p.x, z: p.z, u: p.bridgeU }));
-      models.paved(this, points, 0.12, (x, z, u) => {
-        if (u !== undefined) return this._deckY(this.road.bridge, u);
-        // Rampen hinauf auf den Kai und die Brückenköpfe
-        const last = this.road.points[this.road.points.length - 1];
-        const toQuay = Math.max(0, 1 - Math.hypot(x - last.x, z - last.z) / 0.22);
-        const y = this._height(x, z) + 0.006;
-        return Math.max(y, y + (this.road.quayTop - y) * toQuay);
-      });
+      // Nur Brücke und Kairampe als Körper, der Rest ist in den Boden gemalt
+      const road = this.road;
+      const last = road.points[road.points.length - 1];
+      const deck = road.points.filter((p) => p.bridgeU !== undefined);
+      const quay = road.points.filter((p) => p.bridgeU === undefined && Math.hypot(p.x - last.x, p.z - last.z) < 0.24);
+      for (const part of [deck, quay]) {
+        if (part.length < 2) continue;
+        models.paved(this, part.map((p) => ({ x: p.x, z: p.z, u: p.bridgeU })), 0.075, (x, z, u) => {
+          if (u !== undefined) return this._deckY(road.bridge, u);
+          const toQuay = Math.max(0, 1 - Math.hypot(x - last.x, z - last.z) / 0.22);
+          const y = this._height(x, z);
+          return Math.max(y, y + (road.quayTop - y) * toQuay);
+        });
+      }
     }
+    this._paintTown(city, gates);
     models.countryside(this, city, this._plans.plots.get(id), culture, seed);
     this._occupied.push({ x: cx, z: cz + 0.95, r: 0.46 });
   }
@@ -979,8 +998,8 @@ export class CityEnsembleRenderer {
       cx,
       cz,
       shape,
-      count: 34,
-      blocked: (x, z, size) => toRoad(x, z) < 0.09 + size || !clear(x, z),
+      fill: 1,
+      blocked: (x, z, size) => toRoad(x, z) < 0.06 + size || !clear(x, z),
     });
     for (let k = 0; k < 10; k++) {
       const [px, pz] = shape[k];
@@ -1089,9 +1108,7 @@ export class CityEnsembleRenderer {
 
   _ribbon(city, points) {
     const owner = city.id;
-    /** Trockener Teil des Weges für die Blender-Fassung. */
-    const dry = [];
-    walk: for (let i = 0; i < points.length - 1; i++) {
+    for (let i = 0; i < points.length - 1; i++) {
       const p = points[i];
       const q = points[i + 1];
       const len = Math.hypot(q.x - p.x, q.z - p.z);
@@ -1102,26 +1119,63 @@ export class CityEnsembleRenderer {
         const t = (s + 0.5) / steps;
         const x = p.x + (q.x - p.x) * t;
         const z = p.z + (q.z - p.z) * t;
-        if (this._onWater(x, z) || this._nearRiver(x, z, 0.02)) break walk;
+        if (this._onWater(x, z) || this._nearRiver(x, z, 0.02)) return;
         const half = len / steps / 2;
         const ux = ((q.x - p.x) / len) * half;
         const uz = ((q.z - p.z) / len) * half;
         this._trails.push({ x, z });
-        if (this._kit) {
-          if (dry.length === 0) dry.push({ x: x - ux, z: z - uz });
-          dry.push({ x: x + ux, z: z + uz });
-          continue;
-        }
+        if (this._kit) continue;
         const y = Math.max(this._height(x - ux, z - uz), this._height(x, z), this._height(x + ux, z + uz));
         this._add('box', owner, x, y - 0.04, z, len / steps + 0.02, 0.052, 0.085, s % 2 ? '#bda47a' : '#b39a72', rot);
       }
     }
-    if (dry.length < 2) return;
-    // Hauptstädte pflastern das erste Stück, danach läuft der Weg als Erdpfad weiter
-    const paved = city.type === 'capital' ? Math.max(2, dry.findIndex((p) => Math.hypot(p.x - city.x, p.z - city.z) > (owner === 'rome' ? 2.3 : 1.2))) : 0;
-    const cut = city.type === 'capital' && paved < 3 ? dry.length : paved;
-    if (cut) models.paved(this, dry.slice(0, cut + 1), owner === 'rome' ? 0.1 : 0.08);
-    if (cut < dry.length - 1) models.dirt(this, dry.slice(cut), 0.065);
+  }
+
+  /** Trockener Teil eines Weges, höchstens `reach` Einheiten lang. */
+  _dryLine(points, reach) {
+    const line = [[points[0].x, points[0].z]];
+    let total = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const p = points[i];
+      const q = points[i + 1];
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      const steps = Math.ceil(len / 0.09);
+      for (let s = 1; s <= steps; s++) {
+        const x = p.x + ((q.x - p.x) * s) / steps;
+        const z = p.z + ((q.z - p.z) * s) / steps;
+        total += len / steps;
+        if (total > reach || this._onWater(x, z) || this._nearRiver(x, z, 0.02)) return line;
+        line.push([x, z]);
+      }
+    }
+    return line;
+  }
+
+  /** Felder, Feldwege und Landstraßen einer Stadt in den Boden malen. */
+  _paintTown(city, gates) {
+    const plots = this._plans.plots.get(city.id);
+    const rome = city.id === 'rome';
+    const active = Math.min(plots.length, plotCount(city));
+    this.groundPaint.draw(this._cities.indexOf(city), `${active}`, (ctx) => {
+      models.paintCountryside(ctx, plots, active);
+      for (const points of this._trailLines(city, gates)) {
+        const line = this._dryLine(points, 2.7);
+        if (line.length > 1) {
+          const length = (line.length - 1) * 0.09;
+          paintRoad(ctx, line, { width: rome ? 0.085 : 0.065, paved: rome, fade: Math.min(1.2, length * 0.45) });
+        }
+      }
+      if (rome && this.road) {
+        // Die Straße zum Hafen, beiderseits der Brücke
+        const sides = [[], []];
+        let side = 0;
+        for (const p of this.road.points) {
+          if (p.bridgeU === undefined) sides[side].push([p.x, p.z]);
+          else side = 1;
+        }
+        for (const line of sides) if (line.length > 1) paintRoad(ctx, line, { width: 0.085, paved: true });
+      }
+    });
   }
 
   /** Parzellen und Wasserleitungen aller Städte, unabhängig von den Ausbaustufen. */
@@ -1132,10 +1186,12 @@ export class CityEnsembleRenderer {
     const aqueducts = [];
     const rome = this._cities.find((c) => c.id === 'rome');
     if (rome) {
-      for (const angle of [-0.62, 0.22]) {
-        const line = models.aqueductLine(this, rome.x, rome.z, this._shapes.get('rome'), angle);
+      // Von den Ecken 324° und 0° zu den Hügeln im Nordosten und Osten
+      for (const [corner, angle] of [[9, -0.68], [0, -0.02]]) {
+        const [x, z] = this._shapes.get('rome')[corner];
+        const line = models.aqueductLine(this, x, z, angle);
         aqueducts.push(line);
-        lines.push([{ x: line.x, z: line.z }, { x: line.end[0], z: line.end[1] }]);
+        lines.push([{ x, z }, { x: line.tip[0], z: line.tip[1] }]);
       }
     }
     const avoid = (x, z) => {

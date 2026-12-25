@@ -1965,6 +1965,7 @@ export class MapRenderer3D {
     applyRockDetail(this._terrainMesh.material, detail);
     const ground = new GroundTextures();
     ground.apply(this._terrainMesh.material);
+    this._cityEnsembles.groundPaint.apply(this._terrainMesh.material);
     this._details.finishShaders(clouds);
     this._floraLod.finishShaders(this._seaTime);
     applySurfaceShading(this._skirtMaterial, { clouds });

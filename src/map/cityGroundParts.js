@@ -1,9 +1,9 @@
 // @ts-check
 
 /**
- * Flache Teile, die dem Gelände folgen: Plattenstraßen, Erdwege und Feldbeete. Sie werden in das
- * Netz ihrer Stadt eingebacken (kein zusätzlicher Draw-Call). Nur glatte Farbflächen und Streifen,
- * keine Körnung.
+ * Flache Teile, die dem Gelände folgen: Stadtboden, Gassen und Brückenpflaster. Sie werden in das
+ * Netz ihrer Stadt eingebacken (kein zusätzlicher Draw-Call). Felder und Landstraßen malt
+ * `cityGroundPaint.js` direkt in den Boden.
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -119,64 +119,6 @@ export function pavedRoad(points, width, height, simple) {
     for (const [from, to, k] of [[-0.48, split - 0.04, 0], [split + 0.04, 0.48, 1]]) {
       const tone = SLABS[(i * 2 + k + ((i / 3) | 0)) % SLABS.length];
       b.quad(at(s, from, 0.019, tone), at(s, to, 0.019, tone), at(e, to, 0.019, tone), at(e, from, 0.019, tone));
-    }
-  }
-  return b.part();
-}
-
-/** Schmaler Erdweg mit weich dunkleren Rändern. */
-export function dirtPath(points, width, height, simple) {
-  const b = new Builder();
-  const line = resample(points, simple ? 0.14 : 0.07);
-  let prev = null;
-  for (let i = 0; i < line.length; i++) {
-    const p = line[i];
-    const row = [[-0.5, '#9a8450'], [0, '#cdb07a'], [0.5, '#9a8450']].map(([side, hex]) => {
-      const x = p.x + p.nx * side * width;
-      const z = p.z + p.nz * side * width;
-      return b.vertex(x, height(x, z) + (side ? 0.008 : 0.012), z, hex);
-    });
-    if (prev) for (let k = 0; k < 2; k++) b.quad(prev[k], prev[k + 1], row[k + 1], row[k]);
-    prev = row;
-  }
-  return b.part();
-}
-
-/**
- * Rechteckiges Feld in Reihen: jede Reihe ein flacher Wall mit dunkler Furche daneben.
- * @param {{ x: number, z: number, angle: number, w: number, d: number }} plot
- * @param {{ crest: string[], furrow: string, pitch: number, rise: number }} look
- */
-export function fieldBed(plot, look, height, simple) {
-  const b = new Builder();
-  const cos = Math.cos(plot.angle);
-  const sin = Math.sin(plot.angle);
-  const rows = Math.max(2, Math.round(plot.d / look.pitch));
-  const segments = Math.max(1, Math.round(plot.w / (simple ? 0.2 : 0.075)));
-  const vx = -sin;
-  const vz = cos;
-  for (let row = 0; row < rows; row++) {
-    const v0 = -plot.d / 2 + (row / rows) * plot.d;
-    const v1 = -plot.d / 2 + ((row + 1) / rows) * plot.d;
-    const crest = look.crest[row % look.crest.length];
-    const lanes = simple
-      ? [[v0, 0.01, crest, 0], [v1, 0.01, crest, 0]]
-      : [
-          [v0, 0.009, look.furrow, -0.55],
-          [v0 + (v1 - v0) * 0.3, 0.009 + look.rise, crest, -0.2],
-          [v0 + (v1 - v0) * 0.72, 0.009 + look.rise, crest, 0.25],
-          [v1, 0.009, look.furrow, 0.55],
-        ];
-    let prev = null;
-    for (let s = 0; s <= segments; s++) {
-      const u = -plot.w / 2 + (s / segments) * plot.w;
-      const line = lanes.map(([v, lift, hex, tilt]) => {
-        const x = plot.x + cos * u + vx * v;
-        const z = plot.z + sin * u + vz * v;
-        return b.vertex(x, height(x, z) + lift, z, hex, vx * tilt, vz * tilt);
-      });
-      if (prev) for (let k = 0; k < line.length - 1; k++) b.quad(prev[k], prev[k + 1], line[k + 1], line[k]);
-      prev = line;
     }
   }
   return b.part();
