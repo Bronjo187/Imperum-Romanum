@@ -187,12 +187,12 @@ export function createGull() {
   return toGeometry(lists.p, lists.n, lists.c);
 }
 
-/** Unregelmäßiger, weich auslaufender Gischtring (Radius ca. 1) für Felsen im Wasser. */
+/** Unregelmäßige, weich auslaufende Gischtsichel (Radius ca. 1) auf einer Seite eines Felsens. */
 export function createFoamRing(seed = 11) {
   const random = rng(seed);
   const segments = 18;
   const radii = [0.55, 0.85, 1.3];
-  const alphas = [0.75, 0.55, 0];
+  const alphas = [0.55, 0.4, 0];
   const wobble = Array.from({ length: segments }, () => 0.82 + random() * 0.36);
   const p = [];
   const c = [];
@@ -200,7 +200,8 @@ export function createFoamRing(seed = 11) {
     const a = (k / segments) * Math.PI * 2;
     const r = radii[ring] * wobble[k % segments];
     p.push(Math.cos(a) * r, 0, Math.sin(a) * r);
-    c.push(1, 1, 1, alphas[ring]);
+    // Nur eine Seite schäumt, zu den Enden hin auslaufend (kein Ring)
+    c.push(1, 1, 1, alphas[ring] * Math.max(0, Math.cos(a) + 0.15) ** 1.5);
   };
   for (let ring = 0; ring < 2; ring++) {
     for (let k = 0; k < segments; k++) {

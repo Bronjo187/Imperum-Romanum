@@ -1,5 +1,6 @@
 // @ts-check
 
+import { coastRockiness } from './coastRock.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 import { isInCove } from './pirateCove.js';
@@ -616,7 +617,11 @@ export class DetailLod {
         const sides =
           Number(this._isWater(x + r, z)) + Number(this._isWater(x - r, z)) +
           Number(this._isWater(x, z + r)) + Number(this._isWater(x, z - r));
-        if (wet ? sides === 4 : sides === 0) continue;
+        if (wet && sides === 4) {
+          this._addOffshoreRock(add, a, b, x, z);
+          continue;
+        }
+        if (!wet && sides === 0) continue;
         if ((this._rivers.query(x, z)?.edge ?? 9) < 0.35) continue;
         if (this._nearHarbor(x, z, 0.35) || this._townDistance(x, z) < 0.9) continue;
         if (isInCove(this._grid.getPoi('pirateCove'), x, z)) continue;
@@ -627,21 +632,21 @@ export class DetailLod {
         ) - level;
         const cliff = smooth(0.35, 1.1, rise);
         // Felsige Abschnitte wechseln mit offenen Stränden, darin liegen die Steine in Haufen
-        const stretch = hash(Math.floor(x / 2.4 + 100), Math.floor(z / 2.4 + 100), 61);
+        const rocky = coastRockiness(x, z);
         const heap = smooth(0.42, 0.72, noise(x * 1.5, z * 1.5, 63));
         const rot = hash(a, b, 67) * Math.PI * 2;
         const light = 0.84 + hash(a, b, 71) * 0.3;
         const tone = hash(a, b, 75);
         const stone = tone < 0.4 ? '#bdb29a' : tone < 0.75 ? '#a9a699' : '#c6b28c';
-        if (hash(a, b, 73) < (cliff * 0.55 + (stretch > 0.68 ? 0.24 : 0.02)) * (0.15 + heap * 1.25)) {
+        if (hash(a, b, 73) < (cliff * 0.55 + rocky * 0.42 + 0.02) * (0.15 + heap * 1.25 + rocky * 0.3)) {
           // Wenige große, viele kleine Blöcke
-          const size = 0.17 + hash(a, b, 79) ** 2.2 * 0.48 + cliff * hash(a, b, 83) * 0.24;
+          const size = 0.17 + hash(a, b, 79) ** 2.2 * 0.48 + (cliff * 0.24 + rocky * 0.2) * hash(a, b, 83);
           const ground = wet ? level : this._height(x, z);
           this._warmInAfrica(x, z, color.set(stone).multiplyScalar(light));
           const rock = ROCKS[Math.floor(hash(a, b, 77) * 3) % 3];
           add(
             rock, x, ground - size * (0.035 + hash(a, b, 81) * 0.06), z,
-            size, size * (0.6 + hash(a, b, 85) * 0.4 + cliff * 0.4), rot, color, false,
+            size, size * (0.6 + hash(a, b, 85) * 0.4 + cliff * 0.4 + rocky * 0.45), rot, color, false,
             size * (0.8 + hash(a, b, 87) * 0.4), (hash(a, b, 91) - 0.5) * 0.3
           );
           if (wet) add('foam', x, level + 0.008, z, size * 0.4, 1, rot, color.set('#ffffff'));
@@ -678,6 +683,24 @@ export class DetailLod {
       };
     }
     return out;
+  }
+
+  /** Einzelne kleine Felsen im flachen Wasser, ein Stück vor dem Ufer. */
+  _addOffshoreRock(add, a, b, x, z) {
+    const rocky = coastRockiness(x, z);
+    if (hash(a, b, 171) > 0.025 + rocky * 0.11) return;
+    const r = 0.65;
+    if (this._isWater(x + r, z) && this._isWater(x - r, z) && this._isWater(x, z + r) && this._isWater(x, z - r)) return;
+    if ((this._rivers.query(x, z)?.edge ?? 9) < 0.6) return;
+    if (this._nearHarbor(x, z, 1.2) || this._townDistance(x, z) < 1.2) return;
+    if (isInCove(this._grid.getPoi('pirateCove'), x, z)) return;
+    const level = this._grid.waterSurfaceY;
+    const size = 0.1 + hash(a, b, 173) ** 2 * 0.2;
+    const rot = hash(a, b, 175) * Math.PI * 2;
+    const { color } = this._scratch;
+    this._warmInAfrica(x, z, color.set('#a69d87').multiplyScalar(0.85 + hash(a, b, 177) * 0.3));
+    add(ROCKS[Math.floor(hash(a, b, 179) * 3) % 3], x, level - size * 0.12, z, size, size * 0.85, rot, color);
+    add('foam', x, level + 0.008, z, size * 0.5, 1, rot, color.set('#ffffff'));
   }
 
   /** Freie Wasserkreise nahe einem Ankerpunkt (spiralförmig gesucht). */
