@@ -1508,9 +1508,13 @@ export class UnitRenderer {
           scale = THREE.MathUtils.lerp(landScale, 1, boarded);
           town *= 1 - boarded;
         }
-        // Breite Verbände passen an Bord nur verkleinert auf das Fährdeck
+        // Breite Verbände passen an Bord verkleinert und sauber vor dem Mast auf das Fährdeck
         const embarkedScale = visual.landSubModel?.userData.embarkedScale;
         if (embarkedScale) visual.landSubModel.scale.setScalar(THREE.MathUtils.lerp(1, embarkedScale, boarded));
+        if (visual.landSubModel) {
+          const embarkedOffsetZ = visual.landSubModel.userData.embarkedOffsetZ || 0;
+          visual.landSubModel.position.z = embarkedOffsetZ * boarded;
+        }
         visual.bodyGroup.scale.setScalar(scale);
         standZ = TOWN_STAND_Z * town;
         // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
