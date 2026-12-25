@@ -30,6 +30,8 @@ import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirate
 import { ViewCuller } from './viewCulling.js';
 import { ShadowCache } from './shadowCache.js';
 import { BounceLight } from './bounceLight.js';
+import { LeafGlow } from './leafGlow.js';
+import { ValleyHaze } from './valleyHaze.js';
 import { applyPaintedGround, createSoftColors, isDesertAt, refineTerrain, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
@@ -197,6 +199,14 @@ export class MapRenderer3D {
     this._buildHoverCursor();
     this._buildDetailLod();
     this._bounce = new BounceLight({ mapGrid: this._mapGrid, scene: this.scene });
+    this._leafGlow = new LeafGlow(this._sunDirection);
+    this._haze = new ValleyHaze({
+      mapGrid: this._mapGrid,
+      surfaceHeight: (x, z) => this._surfaceHeight(x, z),
+      roadDistance: (x, z) => this._relief.roadDistance(x, z),
+      sunDirection: this._sunDirection,
+      time: this._seaTime,
+    });
     this._registerCulling();
     this._shadows = new ShadowCache(this._renderer, this.scene);
     if (useBlenderCities) this._loadRocks();
@@ -2007,7 +2017,16 @@ export class MapRenderer3D {
     applySurfaceShading(this._skirtMaterial, { clouds });
     applySurfaceShading(this._waterMesh.material, { clouds });
     if (this._riverRenderer?.material) applySurfaceShading(this._riverRenderer.material, { clouds });
+    this._patchAtmosphere();
     this._patchBounceLight();
+  }
+
+  /** Gegenlicht in den Kronen und Talnebel (in dieser Reihenfolge: der Dunst liegt darüber). */
+  _patchAtmosphere() {
+    const plants = [this._getFloraMaterial(), ...this._floraLod.fogTargets.map((t) => t.material)];
+    for (const material of plants) this._leafGlow.patch(material);
+    for (const material of [this._terrainMesh.material, this._riverRenderer?.material, ...plants]) this._haze.patch(material);
+    for (const { material, mode } of this._details.fogTargets) if (mode === 'prop') this._haze.patch(material);
   }
 
   /** Umgebungslicht zuletzt anhängen (verkettet alle übrigen Shader-Injektionen). */
@@ -2023,6 +2042,16 @@ export class MapRenderer3D {
   /** @param {boolean} enabled Farbiges Bodenlicht samt Abdunklung unter Bäumen und an Mauern. */
   setBounceLight(enabled) {
     this._bounce.setEnabled(enabled);
+  }
+
+  /** @param {boolean} enabled Dunst in den Alpen- und Apennin-Tälern. */
+  setValleyHaze(enabled) {
+    this._haze.setEnabled(enabled);
+  }
+
+  /** @param {boolean} enabled Warmes Durchscheinen der Baumkronen. */
+  setLeafGlow(enabled) {
+    this._leafGlow.setEnabled(enabled);
   }
 
   /** @param {boolean} enabled */
