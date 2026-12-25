@@ -579,8 +579,8 @@ export class MapRenderer3D {
       const [, amount, local, chain, crestness] = found;
       if (chain > 150) {
         color.fromArray(colors, i);
-        color.lerp(gorge, smooth(200, 700, chain) * smooth(20, -140, crestness) * 0.55);
-        color.lerp(ridge, smooth(500, 1150, chain + crestness * 2) * 0.72);
+        color.lerp(gorge, smooth(200, 700, chain) * smooth(20, -140, crestness) * 0.3);
+        color.lerp(ridge, smooth(500, 1150, chain) * 0.55);
         color.toArray(colors, i);
       }
       if (amount <= 0) continue;
@@ -1184,7 +1184,8 @@ export class MapRenderer3D {
 
   /** Gewundene Passwege durch die Alpentäler samt Passstationen (2 Draw-Calls). */
   _buildPassRoads() {
-    for (const mesh of createPassRoads(this._relief.roads, (x, z) => this._surfaceHeight(x, z))) {
+    const wet = (x, z) => (this._riverTerrain.query(x, z)?.edge ?? 1) < 0.12;
+    for (const mesh of createPassRoads(this._relief.roads, (x, z) => this._surfaceHeight(x, z), wet)) {
       // 'river': legt sich im Unerkundeten mit ins flache Pergament ('prop' ginge nur je Instanz)
       this._fogMaterialTargets.push({ material: mesh.material, mode: 'river' });
       this.scene.add(mesh);
