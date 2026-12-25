@@ -29,9 +29,6 @@ const smooth = (a, b, v) => {
   return t * t * (3 - 2 * t);
 };
 
-/** 0 im Tief- und Hügelland, 1 im Hochgebirge. */
-const highness = (y) => Math.max(0, Math.min(1, (y - 2.3) / 1.1));
-
 const vertexKey = (p, i) => `${p[i].toFixed(3)},${p[i + 2].toFixed(3)}`;
 
 /** Gemittelte Flächennormale je gemeinsamem Eckpunkt. */
@@ -256,9 +253,8 @@ export function softenNormals(geometry) {
   for (let i = 0; i < pos.length; i += 3) {
     const s = sums.get(keys[i / 3]);
     const len = Math.hypot(s[0], s[1], s[2]) || 1;
-    // Die Alpen bleiben ganz glatt
-    const f = pos[i + 2] < -18 ? 0 : 0.35 * highness(pos[i + 1]);
-    for (let c = 0; c < 3; c++) nor[i + c] = nor[i + c] * f + (s[c] / len) * (1 - f);
+    // Alle Berge glatt: Grate kommen aus der Form, nicht aus Facetten
+    for (let c = 0; c < 3; c++) nor[i + c] = s[c] / len;
   }
   geometry.attributes.normal.needsUpdate = true;
 }
@@ -268,67 +264,6 @@ const hash2 = (x, z) => {
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 };
-
-/** Scharfkantige Grate: 1 auf dem Kamm, 0 in der Rinne. */
-function crag(x, z) {
-  const x0 = Math.floor(x);
-  const z0 = Math.floor(z);
-  const tx = x - x0;
-  const tz = z - z0;
-  const top = hash2(x0, z0) * (1 - tx) + hash2(x0 + 1, z0) * tx;
-  const bottom = hash2(x0, z0 + 1) * (1 - tx) + hash2(x0 + 1, z0 + 1) * tx;
-  return 1 - Math.abs((top * (1 - tz) + bottom * tz) * 2 - 1);
-}
-
-/**
- * Unterteilt nur die Hochgebirgs-Facetten und bricht sie zu Graten und Rinnen auf (reine Optik).
- * Unterhalb von y = 2.5 bleibt alles exakt, damit keine Risse zu Nachbarfacetten entstehen.
- *
- * @param {Float32Array | number[]} positions nicht-indizierte Dreiecke
- * @param {Float32Array | number[]} colors
- * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 an Gebirgspässen
- */
-export function roughenPeaks(positions, colors, weight) {
-  const N = 2;
-  const outPos = [];
-  const outCol = [];
-  for (let i = 0; i < positions.length; i += 9) {
-    // Die Wüste bekommt keine Grate
-    if (positions[i + 2] < -18 || Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= 2.5 || isDesertAt(positions[i], positions[i + 2])) {
-      for (let k = 0; k < 9; k++) {
-        outPos.push(positions[i + k]);
-        outCol.push(colors[i + k]);
-      }
-      continue;
-    }
-    const point = (u, v) => {
-      const w = N - u - v;
-      const mix = (a, k) => (a[i + k] * w + a[i + 3 + k] * u + a[i + 6 + k] * v) / N;
-      const x = mix(positions, 0);
-      let y = mix(positions, 1);
-      const z = mix(positions, 2);
-      const amount = Math.max(0, Math.min(1, (y - 2.5) / 1.2)) * weight(x, z);
-      if (amount > 0) {
-        const ridge = crag(x * 1.3 + z * 0.4, z * 1.3 - x * 0.4) * 0.7 + crag(x * 3.1 + 17, z * 3.1 + 5) * 0.3;
-        y += (ridge - 0.62) * 1.25 * amount;
-      }
-      return [x, y, z, mix(colors, 0), mix(colors, 1), mix(colors, 2)];
-    };
-    const emit = (...tri) => {
-      for (const p of tri) {
-        outPos.push(p[0], p[1], p[2]);
-        outCol.push(p[3], p[4], p[5]);
-      }
-    };
-    for (let u = 0; u < N; u++) {
-      for (let v = 0; v < N - u; v++) {
-        emit(point(u, v), point(u + 1, v), point(u, v + 1));
-        if (u + v < N - 1) emit(point(u + 1, v), point(u + 1, v + 1), point(u, v + 1));
-      }
-    }
-  }
-  return { positions: outPos, colors: outCol };
-}
 
 /**
  * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
@@ -454,8 +389,9 @@ export function applyPaintedGround(material, towns) {
           float slope = smoothstep(0.82, 0.55, up + warp.x * 0.12) * smoothstep(0.7, 1.4, vSurfPos.y);
           float snow = smoothstep(0.45, 0.65, diffuseColor.b);
           float strata = smoothstep(0.35, 0.65, paintNoise(vec2(p.x * 0.5, vSurfPos.y * 2.6 + warp.y)));
-          vec3 stone = mix(vec3(0.21, 0.17, 0.125), vec3(0.34, 0.29, 0.215), strata);
-          diffuseColor.rgb = mix(diffuseColor.rgb, stone, slope * 0.55 * (1.0 - snow));
+          // Fleckig statt nach Höhe geschichtet, sonst zeichnen sich Ringe um die Kuppen
+          vec3 stone = mix(vec3(0.21, 0.17, 0.125), vec3(0.34, 0.29, 0.215), smoothstep(0.35, 0.65, paintNoise(p * 1.7 + warp * 2.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, stone, slope * 0.4 * (1.0 - snow));
 
           float furrowFine = 1.0 - smoothstep(0.025, 0.06, length(fwidth(p)));
           diffuseColor.rgb = paintFields(diffuseColor.rgb, paintMeadow(diffuseColor.rgb, p, land), p, warp,
@@ -501,17 +437,19 @@ export function applyPaintedGround(material, towns) {
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), wetSand);
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
-          float alps = step(vSurfPos.z, -18.0);
-          float high = smoothstep(2.5, 3.5, vSurfPos.y) * (1.0 - alps);
+          // Alpenbogen: im Norden, im Westen weiter nach Süden; der Apennin zählt nicht dazu
+          float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x));
+          float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - alps);
           float mount = smoothstep(1.5, 2.3, vSurfPos.y) * alps;
           if (high + mount > 0.0) {
             // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
-            float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y);
+            // Im Apennin ohne Höhenanteil, sonst entstehen Ringe wie Höhenlinien
+            float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y * alps);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
             // Alpen hellgrau, übrige Gipfel warmbraun
             vec3 rock = mix(mix(vec3(0.15, 0.128, 0.1), vec3(0.34, 0.29, 0.22), smoothstep(0.1, 0.9, h0)),
               mix(vec3(0.21, 0.215, 0.22), vec3(0.47, 0.46, 0.44), smoothstep(0.1, 0.9, h0)), alps);
-            rock *= (0.9 + 0.2 * strata) * (0.9 + 0.2 * paintNoise(p * 3.0));
+            rock *= mix(1.0, 0.9 + 0.2 * strata, alps) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
               float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
               float level = vSurfPos.y + ragged;
@@ -526,11 +464,11 @@ export function applyPaintedGround(material, towns) {
               land = mix(land, rock, bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
               float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
-              float cap = smoothstep(4.1, 5.5, line);
+              float cap = smoothstep(3.7, 4.9, line);
               land = mix(land, vec3(0.86, 0.89, 0.93), cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
             } else {
-              diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.9);
+              diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.7);
             }
           }
         }`
