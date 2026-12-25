@@ -790,7 +790,8 @@ export class UnitHud {
       if (!other || !other.alive || other.id === unit.id) continue;
       if (other.faction !== 'rome' || other.domain !== 'land') continue;
       const otherWeight = typeof other.cohortWeight === 'number' && other.cohortWeight > 0 ? other.cohortWeight : 1;
-      if (unitWeight + otherWeight > 4) continue;
+      const mergedWeight = unitWeight + otherWeight;
+      if (mergedWeight !== 2 && mergedWeight !== 4) continue;
 
       const ox = typeof other.currPos?.x === 'number' ? other.currPos.x : other.currentTile.col;
       const oy = typeof other.currPos?.y === 'number' ? other.currPos.y : other.currentTile.row;

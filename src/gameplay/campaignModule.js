@@ -389,8 +389,8 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds, factionId = 
   if (totalWeight > 4) {
     return invalid('Maximale Legionsgröße (4/4) überschritten', { totalWeight });
   }
-  if (totalWeight < 2) {
-    return invalid('Ungültiges Truppengewicht', { totalWeight });
+  if (totalWeight !== 2 && totalWeight !== 4) {
+    return invalid('Nur vollwertige Einheiten zulässig (Kohorte 2/4 oder Legion 4/4)', { totalWeight });
   }
 
   const mergeUnlock = checkMergeResearchUnlock(state, totalWeight, resolvedFaction);
@@ -484,7 +484,8 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
   }
 
   const legioUnlock = checkMergeResearchUnlock(state, 4, resolvedFaction);
-  const maxTargetWeight = legioUnlock.ok ? 4 : 3;
+  const allowedTargetWeights = legioUnlock.ok ? [4, 2] : [2];
+  const maxTargetWeight = allowedTargetWeights[0];
 
   const allUnits = Array.isArray(state?.units?.entities)
     ? state.units.entities
@@ -584,7 +585,7 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
   let totalClientCost = 0;
   let usedUnitCount = 0;
   let sawDistanceFailure = false;
-  let sawWeightCapFailure = false;
+  let sawIncompleteWeight = false;
   /** @type {string | null} */
   let firstCandidateFailureReason = null;
 
@@ -592,97 +593,122 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
     const target = eligible[i];
     if (usedIds.has(target.id)) continue;
 
-    usedIds.add(target.id);
     const targetWeight = typeof target.cohortWeight === 'number' && target.cohortWeight > 0 ? target.cohortWeight : 1;
     const tx = typeof target.currPos?.x === 'number' ? target.currPos.x : target.currentTile?.col ?? 0;
     const ty = typeof target.currPos?.y === 'number' ? target.currPos.y : target.currentTile?.row ?? 0;
 
-    /** @type {any[]} */
-    const groupUnits = [target];
-    /** @type {number[]} */
-    const sourceIds = [];
-    let currentWeight = targetWeight;
+    /** @type {any[] | null} */
+    let matchedGroupUnits = null;
+    /** @type {number[] | null} */
+    let matchedSourceIds = null;
     /** @type {ReturnType<typeof getMergePreview> | null} */
-    let groupPreview = null;
+    let matchedPreview = null;
 
-    while (currentWeight < maxTargetWeight) {
-      const remainingCapacity = maxTargetWeight - currentWeight;
-      let pickedUnit = null;
-      /** @type {ReturnType<typeof getMergePreview> | null} */
-      let pickedPreview = null;
+    // Nur exakte Zielgrößen (4 = Legion, 2 = Kohorte) zulassen — keine 3/4-Zwischenstufen
+    for (let t = 0; t < allowedTargetWeights.length; t++) {
+      const goalWeight = allowedTargetWeights[t];
+      if (goalWeight <= targetWeight) continue;
 
-      for (let j = i + 1; j < eligible.length; j++) {
-        const cand = eligible[j];
-        if (usedIds.has(cand.id)) continue;
+      /** @type {any[]} */
+      const groupUnits = [target];
+      /** @type {number[]} */
+      const sourceIds = [];
+      /** @type {Set<number>} */
+      const tempUsed = new Set([target.id]);
+      let currentWeight = targetWeight;
+      /** @type {string | null} */
+      let groupHeroId = target.heroId ?? null;
+      if (groupHeroId === '') groupHeroId = null;
 
-        const cw = typeof cand.cohortWeight === 'number' && cand.cohortWeight > 0 ? cand.cohortWeight : 1;
-        if (cw > remainingCapacity) {
-          sawWeightCapFailure = true;
-          continue;
-        }
+      while (currentWeight < goalWeight) {
+        const remainingCapacity = goalWeight - currentWeight;
+        let pickedUnit = null;
 
-        const cx = typeof cand.currPos?.x === 'number' ? cand.currPos.x : cand.currentTile?.col ?? 0;
-        const cy = typeof cand.currPos?.y === 'number' ? cand.currPos.y : cand.currentTile?.row ?? 0;
-        const dx = cx - tx;
-        const dy = cy - ty;
-        if (dx * dx + dy * dy > MERGE_MAX_DIST_SQ) {
-          sawDistanceFailure = true;
-          continue;
-        }
+        for (let j = i + 1; j < eligible.length; j++) {
+          const cand = eligible[j];
+          if (usedIds.has(cand.id) || tempUsed.has(cand.id)) continue;
 
-        const testSourceIds = [...sourceIds, cand.id];
-        const preview = getMergePreview(state, target.id, testSourceIds, resolvedFaction);
-        if (!preview.valid) {
-          if (!firstCandidateFailureReason && preview.reason) {
-            firstCandidateFailureReason = preview.reason;
+          const cw = typeof cand.cohortWeight === 'number' && cand.cohortWeight > 0 ? cand.cohortWeight : 1;
+          if (cw > remainingCapacity) continue;
+
+          const cx = typeof cand.currPos?.x === 'number' ? cand.currPos.x : cand.currentTile?.col ?? 0;
+          const cy = typeof cand.currPos?.y === 'number' ? cand.currPos.y : cand.currentTile?.row ?? 0;
+          const dx = cx - tx;
+          const dy = cy - ty;
+          if (dx * dx + dy * dy > MERGE_MAX_DIST_SQ) {
+            sawDistanceFailure = true;
+            continue;
           }
-          continue;
-        }
 
-        // Kumulatives Kommando-Limit eines Helden über mehrere geplante Merges hinweg prüfen
-        const testParticipants = [...groupUnits, cand];
-        /** @type {string | null} */
-        let groupHeroId = null;
-        for (let k = 0; k < testParticipants.length; k++) {
-          const hId = testParticipants[k].heroId ?? null;
-          if (hId !== null && hId !== '') {
-            groupHeroId = hId;
-            break;
-          }
-        }
-        if (groupHeroId !== null) {
-          const prevExtra = plannedHeroExtraWeight.get(groupHeroId) || 0;
-          if (prevExtra > 0) {
-            const heroCheck = canHeroAbsorbMergeWeight(state, groupHeroId, testParticipants, resolvedFaction);
-            if (heroCheck.maxCommandWeight > 0 && heroCheck.projectedWeight + prevExtra > heroCheck.maxCommandWeight) {
-              if (!firstCandidateFailureReason) {
-                firstCandidateFailureReason = `Kommando-Limit (${heroCheck.maxCommandWeight}) überschritten`;
-              }
-              continue;
+          const candHeroId = cand.heroId ?? null;
+          if (candHeroId !== null && candHeroId !== '' && groupHeroId !== null && candHeroId !== groupHeroId) {
+            if (!firstCandidateFailureReason) {
+              firstCandidateFailureReason = 'Zwei verschiedene Kriegshelden können nicht verschmolzen werden';
             }
+            continue;
           }
+
+          pickedUnit = cand;
+          break;
         }
 
-        pickedUnit = cand;
-        pickedPreview = preview;
-        break;
+        if (!pickedUnit) break;
+
+        tempUsed.add(pickedUnit.id);
+        groupUnits.push(pickedUnit);
+        sourceIds.push(pickedUnit.id);
+        currentWeight += typeof pickedUnit.cohortWeight === 'number' && pickedUnit.cohortWeight > 0
+          ? pickedUnit.cohortWeight
+          : 1;
+        if (groupHeroId === null && pickedUnit.heroId) {
+          groupHeroId = pickedUnit.heroId;
+        }
       }
 
-      if (!pickedUnit || !pickedPreview) break;
+      if (currentWeight !== goalWeight || sourceIds.length === 0) {
+        if (sourceIds.length > 0) {
+          sawIncompleteWeight = true;
+        }
+        continue;
+      }
 
-      usedIds.add(pickedUnit.id);
-      groupUnits.push(pickedUnit);
-      sourceIds.push(pickedUnit.id);
-      currentWeight = pickedPreview.totalWeight;
-      groupPreview = pickedPreview;
+      const preview = getMergePreview(state, target.id, sourceIds, resolvedFaction);
+      if (!preview.valid) {
+        if (!firstCandidateFailureReason && preview.reason) {
+          firstCandidateFailureReason = preview.reason;
+        }
+        continue;
+      }
+
+      if (groupHeroId !== null) {
+        const prevExtra = plannedHeroExtraWeight.get(groupHeroId) || 0;
+        if (prevExtra > 0) {
+          const heroCheck = canHeroAbsorbMergeWeight(state, groupHeroId, groupUnits, resolvedFaction);
+          if (heroCheck.maxCommandWeight > 0 && heroCheck.projectedWeight + prevExtra > heroCheck.maxCommandWeight) {
+            if (!firstCandidateFailureReason) {
+              firstCandidateFailureReason = `Kommando-Limit (${heroCheck.maxCommandWeight}) überschritten`;
+            }
+            continue;
+          }
+        }
+      }
+
+      matchedGroupUnits = groupUnits;
+      matchedSourceIds = sourceIds;
+      matchedPreview = preview;
+      break;
     }
 
-    if (sourceIds.length > 0 && groupPreview) {
-      // Kumulatives Heldengewicht für nachfolgende Gruppen im selben Batch vormerken
+    if (matchedGroupUnits && matchedSourceIds && matchedPreview) {
+      usedIds.add(target.id);
+      for (let k = 0; k < matchedSourceIds.length; k++) {
+        usedIds.add(matchedSourceIds[k]);
+      }
+
       /** @type {string | null} */
       let groupHeroId = null;
-      for (let k = 0; k < groupUnits.length; k++) {
-        const hId = groupUnits[k].heroId ?? null;
+      for (let k = 0; k < matchedGroupUnits.length; k++) {
+        const hId = matchedGroupUnits[k].heroId ?? null;
         if (hId !== null && hId !== '') {
           groupHeroId = hId;
           break;
@@ -690,10 +716,10 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
       }
       if (groupHeroId !== null) {
         let added = 0;
-        for (let k = 0; k < groupUnits.length; k++) {
-          if (groupUnits[k].heroId !== groupHeroId) {
-            const uw = typeof groupUnits[k].cohortWeight === 'number' && groupUnits[k].cohortWeight > 0
-              ? groupUnits[k].cohortWeight
+        for (let k = 0; k < matchedGroupUnits.length; k++) {
+          if (matchedGroupUnits[k].heroId !== groupHeroId) {
+            const uw = typeof matchedGroupUnits[k].cohortWeight === 'number' && matchedGroupUnits[k].cohortWeight > 0
+              ? matchedGroupUnits[k].cohortWeight
               : 1;
             added += uw;
           }
@@ -705,18 +731,19 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
 
       merges.push({
         targetUnitId: target.id,
-        sourceUnitIds: sourceIds,
-        totalWeight: groupPreview.totalWeight,
-        resultingClass: groupPreview.resultingClass,
-        combinedHp: groupPreview.combinedHp,
-        newMaxHp: groupPreview.newMaxHp,
-        formationDays: groupPreview.formationDays,
-        requiresPersonalClient: groupPreview.requiresPersonalClient,
-        clientCost: groupPreview.clientCost,
+        sourceUnitIds: matchedSourceIds,
+        totalWeight: matchedPreview.totalWeight,
+        resultingClass: matchedPreview.resultingClass,
+        combinedHp: matchedPreview.combinedHp,
+        newMaxHp: matchedPreview.newMaxHp,
+        formationDays: matchedPreview.formationDays,
+        requiresPersonalClient: matchedPreview.requiresPersonalClient,
+        clientCost: matchedPreview.clientCost,
       });
-      totalClientCost += groupPreview.clientCost;
-      usedUnitCount += 1 + sourceIds.length;
+      totalClientCost += matchedPreview.clientCost;
+      usedUnitCount += 1 + matchedSourceIds.length;
     } else {
+      usedIds.add(target.id);
       remainingUnitIds.push(target.id);
     }
   }
@@ -728,11 +755,8 @@ export function planBatchMerge(state, unitIds, factionId = 'rome') {
     if (sawDistanceFailure) {
       return invalid('Truppen zu weit voneinander entfernt', { remainingUnitIds });
     }
-    if (sawWeightCapFailure && maxTargetWeight < 4) {
-      return invalid(
-        legioUnlock.reason || 'Forschung erforderlich: Heer Stufe 3 für 4/4-Legion-Merge',
-        { remainingUnitIds, researchLocked: true }
-      );
+    if (sawIncompleteWeight) {
+      return invalid('Nur vollwertige Einheiten zulässig (Kohorte 2/4 oder Legion 4/4)', { remainingUnitIds });
     }
     return invalid('Ausgewählte Truppen können nicht verschmolzen werden', { remainingUnitIds });
   }

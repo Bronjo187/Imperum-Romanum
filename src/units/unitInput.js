@@ -876,9 +876,10 @@ export class UnitInput {
         if (targetUnit && targetUnit.alive && targetUnit.faction === 'rome' && targetUnit.domain === 'land') {
           const srcWeight = sourceUnit.cohortWeight || 1;
           const tgtWeight = targetUnit.cohortWeight || 1;
+          const mergedWeight = srcWeight + tgtWeight;
           const dx = targetUnit.currPos.x - sourceUnit.currPos.x;
           const dy = targetUnit.currPos.y - sourceUnit.currPos.y;
-          if (srcWeight + tgtWeight <= 4 && dx * dx + dy * dy <= MERGE_CHIP_MAX_DIST_SQ) {
+          if ((mergedWeight === 2 || mergedWeight === 4) && dx * dx + dy * dy <= MERGE_CHIP_MAX_DIST_SQ) {
             this._openMergeChip(targetUnit, sourceUnit, clientX, clientY);
             return;
           }

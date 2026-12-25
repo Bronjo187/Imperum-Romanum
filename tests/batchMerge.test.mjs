@@ -81,22 +81,38 @@ test('5 Kohorten werden zu 2 Legionen geplant und 1 Kohorte bleibt übrig', () =
   assert.equal(plan.merges[1].resultingClass, 'legio');
 });
 
-test('Gemischter Stack [3, 2, 1] bildet 1 Legion (3+1) und lässt Kohorte (2) übrig', () => {
-  const units = [
+test('Gemischter Stack [2, 1, 1] bildet 1 Legion (4/4), während [2, 1] keine 3/4-Zwischenstufe erzeugt', () => {
+  const unitsFull = [
     makeLandUnit(10, { weight: 2 }),
-    makeLandUnit(11, { weight: 3 }),
+    makeLandUnit(11, { weight: 1 }),
     makeLandUnit(12, { weight: 1 }),
   ];
-  const state = makeState(units);
+  const planFull = planBatchMerge(makeState(unitsFull), [10, 11, 12], 'rome');
+  assert.equal(planFull.valid, true);
+  assert.equal(planFull.merges.length, 1);
+  assert.equal(planFull.merges[0].targetUnitId, 10);
+  assert.deepEqual(planFull.merges[0].sourceUnitIds, [11, 12]);
+  assert.equal(planFull.merges[0].totalWeight, 4);
+  assert.equal(planFull.merges[0].resultingClass, 'legio');
+  assert.deepEqual(planFull.remainingUnitIds, []);
 
-  const plan = planBatchMerge(state, [10, 11, 12], 'rome');
-  assert.equal(plan.valid, true);
-  assert.equal(plan.merges.length, 1);
-  assert.equal(plan.merges[0].targetUnitId, 11);
-  assert.deepEqual(plan.merges[0].sourceUnitIds, [12]);
-  assert.equal(plan.merges[0].totalWeight, 4);
-  assert.equal(plan.merges[0].resultingClass, 'legio');
-  assert.deepEqual(plan.remainingUnitIds, [10]);
+  // 1 Kohorte + 1 Zenturie (Gewicht 3) darf NICHT verschmolzen werden
+  const unitsThree = [
+    makeLandUnit(20, { weight: 2 }),
+    makeLandUnit(21, { weight: 1 }),
+  ];
+  const planThree = planBatchMerge(makeState(unitsThree), [20, 21], 'rome');
+  assert.equal(planThree.valid, false);
+  assert.match(planThree.reason || '', /vollwertige Einheiten/);
+
+  // 3 Zenturien -> 1 volle Kohorte (2/4) + 1 Zenturie bleibt übrig (keine 3/4-Kohorte!)
+  const threeCent = [1, 2, 3].map((id) => makeLandUnit(id, { weight: 1 }));
+  const planThreeCent = planBatchMerge(makeState(threeCent), [1, 2, 3], 'rome');
+  assert.equal(planThreeCent.valid, true);
+  assert.equal(planThreeCent.merges.length, 1);
+  assert.equal(planThreeCent.merges[0].totalWeight, 2);
+  assert.equal(planThreeCent.merges[0].resultingClass, 'cohors');
+  assert.deepEqual(planThreeCent.remainingUnitIds, [3]);
 });
 
 test('Bestehende volle Legion (4/4) im Stack bleibt unberührt, 2 Kohorten werden verschmolzen', () => {
@@ -115,19 +131,21 @@ test('Bestehende volle Legion (4/4) im Stack bleibt unberührt, 2 Kohorten werde
   assert.deepEqual(plan.remainingUnitIds, [1]);
 });
 
-test('Heer Stufe 2 begrenzt Zielgröße auf 3/4 (2 Kohorten abgelehnt, 4 Zenturien -> 3/4 + 1 übrig)', () => {
+test('Heer Stufe 2 begrenzt Zielgröße auf 2/4 (2 Kohorten abgelehnt, 5 Zenturien -> 2 Kohorten + 1 übrig)', () => {
   const cohorts = [makeLandUnit(1, { weight: 2 }), makeLandUnit(2, { weight: 2 })];
   const planCohorts = planBatchMerge(makeState(cohorts, { armyLevel: 2 }), [1, 2], 'rome');
   assert.equal(planCohorts.valid, false);
   assert.match(planCohorts.reason || '', /Heer Stufe 3/);
 
-  const centuriae = [1, 2, 3, 4].map((id) => makeLandUnit(id, { weight: 1 }));
-  const planCent = planBatchMerge(makeState(centuriae, { armyLevel: 2 }), [1, 2, 3, 4], 'rome');
+  const centuriae = [1, 2, 3, 4, 5].map((id) => makeLandUnit(id, { weight: 1 }));
+  const planCent = planBatchMerge(makeState(centuriae, { armyLevel: 2 }), [1, 2, 3, 4, 5], 'rome');
   assert.equal(planCent.valid, true);
-  assert.equal(planCent.merges.length, 1);
-  assert.equal(planCent.merges[0].totalWeight, 3);
+  assert.equal(planCent.merges.length, 2);
+  assert.equal(planCent.merges[0].totalWeight, 2);
   assert.equal(planCent.merges[0].resultingClass, 'cohors');
-  assert.deepEqual(planCent.remainingUnitIds, [4]);
+  assert.equal(planCent.merges[1].totalWeight, 2);
+  assert.equal(planCent.merges[1].resultingClass, 'cohors');
+  assert.deepEqual(planCent.remainingUnitIds, [5]);
 });
 
 test('Zwei getrennte Cluster verschmelzen jeweils lokal, fehlende Senatsmehrheit summiert Klientel-Kosten', () => {

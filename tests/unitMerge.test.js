@@ -185,8 +185,8 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
   assert.match(k1.name, /^Legio /);
 });
 
-test('2) Zwischenstufe (3/4), Folgemerge zu Legio (4/4) sowie Gewicht- & Distanzlimit', () => {
-  const { unitsModule, dispatcher, romePoi, advanceTicks } = createMergeEnv({
+test('2) Zwischenstufe (3/4) abgelehnt, Direktmerge zu Legio (4/4) sowie Gewicht- & Distanzlimit', () => {
+  const { unitsModule, dispatcher, romePoi } = createMergeEnv({
     loyalSeatsMajority: true,
   });
 
@@ -233,28 +233,17 @@ test('2) Zwischenstufe (3/4), Folgemerge zu Legio (4/4) sowie Gewicht- & Distanz
   assert.equal(tooFar.ok, false);
   assert.equal(tooFar.reason, 'Truppen zu weit voneinander entfernt');
 
-  // Cohors (2) + Centuria (1) -> verstärkte Kohorte (weight 3)
+  // Cohors (2) + Centuria (1) = 3/4 ablehnen (nur vollwertige Einheiten 2/4 oder 4/4)
   const step3 = dispatcher.dispatch({
     type: 'MERGE_UNITS',
     faction: 'rome',
     targetUnitId: cohors.id,
     sourceUnitIds: [cent1.id],
   });
-  assert.equal(step3.ok, true);
-  assert.equal(cohors.landClass, 'cohors');
-  assert.equal(cohors.cohortWeight, 3);
-  assert.equal(cohors.maxHp, 135);
-  assert.equal(cohors.attack, 18);
-  assert.equal(cohors.upkeepPerDay, 3);
-  assert.equal(cohors.upkeepGrainPerDay, 3);
-  assert.equal(cohors.speedTilesPerDay, 4.3);
-  assert.equal(cohors.visionRadius, 6);
+  assert.equal(step3.ok, false);
+  assert.match(step3.reason || '', /vollwertige Einheiten/);
 
-  // Formierung abschließen (20 Ticks)
-  advanceTicks(20);
-  assert.equal(cohors.state, 'idle');
-
-  // Überschreitung > 4 (3 + 2 = 5) ablehnen
+  // Überschreitung > 4 (2 + 2 + 1 = 5) ablehnen
   const extraCohors = unitsModule.spawnUnit({
     name: 'Cohors II',
     faction: 'rome',
@@ -267,17 +256,17 @@ test('2) Zwischenstufe (3/4), Folgemerge zu Legio (4/4) sowie Gewicht- & Distanz
     type: 'MERGE_UNITS',
     faction: 'rome',
     targetUnitId: cohors.id,
-    sourceUnitIds: [extraCohors.id],
+    sourceUnitIds: [extraCohors.id, cent1.id],
   });
   assert.equal(overflow.ok, false);
   assert.equal(overflow.reason, 'Maximale Legionsgröße (4/4) überschritten');
 
-  // 3/4 + Centuria (1) -> Legio (4/4)
+  // Cohors (2) + Centuria (1) + Centuria (1) -> Legio (4/4)
   const step4 = dispatcher.dispatch({
     type: 'MERGE_UNITS',
     faction: 'rome',
     targetUnitId: cohors.id,
-    sourceUnitIds: [cent2.id],
+    sourceUnitIds: [cent1.id, cent2.id],
   });
   assert.equal(step4.ok, true);
   assert.equal(cohors.landClass, 'legio');
