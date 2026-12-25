@@ -229,62 +229,60 @@ test('3. Merge- & Tod-Sync: assignedUnitIds & Gewicht konsistent, Limit-Schutz b
   const romePoi = h.mapGrid.getPoi('rome');
   assert.ok(romePoi);
 
-  h.gameState.factions.rome.research.levels.army = 2;
+  h.gameState.factions.rome.research.levels.army = 3;
   h.dispatcher.dispatch({ type: 'DEV_UNLOCK_HERO', faction: 'rome', heroId: 'scipio_africanus' });
 
-  // 3× Legio (12) + 1× Cohors (2) = 14/16
+  // 3× Legio (12) + 1× Centuria (1) = 13/16
   const leg2 = h.unitsModule.spawnUnit({ name: 'Legio II', faction: 'rome', type: 'legion', landClass: 'legio', col: romePoi.col, row: romePoi.row });
   const leg3 = h.unitsModule.spawnUnit({ name: 'Legio III', faction: 'rome', type: 'legion', landClass: 'legio', col: romePoi.col, row: romePoi.row });
-  const cohHero = h.unitsModule.spawnUnit({ name: 'Cohors Scipionis', faction: 'rome', type: 'legion', landClass: 'cohors', col: romePoi.col, row: romePoi.row });
+  const centHero = h.unitsModule.spawnUnit({ name: 'Centuria Scipionis', faction: 'rome', type: 'legion', landClass: 'centuria', col: romePoi.col, row: romePoi.row });
   const centFree1 = h.unitsModule.spawnUnit({ name: 'Centuria Frei I', faction: 'rome', type: 'legion', landClass: 'centuria', col: romePoi.col, row: romePoi.row });
   const centFree2 = h.unitsModule.spawnUnit({ name: 'Centuria Frei II', faction: 'rome', type: 'legion', landClass: 'centuria', col: romePoi.col, row: romePoi.row });
   const cohFree = h.unitsModule.spawnUnit({ name: 'Cohors Frei', faction: 'rome', type: 'legion', landClass: 'cohors', col: romePoi.col, row: romePoi.row });
 
-  for (const uid of [1, leg2.id, leg3.id, cohHero.id]) {
+  for (const uid of [1, leg2.id, leg3.id, centHero.id]) {
     assert.equal(h.dispatcher.dispatch({ type: 'ASSIGN_HERO', faction: 'rome', heroId: 'scipio_africanus', unitId: uid }).ok, true);
   }
-  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 14);
+  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 13);
 
-  // Merge: centFree1 (ohne Held, 1) + cohHero (mit Scipio, 2) -> Gesamtgewicht 15/16 (erlaubt!)
+  // Merge: centFree1 (ohne Held, 1) + centHero (mit Scipio, 1) -> Kohorte (2/4), Gesamtgewicht 14/16 (erlaubt!)
   const mergeOk = h.dispatcher.dispatch({
     type: 'MERGE_UNITS',
     faction: 'rome',
     targetUnitId: centFree1.id,
-    sourceUnitIds: [cohHero.id],
+    sourceUnitIds: [centHero.id],
   });
   assert.equal(mergeOk.ok, true);
   assert.equal(centFree1.heroId, 'scipio_africanus');
-  assert.equal(centFree1.cohortWeight, 3);
-  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 15);
+  assert.equal(centFree1.cohortWeight, 2);
+  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 14);
 
   const heroRecord = h.gameState.factions.rome.heroes.scipio_africanus;
-  assert.equal(heroRecord.assignedUnitIds.includes(cohHero.id), false);
+  assert.equal(heroRecord.assignedUnitIds.includes(centHero.id), false);
   assert.equal(heroRecord.assignedUnitIds.filter((id) => id === centFree1.id).length, 1);
 
   // Formierung abschließen
   h.advanceBaseTicks(25);
 
-  // Weiterer Merge: centFree1 (3, Scipio) + cohFree (2, ohne Held) -> würde 4/4 überschreiten;
-  // teste stattdessen genau das Kommando-Limit 16:
-  // Erstelle 1× Centuria (1, mit Scipio -> 16/16) und versuche Merge mit centFree2 (1, ohne Held -> 17/16 -> ABGELEHNT!)
-  const centScipio = h.unitsModule.spawnUnit({ name: 'Centuria Scipionis', faction: 'rome', type: 'legion', landClass: 'centuria', col: romePoi.col, row: romePoi.row });
-  assert.equal(h.dispatcher.dispatch({ type: 'ASSIGN_HERO', faction: 'rome', heroId: 'scipio_africanus', unitId: centScipio.id }).ok, true);
+  // Kommando-Limit 16 exakt erreichen: 1× Cohors (2, mit Scipio -> 16/16) und Merge mit cohFree (2, ohne Held -> 18/16 -> ABGELEHNT!)
+  const cohScipio = h.unitsModule.spawnUnit({ name: 'Cohors Scipionis', faction: 'rome', type: 'legion', landClass: 'cohors', col: romePoi.col, row: romePoi.row });
+  assert.equal(h.dispatcher.dispatch({ type: 'ASSIGN_HERO', faction: 'rome', heroId: 'scipio_africanus', unitId: cohScipio.id }).ok, true);
   assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 16);
 
   const mergeOver = h.dispatcher.dispatch({
     type: 'MERGE_UNITS',
     faction: 'rome',
-    targetUnitId: centScipio.id,
-    sourceUnitIds: [centFree2.id],
+    targetUnitId: cohScipio.id,
+    sourceUnitIds: [cohFree.id],
   });
   assert.equal(mergeOver.ok, false);
   assert.equal(mergeOver.reason, 'Kommando-Limit (16) überschritten');
   assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 16);
 
-  // Einheiten-Tod: centScipio stirbt (removeUnit) -> ID sofort aus assignedUnitIds entfernt, Held bleibt erhalten
-  assert.equal(h.unitsModule.removeUnit(centScipio.id), true);
-  assert.equal(heroRecord.assignedUnitIds.includes(centScipio.id), false);
-  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 15);
+  // Einheiten-Tod: cohScipio stirbt (removeUnit) -> ID sofort aus assignedUnitIds entfernt, Held bleibt erhalten
+  assert.equal(h.unitsModule.removeUnit(cohScipio.id), true);
+  assert.equal(heroRecord.assignedUnitIds.includes(cohScipio.id), false);
+  assert.equal(getHeroUsedCommandWeight(h.gameState, 'scipio_africanus'), 14);
   assert.ok(h.gameState.factions.rome.heroes.scipio_africanus, 'Held bleibt nach Einheiten-Tod dauerhaft erhalten');
   // Unbenutzte Variable zur Sauberkeit prüfen
   assert.ok(cohFree.alive);

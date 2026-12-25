@@ -4,6 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
+import { buildFerry, disposeFerryKits } from './ferryModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeBlenderTrireme } from './triremeBlenderModel.js';
@@ -17,7 +18,7 @@ import { buildBarbarians, disposeBarbarianKit } from './barbarianModel.js';
 import { ParticleField } from '../map/particleFx.js';
 import { disposeCarthagePhalanxKits } from './carthagePhalanxModel.js';
 import { disposeSacredBandKits } from './sacredBandModel.js';
-import { LAND_WEIGHT_STATS } from './unitTypes.js';
+import { LAND_WEIGHT_STATS, getEffectiveCombatDomain } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
 import { PassColumn } from './passColumn.js';
 import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
@@ -597,38 +598,13 @@ export class UnitRenderer {
     const landSubModel = buildLandModel(landClass || 'legio', palette);
     body.add(landSubModel);
 
-    // Ausklappbare Transportfähre (nur sichtbar, wenn Land-Einheit auf See eingeschifft ist)
-    const embarkBoat = new THREE.Group();
-    const boatHullGeo = this._trackGeo(new THREE.BoxGeometry(1.55, 0.36, 2.75));
-    const boatHull = new THREE.Mesh(boatHullGeo, this._materials.woodDark);
-    boatHull.position.set(0, -0.06, 0);
-    boatHull.castShadow = true;
-    boatHull.receiveShadow = true;
-    embarkBoat.add(boatHull);
-
-    const boatDeckGeo = this._trackGeo(new THREE.BoxGeometry(1.42, 0.08, 2.55));
-    const boatDeck = new THREE.Mesh(boatDeckGeo, this._materials.woodWarm);
-    boatDeck.position.set(0, 0.14, 0);
-    embarkBoat.add(boatDeck);
-
-    const boatProwGeo = this._trackGeo(new THREE.ConeGeometry(0.66, 0.95, 4));
-    boatProwGeo.rotateX(Math.PI / 2);
-    boatProwGeo.rotateZ(Math.PI / 4);
-    const boatProw = new THREE.Mesh(boatProwGeo, this._materials.woodDark);
-    boatProw.position.set(0, -0.02, 1.75);
-    embarkBoat.add(boatProw);
-
-    const boatMastGeo = this._trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 2.05, 6));
-    const boatMast = new THREE.Mesh(boatMastGeo, this._materials.woodWarm);
-    boatMast.position.set(0, 1.12, -0.82);
-    embarkBoat.add(boatMast);
-
-    const boatSailGeo = this._trackGeo(new THREE.BoxGeometry(1.45, 1.05, 0.07));
-    const boatSail = new THREE.Mesh(boatSailGeo, this._materials.caravanSail);
-    boatSail.position.set(0, 1.48, -0.76);
-    boatSail.castShadow = true;
-    embarkBoat.add(boatSail);
-
+    // Ausklappbare Transportfähre (Navis Actuaria, nur sichtbar wenn Land-Einheit auf See eingeschifft ist)
+    const shipPalette = createShipPalette(this._materials, faction);
+    const accentMat = /** @type {THREE.MeshStandardMaterial} */ (shipPalette.accent);
+    const ferryAccent = shipPalette.factionColor || `#${accentMat.color.getHexString()}`;
+    const embarkBoat = buildFerry(ferryAccent);
+    // Wasserlinie (y = 0 der Fähre) auf Meereshöhe ausrichten, während deckLift (+0.22) die Truppe aufs Deck hebt
+    embarkBoat.position.set(0, -0.22, 0);
     embarkBoat.visible = false;
     body.add(embarkBoat);
 
@@ -638,7 +614,7 @@ export class UnitRenderer {
     hitbox.userData.unitId = unitId;
     root.add(hitbox);
 
-    return { root, body, hitbox, embarkBoat, landSubModel, ferrySail: boatSail };
+    return { root, body, hitbox, embarkBoat, landSubModel, ferrySail: null };
   }
 
   /**
@@ -901,11 +877,6 @@ export class UnitRenderer {
     }
 
     if (visual.embarkBoat) {
-      visual.embarkBoat.traverse((child) => {
-        if (child instanceof THREE.Mesh && child.geometry) {
-          this._disposeTrackedGeo(child.geometry);
-        }
-      });
       visual.embarkBoat = null;
     }
 
@@ -1223,7 +1194,7 @@ export class UnitRenderer {
       if (typeof unitId !== 'number') continue;
       const unit = this._unitsModule.getUnitById(unitId);
       if (!unit || !unit.alive || unit.faction === 'rome') continue;
-      if (unit.domain !== requiredDomain) continue;
+      if (getEffectiveCombatDomain(unit) !== requiredDomain) continue;
       const visible =
         devRevealAll ||
         !this._fogOfWar ||
@@ -1596,7 +1567,11 @@ export class UnitRenderer {
       }
 
       // Ruder und Segel (Spielzeit -> friert bei Pause ein)
-      visual.shipSubModel?.userData.animate?.(this._simAnimTime + unit.id, Math.hypot(moveDx, moveDz) > 1e-4);
+      const isRowing = Math.hypot(moveDx, moveDz) > 1e-4;
+      visual.shipSubModel?.userData.animate?.(this._simAnimTime + unit.id, isRowing);
+      if (isEmbarked) {
+        visual.embarkBoat?.userData.animate?.(this._simAnimTime + unit.id, isRowing);
+      }
 
       // Segel der einfachen Boote atmen im Wind
       const breath = Math.sin(this._simAnimTime * 1.7 + unit.id);
@@ -2036,6 +2011,7 @@ export class UnitRenderer {
     }
     this._ownedGeometries.length = 0;
     disposeLiburnaKits();
+    disposeFerryKits();
     disposePirateKit();
     disposeTriremeKits();
     disposeBlenderTrireme();

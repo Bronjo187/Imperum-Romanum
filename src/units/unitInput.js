@@ -15,6 +15,7 @@ import {
   pickRuinAtCell,
 } from '../ui/conquestUiLogic.js';
 import { getMergePreview } from '../gameplay/campaignModule.js';
+import { getEffectiveCombatDomain } from './unitTypes.js';
 
 const CLICK_THRESHOLD_PX = CONQUEST_CLICK_THRESHOLD_PX;
 const MERGE_CHIP_MAX_DIST_SQ = 2.5 * 2.5;
@@ -812,7 +813,7 @@ export class UnitInput {
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u.alive || u.faction === 'rome' || u.domain !== requiredDomain) continue;
+      if (!u.alive || u.faction === 'rome' || getEffectiveCombatDomain(u) !== requiredDomain) continue;
       const visible =
         devRevealAll ||
         !this._fogOfWar ||
@@ -876,9 +877,10 @@ export class UnitInput {
         if (targetUnit && targetUnit.alive && targetUnit.faction === 'rome' && targetUnit.domain === 'land') {
           const srcWeight = sourceUnit.cohortWeight || 1;
           const tgtWeight = targetUnit.cohortWeight || 1;
+          const mergedWeight = srcWeight + tgtWeight;
           const dx = targetUnit.currPos.x - sourceUnit.currPos.x;
           const dy = targetUnit.currPos.y - sourceUnit.currPos.y;
-          if (srcWeight + tgtWeight <= 4 && dx * dx + dy * dy <= MERGE_CHIP_MAX_DIST_SQ) {
+          if ((mergedWeight === 2 || mergedWeight === 4) && dx * dx + dy * dy <= MERGE_CHIP_MAX_DIST_SQ) {
             this._openMergeChip(targetUnit, sourceUnit, clientX, clientY);
             return;
           }

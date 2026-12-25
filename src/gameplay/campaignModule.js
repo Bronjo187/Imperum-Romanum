@@ -1,7 +1,13 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
-import { LAND_CLASSES, SHIP_CLASSES, applyMergedLandStats, getLandStatsForWeight } from '../units/unitTypes.js';
+import {
+  LAND_CLASSES,
+  SHIP_CLASSES,
+  applyMergedLandStats,
+  getEffectiveCombatDomain,
+  getLandStatsForWeight,
+} from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
   applyBattleVictoryPeopleImpulse,
@@ -208,6 +214,7 @@ function areHostile(fa, fb, state = null) {
  * @param {any} [faction]
  */
 export function getEffectiveAttack(unit, faction = null) {
+  if (unit.isEmbarked) return SHIP_CLASSES.transport.attack;
   if (unit.attack <= 0) return 0;
   let atk = unit.attack;
   if (unit.type === 'fleet') {
@@ -389,8 +396,8 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds, factionId = 
   if (totalWeight > 4) {
     return invalid('Maximale Legionsgröße (4/4) überschritten', { totalWeight });
   }
-  if (totalWeight < 2) {
-    return invalid('Ungültiges Truppengewicht', { totalWeight });
+  if (totalWeight !== 2 && totalWeight !== 4) {
+    return invalid('Nur vollwertige Einheiten zulässig (Kohorte 2/4 oder Legion 4/4)', { totalWeight });
   }
 
   const mergeUnlock = checkMergeResearchUnlock(state, totalWeight, resolvedFaction);
@@ -443,6 +450,332 @@ export function getMergePreview(state, targetUnitId, sourceUnitIds, factionId = 
     formationDays,
     requiresPersonalClient,
     clientCost,
+  };
+}
+
+/**
+ * Plant das gruppenweise Verschmelzen eines ausgewählten Stacks aus mehreren eigenen Land-Einheiten
+ * (z. B. 4 Kohorten -> 2 Legionen, 5 Kohorten -> 2 Legionen + 1 Kohorte bleibt übrig).
+ * Reine, seiteneffektfreie Planungsfunktion auf Basis von `getMergePreview`.
+ *
+ * @param {any} state
+ * @param {number[]} unitIds
+ * @param {string} [factionId='rome']
+ */
+export function planBatchMerge(state, unitIds, factionId = 'rome') {
+  const invalid = (reason, extra = {}) => ({
+    valid: false,
+    reason,
+    merges: /** @type {Array<{ targetUnitId: number, sourceUnitIds: number[], totalWeight: number, resultingClass: string | null, combinedHp: number, newMaxHp: number, formationDays: number, requiresPersonalClient: boolean, clientCost: number }>} */ ([]),
+    remainingUnitIds: /** @type {number[]} */ ([]),
+    totalClientCost: 0,
+    requiresPersonalClient: false,
+    usedUnitCount: 0,
+    ...extra,
+  });
+
+  if (!state || !Array.isArray(unitIds) || unitIds.length < 2) {
+    return invalid('Mindestens zwei Einheiten zum Verschmelzen erforderlich');
+  }
+
+  const resolvedFaction = typeof factionId === 'string' && factionId ? factionId : 'rome';
+  if (!isArmyUnlocked(state, resolvedFaction)) {
+    return invalid('Heeresaushebung (Dilectus) erforderlich');
+  }
+
+  const baseUnlock = checkMergeResearchUnlock(state, 2, resolvedFaction);
+  if (!baseUnlock.ok) {
+    return invalid(baseUnlock.reason || 'Benötigt Forschung: Heer II (Kohortentaktik)', {
+      researchLocked: true,
+    });
+  }
+
+  const legioUnlock = checkMergeResearchUnlock(state, 4, resolvedFaction);
+  const allowedTargetWeights = legioUnlock.ok ? [4, 2] : [2];
+  const maxTargetWeight = allowedTargetWeights[0];
+
+  const allUnits = Array.isArray(state?.units?.entities)
+    ? state.units.entities
+    : Array.isArray(state?.units)
+      ? state.units
+      : [];
+
+  /** @type {Map<number, any>} */
+  const byId = new Map();
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (u && typeof u.id === 'number') {
+      byId.set(u.id, u);
+    }
+  }
+
+  const currentBaseTick =
+    typeof state?.units?.baseTicksProcessed === 'number'
+      ? state.units.baseTicksProcessed
+      : typeof state?.time?.base === 'number'
+        ? state.time.base
+        : 0;
+
+  /** @type {Set<number>} */
+  const seenIds = new Set();
+  /** @type {any[]} */
+  const eligible = [];
+  /** @type {number[]} */
+  const remainingUnitIds = [];
+
+  let skippedFighting = 0;
+  let skippedForming = 0;
+  let skippedFull = 0;
+
+  for (let i = 0; i < unitIds.length; i++) {
+    const id = unitIds[i];
+    if (typeof id !== 'number' || !Number.isFinite(id) || seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const u = byId.get(id);
+    if (!u || !u.alive || u.faction !== resolvedFaction || u.domain !== 'land') {
+      continue;
+    }
+
+    const w = typeof u.cohortWeight === 'number' && u.cohortWeight > 0 ? u.cohortWeight : 1;
+    if (u.combatState === 'fighting') {
+      skippedFighting += 1;
+      remainingUnitIds.push(u.id);
+      continue;
+    }
+    if (
+      u.state === 'forming' ||
+      (typeof u.formingUntilBaseTick === 'number' && u.formingUntilBaseTick > currentBaseTick)
+    ) {
+      skippedForming += 1;
+      remainingUnitIds.push(u.id);
+      continue;
+    }
+    if (w >= maxTargetWeight) {
+      skippedFull += 1;
+      remainingUnitIds.push(u.id);
+      continue;
+    }
+
+    eligible.push(u);
+  }
+
+  if (eligible.length < 2) {
+    if (skippedFighting > 0) return invalid('Einheit befindet sich im Gefecht', { remainingUnitIds });
+    if (skippedForming > 0) return invalid('Einheit formiert sich noch', { remainingUnitIds });
+    if (skippedFull > 0) {
+      return invalid(
+        maxTargetWeight < 4
+          ? legioUnlock.reason || 'Forschung erforderlich: Heer Stufe 3 für 4/4-Legion-Merge'
+          : 'Maximale Legionsgröße (4/4) bereits erreicht',
+        { remainingUnitIds, researchLocked: maxTargetWeight < 4 }
+      );
+    }
+    return invalid('Mindestens zwei verschmelzbare Land-Einheiten erforderlich', { remainingUnitIds });
+  }
+
+  // Deterministische Sortierung: größtes Gewicht zuerst, danach kleinste ID (First-Fit Decreasing)
+  eligible.sort((a, b) => {
+    const wa = typeof a.cohortWeight === 'number' && a.cohortWeight > 0 ? a.cohortWeight : 1;
+    const wb = typeof b.cohortWeight === 'number' && b.cohortWeight > 0 ? b.cohortWeight : 1;
+    if (wb !== wa) return wb - wa;
+    return a.id - b.id;
+  });
+
+  /** @type {Set<number>} */
+  const usedIds = new Set();
+  /** @type {Map<string, number>} */
+  const plannedHeroExtraWeight = new Map();
+  /** @type {Array<{ targetUnitId: number, sourceUnitIds: number[], totalWeight: number, resultingClass: string | null, combinedHp: number, newMaxHp: number, formationDays: number, requiresPersonalClient: boolean, clientCost: number }>} */
+  const merges = [];
+
+  let totalClientCost = 0;
+  let usedUnitCount = 0;
+  let sawDistanceFailure = false;
+  let sawIncompleteWeight = false;
+  /** @type {string | null} */
+  let firstCandidateFailureReason = null;
+
+  for (let i = 0; i < eligible.length; i++) {
+    const target = eligible[i];
+    if (usedIds.has(target.id)) continue;
+
+    const targetWeight = typeof target.cohortWeight === 'number' && target.cohortWeight > 0 ? target.cohortWeight : 1;
+    const tx = typeof target.currPos?.x === 'number' ? target.currPos.x : target.currentTile?.col ?? 0;
+    const ty = typeof target.currPos?.y === 'number' ? target.currPos.y : target.currentTile?.row ?? 0;
+
+    /** @type {any[] | null} */
+    let matchedGroupUnits = null;
+    /** @type {number[] | null} */
+    let matchedSourceIds = null;
+    /** @type {ReturnType<typeof getMergePreview> | null} */
+    let matchedPreview = null;
+
+    // Nur exakte Zielgrößen (4 = Legion, 2 = Kohorte) zulassen — keine 3/4-Zwischenstufen
+    for (let t = 0; t < allowedTargetWeights.length; t++) {
+      const goalWeight = allowedTargetWeights[t];
+      if (goalWeight <= targetWeight) continue;
+
+      /** @type {any[]} */
+      const groupUnits = [target];
+      /** @type {number[]} */
+      const sourceIds = [];
+      /** @type {Set<number>} */
+      const tempUsed = new Set([target.id]);
+      let currentWeight = targetWeight;
+      /** @type {string | null} */
+      let groupHeroId = target.heroId ?? null;
+      if (groupHeroId === '') groupHeroId = null;
+
+      while (currentWeight < goalWeight) {
+        const remainingCapacity = goalWeight - currentWeight;
+        let pickedUnit = null;
+
+        for (let j = i + 1; j < eligible.length; j++) {
+          const cand = eligible[j];
+          if (usedIds.has(cand.id) || tempUsed.has(cand.id)) continue;
+
+          const cw = typeof cand.cohortWeight === 'number' && cand.cohortWeight > 0 ? cand.cohortWeight : 1;
+          if (cw > remainingCapacity) continue;
+
+          const cx = typeof cand.currPos?.x === 'number' ? cand.currPos.x : cand.currentTile?.col ?? 0;
+          const cy = typeof cand.currPos?.y === 'number' ? cand.currPos.y : cand.currentTile?.row ?? 0;
+          const dx = cx - tx;
+          const dy = cy - ty;
+          if (dx * dx + dy * dy > MERGE_MAX_DIST_SQ) {
+            sawDistanceFailure = true;
+            continue;
+          }
+
+          const candHeroId = cand.heroId ?? null;
+          if (candHeroId !== null && candHeroId !== '' && groupHeroId !== null && candHeroId !== groupHeroId) {
+            if (!firstCandidateFailureReason) {
+              firstCandidateFailureReason = 'Zwei verschiedene Kriegshelden können nicht verschmolzen werden';
+            }
+            continue;
+          }
+
+          pickedUnit = cand;
+          break;
+        }
+
+        if (!pickedUnit) break;
+
+        tempUsed.add(pickedUnit.id);
+        groupUnits.push(pickedUnit);
+        sourceIds.push(pickedUnit.id);
+        currentWeight += typeof pickedUnit.cohortWeight === 'number' && pickedUnit.cohortWeight > 0
+          ? pickedUnit.cohortWeight
+          : 1;
+        if (groupHeroId === null && pickedUnit.heroId) {
+          groupHeroId = pickedUnit.heroId;
+        }
+      }
+
+      if (currentWeight !== goalWeight || sourceIds.length === 0) {
+        if (sourceIds.length > 0) {
+          sawIncompleteWeight = true;
+        }
+        continue;
+      }
+
+      const preview = getMergePreview(state, target.id, sourceIds, resolvedFaction);
+      if (!preview.valid) {
+        if (!firstCandidateFailureReason && preview.reason) {
+          firstCandidateFailureReason = preview.reason;
+        }
+        continue;
+      }
+
+      if (groupHeroId !== null) {
+        const prevExtra = plannedHeroExtraWeight.get(groupHeroId) || 0;
+        if (prevExtra > 0) {
+          const heroCheck = canHeroAbsorbMergeWeight(state, groupHeroId, groupUnits, resolvedFaction);
+          if (heroCheck.maxCommandWeight > 0 && heroCheck.projectedWeight + prevExtra > heroCheck.maxCommandWeight) {
+            if (!firstCandidateFailureReason) {
+              firstCandidateFailureReason = `Kommando-Limit (${heroCheck.maxCommandWeight}) überschritten`;
+            }
+            continue;
+          }
+        }
+      }
+
+      matchedGroupUnits = groupUnits;
+      matchedSourceIds = sourceIds;
+      matchedPreview = preview;
+      break;
+    }
+
+    if (matchedGroupUnits && matchedSourceIds && matchedPreview) {
+      usedIds.add(target.id);
+      for (let k = 0; k < matchedSourceIds.length; k++) {
+        usedIds.add(matchedSourceIds[k]);
+      }
+
+      /** @type {string | null} */
+      let groupHeroId = null;
+      for (let k = 0; k < matchedGroupUnits.length; k++) {
+        const hId = matchedGroupUnits[k].heroId ?? null;
+        if (hId !== null && hId !== '') {
+          groupHeroId = hId;
+          break;
+        }
+      }
+      if (groupHeroId !== null) {
+        let added = 0;
+        for (let k = 0; k < matchedGroupUnits.length; k++) {
+          if (matchedGroupUnits[k].heroId !== groupHeroId) {
+            const uw = typeof matchedGroupUnits[k].cohortWeight === 'number' && matchedGroupUnits[k].cohortWeight > 0
+              ? matchedGroupUnits[k].cohortWeight
+              : 1;
+            added += uw;
+          }
+        }
+        if (added > 0) {
+          plannedHeroExtraWeight.set(groupHeroId, (plannedHeroExtraWeight.get(groupHeroId) || 0) + added);
+        }
+      }
+
+      merges.push({
+        targetUnitId: target.id,
+        sourceUnitIds: matchedSourceIds,
+        totalWeight: matchedPreview.totalWeight,
+        resultingClass: matchedPreview.resultingClass,
+        combinedHp: matchedPreview.combinedHp,
+        newMaxHp: matchedPreview.newMaxHp,
+        formationDays: matchedPreview.formationDays,
+        requiresPersonalClient: matchedPreview.requiresPersonalClient,
+        clientCost: matchedPreview.clientCost,
+      });
+      totalClientCost += matchedPreview.clientCost;
+      usedUnitCount += 1 + matchedSourceIds.length;
+    } else {
+      usedIds.add(target.id);
+      remainingUnitIds.push(target.id);
+    }
+  }
+
+  if (merges.length === 0) {
+    if (firstCandidateFailureReason) {
+      return invalid(firstCandidateFailureReason, { remainingUnitIds });
+    }
+    if (sawDistanceFailure) {
+      return invalid('Truppen zu weit voneinander entfernt', { remainingUnitIds });
+    }
+    if (sawIncompleteWeight) {
+      return invalid('Nur vollwertige Einheiten zulässig (Kohorte 2/4 oder Legion 4/4)', { remainingUnitIds });
+    }
+    return invalid('Ausgewählte Truppen können nicht verschmolzen werden', { remainingUnitIds });
+  }
+
+  return {
+    valid: true,
+    reason: null,
+    merges,
+    remainingUnitIds,
+    totalClientCost,
+    requiresPersonalClient: totalClientCost > 0,
+    usedUnitCount,
   };
 }
 
@@ -2380,8 +2713,12 @@ export class CampaignModule {
             ? this._unitsModule.getUnitById(unit.interceptTargetId)
             : null;
 
-        // Ziel besiegt oder verschwunden -> sauber auf 'idle'
-        if (!target || !target.alive) {
+        // Ziel besiegt, verschwunden oder nicht mehr in derselben Gefechts-Domain (z. B. Fähre angelandet) -> sauber auf 'idle'
+        if (
+          !target ||
+          !target.alive ||
+          getEffectiveCombatDomain(target) !== getEffectiveCombatDomain(unit)
+        ) {
           unit.interceptTargetId = null;
           unit.path.length = 0;
           unit.pathIndex = 0;
@@ -2429,7 +2766,7 @@ export class CampaignModule {
         let targetEnemy = null;
         for (let j = 0; j < count; j++) {
           const other = units[j];
-          if (!areHostile('rome', other.faction) || other.domain !== 'sea' || !other.alive) continue;
+          if (!areHostile('rome', other.faction) || getEffectiveCombatDomain(other) !== 'sea' || !other.alive) continue;
           if (isTileInPatrolZone(unit, other.currentTile.col, other.currentTile.row)) {
             targetEnemy = other;
             break;
@@ -2632,7 +2969,7 @@ export class CampaignModule {
       for (let j = i + 1; j < count; j++) {
         const b = units[j];
         if (!b.alive) continue;
-        if (a.domain !== b.domain) continue;
+        if (getEffectiveCombatDomain(a) !== getEffectiveCombatDomain(b)) continue;
         if (!areHostile(a.faction, b.faction, this._gameState)) continue;
 
         const dx = a.currPos.x - b.currPos.x;
@@ -2654,8 +2991,12 @@ export class CampaignModule {
         if (tick >= a.nextCombatAtTick || tick >= b.nextCombatAtTick) {
           // Simultane Schadensberechnung (kein First-Strike-Bias durch Einheiten-ID!)
           const romeFaction = this._gameState.factions.rome;
-          const bonusA = getUnitHeroBonuses(this._gameState, a);
-          const bonusB = getUnitHeroBonuses(this._gameState, b);
+          const bonusA = a.isEmbarked
+            ? { attackMult: 1, damageTakenMult: 1 }
+            : getUnitHeroBonuses(this._gameState, a);
+          const bonusB = b.isEmbarked
+            ? { attackMult: 1, damageTakenMult: 1 }
+            : getUnitHeroBonuses(this._gameState, b);
           const atkA = getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null) * bonusA.attackMult;
           const atkB = getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null) * bonusB.attackMult;
           const dmgAtoB =
@@ -2714,7 +3055,11 @@ export class CampaignModule {
         for (let j = 0; j < remaining.length; j++) {
           if (i === j) continue;
           const other = remaining[j];
-          if (!other.alive || other.domain !== u.domain || !areHostile(u.faction, other.faction)) {
+          if (
+            !other.alive ||
+            getEffectiveCombatDomain(other) !== getEffectiveCombatDomain(u) ||
+            !areHostile(u.faction, other.faction)
+          ) {
             continue;
           }
           const dx = u.currPos.x - other.currPos.x;
@@ -2969,7 +3314,7 @@ export class CampaignModule {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome' || u.type === 'caravan') continue;
-      if (u.domain !== defeatedUnit.domain) continue;
+      if (getEffectiveCombatDomain(u) !== getEffectiveCombatDomain(defeatedUnit)) continue;
       const dx = u.currPos.x - defeatedUnit.currPos.x;
       const dy = u.currPos.y - defeatedUnit.currPos.y;
       const dSq = dx * dx + dy * dy;

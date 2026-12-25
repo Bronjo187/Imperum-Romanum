@@ -435,6 +435,60 @@ export class RightDrawer {
       return;
     }
 
+    // 3a) Armee/Flotte: Alle ungebundenen Einheiten im Tab auf einmal an sich binden
+    const bindAllBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-bind-all-units]'));
+    if (bindAllBtn) {
+      if (bindAllBtn.disabled || !this._dispatcher || !this._unitsModule) return;
+      const domain = bindAllBtn.getAttribute('data-bind-all-units') === 'sea' ? 'sea' : 'land';
+      const allUnits = this._unitsModule.getAllUnits();
+      const bindable = [];
+      for (let i = 0; i < allUnits.length; i++) {
+        const u = allUnits[i];
+        if (
+          u &&
+          u.alive &&
+          u.faction === 'rome' &&
+          u.domain === domain &&
+          (u.type === 'legion' || u.type === 'fleet') &&
+          u.allegiance !== 'personal'
+        ) {
+          bindable.push(u);
+        }
+      }
+      if (bindable.length === 0) return;
+
+      const rome = this._gameState?.factions?.rome || null;
+      const politics = rome ? ensureCuriaPolitics(rome) : null;
+      const treasury = politics ? politics.treasury : 0;
+      const totalCost = bindable.length * CURIA_CONFIG.BIND_UNIT_COST;
+      if (treasury < totalCost) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'error',
+          message: `Nicht genug Gold (${totalCost} Gold für ${bindable.length} Einheiten benötigt)`,
+        });
+        return;
+      }
+
+      let boundCount = 0;
+      for (let i = 0; i < bindable.length; i++) {
+        const res = this._dispatcher.dispatch({
+          type: 'BIND_UNIT_PERSONAL',
+          faction: 'rome',
+          unitId: bindable[i].id,
+        });
+        if (res && res.ok) boundCount += 1;
+      }
+
+      if (boundCount > 0) {
+        this._eventBus.emit('ui:feedback', {
+          tone: 'info',
+          message: `${boundCount} ${boundCount === 1 ? 'Einheit' : 'Einheiten'} als Klientel gebunden (−${boundCount * CURIA_CONFIG.BIND_UNIT_COST} Gold)`,
+        });
+      }
+      this._render(true);
+      return;
+    }
+
     // 3b) Dilectus im Senat beantragen / ausrufen (funktioniert auch im Pause-Modus)
     const dilectusBtn = /** @type {HTMLButtonElement | null} */ (
       rawTarget.closest('[data-drawer-proclaim-dilectus]')
@@ -1671,6 +1725,12 @@ export class RightDrawer {
           <section class="drawer-section">
             <div class="drawer-section-head">
               <h3>Aktive Flotten (${tabUnits.length})</h3>
+              ${(() => {
+                const cnt = tabUnits.filter((u) => u.allegiance !== 'personal').length;
+                if (cnt < 2) return '';
+                const cost = cnt * CURIA_CONFIG.BIND_UNIT_COST;
+                return `<button type="button" class="btn btn-imperial btn-xs" data-bind-all-units="sea" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Flotten für ${cost} Gold persönlich an dich binden">Alle binden (${cost} G)</button>`;
+              })()}
             </div>
             <div class="drawer-units-list">${unitCardsHtml}</div>
           </section>
@@ -1705,6 +1765,12 @@ export class RightDrawer {
           <section class="drawer-section">
             <div class="drawer-section-head">
               <h3>Aktive Landeinheiten${tabUnits.length ? ` (${tabUnits.length})` : ''}</h3>
+              ${(() => {
+                const cnt = tabUnits.filter((u) => u.allegiance !== 'personal').length;
+                if (cnt < 2) return '';
+                const cost = cnt * CURIA_CONFIG.BIND_UNIT_COST;
+                return `<button type="button" class="btn btn-imperial btn-xs" data-bind-all-units="land" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Landeinheiten für ${cost} Gold persönlich an dich binden">Alle binden (${cost} G)</button>`;
+              })()}
             </div>
             <div class="drawer-units-list">${unitCardsHtml}</div>
           </section>
@@ -1829,6 +1895,21 @@ export class RightDrawer {
             : `${u.name} auflösen (spart laufenden Unterhalt)`;
         if (disbandBtn.title !== btnTitle) disbandBtn.title = btnTitle;
       }
+    }
+
+    const bindAllBtn = /** @type {HTMLButtonElement | null} */ (
+      this._bodyEl.querySelector('[data-bind-all-units]')
+    );
+    if (bindAllBtn) {
+      let bindableCount = 0;
+      for (let i = 0; i < tabUnits.length; i++) {
+        if (tabUnits[i].allegiance !== 'personal') bindableCount += 1;
+      }
+      const totalCost = bindableCount * CURIA_CONFIG.BIND_UNIT_COST;
+      bindAllBtn.hidden = bindableCount < 2;
+      bindAllBtn.disabled = bindableCount < 2 || treasury < totalCost;
+      const text = `Alle binden (${totalCost} G)`;
+      if (bindAllBtn.textContent !== text) bindAllBtn.textContent = text;
     }
 
     // Rekrutierungs-Buttons disabled-Zustand in-place aktualisieren

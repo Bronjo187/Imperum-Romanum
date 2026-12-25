@@ -5,9 +5,27 @@ import { computePatrolTileBudget } from '../units/patrolZone.js';
 import { estimateEtaDays } from '../units/unitsModule.js';
 import { CURIA_CONFIG, ensureCuriaPolitics, isSenateSupplyBlockaded } from '../gameplay/politicsModule.js';
 import { HERO_CATALOG, getHeroUsedCommandWeight } from '../gameplay/heroesModule.js';
-import { getMergePreview } from '../gameplay/campaignModule.js';
+import { getMergePreview, planBatchMerge } from '../gameplay/campaignModule.js';
 import { getResearchLevel } from '../gameplay/researchModule.js';
 import { isInHarborZone } from '../map/harborZone.js';
+
+/**
+ * Formatiert die entstehenden Truppen eines Batch-Merges knapp auf Deutsch
+ * (z. B. „2 Legionen“ oder „1 Legion, 1 Kohorte“).
+ * @param {Array<{ resultingClass: string | null }>} merges
+ */
+function formatBatchMergeSummary(merges) {
+  let legioCount = 0;
+  let cohorsCount = 0;
+  for (let i = 0; i < merges.length; i++) {
+    if (merges[i].resultingClass === 'legio') legioCount += 1;
+    else cohorsCount += 1;
+  }
+  const parts = [];
+  if (legioCount > 0) parts.push(`${legioCount} ${legioCount === 1 ? 'Legion' : 'Legionen'}`);
+  if (cohorsCount > 0) parts.push(`${cohorsCount} ${cohorsCount === 1 ? 'Kohorte' : 'Kohorten'}`);
+  return parts.join(', ');
+}
 
 /**
  * Berechnet die verbleibende geometrische Weglänge in Tiles für das Einheiten-HUD.
@@ -123,6 +141,8 @@ export class UnitHud {
     this._mergeBodyEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-merge-body]'));
     this._groupMergeWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-merge-wrap]'));
     this._groupMergeBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-group-merge-btn]'));
+    this._groupBindWrapEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-uh-group-bind-wrap]'));
+    this._groupBindBtn = /** @type {HTMLButtonElement | null} */ (root.querySelector('[data-uh-group-bind-btn]'));
     this._patrolHintEl = /** @type {HTMLElement | null} */ (
       document.querySelector('[data-hint-patrol]')
     );
@@ -145,29 +165,140 @@ export class UnitHud {
           }
         }
         if (ownLand.length < 2) return;
-        const targetId = ownLand[0].id;
-        const sourceIds = ownLand.slice(1).map((u) => u.id);
-        const preview = getMergePreview(this._gameState, targetId, sourceIds, 'rome');
-        /** @type {any} */
-        const cmd = {
-          type: 'MERGE_UNITS',
-          faction: 'rome',
-          targetUnitId: targetId,
-          sourceUnitIds: sourceIds,
-        };
-        if (preview.requiresPersonalClient) {
-          cmd.allegiance = 'personal';
+        const ownLandIds = ownLand.map((u) => u.id);
+        const plan = planBatchMerge(this._gameState, ownLandIds, 'rome');
+        if (!plan.valid || plan.merges.length === 0) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: plan.reason || 'Ausgewählte Truppen konnten nicht verschmolzen werden',
+          });
+          this._groupMergeBtn?.blur();
+          return;
         }
-        const res = this._commandDispatcher.dispatch(cmd);
-        if (res && res.ok) {
-          this._unitInput.selectUnit(targetId);
+
+        if (plan.totalClientCost > 0) {
+          const rome = this._gameState.factions?.rome || null;
+          const politics = rome ? ensureCuriaPolitics(rome) : null;
+          const treasury = politics ? politics.treasury : 0;
+          if (treasury < plan.totalClientCost) {
+            this._eventBus.emit('ui:feedback', {
+              tone: 'error',
+              message: `Nicht genug Gold (${plan.totalClientCost} Gold für Klientel-Verschmelzung benötigt)`,
+            });
+            this._groupMergeBtn?.blur();
+            return;
+          }
+        }
+
+        /** @type {number[]} */
+        const mergedTargetIds = [];
+        /** @type {string | null} */
+        let failedReason = null;
+        for (let i = 0; i < plan.merges.length; i++) {
+          const op = plan.merges[i];
+          /** @type {any} */
+          const cmd = {
+            type: 'MERGE_UNITS',
+            faction: 'rome',
+            targetUnitId: op.targetUnitId,
+            sourceUnitIds: op.sourceUnitIds,
+          };
+          if (op.requiresPersonalClient) {
+            cmd.allegiance = 'personal';
+          }
+          const res = this._commandDispatcher.dispatch(cmd);
+          if (res && res.ok) {
+            mergedTargetIds.push(op.targetUnitId);
+          } else if (!failedReason) {
+            failedReason = res?.reason || 'Ausgewählte Truppen konnten nicht verschmolzen werden';
+          }
+        }
+
+        if (mergedTargetIds.length > 0) {
+          const survivingIds = [...mergedTargetIds, ...plan.remainingUnitIds];
+          this._lastGroupRenderKey = '';
+          this._lastMergeRenderKey = '';
+          this._unitInput.selectUnits(survivingIds);
+          if (failedReason) {
+            this._eventBus.emit('ui:feedback', {
+              tone: 'error',
+              message: failedReason,
+            });
+          }
         } else {
           this._eventBus.emit('ui:feedback', {
             tone: 'error',
-            message: res?.reason || 'Ausgewählte Truppen konnten nicht verschmolzen werden',
+            message: failedReason || 'Ausgewählte Truppen konnten nicht verschmolzen werden',
           });
         }
         this._groupMergeBtn?.blur();
+      });
+    }
+
+    if (this._groupBindBtn) {
+      this._groupBindBtn.addEventListener('click', () => {
+        if (this._groupBindBtn?.disabled || !this._commandDispatcher || !this._gameState) return;
+        const selectedIds = this._unitInput.selectedUnitIds || [];
+        /** @type {import('../units/unitTypes.js').UnitEntity[]} */
+        const bindable = [];
+        for (let i = 0; i < selectedIds.length; i++) {
+          const u = this._unitsModule.getUnitById(selectedIds[i]);
+          if (
+            u &&
+            u.alive &&
+            u.faction === 'rome' &&
+            (u.type === 'legion' || u.type === 'fleet') &&
+            u.allegiance !== 'personal'
+          ) {
+            bindable.push(u);
+          }
+        }
+        if (bindable.length === 0) return;
+
+        const totalCost = bindable.length * CURIA_CONFIG.BIND_UNIT_COST;
+        const rome = this._gameState.factions?.rome || null;
+        const politics = rome ? ensureCuriaPolitics(rome) : null;
+        const treasury = politics ? politics.treasury : 0;
+        if (treasury < totalCost) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: `Nicht genug Gold (${totalCost} Gold für ${bindable.length} Einheiten benötigt)`,
+          });
+          this._groupBindBtn?.blur();
+          return;
+        }
+
+        let boundCount = 0;
+        let failedReason = null;
+        for (let i = 0; i < bindable.length; i++) {
+          const res = this._commandDispatcher.dispatch({
+            type: 'BIND_UNIT_PERSONAL',
+            faction: 'rome',
+            unitId: bindable[i].id,
+          });
+          if (res && res.ok) {
+            boundCount += 1;
+          } else if (!failedReason) {
+            failedReason =
+              res?.reason === 'insufficient_treasury'
+                ? `Nicht genug Gold (${totalCost} Gold benötigt)`
+                : 'Einheit konnte nicht gebunden werden';
+          }
+        }
+
+        if (boundCount > 0) {
+          this._lastGroupRenderKey = '';
+          this._eventBus.emit('ui:feedback', {
+            tone: 'info',
+            message: `${boundCount} ${boundCount === 1 ? 'Einheit' : 'Einheiten'} als Klientel gebunden (−${boundCount * CURIA_CONFIG.BIND_UNIT_COST} Gold)`,
+          });
+        } else if (failedReason) {
+          this._eventBus.emit('ui:feedback', {
+            tone: 'error',
+            message: failedReason,
+          });
+        }
+        this._groupBindBtn?.blur();
       });
     }
 
@@ -728,7 +859,8 @@ export class UnitHud {
       if (!other || !other.alive || other.id === unit.id) continue;
       if (other.faction !== 'rome' || other.domain !== 'land') continue;
       const otherWeight = typeof other.cohortWeight === 'number' && other.cohortWeight > 0 ? other.cohortWeight : 1;
-      if (unitWeight + otherWeight > 4) continue;
+      const mergedWeight = unitWeight + otherWeight;
+      if (mergedWeight !== 2 && mergedWeight !== 4) continue;
 
       const ox = typeof other.currPos?.x === 'number' ? other.currPos.x : other.currentTile.col;
       const oy = typeof other.currPos?.y === 'number' ? other.currPos.y : other.currentTile.row;
@@ -871,29 +1003,82 @@ export class UnitHud {
           this._groupMergeBtn.textContent = 'Ausgewählte verschmelzen';
           this._groupMergeBtn.title = 'Nur Land-Einheiten können verschmolzen werden';
         } else {
-          const targetId = ownLand[0].id;
-          const sourceIds = ownLand.slice(1).map((u) => u.id);
-          const preview = getMergePreview(this._gameState, targetId, sourceIds, 'rome');
-          if (preview.valid) {
+          const ownLandIds = ownLand.map((u) => u.id);
+          const plan = planBatchMerge(this._gameState, ownLandIds, 'rome');
+          if (plan.valid && plan.merges.length > 0) {
             const rome = this._gameState.factions?.rome || null;
             const politics = rome ? ensureCuriaPolitics(rome) : null;
             const treasury = politics ? politics.treasury : 0;
-            const canAfford = !preview.requiresPersonalClient || treasury >= preview.clientCost;
+            const canAfford = !plan.requiresPersonalClient || treasury >= plan.totalClientCost;
+            const summary = formatBatchMergeSummary(plan.merges);
+            const costSuffix = plan.requiresPersonalClient ? ` (+${plan.totalClientCost} G)` : '';
+
             this._groupMergeBtn.disabled = !canAfford;
-            this._groupMergeBtn.textContent = preview.requiresPersonalClient
-              ? `Ausgewählte verschmelzen (+${preview.clientCost} G)`
-              : 'Ausgewählte verschmelzen';
-            this._groupMergeBtn.title = canAfford
-              ? `${ownLand.length} Truppen verschmelzen (HP ${preview.combinedHp}/${preview.newMaxHp}, Formierung ${preview.formationDays.toFixed(1)} T)`
-              : `Nicht genug Gold (${preview.clientCost} Gold für Klientel-Legion benötigt)`;
+            if (plan.merges.length === 1) {
+              this._groupMergeBtn.textContent = `Ausgewählte verschmelzen${costSuffix}`;
+              const op = plan.merges[0];
+              const remNote =
+                plan.remainingUnitIds.length > 0
+                  ? ` · ${plan.remainingUnitIds.length} bleibt übrig`
+                  : '';
+              this._groupMergeBtn.title = canAfford
+                ? `${plan.usedUnitCount} Truppen → ${summary} (HP ${op.combinedHp}/${op.newMaxHp}, Formierung ${op.formationDays.toFixed(1)} T)${remNote}`
+                : `Nicht genug Gold (${plan.totalClientCost} Gold für Klientel-Legion benötigt)`;
+            } else {
+              this._groupMergeBtn.textContent = `Verschmelzen → ${summary}${costSuffix}`;
+              const remCount = plan.remainingUnitIds.length;
+              const remNote =
+                remCount > 0
+                  ? ` · ${remCount} ${remCount === 1 ? 'Einheit bleibt' : 'Einheiten bleiben'} übrig`
+                  : '';
+              this._groupMergeBtn.title = canAfford
+                ? `${plan.usedUnitCount} Truppen → ${summary}${remNote}`
+                : `Nicht genug Gold (${plan.totalClientCost} Gold für Klientel-Legionen benötigt)`;
+            }
           } else {
             this._groupMergeBtn.disabled = true;
             this._groupMergeBtn.textContent = 'Ausgewählte verschmelzen';
-            this._groupMergeBtn.title = preview.reason || 'Verschmelzen derzeit nicht möglich';
+            this._groupMergeBtn.title = plan.reason || 'Verschmelzen derzeit nicht möglich';
           }
         }
       } else {
         this._groupMergeWrapEl.hidden = true;
+      }
+    }
+
+    // Gruppen-Bind-Button (alle ausgewählten ungebundenen Einheiten auf einmal an sich binden)
+    if (this._groupBindWrapEl && this._groupBindBtn) {
+      let bindableCount = 0;
+      for (let i = 0; i < selectedUnits.length; i++) {
+        const u = selectedUnits[i];
+        if (
+          u.alive &&
+          u.faction === 'rome' &&
+          (u.type === 'legion' || u.type === 'fleet') &&
+          u.allegiance !== 'personal'
+        ) {
+          bindableCount += 1;
+        }
+      }
+      if (bindableCount > 0 && this._gameState) {
+        this._groupBindWrapEl.hidden = false;
+        const rome = this._gameState.factions?.rome || null;
+        const politics = rome ? ensureCuriaPolitics(rome) : null;
+        const treasury = politics ? politics.treasury : 0;
+        const totalCost = bindableCount * CURIA_CONFIG.BIND_UNIT_COST;
+        const canAfford = treasury >= totalCost;
+        const unitWord = bindableCount === 1 ? 'Einheit' : 'Einheiten';
+
+        this._groupBindBtn.disabled = !canAfford;
+        this._groupBindBtn.textContent =
+          bindableCount === selectedUnits.length
+            ? `Alle an mich binden · ${totalCost} G`
+            : `${bindableCount} an mich binden · ${totalCost} G`;
+        this._groupBindBtn.title = canAfford
+          ? `Bindet ${bindableCount} ${unitWord} für ${totalCost} Gold (${bindableCount} × ${CURIA_CONFIG.BIND_UNIT_COST} G) als eigene Klientel-Armee`
+          : `Nicht genug Gold (${totalCost} Gold für ${bindableCount} ${unitWord} benötigt)`;
+      } else {
+        this._groupBindWrapEl.hidden = true;
       }
     }
 
