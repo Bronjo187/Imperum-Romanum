@@ -18,7 +18,7 @@ const SCALE = 2;
 const CREASE = (40 * Math.PI) / 180;
 
 /** @typedef {{ position: Float32Array, normal: Float32Array, color: Float32Array, index: ArrayLike<number> }} Part */
-/** @typedef {[string | Part, number, number, number, number, number, number, number, THREE.Color | null]} Placement */
+/** @typedef {[string | Part | { hi: Part, lo: Part }, number, number, number, number, number, number, number, THREE.Color | null]} Placement */
 
 /** @type {Promise<CityKit> | null} */
 let loading = null;
@@ -123,7 +123,10 @@ export class CityKit {
    * @param {boolean} simple Fassung für die Ferne
    */
   bake(list, ox, oz, simple) {
-    const parts = list.map(([what]) => (typeof what === 'string' ? this.part(what, simple) : what));
+    const parts = list.map(([what]) => {
+      if (typeof what === 'string') return this.part(what, simple);
+      return 'hi' in what ? (simple ? what.lo : what.hi) : what;
+    });
     let vertices = 0;
     let indices = 0;
     for (const p of parts) {

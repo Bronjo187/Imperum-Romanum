@@ -1483,7 +1483,8 @@ export class MapRenderer3D {
       const razedGroup = new THREE.Group();
       razedGroup.name = `RazedMarker_${city.id}`;
       razedGroup.position.set(city.x, baseY, city.z);
-      razedGroup.scale.setScalar(0.55);
+      // Rom ist größer, also auch sein Trümmerfeld
+      razedGroup.scale.setScalar(city.id === 'rome' ? 0.78 : 0.6);
 
       // Der Boden steigt und fällt: Brandfleck und Schutt an jedem Punkt aufs Gelände setzen
       const scorch = new THREE.Mesh(this._drapeOnGround(scorchGeo, city.x, city.z, 0.55, baseY, 0.02), scorchMat);
@@ -1964,6 +1965,7 @@ export class MapRenderer3D {
     applyRockDetail(this._terrainMesh.material, detail);
     const ground = new GroundTextures();
     ground.apply(this._terrainMesh.material);
+    this._cityEnsembles.groundPaint.apply(this._terrainMesh.material);
     this._details.finishShaders(clouds);
     this._floraLod.finishShaders(this._seaTime);
     applySurfaceShading(this._skirtMaterial, { clouds });

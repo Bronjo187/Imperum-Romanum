@@ -281,7 +281,9 @@ def wall_crest(m, c, name):
 
 def tower_body(m, c, name):
     """Höhe 1, wird gestreckt."""
-    if name in ("rome", "greek"):
+    if name == "rome":  # viereckiger Turm mit leichtem Anzug
+        m.box(0, 0, 0, 0.094, 1, 0.094, c["tower"], bevel=0.006, top=0.9)
+    elif name == "greek":
         m.lathe(0, 0, [(0.052, 0), (0.046, 0.55), (0.043, 1)], c["tower"], 14, 1.0, 7)
     else:
         m.box(0, 0, 0, 0.088, 1, 0.088, c["tower"], bevel=0.008, top=0.9)
@@ -289,7 +291,7 @@ def tower_body(m, c, name):
 
 def tower_cap(m, c, name):
     """Aufsatz, y = 0 an der Turmoberkante."""
-    round_ = name in ("rome", "greek")
+    round_ = name == "greek"
     if round_:
         m.lathe(0, 0, [(0.044, -0.018), (0.052, -0.008), (0.052, 0.004), (0.047, 0.006)], c["cap"], 14, 1.0, 7)
     else:
@@ -301,7 +303,7 @@ def tower_cap(m, c, name):
             face = ["x", "z", "-x", "-z"][a]
             m.opening(x * r, -0.064, z * r, 0.011, 0.028, face=face)
     if name == "rome":
-        hip(m, 0.004, 0.06, 0.046, c["roof"], sides=14, turn=0, sag=0.1)
+        hip(m, 0.004, 0.072, 0.042, c["roof"], sag=0.08)
     elif name == "etruscan":
         hip(m, 0.004, 0.078, 0.044, c["roof2"], sag=0.16)
         if m.hi:
@@ -331,7 +333,7 @@ def gate(m, c, name):
     """Torbau: Breite 0.19 (x), Durchgang entlang z, Boden y = 0."""
     for s in (-1, 1):
         x = s * 0.064
-        if name in ("rome", "greek"):
+        if name == "greek":
             m.lathe(x, 0, [(0.042, -0.25), (0.036, 0.02), (0.033, 0.122)], c["tower"], 12, 1.0, 6)
             m.lathe(x, 0, [(0.034, 0.112), (0.041, 0.118), (0.041, 0.127), (0.036, 0.129)], c["cap"], 12, 1.0, 6)
         else:
@@ -368,7 +370,7 @@ def gate(m, c, name):
     else:
         gable(m, 0.117, 0.084, 0.03, 0.062, c["roof"], wall=c["wall"], over=0.007)
         for s in (-1, 1):
-            if name in ("rome", "greek"):
+            if name == "greek":
                 hip(m, 0.128, 0.047, 0.036, c["roof"], x=s * 0.064, sides=12, turn=0)
             else:
                 hip(m, 0.129, 0.05, 0.034, c["roof2" if name == "etruscan" else "roof"], x=s * 0.064)
@@ -686,49 +688,6 @@ def theatre(m, c, name):
     m.box(-0.038, 0.082, 0, 0.022, 0.011, 0.14, c["trim"], bevel=0.002)
 
 
-def arena(m, c, name):
-    n = 16 if m.hi else 8
-    for i in range(n):
-        a = i / n * TAU
-        x, z = math.cos(a) * 0.092, math.sin(a) * 0.077
-        rot = -math.atan2(math.cos(a) * 0.077, -math.sin(a) * 0.092)
-        length = math.hypot(math.sin(a) * 0.092, math.cos(a) * 0.077) * TAU / n * 1.04
-        m.box(x, -0.25, z, length, 0.335, 0.03, c["wall" if i % 2 else "tower"], bevel=0.002, rot=rot)
-        m.box(x, 0.085, z, length * 1.03, 0.01, 0.036, c["cap"], bevel=0.002, rot=rot)
-        if m.hi:
-            ox, oz = x * 1.17, z * 1.2
-            for y in (0.006, 0.048):
-                v = Vector((ox, 0, oz))
-                t = Vector((math.cos(rot), 0, -math.sin(rot))) * 0.009
-                m.add([(v.x - t.x, y, v.z - t.z), (v.x + t.x, y, v.z + t.z), (v.x + t.x, y + 0.022, v.z + t.z),
-                       (v.x, y + 0.03, v.z), (v.x - t.x, y + 0.022, v.z - t.z)], [[0, 1, 2, 3, 4]], "#4a3828")
-    m.lathe(0, 0, [(0.075, -0.1), (0.075, 0.012)], "#d4b46e", 20, 1.0, 8, sz=0.83)
-
-
-def aqueduct(m, c, name):
-    """Pfeiler bei x = 0.56..0.83 (vom Stadtmittelpunkt), Oberkante y = 0."""
-    for i in range(4):
-        x = 0.56 + i * 0.09
-        m.box(x, -0.55, 0, 0.026, 0.52, 0.038, "#d9cbab", bevel=0.003)
-    for i in range(3):
-        x0 = 0.56 + i * 0.09 + 0.013
-        n = 8 if m.hi else 3
-        verts, faces = [], []
-        for z in (-0.018, 0.018):
-            for k in range(n + 1):
-                a = PI - k / n * PI
-                verts += [(x0 + 0.032 + math.cos(a) * 0.032, -0.05 + math.sin(a) * 0.034, z), (x0 + k / n * 0.064, 0.0, z)]
-        row = (n + 1) * 2
-        for k in range(n):
-            a = k * 2
-            faces += [[a, a + 2, a + 3, a + 1], [row + a, row + a + 1, row + a + 3, row + a + 2], [a, row + a, row + a + 2, a + 2]]
-        m.add(verts, faces, "#d9cbab")
-    for i in range(4):
-        m.box(0.56 + i * 0.09, -0.06, 0, 0.027, 0.062, 0.04, "#d9cbab", bevel=0.002)
-    m.box(0.695, 0, 0, 0.31, 0.026, 0.05, "#e3d6b6", bevel=0.004)
-    m.box(0.695, 0.022, 0, 0.3, 0.007, 0.024, "#4f8598", bevel=0.0)
-
-
 # ---------------------------------------------------------------- Hafen
 
 
@@ -1041,6 +1000,282 @@ def camp_banner(m, c, name):
         "#ffffff", up=False)
 
 
+# ---------------------------------------------------------------- Dichte Bebauung (sparsam: viele je Stadt)
+
+
+def slopes(m, y, w, h, d, color, wall, x=0.0, z=0.0, along="x", over=0.005):
+    """Schlichtes Satteldach in zwei Ziegellagen je Seite mit hellem First."""
+
+    def place(u, yy, v):
+        return (x + u, yy, z + v) if along == "x" else (x + v, yy, z + u)
+
+    half, length = d / 2 + over, w + over * 2
+    low = y - h * over / (d / 2)
+    mid_y, top = low + (y + h - low) * 0.5 + 0.0015, y + h
+    for side in (-1, 1):
+        if m.hi:
+            m.sheet(1, 1, lambda r, c: place((c - 0.5) * length, low + (mid_y - low) * r, side * half * (1 - r * 0.5)), color, 0.9)
+            m.sheet(1, 1, lambda r, c: place((c - 0.5) * length, mid_y - 0.0015 + (top - mid_y + 0.0015) * r, side * half * 0.5 * (1 - r)), color, 1.08)
+        else:
+            m.sheet(1, 1, lambda r, c: place((c - 0.5) * length, low + (top - low) * r, side * half * (1 - r)), color)
+    for end in (-1, 1):
+        u = end * w / 2
+        m.add([place(u, y, -d / 2), place(u, y, d / 2), place(u, top - 0.001, 0)], [[0, 1, 2]], wall)
+    if m.hi:
+        m.sheet(1, 1, lambda r, c: place((c - 0.5) * length, top + 0.0012, (r - 0.5) * 0.008), color, 1.25)
+
+
+def block(m, x, z, w, h, d, wall, c, roof=0.024, color=None, name="rome", along="x"):
+    """Ein Baukörper samt Dach; der Sockel reicht ins Gelände."""
+    m.box(x, -0.25, z, w, 0.25 + h, d, wall, bevel=0.0)
+    if name == "punic":  # Flachdach mit Brüstung
+        m.box(x, h, z, w + 0.005, 0.007, d + 0.005, c["cap"], bevel=0.0)
+        if m.hi:
+            m.box(x, h + 0.007, z, w * 0.5, 0.004, d * 0.55, c["roof"], bevel=0.0)
+        return
+    color = color or c["roof"]
+    if along == "x":
+        slopes(m, h, w, roof, d, color, wall, x=x, z=z)
+    else:
+        slopes(m, h, d, roof, w, color, wall, x=x, z=z, along="z")
+
+
+def panes(m, w, h, d, floors=1):
+    """Tür und Fenster auf den Längsseiten; in der Ferne nur ein dunkler Streifen."""
+    for s, face in ((1, "z"), (-1, "-z")):
+        z = s * (d / 2 + 0.0008)
+        if not m.hi:
+            if s > 0:
+                m.opening(0, h * 0.45, z, w * 0.62, h * 0.2, face=face, arch=False)
+            continue
+        door = -w * 0.24 * s
+        m.opening(door, 0, z, 0.02, 0.038, face=face)
+        for f in range(floors):
+            y = h - 0.03 - f * 0.038
+            for x in (-w * 0.3, 0, w * 0.3):
+                if y > 0.04 or abs(x - door) > 0.02:
+                    m.opening(x, y, z, 0.012, 0.018, face=face, arch=False)
+
+
+def dense(m, c, name, v):
+    """Haustypen für Zeilen: Reihenhaus, Mietshaus, Langhaus, Giebelhaus, Hofhaus, Häuschen."""
+    wall = c["house"][v % 4]
+    color = c["roof" if v % 2 == 0 else "roof2"]
+    if v == 0:
+        block(m, 0, 0, 0.112, 0.07, 0.086, wall, c, 0.042, color, name)
+        panes(m, 0.112, 0.07, 0.086)
+    elif v == 1:
+        block(m, 0, 0, 0.1, 0.12, 0.086, wall, c, 0.036, color, name)
+        panes(m, 0.1, 0.12, 0.086, 3)
+    elif v == 2:
+        block(m, 0, 0, 0.15, 0.062, 0.084, wall, c, 0.038, color, name)
+        panes(m, 0.15, 0.062, 0.084)
+    elif v == 3:
+        block(m, 0, 0, 0.09, 0.078, 0.09, wall, c, 0.044, color, name, along="z")
+        panes(m, 0.09, 0.078, 0.09)
+    elif v == 4:
+        for x, z, w, d, a in ((0, -0.066, 0.16, 0.056, "x"), (0, 0.066, 0.16, 0.056, "x"),
+                              (-0.055, 0, 0.05, 0.076, "z"), (0.055, 0, 0.05, 0.076, "z")):
+            block(m, x, z, w, 0.064 if z <= 0 else 0.052, d, wall, c, 0.028, color, name, along=a)
+        m.box(0, -0.2, 0, 0.07, 0.204, 0.08, c["stone"], bevel=0.0)
+        if m.hi:
+            m.opening(0, 0, 0.095, 0.024, 0.038)
+            for x in (-0.052, 0.052):
+                m.opening(x, 0.02, 0.095, 0.012, 0.018, arch=False)
+    else:
+        m.box(0, -0.25, 0, 0.074, 0.302, 0.08, wall, bevel=0.0)
+        if name == "punic":
+            dome(m, 0, 0.052, 0, 0.032, 0.03, c["cap"], 8)
+        else:
+            corners = [(0.043, 0.047), (-0.043, 0.047), (-0.043, -0.047), (0.043, -0.047)]
+            for i in range(4):
+                (ax, az), (bx, bz) = corners[i], corners[(i + 1) % 4]
+                m.add([(ax, 0.05, az), (bx, 0.05, bz), (0, 0.092, 0)], [[0, 2, 1]], color, 1.0 + (i % 2) * 0.14)
+        panes(m, 0.074, 0.052, 0.08)
+
+
+def villa(m, c, name):
+    """Landgut mit Innenhof, 0.23 × 0.18."""
+    wall = c["house"][0]
+    m.box(0, -0.25, 0, 0.25, 0.253, 0.2, c["stone"], bevel=0.0)
+    for x, z, w, d, h, a in ((0, -0.062, 0.21, 0.046, 0.055, "x"), (-0.082, 0.014, 0.044, 0.108, 0.042, "z"),
+                             (0.082, 0.014, 0.044, 0.108, 0.042, "z"), (-0.05, 0.068, 0.082, 0.028, 0.032, "x"),
+                             (0.05, 0.068, 0.082, 0.028, 0.032, "x")):
+        block(m, x, z, w, h, d, wall, c, 0.022, c["roof"], name, along=a)
+    for i in range(5):
+        x = -0.05 + i * 0.025
+        m.cyl(x, 0.003, -0.032, 0.0035, 0.03, c["cap"], 6)
+    m.box(0, 0.032, -0.032, 0.116, 0.005, 0.016, c["roof2"], bevel=0.0)
+    m.lathe(0, 0.012, [(0.018, 0.003), (0.018, 0.009), (0.013, 0.009)], c["cap"], 10)
+    m.lathe(0, 0.012, [(0.013, 0.008), (0.001, 0.0085)], "#4f8598", 10)
+    for x in (-0.038, 0.038):
+        m.rock(x, 0.012, 0.03, 0.012, "#5d7a34", 3, 1.0, 1.0)
+    if m.hi:
+        for x in (-0.06, -0.02, 0.02, 0.06):
+            m.opening(x, 0.012, -0.0855, 0.01, 0.02, face="-z")
+
+
+def plaza(m, c, name):
+    """Forumsplatz 0.46 × 0.32: Steinplatten, Säulenhallen an zwei Seiten, Standbild; Boden y = 0."""
+    w, d = 0.46, 0.32
+    m.box(0, -0.25, 0, w, 0.256, d, c["foot"], bevel=0.0)
+    nx, nz = (10, 7) if m.hi else (2, 2)
+    for i in range(nx):
+        for j in range(nz):
+            m.sheet(1, 1, lambda r, cc, i=i, j=j: (-w / 2 + (i + 0.04 + cc * 0.92) * w / nx, 0.0072,
+                                                   -d / 2 + (j + 0.04 + r * 0.92) * d / nz),
+                    "#ddd0ae", 0.94 + rnd(i, j) * 0.14)
+    for s in (-1, 1):  # Säulenhallen an den Schmalseiten
+        x = s * (w / 2 - 0.028)
+        m.box(s * (w / 2 - 0.008), 0.006, 0, 0.014, 0.06, d * 0.84, c["wall"], bevel=0.002)
+        for i in range(8):
+            z = -d * 0.4 + i * d * 0.8 / 7
+            if m.hi:
+                m.column(x - s * 0.012, 0.006, z, 0.0048, 0.052, "#fbf6ea")
+            elif i % 3 == 0:
+                m.cyl(x - s * 0.012, 0.006, z, 0.005, 0.052, "#fbf6ea", 4)
+        slopes(m, 0.062, d * 0.86, 0.016, 0.052, c["roof"], c["cap"], x=x, along="z")
+    m.box(0.02, 0.006, 0.085, 0.028, 0.026, 0.028, c["cap"], bevel=0.003)
+    m.lathe(0.02, 0.085, [(0.007, 0.032), (0.009, 0.048), (0.004, 0.062), (0.006, 0.07), (0.001, 0.078)], "#5f7a68", 7)
+    for x in (-0.05, 0.09):
+        m.column(x, 0.006, -0.04, 0.0065, 0.085, "#fbf6ea")
+        m.lathe(x, -0.04, [(0.006, 0.09), (0.008, 0.098), (0.001, 0.112)], "#d9a94a", 7)
+
+
+def shrine(m, c, name):
+    """Zweiter Säulentempel (0.13 × 0.19), Front nach +z, Boden y = 0."""
+    for i in range(3):
+        m.box(0, -0.25 if i == 0 else i * 0.012, -i * 0.004, 0.14 - i * 0.008, 0.262 if i == 0 else 0.012, 0.2 - i * 0.012, c["cap"], bevel=0.002)
+    y = 0.036
+    m.box(0, y, -0.034, 0.088, 0.07, 0.1, "#f3ede0", bevel=0.003)
+    for i in range(4):
+        x = -0.048 + i * 0.032
+        m.column(x, y, 0.066, 0.0058, 0.07, "#fffaf0")
+        m.column(x, y, 0.035, 0.0058, 0.07, "#fffaf0")
+    for x in (-0.048, 0.048):
+        for z in (-0.07, -0.035, 0.0):
+            m.column(x, y, z, 0.0058, 0.07, "#fffaf0")
+    m.box(0, y + 0.07, -0.006, 0.118, 0.013, 0.172, "#e8d9b4", bevel=0.002)
+    gable(m, y + 0.083, 0.17, 0.034, 0.118, c["roof"], wall="#efe6d2", z=-0.006, along="z", tiles=8)
+    m.opening(0, y, 0.0165, 0.028, 0.048, "#4a3220")
+
+
+def circus(m, c, name):
+    """Rennbahn der Republik: Sandbahn, Mittelmauer, hölzerne Ränge (0.42 × 0.17)."""
+    m.box(0, -0.25, 0, 0.4, 0.253, 0.13, "#d9bd84", bevel=0.0)
+    m.box(0, 0.003, 0, 0.24, 0.012, 0.016, c["cap"], bevel=0.003)
+    for x in (-0.12, 0, 0.12):
+        m.lathe(x, 0, [(0.008, 0.012), (0.005, 0.04), (0.001, 0.055)], "#d9a94a", 7)
+    for s in (-1, 1):
+        for t in range(3):
+            m.box(-0.01, -0.2, s * (0.07 + t * 0.013), 0.36, 0.21 + t * 0.012, 0.014, "#9a7650" if t % 2 else "#b18c61", bevel=0.0)
+    n = 9 if m.hi else 5
+    for i in range(n + 1):  # gerundetes Ende
+        a = PI / 2 + i / n * PI
+        m.box(-0.19 + math.cos(a) * 0.082, -0.2, math.sin(a) * 0.082, 0.03, 0.232, 0.018, "#b18c61", bevel=0.0, rot=PI / 2 - a)
+    for k in range(4):  # Starttore
+        m.box(0.2, 0, -0.045 + k * 0.03, 0.018, 0.04, 0.022, c["wall"], bevel=0.002)
+    m.box(0.2, 0.04, 0, 0.024, 0.008, 0.125, c["roof"], bevel=0.002)
+
+
+def aqueduct_pier(m, c, name):
+    """Höhe 1, wird gestreckt."""
+    m.box(0, 0, 0, 0.03, 1, 0.042, "#d9cbab", bevel=0.0, top=0.94)
+
+
+def aqueduct_span(m, c, name):
+    """Bogenfeld der Länge 0.12 von x = -0.06 bis 0.06, Oberkante y = 0."""
+    n = 8 if m.hi else 3
+    verts, faces = [], []
+    for z in (-0.019, 0.019):
+        for k in range(n + 1):
+            a = PI - k / n * PI
+            verts += [(math.cos(a) * 0.046, -0.072 + math.sin(a) * 0.046, z), (-0.06 + k / n * 0.12, -0.012, z)]
+    row = (n + 1) * 2
+    for k in range(n):
+        a = k * 2
+        faces += [[a, a + 2, a + 3, a + 1], [row + a, row + a + 1, row + a + 3, row + a + 2], [a, row + a, row + a + 2, a + 2]]
+    m.add(verts, faces, "#d9cbab")
+    for x in (-0.054, 0.054):
+        m.box(x, -0.074, 0, 0.012, 0.064, 0.04, "#d9cbab", bevel=0.0)
+    m.box(0, -0.012, 0, 0.122, 0.018, 0.05, "#e8dcbc", bevel=0.0)
+    for z in (-0.019, 0.019):
+        m.box(0, 0.006, z, 0.122, 0.008, 0.01, "#e8dcbc", bevel=0.0)
+    m.box(0, 0.004, 0, 0.122, 0.005, 0.028, "#4f8598", bevel=0.0)
+
+
+def tank(m, c, name):
+    """Aufsatz des Verteilerturms, y = 0 an der Turmoberkante."""
+    m.box(0, -0.012, 0, 0.158, 0.02, 0.158, c["cap"], bevel=0.003)
+    for x, z, w, d in ((0, -0.066, 0.15, 0.018), (0, 0.066, 0.15, 0.018), (-0.066, 0, 0.018, 0.114), (0.066, 0, 0.018, 0.114)):
+        m.box(x, 0.006, z, w, 0.022, d, c["wall"], bevel=0.003)
+    m.box(0, 0.006, 0, 0.114, 0.012, 0.114, "#4f8598", bevel=0.0)
+
+
+def spring(m, c, name):
+    """Quellhaus am Hang mit Wasserbecken; die Leitung beginnt an der Seite -x, Boden y = 0."""
+    m.box(0.02, -0.4, 0, 0.17, 0.41, 0.16, c["foot"], bevel=0.004)
+    m.box(0.045, 0.01, 0, 0.1, 0.085, 0.12, c["wall"], bevel=0.004)
+    gable(m, 0.095, 0.12, 0.038, 0.1, c["roof"], wall=c["wall"], x=0.045, along="z", tiles=7)
+    for z in (-0.045, 0.045):
+        m.column(-0.012, 0.01, z, 0.008, 0.075, "#fbf6ea")
+    m.opening(-0.0058, 0.01, 0, 0.038, 0.058, "#2f4650", face="-x")
+    for x, z, w, d in ((-0.085, -0.046, 0.066, 0.012), (-0.085, 0.046, 0.066, 0.012), (-0.116, 0, 0.012, 0.08)):
+        m.box(x, -0.2, z, w, 0.228, d, c["cap"], bevel=0.002)
+    m.box(-0.082, -0.2, 0, 0.056, 0.22, 0.08, "#4f8598", bevel=0.0)
+    for i, (x, z) in enumerate(((0.12, -0.06), (0.13, 0.04), (0.06, 0.1))):
+        m.rock(x, 0.01, z, 0.04, "#8d8673", i)
+
+
+# ---------------------------------------------------------------- Pflanzen des Umlands
+
+
+def crown(m, x, y, z, r, color, seed, flat=1.0):
+    """Weiche Laubkrone."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2 if m.hi else 1, radius=1.0)
+    bm.verts.index_update()
+    verts = []
+    for v in bm.verts:
+        p = v.co
+        k = 1 + 0.13 * math.sin(p.x * 4.1 + seed) * math.sin(p.y * 3.7 + seed * 2) + 0.08 * math.sin(p.z * 6 + seed)
+        verts.append((x + p.x * r * k, y + p.z * r * flat * k, z + p.y * r * k))
+    m.add(verts, [[v.index for v in f.verts] for f in bm.faces], color, 1.0)
+    bm.free()
+
+
+def olive_tree(m, c, name):
+    m.tube((0, -0.02, 0), (0.004, 0.026, 0), 0.0045, "#6a5238", 5)
+    crown(m, 0.006, 0.038, 0.002, 0.022, "#7f9457", 2, 0.78)
+    if m.hi:
+        crown(m, -0.012, 0.034, -0.008, 0.015, "#93a468", 5, 0.8)
+
+
+def cypress_tree(m, c, name):
+    m.lathe(0, 0, [(0.006, -0.02), (0.005, 0.02)], "#5d4129", 6)
+    m.lathe(0, 0, [(0.008, 0.012), (0.021, 0.045), (0.022, 0.08), (0.015, 0.13), (0.0008, 0.178)], "#3f6134", 9, 1.0, 5)
+
+
+def pine_tree(m, c, name):
+    """Schirmpinie."""
+    m.tube((0, -0.02, 0), (0.008, 0.09, 0), 0.006, "#7a5434", 6, r2=0.004)
+    crown(m, 0.01, 0.108, 0, 0.047, "#4c7036", 3, 0.42)
+    if m.hi:
+        crown(m, -0.018, 0.098, 0.012, 0.028, "#57803c", 7, 0.46)
+        crown(m, 0.035, 0.1, -0.012, 0.026, "#5f873f", 9, 0.46)
+
+
+def vine(m, c, name):
+    """Ein Stück Rebzeile, 0.07 lang (x)."""
+    m.box(-0.033, -0.01, 0, 0.0035, 0.034, 0.0035, "#7a5a3a", bevel=0.0)
+    for i, x in enumerate((-0.018, 0.016)):
+        crown(m, x, 0.017, 0, 0.014, "#5f8a2e" if i else "#6c9634", i + 2, 0.85)
+        if not m.hi:
+            break
+    if not m.hi:
+        crown(m, 0.016, 0.017, 0, 0.014, "#5f8a2e", 3, 0.85)
+
+
 # ---------------------------------------------------------------- Ablauf
 
 
@@ -1055,13 +1290,18 @@ def build_all():
             jobs.append((f"{name}.house{v}", lambda m, c=c, name=name, v=v: house(m, c, name, v)))
         for v in range(2):
             jobs.append((f"{name}.hut{v}", lambda m, c=c, name=name, v=v: hut(m, c, name, v)))
+        for v in range(6):
+            jobs.append((f"{name}.dense{v}", lambda m, c=c, name=name, v=v: dense(m, c, name, v)))
+        jobs.append((f"{name}.villa", lambda m, c=c, name=name: villa(m, c, name)))
         h = HARBOR[name]
         for key, fn in (("quayblock", quay_block), ("warehouse", warehouse), ("lighthouse", lighthouse), ("mole", mole),
                         ("molehead", mole_head), ("pier", pier), ("crane", crane), ("cargo", cargo), ("bollard", bollard)):
             jobs.append((f"{name}.{key}", lambda m, fn=fn, h=h, name=name: fn(m, h, name)))
     jobs.append(("greek.theatre", lambda m: theatre(m, C["greek"], "greek")))
-    jobs.append(("rome.arena", lambda m: arena(m, C["rome"], "rome")))
-    jobs.append(("rome.aqueduct", lambda m: aqueduct(m, C["rome"], "rome")))
+    for key, fn in (("plaza", plaza), ("shrine", shrine), ("circus", circus), ("tank", tank), ("spring", spring), ("aqpier", aqueduct_pier), ("aqspan", aqueduct_span)):
+        jobs.append((f"rome.{key}", lambda m, fn=fn: fn(m, C["rome"], "rome")))
+    for key, fn in (("olive", olive_tree), ("cypress", cypress_tree), ("pine", pine_tree), ("vine", vine)):
+        jobs.append((f"nat.{key}", lambda m, fn=fn: fn(m, None, "nat")))
     jobs.append(("punic.cothon", lambda m: cothon(m, HARBOR["punic"], "punic")))
     for v in range(3):
         jobs.append((f"rock{v}", lambda m, v=v: shore_rock(m, None, "", v)))
@@ -1079,7 +1319,7 @@ for i in range(24):
     RAYS.append(Vector((math.cos(a) * r, y, math.sin(a) * r)))
 
 #: Bausteine, die im Spiel gestreckt werden oder über dem Gelände hängen: keine Bodenschatten.
-NO_GROUND = ("wall", "tower", "terrace", "crest", "towercap", "quayblock", "mole", "cothon", "rock", "banner", "aqueduct")
+NO_GROUND = ("wall", "tower", "terrace", "crest", "towercap", "quayblock", "mole", "cothon", "rock", "banner", "aqpier", "aqspan")
 
 
 def finish(name, m, collection):
