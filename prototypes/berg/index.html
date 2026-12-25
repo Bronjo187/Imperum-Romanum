@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>Testberg – Schritt 1</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #cfd6dc; font: 15px system-ui, sans-serif; }
+  #info { position: fixed; left: 12px; top: 10px; color: #222; }
+</style>
+<div id="info">rechnet …</div>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { baseShape, riverMountain, erodeWater, erodeSlopes } from './mountain.js';
+
+const SIZE = 384, WIDTH = 10;
+const params = new URLSearchParams(location.search);
+
+const raw = baseShape(SIZE);          // erster Versuch: gezeichnete Grate
+const t0 = performance.now();
+const eroded = riverMountain(SIZE);     // neu: Täler wachsen durch Wasser
+erodeWater(eroded, SIZE, 25000);
+const erosionMs = performance.now() - t0;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#cfd6dc');
+const sun = new THREE.DirectionalLight('#fff3e0', 2.6);
+sun.position.set(-9, 6.5, -5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 9, bottom: -9 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, new THREE.HemisphereLight('#c6d6ee', '#6b6257', 1.1));
+
+const clay = new THREE.MeshStandardMaterial({ color: '#b7b2aa', roughness: 0.95 });
+
+function mountain(map) {
+  const geometry = new THREE.PlaneGeometry(WIDTH, WIDTH, SIZE - 1, SIZE - 1);
+  geometry.rotateX(-Math.PI / 2);
+  const pos = geometry.attributes.position;
+  for (let k = 0; k < pos.count; k++) pos.setY(k, map[k] * WIDTH);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, clay);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+const view = params.get('ansicht') || 'vergleich';
+if (view === 'vergleich') {
+  const a = mountain(raw), b = mountain(eroded);
+  a.position.x = -WIDTH / 2; b.position.x = WIDTH / 2;
+  scene.add(a, b);
+} else {
+  scene.add(mountain(view === 'roh' ? raw : eroded));
+}
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
+const target = new THREE.Vector3(0, 0.6, 0);
+let yaw = 0;
+let pitch = +(params.get('neigung') || (view === 'vergleich' ? 0.8 : 0.7));
+let distance = +(params.get('abstand') || (view === 'vergleich' ? 27 : 18));
+function draw() {
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    .multiplyScalar(distance).add(target);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+}
+addEventListener('pointermove', (e) => {
+  if (!e.buttons) return;
+  yaw -= e.movementX * 0.006;
+  pitch = Math.max(0.1, Math.min(1.5, pitch + e.movementY * 0.004));
+  draw();
+});
+addEventListener('wheel', (e) => { distance = Math.max(5, Math.min(60, distance * (1 + e.deltaY * 0.001))); draw(); });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  draw();
+});
+document.getElementById('info').textContent =
+  (view === 'vergleich' ? 'Links: erster Versuch – rechts: von Wasser geformt. ' : '') +
+  `Maus ziehen = drehen, Mausrad = Zoom. Rechenzeit: ${(erosionMs / 1000).toFixed(1)} s`;
+draw();
+window.__READY__ = true;
+</script>
+</html>
