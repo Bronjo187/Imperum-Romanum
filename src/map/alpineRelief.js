@@ -9,6 +9,7 @@
  * mit Tälern dazwischen und je Pass ein Einschnitt, durch den der Weg führt.
  */
 
+import { alpsMeters } from './alpsRelief.js';
 import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 
@@ -53,25 +54,6 @@ function noise(x, z) {
 function rounded(x, z) {
   const r = 1.18 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.035);
   return r * r;
-}
-
-/** Grate: folgende Oktaven wirken vor allem auf den Kämmen, die Täler bleiben ruhig. */
-function ridged(x, z, octaves = 4) {
-  let sum = 0;
-  let weight = 1;
-  let amp = 0.58;
-  for (let o = 0; o < octaves; o++) {
-    // Leicht gerundeter Kamm statt Messerschneide
-    let r = 1 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.03);
-    r = r * r * weight;
-    sum += r * amp;
-    weight = clamp01(r * 1.8);
-    amp *= 0.5;
-    const nx = x * 1.62 - z * 1.18 + 13.1;
-    z = x * 1.18 + z * 1.62 + 7.7;
-    x = nx;
-  }
-  return sum;
 }
 
 export class AlpineRelief {
@@ -227,15 +209,15 @@ export class AlpineRelief {
 
   /** Höhe über dem begehbaren Land, die das Gebirge an dieser Stelle hätte. */
   _rise(x, z, edge) {
-    // Echte Berge: Gipfel, Haupttäler und Ketten kommen aus den Höhendaten, die Grate werden geschärft
-    const { e, local } = this._land.meters(x, z);
-    const high = smooth(450, 1800, e);
-    // Nur so fein, wie das Netz es sauber formen kann (sonst Zacken wie Kristalle)
-    const spurs = ridged(x * 0.5 + 11, z * 0.5 + 3, 3);
-    const body = 1 + Math.max(0, e + local * 0.5 - 300) * 0.00172 + (spurs - 0.38) * 1.15 * high;
+    // Gipfel, Täler und Grate kommen fertig geformt aus den erodierten Höhendaten
+    const m = alpsMeters(x, z);
+    // Grate und Täler betonen: Abweichung von der näheren Umgebung verstärken
+    const around = (alpsMeters(x - 0.6, z) + alpsMeters(x + 0.6, z) + alpsMeters(x, z - 0.6) + alpsMeters(x, z + 0.6)) / 4;
+    const body = 1 + Math.max(0, m - 300) * 0.0022 + Math.max(-1.1, Math.min(1.1, (m - around) * 0.0042)) * smooth(400, 1100, m);
     // Gesperrtes Land bleibt auch dort hügelig, wo die echte Karte flach ist
-    const rise = Math.max(0.25 + spurs * 0.8, body - this._walkHeight(x, z));
-    return rise * smooth(0.05, 2.4, edge + (spurs - 0.45) * 1.4);
+    const hill = 0.2 + noise(x * 0.8 + 3, z * 0.8) * 0.45;
+    const rise = Math.max(hill, body - this._walkHeight(x, z));
+    return rise * smooth(0.05, 2.4, edge + (noise(x * 1.1, z * 1.1 + 9) - 0.5));
   }
 
   /**
@@ -263,7 +245,7 @@ export class AlpineRelief {
       h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.45, road));
     }
     if (road < HILL_REACH) {
-      h += this._knolls(x, z, road, h) * this._sample(this._inner, x, z) * smooth(0, 1.2, edge);
+      h += this._knolls(x, z, road, h) * 0.45 * this._sample(this._inner, x, z) * smooth(0, 1.2, edge);
       // Zur Kamera hin niedrig halten, damit die Hänge Weg und Truppen nicht verdecken
       const front = this._sample(this._south, x, z) * (1 - smooth(3, 5.5, road));
       const limit = this._sample(this._floor, x, z) + 0.12 + road * 0.26 + noise(x * 1.3, z * 1.3) * 0.45;

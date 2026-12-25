@@ -355,7 +355,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v18`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v24`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -370,6 +370,31 @@ export function applyPaintedGround(material, towns) {
           float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
           float b = 1.0 - abs(paintNoise(p * 2.3 + 7.7) * 2.0 - 1.0);
           return a * a * 0.7 + b * 0.3;
+        }
+        // Rinnen und Rippen, die bergab laufen (d = Fallrichtung), -1..1
+        float paintGully(vec2 p, vec2 d) {
+          vec2 i = floor(p);
+          float sum = 0.0;
+          float total = 1e-4;
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              vec2 cell = i + vec2(float(x), float(y));
+              vec2 r = p - cell - vec2(paintHash(cell + 11.0), paintHash(cell + 47.0));
+              float w = max(0.0, exp(-dot(r, r) * 2.0) - 0.011);
+              sum += cos(dot(r, vec2(-d.y, d.x)) * 6.2832) * w;
+              total += w;
+            }
+          }
+          return sum / total;
+        }
+        // Höhe der Felsstruktur: x = große Rinnen, y = feine Rippen und Brocken
+        vec2 paintRock(vec2 p, vec2 fall) {
+          vec2 bent = p + (vec2(paintNoise(p * 1.7), paintNoise(p * 1.7 + 31.0)) - 0.5) * 0.9
+            + (vec2(paintNoise(p * 5.0 + 3.0), paintNoise(p * 5.0 + 13.0)) - 0.5) * 0.22;
+          float patches = smoothstep(0.3, 0.75, paintSoft(p * 1.3 + 91.0));
+          float gully = ((1.0 - abs(paintGully(bent * 1.7, fall))) - 0.6) * (0.35 + 0.65 * patches);
+          float rib = ((1.0 - abs(paintGully(bent * 3.9, fall))) - 0.6) * (1.0 - patches * 0.7);
+          return vec2(gully, rib * 0.25 + (paintRidge(bent * 4.5) - 0.4));
         }`
       )
       .replace(
@@ -439,6 +464,7 @@ export function applyPaintedGround(material, towns) {
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
           // Alpenbogen: im Norden, im Westen weiter nach Süden; der Apennin zählt nicht dazu
           float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x));
+          vec2 rockSlope = vec2(0.0);
           float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - alps);
           float mount = smoothstep(1.5, 2.3, vSurfPos.y) * alps;
           if (high + mount > 0.0) {
@@ -448,7 +474,7 @@ export function applyPaintedGround(material, towns) {
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
             // Alpen hellgrau, übrige Gipfel warmbraun
             vec3 rock = mix(mix(vec3(0.15, 0.128, 0.1), vec3(0.34, 0.29, 0.22), smoothstep(0.1, 0.9, h0)),
-              mix(vec3(0.21, 0.215, 0.22), vec3(0.47, 0.46, 0.44), smoothstep(0.1, 0.9, h0)), alps);
+              mix(vec3(0.115, 0.108, 0.1), vec3(0.3, 0.275, 0.245), smoothstep(0.1, 0.9, h0)), alps);
             rock *= mix(1.0, 0.9 + 0.2 * strata, alps) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
               float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
@@ -460,16 +486,39 @@ export function applyPaintedGround(material, towns) {
               vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
               land = mix(land, alm, smoothstep(3.0, 3.9, level));
               // Fels bricht zuerst an steilen Stellen durch, darüber überall
-              float bare = max(smoothstep(3.4, 4.9, level), smoothstep(0.22, 0.5, steep + ragged * 0.12) * smoothstep(2.1, 3.4, level));
-              land = mix(land, rock, bare);
+              float grain = (paintSoft(p * 3.1 + 77.0) - 0.5) * 0.9;
+              float bare = max(smoothstep(3.7, 4.2, level + grain), smoothstep(0.2, 0.3, steep + (ragged + grain) * 0.08) * smoothstep(2.2, 3.0, level));
+              // Felsrinnen: Schattierung der Oberfläche, verschwinden in der Ferne
+              float near = 1.0 - smoothstep(0.05, 0.14, length(fwidth(p)));
+              vec2 fall = wn.xz / max(length(wn.xz), 0.001);
+              float rough = max(bare, smoothstep(0.18, 0.4, steep) * smoothstep(1.9, 3.0, level)) * mount;
+              float gully = 0.0;
+              float fine = 0.0;
+              if (rough > 0.01) {
+                // Neigung aus Nachbarwerten im Gelände (weich, ohne Pixelkorn)
+                vec2 h = paintRock(p, fall);
+                vec2 hx = paintRock(p + vec2(0.04, 0.0), fall);
+                vec2 hz = paintRock(p + vec2(0.0, 0.04), fall);
+                vec2 weight = vec2(0.032, 0.055 * near) * rough;
+                rockSlope = vec2(dot(hx - h, weight), dot(hz - h, weight)) / 0.04;
+                gully = h.x;
+                fine = h.y * near;
+              }
+              land = mix(land, rock * (1.0 + gully * 0.18 + fine * 0.22), bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
-              float line = vSurfPos.y + ragged * 0.75 + (0.55 - h0) * 1.1 - steep * 1.9;
-              float cap = smoothstep(3.7, 4.9, line);
+              float line = vSurfPos.y + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.6 - gully * 0.45 - steep * 0.85;
+              float cap = smoothstep(3.9, 4.5, line);
+              // Schnee deckt die Rinnen weich zu
+              rockSlope *= 1.0 - cap * 0.65;
               land = mix(land, vec3(0.86, 0.89, 0.93), cap);
               diffuseColor.rgb = mix(diffuseColor.rgb, land, mount);
             } else {
               diffuseColor.rgb = mix(diffuseColor.rgb, rock, high * 0.7);
             }
+          }
+          if (mount > 0.0) {
+            vec3 tilted = inverseTransformDirection(normal, viewMatrix) - vec3(rockSlope.x, 0.0, rockSlope.y);
+            normal = normalize((viewMatrix * vec4(tilted, 0.0)).xyz);
           }
         }`
       );
