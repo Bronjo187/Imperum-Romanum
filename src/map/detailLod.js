@@ -780,7 +780,38 @@ export class DetailLod {
         birds.push(hash(h, i, 307) * 6.28, hash(h, i, 309) - 0.5, hash(h, i, 311), 0.095 + hash(h, i, 313) * 0.025);
       }
     });
-    return this._createSwimmers(scene, 'gull', createGull(), orbit, birds, { roughness: 0.8 });
+    const mesh = this._createSwimmers(scene, 'gull', createGull(), orbit, birds, { roughness: 0.78, metalness: 0 });
+    const useBlender = new URLSearchParams(globalThis.location?.search ?? '').get('blender') !== '0';
+    if (mesh && useBlender) {
+      const url = new URL('../../assets/models/gull.glb', import.meta.url).href;
+      import('../../vendor/three/addons/GLTFLoader.js')
+        .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url))
+        .then((gltf) => {
+          let source = null;
+          gltf.scene.traverse((o) => {
+            if (/** @type {any} */ (o).isMesh && !source) source = /** @type {any} */ (o).geometry;
+          });
+          if (!source) return;
+          // Auf RGB (itemSize 3) angleichen, damit der bereits kompilierte Shader direkt passt
+          const colAttr = source.attributes.color;
+          if (colAttr && colAttr.itemSize > 3) {
+            const rgb = new Float32Array(colAttr.count * 3);
+            for (let i = 0; i < colAttr.count; i++) {
+              rgb[i * 3] = colAttr.getX(i);
+              rgb[i * 3 + 1] = colAttr.getY(i);
+              rgb[i * 3 + 2] = colAttr.getZ(i);
+            }
+            source.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+          }
+          const prev = mesh.geometry;
+          source.setAttribute('aOrbit', prev.getAttribute('aOrbit'));
+          source.setAttribute('aTrait', prev.getAttribute('aTrait'));
+          mesh.geometry = source;
+          prev.dispose();
+        })
+        .catch((error) => console.warn('Möwen-Modell nicht ladbar, prozedurale Möwen bleiben:', error));
+    }
+    return mesh;
   }
 
   /** Kreisende Tiere: die Bewegung entsteht vollständig im Vertex-Shader. */
