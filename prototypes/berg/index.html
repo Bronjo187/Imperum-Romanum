@@ -14,23 +14,32 @@ import { riverMountain, erodeWater } from './mountain.js';
 import { mountainColors } from './colors.js';
 import { chainSetup } from './chain.js';
 import { buildRoad } from './road.js';
+import { alpsSetup, alpsRoads } from './alps.js';
 import { detailMap, normalPixels } from './detail.js';
 
-const SIZE = 384, FINE = 1536, WIDTH = 10;
+const params0 = new URLSearchParams(location.search);
+// ?szene=alpen (Standard), kette oder berg
+const scene0 = params0.get('szene') || 'alpen';
+const SIZE = scene0 === 'alpen' ? 512 : 384, FINE = 1536, WIDTH = 10;
 const params = new URLSearchParams(location.search);
 
 const t0 = performance.now();
-// ?szene=berg zeigt den Einzelberg aus Schritt 1 bis 3
-const chain = params.get('szene') === 'berg' ? null : chainSetup(SIZE);
-const mountainMap = riverMountain(SIZE, 4, 220, chain);   // Täler wachsen durch Wasser
-erodeWater(mountainMap, SIZE, 25000);
-const road = chain && buildRoad(mountainMap, SIZE);
+const setup = scene0 === 'alpen' ? alpsSetup(SIZE) : scene0 === 'kette' ? chainSetup(SIZE) : null;
+const mountainMap = riverMountain(SIZE, 4, 220, setup);   // Täler wachsen durch Wasser
+erodeWater(mountainMap, SIZE, setup?.natural ? 40000 : 25000);
+const passes = scene0 === 'alpen' ? alpsRoads() : scene0 === 'kette' ? [{}] : [];
+let road = null;
+for (const pass of passes) {
+  const distance = buildRoad(mountainMap, SIZE, pass);
+  road = road ? road.map((d, k) => Math.min(d, distance[k])) : distance;
+}
 // ?details=aus zeigt zum Vergleich den Stand von Schritt 2
 const details = params.get('details') !== 'aus';
 const fine = details ? detailMap(mountainMap, mountainMap.area, SIZE, FINE) : null;
 const N = details ? FINE : SIZE;
 const colors = mountainColors(details ? fine.height : mountainMap, details ? fine.water : mountainMap.area, N,
-  road && { distance: road, size: SIZE });
+  road && { distance: road, size: SIZE },
+  setup?.water && { mask: setup.water, size: SIZE }, !!setup?.natural);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(devicePixelRatio);
@@ -89,7 +98,7 @@ mesh.castShadow = mesh.receiveShadow = true;
 scene.add(mesh);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
-const target = new THREE.Vector3(0, 0.6, 0);
+const target = new THREE.Vector3(+(params.get('zx') || 0), 0.3, +(params.get('zz') || 0));
 let yaw = 0;
 let pitch = +(params.get('neigung') || 0.7);
 let distance = +(params.get('abstand') || 18);

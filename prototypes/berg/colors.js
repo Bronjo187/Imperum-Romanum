@@ -10,7 +10,7 @@ const PLAIN = [124, 134, 72], PLAIN_DRY = [152, 146, 92];
 const FOREST = [46, 68, 40], FOREST_LIGHT = [72, 92, 48];
 const MEADOW = [116, 122, 66], ALPINE = [134, 118, 82];
 const ROCK = [154, 148, 140], ROCK_DARK = [118, 112, 108], ROCK_WARM = [170, 154, 132];
-const SCREE = [164, 154, 136], SNOW = [222, 228, 236], WATER = [72, 112, 128], ROAD = [188, 164, 118];
+const SCREE = [164, 154, 136], SNOW = [222, 228, 236], WATER = [72, 112, 128], ROAD = [188, 164, 118], SEA = [52, 96, 122];
 
 function blur(map, size, radius) {
   const tmp = new Float32Array(map.length), out = new Float32Array(map.length);
@@ -31,7 +31,16 @@ function blur(map, size, radius) {
 }
 
 /** RGB (0..255) je Rasterpunkt. map: Höhen 0..~0.21, area: Wassermenge je Punkt. */
-export function mountainColors(map, area, size, road = null) {
+/** Anteil Wasser an dieser Stelle, weich zwischen den Rasterpunkten. */
+function coverage({ mask, size }, u, v) {
+  const x = Math.min(size - 1.001, u * (size - 1)), y = Math.min(size - 1.001, v * (size - 1));
+  const a = (y | 0) * size + (x | 0), fx = x % 1, fy = y % 1;
+  return (mask[a] * (1 - fx) + mask[a + 1] * fx) * (1 - fy) + (mask[a + size] * (1 - fx) + mask[a + size + 1] * fx) * fy;
+}
+
+/** natural: echtes Gelände mit höherer Schneegrenze und früher sichtbarem Fels. */
+export function mountainColors(map, area, size, road = null, water = null, natural = false) {
+  const snowUp = natural ? 0.1 : 0, rockDown = natural ? 0.14 : 0;
   const around = blur(map, size, Math.round((5 * size) / 384));
   let peak = 0;
   for (const h of map) peak = Math.max(peak, h);
@@ -52,11 +61,11 @@ export function mountainColors(map, area, size, road = null) {
       const c = PLAIN.slice();
       mix(c, PLAIN_DRY, smooth(-0.06, 0.14, big + fine * 0.3));
       // Bergfuß und Hänge: Wald, vor allem in Mulden
-      const wooded = smooth(0.03, 0.14, height + slope * 0.08) * (1 - smooth(0.46, 0.62, height - hollow * 0.08));
+      const wooded = smooth(0.03, 0.14, height + slope * 0.08) * (1 - smooth(0.46 - rockDown, 0.62 - rockDown, height - hollow * 0.08));
       const forest = FOREST.slice();
-      mix(forest, FOREST_LIGHT, smooth(0.35, 0.75, noise(u * 150, v * 150)));
+      mix(forest, FOREST_LIGHT, smooth(0.3, 0.6, fbm(u * 130 + v * 37, v * 130 - u * 37, 3)));
       mix(c, forest, wooded * smooth(-0.25, 0.2, hollow + big * 1.6 + fine));
-      const high = smooth(0.4, 0.58, height);
+      const high = smooth(0.4 - rockDown, 0.58 - rockDown, height);
       const meadow = MEADOW.slice();
       mix(meadow, ALPINE, smooth(0.5, 0.7, height));
       mix(c, meadow, high);
@@ -66,7 +75,7 @@ export function mountainColors(map, area, size, road = null) {
       mix(rock, ROCK_WARM, smooth(0.0, 0.2, big));
       const bare = Math.max(
         smooth(1.12, 1.5, slope + fine * 0.9 + height * 0.45),
-        smooth(0.62, 0.78, height),
+        smooth(0.62 - rockDown, 0.8 - rockDown, height),
       ) * smooth(0.04, 0.12, height);
       mix(c, rock, bare);
       // Schutt in Rinnen unterhalb der Felsen
@@ -75,7 +84,7 @@ export function mountainColors(map, area, size, road = null) {
       mix(c, WATER, smooth(350, 900, area[k]) * (1 - smooth(0.3, 0.55, height)) * 0.75);
       // Schnee: hoch oben, liegt in Rinnen, rutscht von Steilwänden, hält sich im Norden
       const north = clamp(gz * 0.5 + 0.5);
-      const snow = smooth(0.47, 0.6, height + hollow * 0.14 + (north - 0.5) * 0.14 + fine * 0.2)
+      const snow = smooth(0.47, 0.6, height - snowUp + hollow * 0.14 + (north - 0.5) * 0.14 + fine * 0.2)
         * (1 - smooth(1.6, 2.4, slope + fine * 2.2 - hollow * 0.5) * 0.75);
       mix(c, SNOW, snow);
 
@@ -87,6 +96,11 @@ export function mountainColors(map, area, size, road = null) {
         const d = (road.distance[a] * (1 - fx) + road.distance[a + 1] * fx) * (1 - fy)
           + (road.distance[a + road.size] * (1 - fx) + road.distance[a + road.size + 1] * fx) * fy;
         mix(c, ROAD, (1 - smooth(0.7, 1.5, d)) * 0.95);
+      }
+
+      if (water && coverage(water, u, v) > 0.5 + fine * 0.4) {
+        for (let n = 0; n < 3; n++) out[k * 3 + n] = SEA[n] + fine * 20;
+        continue;
       }
 
       const shade = 1 - clamp(hollow) * 0.18 * (1 - snow) + (fine * 0.22 + grit) * (1 - snow);

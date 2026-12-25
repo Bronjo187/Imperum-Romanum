@@ -19,7 +19,7 @@ function smoothed(map, size, passes) {
 }
 
 /** Günstigster Weg (mit Kurvenkosten) von start nach goal, als Rasterpunkte. */
-function search(height, size, start, goal) {
+function search(height, size, start, goal, allowed) {
   const n = Math.floor((size - 1) / STEP) + 1, dirs = MOVES.length;
   const at = (x, y) => height[y * STEP * size + x * STEP] * (size - 1); // Höhe in Zellen
   const cost = new Float32Array(n * n * dirs).fill(Infinity);
@@ -68,8 +68,8 @@ function search(height, size, start, goal) {
     for (let d = 0; d < dirs; d++) {
       const nx = x + MOVES[d][0], ny = y + MOVES[d][1];
       if (nx < 1 || ny < 1 || nx >= n - 1 || ny >= n - 1) continue;
-      // Die Straße soll durchs Gebirge, nicht außen herum
-      if (nx < n * 0.28 || nx > n * 0.72) continue;
+      // Die Straße bleibt in ihrem Streifen (durchs Gebirge, nicht außen herum)
+      if (!allowed(nx / (n - 1), ny / (n - 1))) continue;
       let turn = Math.abs(d - dir);
       if (turn > dirs / 2) turn = dirs - turn;
       const length = Math.hypot(MOVES[d][0], MOVES[d][1]) * STEP;
@@ -98,9 +98,11 @@ function round(points, times) {
 }
 
 /** Schneidet die Straße ins Gelände (ändert map) und liefert den Abstand zur Straße in Zellen. */
-export function buildRoad(map, size, start = [0.4, 0.985], goal = [0.6, 0.015]) {
+export function buildRoad(map, size, {
+  start = [0.4, 0.985], goal = [0.6, 0.015], allowed = (u) => u > 0.28 && u < 0.72,
+} = {}) {
   const ground = smoothed(map, size, 6);
-  const path = round(search(ground, size, start, goal), 3);
+  const path = round(search(ground, size, start, goal, allowed), 3);
   const sample = ([x, y]) => ground[Math.round(y) * size + Math.round(x)];
   let heights = path.map(sample);
   for (let p = 0; p < 40; p++) {

@@ -120,7 +120,7 @@ export function riverMountain(size, seed = 4, steps = 220, setup = null) {
   const cap = setup ? setup.limit : null;
   const random = rng(seed + 11);
   const h = new Float64Array(count);
-  for (let k = 0; k < count; k++) h[k] = uplift[k] > 0 ? random() * 0.5 : 0;
+  for (let k = 0; k < count; k++) h[k] = uplift[k] > 0 ? random() * 0.5 : (setup?.base?.[k] ?? 0);
 
   const offsets = [-size - 1, -size, -size + 1, -1, 1, size - 1, size, size + 1];
   const lengths = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
@@ -178,7 +178,8 @@ export function riverMountain(size, seed = 4, steps = 220, setup = null) {
   let peak = 0;
   for (let k = 0; k < count; k++) peak = Math.max(peak, h[k]);
   const map = new Float32Array(count);
-  for (let k = 0; k < count; k++) map[k] = (h[k] / peak) * 0.21;
+  // echtes Gelände behält seine Höhen, erfundenes wird auf eine feste Höhe gebracht
+  for (let k = 0; k < count; k++) map[k] = setup?.natural ? h[k] / (size - 1) : (h[k] / peak) * 0.21;
   // Zacken und Raster glätten, am Fuß stärker (dort liegt Schutt)
   const copy = new Float32Array(count);
   for (let pass = 0; pass < 6; pass++) {

@@ -55,6 +55,7 @@ export function detailMap(map, area, size, out) {
   let peak = 0;
   for (const h of map) peak = Math.max(peak, h);
   const result = fine.slice();
+  const scale = Math.min(1, Math.sqrt(peak / 0.21)); // flacheres Gelände, feinere Kanten
   const step = Math.round(out / size) * 2;
   for (let y = step; y < out - step; y++) {
     for (let x = step; x < out - step; x++) {
@@ -77,7 +78,7 @@ export function detailMap(map, area, size, out) {
       const crumb = fbm(wu * 210, wv * 210, 2) - 0.37;
       // oben deckt der Schnee die Kanten zu
       const patch = (0.45 + noise(u * 22, v * 22) * 1.1) * (1 - smooth(0.55, 0.75, fine[k] / peak) * 0.55);
-      result[k] += rock * patch * ((big - 0.6) * 0.0022 + (small - 0.6) * 0.0012 + (crag * crag - 0.4) * 0.0028 + crumb * 0.0022);
+      result[k] += rock * patch * scale * ((big - 0.6) * 0.0022 + (small - 0.6) * 0.0012 + (crag * crag - 0.4) * 0.0028 + crumb * 0.0022);
     }
   }
   return { height: result, water };
