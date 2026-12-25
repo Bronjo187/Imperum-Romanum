@@ -174,9 +174,9 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(evaluateResearchRequirements(gameState, 'army', 4, { mapGrid }).met, true);
     assert.equal(evaluateResearchRequirements(gameState, 'navy', 4, { mapGrid }).met, true);
 
-    // Strukturierte Knoten-Statusdaten für UI prüfen
+    // Strukturierte Knoten-Statusdaten für UI prüfen (4 Stufen + Äquadukt-Sonderknoten)
     const statuses = getAllResearchNodeStatuses(gameState, { mapGrid });
-    assert.equal(statuses.economy.length, 4);
+    assert.equal(statuses.economy.length, 5);
     assert.equal(statuses.economy[0].status, 'done');
     assert.equal(statuses.economy[1].status, 'available');
     assert.equal(statuses.economy[2].effectiveDurationDays, 50); // 100 Tage × (1 - 0.50 Akademie II)
