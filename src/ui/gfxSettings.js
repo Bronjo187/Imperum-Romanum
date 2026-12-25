@@ -5,6 +5,8 @@
 const OPTIONS = [
   { key: 'bounce', label: 'Umgebungslicht', title: 'Farbiges Bodenlicht und weiche Schatten unter Bäumen, Mauern, Truppen und Schiffen' },
   { key: 'rays', label: 'Lichtstrahlen', title: 'Dezente Sonnenstrahlen beim Blick Richtung Sonne' },
+  { key: 'haze', label: 'Talnebel', title: 'Weicher Dunst in den Tälern der Alpen und des Apennin' },
+  { key: 'glow', label: 'Gegenlicht', title: 'Blätter leuchten warm, wenn die Sonne hinter ihnen steht' },
 ];
 
 const storageKey = (key) => `chronicle.gfx.${key}`;
@@ -70,7 +72,7 @@ export class GfxSettings {
   /**
    * @param {object} params
    * @param {HTMLElement | null} params.host Einstellungsmenü
-   * @param {Record<'bounce' | 'rays', (enabled: boolean) => void>} params.apply
+   * @param {Record<'bounce' | 'rays' | 'haze' | 'glow', (enabled: boolean) => void>} params.apply
    * @param {(factor: number) => void} params.applyPanSpeed
    */
   constructor({ host, apply, applyPanSpeed }) {

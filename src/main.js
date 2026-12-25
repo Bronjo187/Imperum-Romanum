@@ -196,6 +196,8 @@ function bootstrap() {
         unitRenderer.setContactShadows(enabled);
       },
       rays: (enabled) => mapModule.renderer3D.setGodRays(enabled),
+      haze: (enabled) => mapModule.renderer3D.setValleyHaze(enabled),
+      glow: (enabled) => mapModule.renderer3D.setLeafGlow(enabled),
     },
     applyPanSpeed: (factor) => mapModule.cameraController.setPanSpeed(factor),
   });
