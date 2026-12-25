@@ -35,7 +35,7 @@ export function applyRockDetail(material, detail) {
         '#include <lights_physical_fragment>',
         `if (uRockDetail > 0.2) {
           vec3 wn = inverseTransformDirection(normal, viewMatrix);
-          float steep = smoothstep(0.86, 0.6, wn.y) * smoothstep(0.8, 1.4, vSurfPos.y);
+          float steep = smoothstep(0.86, 0.6, wn.y) * smoothstep(2.2, 3.0, vSurfPos.y);
           float mask = max(steep, smoothstep(2.6, 3.4, vSurfPos.y)) * smoothstep(0.2, 0.75, uRockDetail)
             * (1.0 - smoothstep(0.035, 0.1, length(fwidth(vSurfPos))));
           // Schnee bleibt glatt

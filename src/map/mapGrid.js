@@ -318,6 +318,8 @@ export class MapGrid {
     this._riverTileKeys = new Set();
 
     this._generate();
+    /** @type {Float32Array} Höhenfeld ohne die Flussbetten, nur für die Darstellung des Gebirges */
+    this.reliefElevation = this.elevation.slice();
     this._resolveRivers();
     this._openPassRoads();
     this._resolveAndValidatePois();
@@ -372,9 +374,10 @@ export class MapGrid {
    * sodass 3D-Mesh und Höhen-Abfrage exakt 1:1 übereinstimmen.
    * @param {number} vx
    * @param {number} vz
+   * @param {Float32Array} [field] Höhenfeld (Darstellung: reliefElevation)
    * @returns {number}
    */
-  getVertexElevation(vx, vz) {
+  getVertexElevation(vx, vz, field = this.elevation) {
     let elevSum = 0;
     let elevMax = -10;
     let count = 0;
@@ -385,7 +388,7 @@ export class MapGrid {
         const gx = Math.max(0, Math.min(this.cols - 1, vx + dx));
         const gz = Math.max(0, Math.min(this.rows - 1, vz + dz));
         const cIdx = this.index(gx, gz);
-        const e = this.elevation[cIdx];
+        const e = field[cIdx];
         elevSum += e;
         if (e > elevMax) elevMax = e;
         if (this.terrain[cIdx] === TERRAIN_ID.MOUNTAIN) hasMountain = true;

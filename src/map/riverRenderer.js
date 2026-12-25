@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { smoothstep } from './riverTerrain.js';
+import { LAKE_GROW, lakeDistance } from './waterCourses.js';
 
 /** Überstand des Wasserbands in die Böschung; die Uferlinie entsteht durch den Schnitt mit dem Gelände. */
 const OVERLAP = 0.09;
@@ -23,6 +24,7 @@ export class RiverRenderer {
     this._scene = scene;
     this._seaY = mapGrid.waterSurfaceY;
     this._profiles = riverTerrain.profiles;
+    this._lakes = riverTerrain.lakes;
     /** @type {THREE.Mesh | null} */
     this._mesh = null;
     this._build();
@@ -59,7 +61,9 @@ export class RiverRenderer {
         const half = s.halfW > 0.004 ? s.halfW + OVERLAP * smoothstep(s.halfW / 0.1) : 0;
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
-        const fade = sea * this._junctionAlpha(s, river.startJunction) * this._junctionAlpha(s, river.endJunction);
+        // Im See übernimmt die Seefläche
+        const lake = s.lake ? 0 : 1;
+        const fade = lake * sea * this._junctionAlpha(s, river.startJunction) * this._junctionAlpha(s, river.endJunction);
         return LANES.map((u) => ({
           pos: [s.x - s.tz * half * u, s.y, s.z + s.tx * half * u],
           col: cDeep.clone().lerp(cShallow, Math.abs(u)),
@@ -78,6 +82,24 @@ export class RiverRenderer {
             positions.push(...v.pos);
             colors.push(v.col.r, v.col.g, v.col.b, v.alpha);
             flow.push(...v.flow);
+          }
+        }
+      }
+    }
+    // Seen als flache Kacheln bis knapp ins Ufer; die Uferlinie entsteht wie bei den Flüssen am Gelände
+    const STEP = 0.2;
+    for (const { ring, box, level } of this._lakes) {
+      for (let x = box[0] - LAKE_GROW - STEP; x < box[2] + LAKE_GROW + STEP; x += STEP) {
+        for (let z = box[1] - LAKE_GROW - STEP; z < box[3] + LAKE_GROW + STEP; z += STEP) {
+          if (lakeDistance(ring, x + STEP / 2, z + STEP / 2) - LAKE_GROW > STEP * 0.8) continue;
+          for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
+            const px = x + u * STEP;
+            const pz = z + v * STEP;
+            const depth = smoothstep((LAKE_GROW - lakeDistance(ring, px, pz)) / 0.35);
+            const col = cShallow.clone().lerp(cDeep, depth);
+            positions.push(px, level, pz);
+            colors.push(col.r, col.g, col.b, 0.7 + 0.22 * depth);
+            flow.push(px * 0.5, 0.5);
           }
         }
       }

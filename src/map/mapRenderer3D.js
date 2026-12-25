@@ -3,6 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
+import { LandRelief, smooth } from './landRelief.js';
 import { createPassRoads } from './passRoads.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { CityEffects } from './cityEffects.js';
@@ -29,7 +30,7 @@ import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirate
 import { ViewCuller } from './viewCulling.js';
 import { ShadowCache } from './shadowCache.js';
 import { BounceLight } from './bounceLight.js';
-import { applyPaintedGround, createSoftColors, isDesertAt, refineTerrain, roughenPeaks, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, createSoftColors, isDesertAt, refineTerrain, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -285,7 +286,7 @@ export class MapRenderer3D {
 
   _buildTerrainMesh() {
     const grid = this._mapGrid;
-    this._riverTerrain = new RiverTerrain(grid);
+    this._buildRelief();
     const cols = grid.cols;
     const rows = grid.rows;
 
@@ -312,7 +313,7 @@ export class MapRenderer3D {
       }
 
       // Höhe wie MapGrid.getTerrainHeight(x, z); nur die Piratenbucht ist sichtbar eingekerbt
-      const finalY = carveCove(grid.getPoi('pirateCove'), ix, iz, grid.getVertexElevation(ix, iz));
+      const finalY = carveCove(grid.getPoi('pirateCove'), ix, iz, grid.getVertexElevation(ix, iz, grid.reliefElevation));
       pos.setXYZ(i, vx, finalY, vz);
     }
 
@@ -516,6 +517,75 @@ export class MapRenderer3D {
     this.scene.add(mesh);
   }
 
+  /** Echtes Gebirge (Daten), darauf die Flusstäler; alles nur Darstellung. */
+  _buildRelief() {
+    const grid = this._mapGrid;
+    this._landRelief = new LandRelief(grid);
+    this._relief = new AlpineRelief(grid, this._landRelief);
+    const natural = (x, z) => {
+      const y = this._reliefHeight(x, z);
+      return this._relief.height(x, z, this._landRelief.height(x, z, y));
+    };
+    // An den Pässen und Städten schneidet kein Tal ein
+    this._riverTerrain = new RiverTerrain(grid, natural, (x, z) =>
+      smooth(0.7, 2.2, this._relief.roadDistance(x, z)));
+  }
+
+  /** Wie MapGrid.getTerrainHeight, aber ohne die Flussbetten der 2D-Karte. */
+  _reliefHeight(x, z) {
+    const g = this._mapGrid;
+    const u = Math.max(0, Math.min(g.cols - 0.001, x + g.halfWidth));
+    const v = Math.max(0, Math.min(g.rows - 0.001, z + g.halfHeight));
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const h = (i, j) => g.getVertexElevation(i, j, g.reliefElevation);
+    const top = h(c, r) + (h(c + 1, r) - h(c, r)) * (u - c);
+    const bottom = h(c, r + 1) + (h(c + 1, r + 1) - h(c, r + 1)) * (u - c);
+    return Math.max(g.waterSurfaceY, top + (bottom - top) * (v - r));
+  }
+
+  /**
+   * Hebt das Land auf die echten Höhen und färbt danach: Täler dunkler und grüner, Rücken heller.
+   * @param {number[]} positions
+   * @param {Float32Array} colors
+   */
+  _raiseLand(positions, colors) {
+    const land = this._landRelief;
+    const valley = new THREE.Color('#4c7426');
+    const slope = new THREE.Color('#6f8a32');
+    const crest = new THREE.Color('#b3a56a');
+    const basalt = new THREE.Color('#5c5148');
+    const ash = new THREE.Color('#8d847c');
+    const color = new THREE.Color();
+    const seen = new Map();
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i];
+      const z = positions[i + 2];
+      const key = `${Math.round(x * 100)},${Math.round(z * 100)}`;
+      let found = seen.get(key);
+      if (!found) {
+        const y = land.height(x, z, positions[i + 1]);
+        const { e, local } = land.meters(x, z);
+        const amount = smooth(250, 800, e) * land.weight(x, z);
+        seen.set(key, (found = [y, amount, local]));
+      }
+      positions[i + 1] = found[0];
+      const [, amount, local] = found;
+      if (amount <= 0) continue;
+      color.fromArray(colors, i);
+      const up = smooth(-60, 280, local);
+      const target = up < 0.5 ? valley.clone().lerp(slope, up * 2) : slope.clone().lerp(crest, up * 2 - 1);
+      color.lerp(target, amount * 0.85);
+      // Ätna: dunkler Basalt, oben helle Asche
+      const cone = land.etna(x, z);
+      if (cone > 0) {
+        color.lerp(basalt, smooth(0.15, 0.55, cone));
+        color.lerp(ash, smooth(0.65, 0.9, cone));
+      }
+      color.toArray(colors, i);
+    }
+  }
+
   /** Grobes Raster der Bodenfarben, damit Gras die Farbe seines Untergrunds annimmt. */
   _indexGroundColors(geometry) {
     const pos = geometry.attributes.position.array;
@@ -549,8 +619,9 @@ export class MapRenderer3D {
       color.toArray(colors, i);
     }
     // Erst nach dem Farbtupfen heben, sonst passen die Farben nicht mehr zur Ausgangshöhe
-    this._relief = new AlpineRelief(map);
-    const alps = this._relief.shape(positions, colors);
+    this._raiseLand(positions, colors);
+    const rivers = this._riverTerrain;
+    const alps = this._relief.shape(positions, colors, (x, z, y) => (y > 0.12 ? rivers.valley(x, z, y) : y));
     return this._carveRiverValleys(alps.positions, alps.colors);
   }
 
@@ -559,8 +630,6 @@ export class MapRenderer3D {
    * Facetten außerhalb der Flusstäler bleiben unverändert.
    */
   _carveRiverValleys(src, srcColors) {
-    // Die Grundfläche ist schon gedrittelt, zusammen also sechsmal so fein wie die Kacheln
-    const N = 2;
     const rivers = this._riverTerrain;
     const positions = [];
     const colors = [];
@@ -568,6 +637,20 @@ export class MapRenderer3D {
     const cWet = new THREE.Color('#a8996f');
     const cSand = new THREE.Color('#cdb988');
     const color = new THREE.Color();
+    /** Bett, Böschung und Ufersaum an einem Punkt [x, y, z, r, g, b] */
+    const carve = (p) => {
+      const q = rivers.query(p[0], p[2]);
+      if (!q) return p;
+      // Weicher Verlauf Bett -> nasser Saum -> Sand -> Wiese
+      const amount = rivers.influence(q, p[1]);
+      const jitter = (seededRand(Math.round(p[0] * 20), Math.round(p[2] * 20), 83) - 0.5) * 0.08;
+      const edge = q.edge + jitter;
+      color.setRGB(p[3], p[4], p[5]);
+      color.lerp(cSand, amount * Math.max(0, Math.min(0.85, 1 - (edge - q.bankW * 0.5) / 0.3)));
+      color.lerp(cWet, amount * Math.max(0, Math.min(1, 1 - (edge - 0.02) / 0.1)));
+      color.lerp(cBed, amount * Math.max(0, Math.min(1, (-edge - 0.02) / 0.1)));
+      return [p[0], rivers.shape(p[0], p[2], p[1]), p[2], color.r, color.g, color.b];
+    };
 
     for (let i = 0; i < src.length; i += 9) {
       const minX = Math.min(src[i], src[i + 3], src[i + 6]);
@@ -582,78 +665,29 @@ export class MapRenderer3D {
         continue;
       }
 
-      // Stützpunkte liegen auf gemeinsamen Kanten identisch -> keine Risse zu Nachbarfacetten
-      let affected = false;
-      const grid = [];
-      for (let u = 0; u <= N; u++) {
-        grid.push([]);
-        for (let v = 0; v <= N - u; v++) {
-          const w = N - u - v;
-          const p = [0, 1, 2].map((k) => (src[i + k] * w + src[i + 3 + k] * u + src[i + 6 + k] * v) / N);
-          const q = rivers.query(p[0], p[2]);
-          color.setRGB(...[0, 1, 2].map((k) => (srcColors[i + k] * w + srcColors[i + 3 + k] * u + srcColors[i + 6 + k] * v) / N));
-          if (q) {
-            affected = true;
-            // Weicher Verlauf Bett -> nasser Saum -> Sand -> Wiese
-            const amount = rivers.influence(q, p[1]);
-            const jitter = (seededRand(Math.round(p[0] * 20), Math.round(p[2] * 20), 83) - 0.5) * 0.08;
-            const edge = q.edge + jitter;
-            color.lerp(cSand, amount * Math.max(0, Math.min(0.85, 1 - (edge - q.bankW * 0.5) / 0.3)));
-            color.lerp(cWet, amount * Math.max(0, Math.min(1, 1 - (edge - 0.02) / 0.1)));
-            color.lerp(cBed, amount * Math.max(0, Math.min(1, (-edge - 0.02) / 0.1)));
-            p[1] = rivers.shape(p[0], p[2], p[1]);
-          }
-          grid[u].push([...p, color.r, color.g, color.b]);
-        }
-      }
-      if (!affected) {
-        for (let k = 0; k < 9; k++) {
-          positions.push(src[i + k]);
-          colors.push(srcColors[i + k]);
-        }
-        continue;
-      }
-      const emit = (...tri) => {
-        for (const p of tri) {
-          positions.push(p[0], p[1], p[2]);
-          colors.push(p[3], p[4], p[5]);
-        }
-      };
-      for (let u = 0; u < N; u++) {
-        for (let v = 0; v < N - u; v++) {
-          emit(grid[u][v], grid[u + 1][v], grid[u][v + 1]);
-          if (u + v < N - 1) emit(grid[u + 1][v], grid[u + 1][v + 1], grid[u][v + 1]);
-        }
+      // Geteilt wird nur, wo Bett oder Böschung liegen. Die Regel hängt allein an der Kantenmitte,
+      // damit beide Nachbarn gleich entscheiden und keine Spalten klaffen.
+      const corner = [0, 3, 6].map((k) => [0, 1, 2].map((c) => src[i + k + c]).concat([0, 1, 2].map((c) => srcColors[i + k + c])));
+      const mid = (p, q) => p.map((v, n) => (v + q[n]) / 2);
+      const mids = [mid(corner[0], corner[1]), mid(corner[1], corner[2]), mid(corner[2], corner[0])];
+      const split = mids.map((p) => {
+        const q = rivers.query(p[0], p[2]);
+        return !!q && q.edge < q.bankW + 0.22;
+      });
+      const [A, B, C] = corner.map(carve);
+      const [AB, BC, CA] = [[A, B], [B, C], [C, A]].map(([P, Q], n) => (split[n] ? carve(mids[n]) : mid(P, Q)));
+      const out = split.some(Boolean) ? [A, AB, CA, AB, B, BC, CA, BC, C, AB, BC, CA] : [A, B, C];
+      for (const p of out) {
+        positions.push(p[0], p[1], p[2]);
+        colors.push(p[3], p[4], p[5]);
       }
     }
 
-    const peaks = roughenPeaks(positions, colors, (x, z) => this._peakRoughness(x, z));
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(peaks.positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(peaks.colors, 3));
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     return geo;
-  }
-
-  /** 0 an Gebirgspässen (Einheiten ziehen dort durch), mit Abstand weich auf 1. */
-  _peakRoughness(x, z) {
-    // Die Alpen bringen ihre Grate selbst mit (alpineRelief.js)
-    if (z < ALPINE_MAX_Z || isDesertAt(x, z)) return 0;
-    const grid = this._mapGrid;
-    const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
-    const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
-    let nearest = 3;
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const c = col + dx;
-        const r = row + dz;
-        if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) continue;
-        if (grid.reliefTerrain[grid.index(c, r)] !== TERRAIN_ID.MOUNTAIN_PASS) continue;
-        const w = grid.gridToWorld(c, r);
-        nearest = Math.min(nearest, Math.hypot(x - w.wx, z - w.wz));
-      }
-    }
-    return Math.max(0, Math.min(1, (nearest - 0.8) / 1.2));
   }
 
   /** Passwege in Weltkoordinaten (für die Marschkolonne der Truppen). */
@@ -744,7 +778,7 @@ export class MapRenderer3D {
           // Meist die Leitart des Hains, gelegentlich ein Gast
           const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
           let kind;
-          if (elev >= 2.08 && tid === TERRAIN_ID.HILLS) kind = 'fir';
+          if (tid === TERRAIN_ID.HILLS && this._surfaceHeight(tx, tz) >= 2.3) kind = 'fir';
           else if (isNorth) kind = isPlain ? (pick < 0.6 ? 'oak' : 'cypress') : pick < 0.8 ? 'fir' : 'oak';
           else if (isPlain) kind = pick < 0.4 ? 'olive' : pick < 0.7 ? 'pine' : pick < 0.85 ? 'cypress' : 'oak';
           else kind = pick < 0.34 ? 'oak' : pick < 0.62 ? 'pine' : pick < 0.82 ? 'cypress' : 'olive';
@@ -875,12 +909,6 @@ export class MapRenderer3D {
     return this._isNearCity(x, z, CITY_CLEAR_RADIUS) || this._nearHarbor(x, z);
   }
 
-  /** Flüsse und Passwege; die Straße Roma–Hafen prüft _canPlaceFlora punktgenau. */
-  _isRiverOrRoad(col, row) {
-    const grid = this._mapGrid;
-    return grid.hasRiverAtTile(col, row);
-  }
-
   /** Verbindliche Prüfung für jede Vegetations-Instanz an ihrer endgültigen Position. */
   _canPlaceFlora(x, z) {
     const grid = this._mapGrid;
@@ -888,7 +916,6 @@ export class MapRenderer3D {
     const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
     return (
       TERRAIN_META[grid.reliefTerrain[grid.index(col, row)]]?.landPassable &&
-      !this._isRiverOrRoad(col, row) &&
       this._relief.roadDistance(x, z) > 0.4 &&
       !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
       !this._cityEnsembles.isOccupied(x, z) &&
@@ -924,11 +951,7 @@ export class MapRenderer3D {
         const { wx, wz } = grid.gridToWorld(gx, gz);
 
         const coast = grid.coastDistance[idx];
-        const riverside =
-          grid.hasRiverAtTile(gx - 1, gz) ||
-          grid.hasRiverAtTile(gx + 1, gz) ||
-          grid.hasRiverAtTile(gx, gz - 1) ||
-          grid.hasRiverAtTile(gx, gz + 1);
+        const riverside = (this._riverTerrain.query(wx, wz)?.edge ?? 9) < 1.1;
         const foothill =
           grid.reliefTerrain[grid.index(gx - 1, gz)] === TERRAIN_ID.MOUNTAIN ||
           grid.reliefTerrain[grid.index(gx + 1, gz)] === TERRAIN_ID.MOUNTAIN ||

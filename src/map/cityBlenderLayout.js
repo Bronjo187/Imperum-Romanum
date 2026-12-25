@@ -221,7 +221,8 @@ export function aqueduct(r, line) {
 
 /**
  * Verlauf einer Wasserleitung ab der Mauerecke (x, z): steigt gleichmäßig, bis der Hang die
- * Rinne einholt. Endet in jedem Fall vor Wasser und Flüssen.
+ * Rinne einholt. Endet in jedem Fall vor dem Meer; kleine Flüsse überspannt sie, die Quelle
+ * liegt aber nie im Wasser.
  */
 export function aqueductLine(r, x, z, angle) {
   const cos = Math.cos(angle);
@@ -233,12 +234,16 @@ export function aqueductLine(r, x, z, angle) {
     const d = (count + 1) * 0.12;
     const px = x + cos * d;
     const pz = z + sin * d;
-    if (r._onWater(px, pz) || r._nearRiver(px, pz, 0.08)) break;
+    if (r._onWater(px, pz)) break;
     const h = r._height(px, pz);
     ground.push(h);
     count++;
     // Am Hügel angekommen
     if (d > 2 && h > top + 0.3) break;
+  }
+  while (count > 0 && r._nearRiver(x + cos * count * 0.12, z + sin * count * 0.12, 0.08)) {
+    count--;
+    ground.pop();
   }
   // Rinne so legen, dass sie nirgends im Gelände verschwindet
   let end = ground[count] + 0.07;

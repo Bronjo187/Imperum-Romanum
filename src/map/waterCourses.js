@@ -1,0 +1,184 @@
+// @ts-check
+
+/**
+ * Sichtbare Flüsse und Seen nach echtem Verlauf (waterData.js). Reine Darstellung: die Flussdaten
+ * der 2D-Karte (RIVER_DEFINITIONS) und die Begehbarkeit bleiben unverändert.
+ */
+
+import { geoToWorld } from './italyGeography.js';
+import { PASS_ROADS } from './passRoutes.js';
+import { LAKES, RIVER_COURSES } from './waterData.js';
+
+/** Seen sind oft nur ein paar Kilometer breit; so viel wird rundum verbreitert, damit man sie sieht. */
+export const LAKE_GROW = 0.14;
+/** Mündungsarme des Po: Abzweig bei, Ziel. */
+const DELTA = [
+  ['po-delta-north', [[11.95, 44.98], [12.2, 45.03], [12.42, 45.05]]],
+  ['po-delta-south', [[11.8, 44.95], [12.05, 44.84], [12.35, 44.8], [12.5, 44.78]]],
+];
+/** Ab hier (nach Süden) gilt am Tiber der bisherige Lauf, auf den Rom mit Brücke und Hafen gebaut ist. */
+const TIBER_JOIN = [12.489, 42.339];
+
+const hash = (a, b) => {
+  const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+const catmull = (a, b, c, d, t) =>
+  0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+
+/** Weicher Verlauf mit leichtem Schlängeln, etwa alle 0,3 Einheiten ein Punkt. */
+function course(points, seed) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p0, p1, p2, p3] = [points[i - 1] || points[i], points[i], points[i + 1], points[i + 2] || points[i + 1]];
+    const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const steps = Math.max(1, Math.ceil(len / 0.3));
+    const wave = Math.min(0.2, len * 0.09) * (hash(seed, i) < 0.5 ? -1 : 1);
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const bend = Math.sin(t * Math.PI * 2) * wave;
+      out.push([
+        catmull(p0[0], p1[0], p2[0], p3[0], t) - ((p2[1] - p1[1]) / (len || 1)) * bend,
+        catmull(p0[1], p1[1], p2[1], p3[1], t) + ((p2[0] - p1[0]) / (len || 1)) * bend,
+      ]);
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/** Abstand zum Uferpolygon, im See negativ. */
+export function lakeDistance(ring, x, z) {
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[j];
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    const vx = bx - ax;
+    const vz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - vx * t, z - az - vz * t));
+  }
+  return inside ? -best : best;
+}
+
+export function lakeShapes() {
+  return LAKES.map((lake) => {
+    const ring = lake.pts.map(([lon, lat]) => geoToWorld(lon, lat));
+    const xs = ring.map((p) => p[0]);
+    const zs = ring.map((p) => p[1]);
+    return { id: lake.id, ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
+  });
+}
+
+/**
+ * Flüsse im Format, das RiverTerrain und RiverRenderer erwarten.
+ * @param {import('./mapGrid.js').MapGrid} grid
+ */
+export function riverCourses(grid) {
+  const towns = grid.getAllCities();
+  const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.halfWidth + 0.5, r - grid.halfHeight + 0.5]);
+  const coast = (x, z) => grid.getCellAtWorld(x, z)?.coastDistance ?? -9;
+
+  /** Städte und Passwege bleiben trocken. */
+  const push = ([x, z]) => {
+    for (const [list, keep] of [[towns, 1.6], [roads, 0.6]]) {
+      for (const o of list) {
+        const ox = o.x ?? o[0];
+        const oz = o.z ?? o[1];
+        const d = Math.hypot(x - ox, z - oz);
+        if (d < keep && d > 1e-3) {
+          x = ox + ((x - ox) / d) * keep;
+          z = oz + ((z - oz) / d) * keep;
+        }
+      }
+    }
+    return [x, z];
+  };
+  /** Ausweichen und danach glätten, damit keine eckigen Haken entstehen. */
+  const dodge = (line) => {
+    const out = line.map(push);
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 1; i < out.length - 1; i++) {
+        out[i] = [0, 1].map((k) => (out[i - 1][k] + out[i][k] * 2 + out[i + 1][k]) / 4);
+      }
+    }
+    return out;
+  };
+
+  const done = new Map();
+  const nearest = (points, [x, z]) => {
+    let best = points[0];
+    let dist = Infinity;
+    for (const p of points) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < dist) [dist, best] = [d, p];
+    }
+    return { point: best, dist };
+  };
+
+  const add = (id, w0, w1, line, parentId, fork) => {
+    let startJunction = null;
+    let endJunction = null;
+    if (fork) {
+      const { point } = nearest(done.get(fork).splinePoints, line[0]);
+      line[0] = [point.x, point.z];
+      startJunction = { x: point.x, z: point.z, y: 0, parentId: fork };
+    }
+    if (parentId) {
+      const parent = done.get(parentId).splinePoints;
+      // Beim ersten Kontakt münden, sonst an die nächste Stelle anschließen
+      const hit = line.findIndex((p) => nearest(parent, p).dist < 0.3);
+      if (hit > 0) line.length = hit + 1;
+      const { point } = nearest(parent, line[line.length - 1]);
+      line[line.length - 1] = [point.x, point.z];
+      endJunction = { x: point.x, z: point.z, y: 0, parentId };
+    } else {
+      // Mündung an die Spielküste anpassen: kürzen oder geradeaus verlängern
+      const sea = line.findIndex((p) => coast(p[0], p[1]) < -1.2);
+      if (sea > 1) line.length = sea + 1;
+      else {
+        const [a, b] = [line[Math.max(0, line.length - 4)], line[line.length - 1]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        let [x, z] = b;
+        for (let s = 0; s < 14 && coast(x, z) > -1.2; s++) {
+          x += ((b[0] - a[0]) / len) * 0.4;
+          z += ((b[1] - a[1]) / len) * 0.4;
+          line.push([x, z]);
+        }
+      }
+    }
+    let total = 0;
+    const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
+    const splinePoints = line.map(([x, z], i) => {
+      const p = along[i] / (total || 1);
+      const taper = startJunction ? 1 : Math.min(1, along[i] / 1.4);
+      const flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
+      return { x, z, progress: p, halfW: (w0 + (w1 - w0) * p ** 0.8) * 0.45 * taper * flare };
+    });
+    done.set(id, { id, kind: parentId ? 'tributary' : fork ? 'delta' : 'main', splinePoints, startJunction, endJunction });
+  };
+
+  RIVER_COURSES.forEach((river, seed) => {
+    let line = dodge(course(river.pts.map(([lon, lat]) => geoToWorld(lon, lat)), seed));
+    if (river.id === 'tiber') {
+      const [, joinZ] = geoToWorld(TIBER_JOIN[0], TIBER_JOIN[1]);
+      const lower = grid.getRiverById('tiber').splinePoints.filter((p) => p.z > joinZ);
+      line = line.slice(0, Math.max(1, line.findIndex((p) => p[1] > joinZ - 0.8)));
+      line.push(...lower.map((p) => /** @type {[number, number]} */ ([p.x, p.z])));
+    }
+    // Ein Oberlauf, der einen Passweg kreuzt, beginnt erst darunter: die Pässe bleiben trocken
+    let cut = 0;
+    line.forEach(([x, z], i) => {
+      if (i < line.length * 0.45 && roads.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 0.55)) cut = i + 2;
+    });
+    line = line.slice(cut);
+    add(river.id, river.w[0], river.w[1], line, river.parent, null);
+  });
+  DELTA.forEach(([id, pts], n) => {
+    add(id, 0.5, 0.5, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');
+  });
+  return [...done.values()];
+}

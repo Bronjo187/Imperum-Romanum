@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>Testgebirge</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #cfd6dc; font: 15px system-ui, sans-serif; }
+  #info { position: fixed; left: 12px; top: 10px; color: #222; }
+</style>
+<div id="info">rechnet …</div>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { riverMountain, erodeWater } from './mountain.js';
+import { mountainColors } from './colors.js';
+import { chainSetup } from './chain.js';
+import { buildRoad } from './road.js';
+import { alpsSetup, alpsRoads } from './alps.js';
+import { detailMap, normalPixels } from './detail.js';
+
+const params0 = new URLSearchParams(location.search);
+// ?szene=alpen (Standard), kette oder berg
+const scene0 = params0.get('szene') || 'alpen';
+const SIZE = scene0 === 'alpen' ? 512 : 384, FINE = 1536, WIDTH = 10;
+const params = new URLSearchParams(location.search);
+
+const t0 = performance.now();
+const setup = scene0 === 'alpen' ? alpsSetup(SIZE) : scene0 === 'kette' ? chainSetup(SIZE) : null;
+const mountainMap = riverMountain(SIZE, 4, 220, setup);   // Täler wachsen durch Wasser
+erodeWater(mountainMap, SIZE, setup?.natural ? 40000 : 25000);
+const passes = scene0 === 'alpen' ? alpsRoads() : scene0 === 'kette' ? [{}] : [];
+let road = null;
+for (const pass of passes) {
+  const distance = buildRoad(mountainMap, SIZE, pass);
+  road = road ? road.map((d, k) => Math.min(d, distance[k])) : distance;
+}
+// ?details=aus zeigt zum Vergleich den Stand von Schritt 2
+const details = params.get('details') !== 'aus';
+const fine = details ? detailMap(mountainMap, mountainMap.area, SIZE, FINE) : null;
+const N = details ? FINE : SIZE;
+const colors = mountainColors(details ? fine.height : mountainMap, details ? fine.water : mountainMap.area, N,
+  road && { distance: road, size: SIZE },
+  setup?.water && { mask: setup.water, size: SIZE }, !!setup?.natural);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#cfd6dc');
+const sun = new THREE.DirectionalLight('#fff3e0', 2.8);
+sun.position.set(-9, 6.5, -5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 9, bottom: -9 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, new THREE.HemisphereLight('#c6d6ee', '#7d7263', 1.6));
+
+const view = params.get('ansicht') || 'farbe';
+const material = new THREE.MeshStandardMaterial({ color: '#b7b2aa', roughness: 1 });
+
+const geometry = new THREE.PlaneGeometry(WIDTH, WIDTH, SIZE - 1, SIZE - 1);
+geometry.rotateX(-Math.PI / 2);
+const pos = geometry.attributes.position;
+for (let k = 0; k < pos.count; k++) pos.setY(k, mountainMap[k] * WIDTH);
+geometry.computeVertexNormals();
+
+// Farbe und Feinstruktur liegen als Bilder auf dem groben Gitter
+function texture(data, colorSpace) {
+  const t = new THREE.DataTexture(data, N, N);
+  t.colorSpace = colorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.needsUpdate = true;
+  return t;
+}
+const pixels = new Uint8Array(N * N * 4);
+for (let y = 0; y < N; y++) {
+  for (let x = 0; x < N; x++) {
+    const from = (y * N + x) * 3, to = ((N - 1 - y) * N + x) * 4;
+    pixels[to] = colors[from];
+    pixels[to + 1] = colors[from + 1];
+    pixels[to + 2] = colors[from + 2];
+    pixels[to + 3] = 255;
+  }
+}
+if (view !== 'form') { material.color.set('#ffffff'); material.map = texture(pixels, THREE.SRGBColorSpace); }
+if (details) {
+  material.normalMap = texture(normalPixels(fine.height, N), THREE.NoColorSpace);
+  material.normalMapType = THREE.ObjectSpaceNormalMap;
+}
+const computeMs = performance.now() - t0;
+const mesh = new THREE.Mesh(geometry, material);
+mesh.castShadow = mesh.receiveShadow = true;
+scene.add(mesh);
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
+const target = new THREE.Vector3(+(params.get('zx') || 0), 0.3, +(params.get('zz') || 0));
+let yaw = 0;
+let pitch = +(params.get('neigung') || 0.7);
+let distance = +(params.get('abstand') || 18);
+function draw() {
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    .multiplyScalar(distance).add(target);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+}
+addEventListener('pointermove', (e) => {
+  if (!e.buttons) return;
+  yaw -= e.movementX * 0.006;
+  pitch = Math.max(0.1, Math.min(1.5, pitch + e.movementY * 0.004));
+  draw();
+});
+addEventListener('wheel', (e) => { distance = Math.max(5, Math.min(60, distance * (1 + e.deltaY * 0.001))); draw(); });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  draw();
+});
+document.getElementById('info').textContent =
+  `Maus ziehen = drehen, Mausrad = Zoom. Rechenzeit: ${(computeMs / 1000).toFixed(1)} s (?ansicht=form zeigt nur die Form)`;
+draw();
+window.__READY__ = true;
+</script>
+</html>

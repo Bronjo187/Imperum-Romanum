@@ -1,9 +1,13 @@
 // @ts-check
 
+import { LAKE_GROW, lakeDistance, lakeShapes, riverCourses } from './waterCourses.js';
+
 /** Übergangsbreite von der Uferböschung ins umliegende Gelände. */
 const BLEND = 0.9;
 const LIP = 0.07;
 const BIN = 1;
+/** So weit formt ein Fluss sein Tal ins Gebirge. */
+const VALLEY = 3;
 
 export function smoothstep(t) {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -15,25 +19,44 @@ export function smoothstep(t) {
  * formt Bett, Böschung und Übergang ins Gelände. Liest MapGrid nur und verändert es nicht.
  */
 export class RiverTerrain {
-  /** @param {import('./mapGrid.js').MapGrid} grid */
-  constructor(grid) {
+  /**
+   * @param {import('./mapGrid.js').MapGrid} grid
+   * @param {(x: number, z: number) => number} [heightAt] sichtbare Höhe ohne Flüsse
+   * @param {(x: number, z: number) => number} [guard] 0, wo kein Tal eingeschnitten werden darf
+   */
+  constructor(grid, heightAt = (x, z) => grid.getTerrainHeight(x, z), guard = () => 1) {
     this._grid = grid;
+    this._heightAt = heightAt;
+    this._guard = guard;
     /** @type {Map<string, { river: any, samples: Array<any> }>} */
     this.profiles = new Map();
     /** @type {Map<number, Array<{ a: any, b: any }>>} */
     this._bins = new Map();
+    this._valleyBins = new Map();
+    /** Seen liegen auf dem tiefsten Fünftel ihres Ufers */
+    this.lakes = lakeShapes().map((lake) => {
+      const shore = lake.ring.map(([x, z]) => heightAt(x, z)).sort((a, b) => a - b);
+      return { ...lake, level: Math.max(grid.waterSurfaceY + 0.06, shore[Math.floor(shore.length * 0.2)] - 0.04) };
+    });
 
-    const weight = (r) => {
-      if (r.id === 'po-main' || r.id === 'tiber') return 0;
-      if (r.id === 'po-delta-north' || r.id === 'po-delta-south') return 1;
-      return r.kind === 'delta' ? 2 : 3;
-    };
-    // Elternflüsse zuerst, damit Zuflüsse exakt auf deren Wasserspiegel treffen
-    for (const river of [...grid.getRivers()].sort((a, b) => weight(a) - weight(b))) {
+    // Reihenfolge aus riverCourses: Elternflüsse zuerst, damit Zuflüsse deren Wasserspiegel treffen
+    for (const river of riverCourses(grid)) {
       const samples = this._buildProfile(river);
       this.profiles.set(river.id, { river, samples });
       this._binSegments(samples);
     }
+  }
+
+  /** See an (x, z) samt Abstand zum (verbreiterten) Ufer, sonst null. */
+  _lake(x, z, reach) {
+    for (const lake of this.lakes) {
+      const [x0, z0, x1, z1] = lake.box;
+      const r = reach + LAKE_GROW;
+      if (x < x0 - r || x > x1 + r || z < z0 - r || z > z1 + r) continue;
+      const edge = lakeDistance(lake.ring, x, z) - LAKE_GROW;
+      if (edge < reach) return { lake, edge };
+    }
+    return null;
   }
 
   _key(x, z) {
@@ -60,7 +83,7 @@ export class RiverTerrain {
     const pts = river.splinePoints;
     const n = pts.length;
     const sea = grid.waterSurfaceY + 0.004;
-    const floor = river.endJunction ? this._parentY(river.endJunction) : sea;
+    let floor = river.endJunction ? this._parentY(river.endJunction) : sea;
     const samples = [];
     let along = 0;
 
@@ -76,9 +99,9 @@ export class RiverTerrain {
       const reach = p.halfW + bankW;
       // Tiefster Punkt des Querschnitts: so liegt das Wasser nie höher als eines der Ufer
       const low = Math.min(
-        grid.getTerrainHeight(p.x, p.z),
-        grid.getTerrainHeight(p.x - tz * reach, p.z + tx * reach),
-        grid.getTerrainHeight(p.x + tz * reach, p.z - tx * reach)
+        this._heightAt(p.x, p.z),
+        this._heightAt(p.x - tz * reach, p.z + tx * reach),
+        this._heightAt(p.x + tz * reach, p.z - tx * reach)
       );
       samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, bankW, tx, tz, along });
     }
@@ -95,26 +118,65 @@ export class RiverTerrain {
         prev = cur;
       }
     }
+    // Durch Seen: oberhalb nie tiefer, darin eben, unterhalb nie höher als der Seespiegel
+    const inside = samples.map((s) => this._lake(s.x, s.z, 0.05)?.lake);
+    for (let i = 0; i < n; i++) {
+      const lake = inside[i];
+      if (!lake) continue;
+      for (let k = 0; k < i; k++) samples[k].y = Math.max(samples[k].y, lake.level);
+      for (let k = i; k < n; k++) samples[k].y = Math.max(floor, Math.min(samples[k].y, lake.level));
+      samples[i].lake = true;
+    }
     return samples;
   }
 
   _binSegments(samples) {
     for (let i = 0; i < samples.length - 1; i++) {
       const seg = { a: samples[i], b: samples[i + 1] };
-      const r = Math.max(seg.a.halfW + seg.a.bankW, seg.b.halfW + seg.b.bankW) + BLEND;
-      const x0 = Math.floor((Math.min(seg.a.x, seg.b.x) - r) / BIN);
-      const x1 = Math.floor((Math.max(seg.a.x, seg.b.x) + r) / BIN);
-      const z0 = Math.floor((Math.min(seg.a.z, seg.b.z) - r) / BIN);
-      const z1 = Math.floor((Math.max(seg.a.z, seg.b.z) + r) / BIN);
-      for (let bx = x0; bx <= x1; bx++) {
-        for (let bz = z0; bz <= z1; bz++) {
-          const key = this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN);
-          const list = this._bins.get(key);
-          if (list) list.push(seg);
-          else this._bins.set(key, [seg]);
-        }
+      const w = Math.max(seg.a.halfW + seg.a.bankW, seg.b.halfW + seg.b.bankW);
+      this._bin(this._bins, seg, w + BLEND);
+      this._bin(this._valleyBins, seg, w + VALLEY);
+    }
+  }
+
+  _bin(bins, seg, r) {
+    const x0 = Math.floor((Math.min(seg.a.x, seg.b.x) - r) / BIN);
+    const x1 = Math.floor((Math.max(seg.a.x, seg.b.x) + r) / BIN);
+    const z0 = Math.floor((Math.min(seg.a.z, seg.b.z) - r) / BIN);
+    const z1 = Math.floor((Math.max(seg.a.z, seg.b.z) + r) / BIN);
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let bz = z0; bz <= z1; bz++) {
+        const key = this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN);
+        const list = bins.get(key);
+        if (list) list.push(seg);
+        else bins.set(key, [seg]);
       }
     }
+  }
+
+  /**
+   * Weites Tal um Flüsse und Seen: begrenzt, wie steil das Gelände daneben ansteigt.
+   * @returns {number} neue Höhe, nie höher als `h`
+   */
+  valley(x, z, h) {
+    let cap = Infinity;
+    let dist = VALLEY;
+    for (const { a, b } of this._valleyBins.get(this._key(x, z)) || []) {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.max(0, Math.hypot(x - a.x - dx * t, z - a.z - dz * t) - a.halfW - 0.15);
+      const top = a.y + (b.y - a.y) * t + 0.14 + d * 0.62 + d * d * 0.16;
+      if (top < cap) [cap, dist] = [top, d];
+    }
+    const lake = this._lake(x, z, VALLEY);
+    if (lake) {
+      const d = Math.max(0, lake.edge);
+      const top = lake.lake.level + 0.08 + d * 0.62 + d * d * 0.16;
+      if (top < cap) [cap, dist] = [top, d];
+    }
+    if (h <= cap) return h;
+    return h + (cap - h) * (1 - smoothstep((dist - 1.4) / 1.4)) * this._guard(x, z);
   }
 
   /** Kann das Rechteck von einem Flusstal berührt werden? */
@@ -124,7 +186,8 @@ export class RiverTerrain {
         if (this._bins.has(this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN))) return true;
       }
     }
-    return false;
+    return this.lakes.some(({ box: [x0, z0, x1, z1] }) =>
+      maxX > x0 - 1 && minX < x1 + 1 && maxZ > z0 - 1 && minZ < z1 + 1);
   }
 
   /**
@@ -132,6 +195,13 @@ export class RiverTerrain {
    * @returns {{ edge: number, dist: number, y: number, halfW: number, bankW: number, strength: number } | null}
    */
   query(x, z) {
+    const river = this._queryRiver(x, z);
+    const found = this._lake(x, z, 0.3 + BLEND);
+    if (!found || (river && river.edge < found.edge)) return river;
+    return { edge: found.edge, dist: 0, halfW: 1, bankW: 0.3, y: found.lake.level, strength: 1, lake: true };
+  }
+
+  _queryRiver(x, z) {
     const list = this._bins.get(this._key(x, z));
     if (!list) return null;
     let best = null;
@@ -166,7 +236,8 @@ export class RiverTerrain {
     if (!q) return base;
     let h;
     if (q.edge < 0) {
-      const t = q.dist / q.halfW;
+      // Seen bleiben flach, damit Truppen darin nicht versinken
+      const t = q.lake ? smoothstep(1 + q.edge / 0.2) : q.dist / q.halfW;
       h = q.y - 0.02 - 0.15 * (1 - t * t);
     } else if (q.edge < q.bankW) {
       h = q.y - 0.02 + (LIP + 0.02) * (q.edge / q.bankW);

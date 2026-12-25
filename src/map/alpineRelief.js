@@ -9,7 +9,7 @@
  * mit Tälern dazwischen und je Pass ein Einschnitt, durch den der Weg führt.
  */
 
-import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { alpsMeters } from './alpsRelief.js';
 import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 
@@ -56,30 +56,14 @@ function rounded(x, z) {
   return r * r;
 }
 
-/** Grate: folgende Oktaven wirken vor allem auf den Kämmen, die Täler bleiben ruhig. */
-function ridged(x, z) {
-  let sum = 0;
-  let weight = 1;
-  let amp = 0.58;
-  for (let o = 0; o < 4; o++) {
-    // Leicht gerundeter Kamm statt Messerschneide
-    let r = 1 - Math.sqrt((noise(x, z) * 2 - 1) ** 2 + 0.012);
-    r = r * r * weight;
-    sum += r * amp;
-    weight = clamp01(r * 1.8);
-    amp *= 0.5;
-    const nx = x * 1.62 - z * 1.18 + 13.1;
-    z = x * 1.18 + z * 1.62 + 7.7;
-    x = nx;
-  }
-  return sum;
-}
-
 export class AlpineRelief {
-  /** @param {import('./mapGrid.js').MapGrid} grid */
-  constructor(grid) {
+  /**
+   * @param {import('./mapGrid.js').MapGrid} grid
+   * @param {import('./landRelief.js').LandRelief} land echte Höhen (Alpenform und Vorland)
+   */
+  constructor(grid, land) {
     this._grid = grid;
-    this._ridge = MOUNTAIN_RANGES.find((r) => r.id === 'alps').points;
+    this._land = land;
     this._walk = this._spreadWalkableHeights();
     this._cols = Math.ceil((grid.cols * grid.cellSize) / STEP);
     this._rows = Math.ceil((-ALPINE_MAX_Z + grid.halfHeight) / STEP) + 8;
@@ -107,7 +91,8 @@ export class AlpineRelief {
       const t = g.reliefTerrain[i];
       const land = TERRAIN_META[t].landPassable;
       fixed[i] = t === TERRAIN_ID.MOUNTAIN ? 0 : 1;
-      h[i] = land ? g.elevation[i] : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
+      const w = g.gridToWorld(i % g.cols, Math.floor(i / g.cols));
+      h[i] = land ? this._land.height(w.x, w.z, g.reliefElevation[i]) : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
     }
     for (let pass = 0; pass < 60; pass++) {
       for (let r = 1; r < rows - 1; r++) {
@@ -224,39 +209,15 @@ export class AlpineRelief {
 
   /** Höhe über dem begehbaren Land, die das Gebirge an dieser Stelle hätte. */
   _rise(x, z, edge) {
-    // Lage zum Hauptkamm: entlang (s) und quer (a)
-    let best = Infinity;
-    let s = 0;
-    let a = 0;
-    let done = 0;
-    const pts = this._ridge;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const vx = pts[i + 1][0] - ax;
-      const vz = pts[i + 1][1] - az;
-      const len = Math.hypot(vx, vz);
-      const t = clamp01(((x - ax) * vx + (z - az) * vz) / (len * len));
-      const d = Math.hypot(x - ax - vx * t, z - az - vz * t);
-      if (d < best) {
-        best = d;
-        s = done + len * t;
-        a = d * Math.sign((z - az) * vx - (x - ax) * vz || 1);
-      }
-      done += len;
-    }
-    // Verbiegen, damit Grate nicht schnurgerade laufen
-    const ws = s + (noise(x * 0.23 + 5, z * 0.23) - 0.5) * 4.2;
-    const wa = a + (noise(x * 0.23, z * 0.23 + 31) - 0.5) * 3.4;
-    // Hauptkamm: hohe Gipfel und tiefe Sättel im Wechsel
-    const massif = noise(ws * 0.17 + 2.3, 0.5) * 0.65 + noise(ws * 0.43 + 9.1, 3.5) * 0.35;
-    const crest = Math.exp(-((wa + (noise(ws * 0.2, 7.5) - 0.5) * 3) ** 2) / 19);
-    // Seitengrate zweigen quer ab (entlang dichter als quer)
-    const spurs = ridged(ws * 0.33 + 11, wa * 0.16 + 3);
-    const crags = ridged(x * 0.55 + 41, z * 0.55 + 17);
-    const body = 0.9 + spurs * 1.8 + crags * 0.45 + crest * (0.8 + massif * 2.7) * (0.75 + crags * 0.38);
-    // Ausläufer: nahe am Land niedrig und in Rücken aufgelöst
-    const foot = smooth(0.1, 5.2, edge + (spurs - 0.45) * 2.2);
-    return body * foot * (0.35 + 0.65 * foot) + smooth(0.15, 1.6, edge) * spurs * 0.5;
+    // Gipfel, Täler und Grate kommen fertig geformt aus den erodierten Höhendaten
+    const m = alpsMeters(x, z);
+    // Grate und Täler betonen: Abweichung von der näheren Umgebung verstärken
+    const around = (alpsMeters(x - 0.6, z) + alpsMeters(x + 0.6, z) + alpsMeters(x, z - 0.6) + alpsMeters(x, z + 0.6)) / 4;
+    const body = 1 + Math.max(0, m - 300) * 0.0022 + Math.max(-1.1, Math.min(1.1, (m - around) * 0.0042)) * smooth(400, 1100, m);
+    // Gesperrtes Land bleibt auch dort hügelig, wo die echte Karte flach ist
+    const hill = 0.2 + noise(x * 0.8 + 3, z * 0.8) * 0.45;
+    const rise = Math.max(hill, body - this._walkHeight(x, z));
+    return rise * smooth(0.05, 2.4, edge + (noise(x * 1.1, z * 1.1 + 9) - 0.5));
   }
 
   /**
@@ -284,7 +245,7 @@ export class AlpineRelief {
       h += (floor - h) * (1 - smooth(FLOOR_HALF, FLOOR_HALF + 0.45, road));
     }
     if (road < HILL_REACH) {
-      h += this._knolls(x, z, road, h) * this._sample(this._inner, x, z) * smooth(0, 1.2, edge);
+      h += this._knolls(x, z, road, h) * 0.45 * this._sample(this._inner, x, z) * smooth(0, 1.2, edge);
       // Zur Kamera hin niedrig halten, damit die Hänge Weg und Truppen nicht verdecken
       const front = this._sample(this._south, x, z) * (1 - smooth(3, 5.5, road));
       const limit = this._sample(this._floor, x, z) + 0.12 + road * 0.26 + noise(x * 1.3, z * 1.3) * 0.45;
@@ -332,18 +293,18 @@ export class AlpineRelief {
    * Teilt die Dreiecke am Gebirge nochmals in vier (feinere Grate, kein Kanten-Look) und hebt sie.
    * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
    * @param {ArrayLike<number>} colors eine Farbe je Ecke
+   * @param {(x: number, z: number, y: number) => number} [after] letzte Formung je Punkt (Flusstäler)
    * @returns {{ positions: number[], colors: number[] }}
    */
-  shape(positions, colors) {
+  shape(positions, colors, after = (x, z, y) => y) {
     const outPos = [];
     const outCol = [];
     // Gemeinsame Ecken nur einmal rechnen
     const seen = new Map();
     const heightAt = (x, y, z) => {
-      if (z > ALPINE_MAX_Z) return y;
       const key = `${Math.round(x * 100)},${Math.round(z * 100)}`;
       let h = seen.get(key);
-      if (h === undefined) seen.set(key, (h = this.height(x, z, y)));
+      if (h === undefined) seen.set(key, (h = after(x, z, this.height(x, z, y))));
       return h;
     };
     const emit = (p) => {

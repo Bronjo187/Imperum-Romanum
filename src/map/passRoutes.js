@@ -42,14 +42,64 @@ function spline(points) {
   return out;
 }
 
+/** Weite und Länge der zusätzlichen Kehren (in Kacheln). */
+const BEND = 0.42;
+const BEND_LENGTH = 1.7;
+
+/**
+ * Lässt den Weg in Kehren schlängeln, ohne eine Kachel zu verlassen oder neu zu berühren:
+ * Begehbarkeit und Wegfolge bleiben exakt wie beim ruhigen Verlauf.
+ * @param {Array<[number, number]>} road
+ */
+function meander(road) {
+  const tilesOf = (r) => roadTiles(r).map(([c, t]) => `${c},${t}`).sort().join(';');
+  const wanted = tilesOf(road);
+  let length = 0;
+  const bends = road.map(([x, y], i) => {
+    const [ax, ay] = road[Math.max(0, i - 1)];
+    const [bx, by] = road[Math.min(road.length - 1, i + 1)];
+    if (i > 0) length += Math.hypot(x - ax, y - ay);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    // An den Enden ruhig, unterwegs wechselnd weit
+    const ease = Math.min(1, Math.min(i, road.length - 1 - i) / 8);
+    const phase = (length / BEND_LENGTH) * Math.PI * 2 + Math.sin(length * 0.9) * 1.3;
+    return {
+      x: (-(by - ay) / len) * Math.sin(phase) * BEND * ease,
+      y: ((bx - ax) / len) * Math.sin(phase) * BEND * ease,
+      wave: Math.floor(phase / Math.PI),
+    };
+  });
+  const out = road.map(([x, y]) => /** @type {[number, number]} */ ([x, y]));
+  // Jede Kehre einzeln so weit ausschwingen, wie es ihre Kacheln erlauben
+  for (let start = 0; start < road.length;) {
+    let end = start;
+    while (end < road.length && bends[end].wave === bends[start].wave) end++;
+    for (let scale = 1; scale > 0.1; scale *= 0.85) {
+      for (let i = start; i < end; i++) out[i] = [road[i][0] + bends[i].x * scale, road[i][1] + bends[i].y * scale];
+      if (tilesOf(out) === wanted) break;
+      for (let i = start; i < end; i++) out[i] = [road[i][0], road[i][1]];
+    }
+    start = end;
+  }
+  // In den Kehren wachsen die Abstände: wieder dicht (höchstens 0,2) unterteilen
+  const dense = [out[0]];
+  for (let i = 1; i < out.length; i++) {
+    const [ax, ay] = out[i - 1];
+    const [bx, by] = out[i];
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.2 - 1e-6));
+    for (let k = 1; k <= steps; k++) dense.push([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
+  }
+  return dense;
+}
+
 /** @type {ReadonlyArray<ReadonlyArray<[number, number]>>} [col, row] je Wegpunkt */
 export const PASS_ROADS = Object.freeze(
   PASS_WAYPOINTS.map((route) =>
-    spline(route.map(([c, r], i) => {
+    meander(spline(route.map(([c, r], i) => {
       // Leichtes Schlängeln, die Enden bleiben ruhig
       const bend = i === 0 || i === route.length - 1 ? 0 : (hash(Math.round(c * 7), Math.round(r * 7)) - 0.5) * 0.5;
       return [c + bend, r - bend * 0.5];
-    }))
+    })))
   )
 );
 
