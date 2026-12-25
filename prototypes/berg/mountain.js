@@ -1,4 +1,4 @@
-// Testberg (Schritt 1): Grundform aus Graten, danach Wasser- und Schutt-Erosion.
+// Testberg: Flusserosion formt den Block, Regentropfen geben die feinen Rinnen.
 // Reine Rechnung ohne Three.js, Höhen 0..~0.3 auf einem quadratischen Raster.
 
 export function rng(seed) {
@@ -16,7 +16,7 @@ function hash(x, y) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function noise(x, y) {
+export function noise(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y);
   const fx = x - xi, fy = y - yi;
   const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
@@ -24,62 +24,13 @@ function noise(x, y) {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-function fbm(x, y, octaves) {
+export function fbm(x, y, octaves) {
   let sum = 0, amp = 0.5;
   for (let i = 0; i < octaves; i++) {
     sum += noise(x, y) * amp;
     x *= 2.03; y *= 2.03; amp *= 0.5;
   }
   return sum;
-}
-
-/** Gratgerüst: ein Gipfel, Hauptgrate, davon abzweigende Nebengrate. */
-function skeleton(random) {
-  const segments = [];
-  const grow = (x, y, angle, h, length, steps, fall, branch) => {
-    for (let i = 0; i < steps; i++) {
-      angle += (random() - 0.5) * 0.9;
-      const nx = x + Math.cos(angle) * length;
-      const ny = y + Math.sin(angle) * length;
-      // Sattel und Nebengipfel: die Grathöhe fällt nicht gleichmäßig
-      const nh = Math.max(0.02, h - fall * (0.3 + random() * 1.4));
-      segments.push([x, y, h, nx, ny, nh]);
-      if (branch && i > 0) {
-        const side = i % 2 ? 1 : -1;
-        grow(nx, ny, angle + side * (0.9 + random() * 0.5), nh * 0.85, length * 0.75, 3, fall * 1.1, false);
-      }
-      x = nx; y = ny; h = nh;
-    }
-  };
-  const arms = [0.15, 1.75, 3.2, 4.75];
-  for (const a of arms) grow(0.5, 0.5, a + (random() - 0.5) * 0.5, 0.3, 0.09, 4, 0.052, true);
-  return segments;
-}
-
-export function baseShape(size, seed = 7) {
-  const segments = skeleton(rng(seed));
-  const map = new Float32Array(size * size);
-  for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const u = i / (size - 1), v = j / (size - 1);
-      // Verzerren, damit die Grate nicht wie gezeichnete Striche wirken
-      const x = u + (fbm(u * 7, v * 7, 4) - 0.47) * 0.11;
-      const y = v + (fbm(u * 7 + 19, v * 7 + 5, 4) - 0.47) * 0.11;
-      let h = 0;
-      for (const [ax, ay, ah, bx, by, bh] of segments) {
-        const dx = bx - ax, dy = by - ay;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-        const d = Math.hypot(x - ax - dx * t, y - ay - dy * t);
-        const top = ah + (bh - ah) * t;
-        // Hang: oben steil, unten auslaufend
-        const value = top * Math.exp(-d / (0.035 + top * 0.22));
-        if (value > h) h = value;
-      }
-      const rim = Math.min(1, Math.min(u, v, 1 - u, 1 - v) / 0.14);
-      map[j * size + i] = (h + (fbm(u * 14, v * 14, 5) - 0.47) * 0.035 * Math.min(1, h * 8)) * rim * rim * (3 - 2 * rim);
-    }
-  }
-  return map;
 }
 
 /** Wassererosion: viele Regentropfen laufen bergab, nehmen Material mit und legen es ab. */
@@ -137,21 +88,6 @@ export function erodeWater(map, size, drops, seed = 3) {
       }
       speed = Math.sqrt(Math.max(0, speed * speed - delta * 4));
       water *= 0.99;
-    }
-  }
-}
-
-/** Schutthalden: zu steile Stellen rutschen nach. */
-export function erodeSlopes(map, size, passes, talus) {
-  for (let p = 0; p < passes; p++) {
-    for (let j = 1; j < size - 1; j++) {
-      for (let i = 1; i < size - 1; i++) {
-        const k = j * size + i;
-        for (const n of [k - 1, k + 1, k - size, k + size]) {
-          const excess = map[k] - map[n] - talus;
-          if (excess > 0) { map[k] -= excess * 0.12; map[n] += excess * 0.12; }
-        }
-      }
     }
   }
 }
@@ -251,5 +187,6 @@ export function riverMountain(size, seed = 4, steps = 220) {
       map[k] = copy[k] + (mean - copy[k]) * amount;
     }
   }
+  map.area = area; // Wassermenge je Punkt, für Bäche
   return map;
 }
