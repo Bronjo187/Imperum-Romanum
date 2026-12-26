@@ -441,7 +441,7 @@ function compose(x, y, z, rotX = 0, rotY = 0) {
 }
 
 /** Der Adlerträger steht als letzter Mann in den gemeinsamen Instanz-Puffern. */
-const BEARER = { x: 0, z: 0, ready: false, yaw: 0, legL: -0.2, legR: 0.16, lean: 0 };
+const BEARER = { bearer: true, x: 0, z: 0, ready: false, yaw: 0, legL: -0.2, legR: 0.16, lean: 0 };
 const ALL = [...MEN, BEARER];
 // Kolonne im Pass: der Adler voran, dahinter die Männer zu dritt
 MEN.forEach((m, i) => Object.assign(m, { file: (i % 3) - 1, rank: 1 + Math.floor(i / 3) }));

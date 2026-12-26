@@ -385,6 +385,26 @@ export function disposeFerryKits() {
 }
 
 /**
+ * Ruderschlag & Segelatmen über Spielzeit (friert bei Pause ein).
+ * @param {THREE.Object3D} oarsLeft
+ * @param {THREE.Object3D} oarsRight
+ * @param {THREE.Object3D} sail
+ * @returns {(time: number, rowing: boolean) => void}
+ */
+export function ferryAnimator(oarsLeft, oarsRight, sail) {
+  return (time, rowing) => {
+    const reach = rowing ? 1 : 0.18;
+    const phase = time * 3.6;
+    const sweep = Math.sin(phase) * 0.04 * reach;
+    const lift = Math.max(0, Math.cos(phase)) * 0.025 * reach;
+    oarsLeft.position.set(0, lift, sweep);
+    oarsRight.position.set(0, lift, sweep);
+    sail.scale.z = 1 + Math.sin(time * 1.5) * 0.1;
+    sail.rotation.y = Math.sin(time * 1.1) * 0.06;
+  };
+}
+
+/**
  * Erstellt eine römische Transportfähre (Navis Actuaria) mit geteilter Kit-Geometrie.
  * @param {string} [accent='#9b2226'] Fraktionsfarbe als Hex-Text
  * @returns {THREE.Group}
@@ -410,21 +430,6 @@ export function buildFerry(accent = '#9b2226') {
   const sail = add(kit.sail);
   sail.position.set(0, 1.32, -0.39);
 
-  /**
-   * Ruderschlag & Segelatmen über Spielzeit (friert bei Pause ein).
-   * @param {number} time
-   * @param {boolean} rowing
-   */
-  ship.userData.animate = (time, rowing) => {
-    const reach = rowing ? 1 : 0.18;
-    const phase = time * 3.6;
-    const sweep = Math.sin(phase) * 0.04 * reach;
-    const lift = Math.max(0, Math.cos(phase)) * 0.025 * reach;
-    oarsLeft.position.set(0, lift, sweep);
-    oarsRight.position.set(0, lift, sweep);
-    sail.scale.z = 1 + Math.sin(time * 1.5) * 0.1;
-    sail.rotation.y = Math.sin(time * 1.1) * 0.06;
-  };
-
+  ship.userData.animate = ferryAnimator(oarsLeft, oarsRight, sail);
   return ship;
 }

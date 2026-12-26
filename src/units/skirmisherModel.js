@@ -309,6 +309,7 @@ export function buildSkirmishers() {
       const step = Math.sin(time * 6 + (i % 2) * 0.3);
       const at = stand.pose(i, marching ? -0.025 * Math.abs(step) : (wave - 1) * 0.004, thighs, shins, feet);
       m.man.position.set(at.x, at.y, at.z);
+      m.man.rotation.y = at.yaw;
       // Im Lauf beugen sich alle leicht vor
       m.body.rotation.x = marching ? 0.2 : m.f.lean;
       m.body.rotation.y = marching ? wave * 0.07 : Math.sin(phase * 0.6) * 0.09;

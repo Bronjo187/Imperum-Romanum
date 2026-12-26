@@ -16,6 +16,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
  * @property {number} waterY Meeresspiegel (Welt)
  * @property {number} dt Spielzeit seit dem letzten Bild (0 in der Pause)
  * @property {Column | null} [column] Marschkolonne auf einem Passweg
+ * @property {boolean} [flat] ebener Untergrund (Schiffsdeck): kein Gelände abtasten
+ * @property {number} [deck] 0 = Formation an Land, 1 = Aufstellung auf dem Fährdeck
  */
 
 /**
@@ -30,6 +32,39 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 /** Kolonne zu dritt: Abstände quer und längs in Figuren-Einheiten. */
 export const COLUMN_FILE = 0.3;
 export const COLUMN_RANK = 0.42;
+
+/**
+ * Aufstellung auf dem Fährdeck: vier Rotten, je zwei beidseits von Mast und Mittelgang, der
+ * Fahnenträger vorn am Bug. Maße passend zum freien Deck in `tools/blender/build_ferry.py`.
+ */
+const DECK_FILES = [-0.21, 0.21, -0.53, 0.53];
+const DECK_LENGTH = 3.3;
+const DECK_RANK = 0.9;
+const DECK_BEARER_Z = 2.12;
+
+/**
+ * Plätze an Deck in Figuren-Einheiten. Wer an Land vorn steht, steht auch an Bord vorn, und
+ * innerhalb eines Glieds bleibt die Reihenfolge von links nach rechts – so kreuzt sich niemand.
+ * @param {ReadonlyArray<{ x: number, z: number, bearer?: boolean }>} figures
+ * @returns {Array<{ x: number, z: number }>}
+ */
+export function deckSeats(figures) {
+  const seats = figures.map(() => ({ x: 0, z: DECK_BEARER_Z }));
+  const men = figures.map((_, i) => i).filter((i) => !figures[i].bearer);
+  men.sort((a, b) => figures[b].z - figures[a].z || a - b);
+  const files = Math.min(DECK_FILES.length, men.length > 5 ? 4 : 2);
+  const ranks = Math.ceil(men.length / files);
+  const step = ranks > 1 ? Math.min(DECK_RANK, DECK_LENGTH / (ranks - 1)) : 0;
+  for (let r = 0; r < ranks; r++) {
+    const row = men.slice(r * files, (r + 1) * files).sort((a, b) => figures[a].x - figures[b].x);
+    const xs = row.length === 1 ? [DECK_FILES[1]] : DECK_FILES.slice(0, row.length).sort((a, b) => a - b);
+    row.forEach((i, k) => {
+      seats[i].x = xs[k];
+      seats[i].z = ((ranks - 1) / 2 - r) * step;
+    });
+  }
+  return seats;
+}
 
 export const HIP_Y = 0.46;
 const KNEE = { y: -0.215, z: 0.012 };
@@ -77,8 +112,9 @@ export function toAnkle(geo) {
 export class FigureGround {
   /**
    * @param {Array<{ x: number, z: number, yaw: number, legL: number, legR: number,
-   *   lift?: number[], kneel?: boolean, file?: number, rank?: number }>} figures
+   *   lift?: number[], kneel?: boolean, file?: number, rank?: number, bearer?: boolean }>} figures
    *   Standplätze; `legL`/`legR` sind die Schrittstellung als Hüftwinkel (negativ = Fuß vorn).
+   *   `bearer` markiert den Fahnenträger (an Bord vorn in der Mitte).
    *   `lift` hebt im Stand je Fuß an (Laufschritt), `kneel` setzt das rechte Knie auf den Boden.
    */
   constructor(figures) {
@@ -107,13 +143,14 @@ export class FigureGround {
     /** Ergebnis von `pose`: Standort der Figur (y = Versatz gegenüber der ebenen Standhaltung). */
     this.man = { x: 0, y: 0, z: 0, yaw: 0 };
     this._ranks = Math.max(0, ...figures.map((f) => f.rank ?? 0));
-    this._column = new Float64Array(4);
+    this._column = new Float64Array(5);
+    this._seats = deckSeats(figures);
   }
 
   /** Geländehöhe unter dem Figuren-Punkt (x, z), ausgedrückt in Figuren-Einheiten. */
   _at(x, z) {
     const g = this._ground;
-    if (!g) return 0;
+    if (!g || g.flat) return 0;
     const m = this._m;
     return (g.height(m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]) - m[13]) / m[5];
   }
@@ -126,6 +163,8 @@ export class FigureGround {
   /** Sucht für jede Figur einen trockenen, nicht zu steilen Platz möglichst nah an ihrem Stammplatz. */
   _findSpots() {
     const figures = this._figures;
+    const terrain = Boolean(this._ground) && !this._ground?.flat;
+    const deck = this._ground?.deck || 0;
     const center = this._at(0, 0);
     this._unsettled = false;
     for (let i = 0; i < figures.length; i++) {
@@ -135,7 +174,7 @@ export class FigureGround {
       f.face = f.yaw;
       const column = f.rank === undefined ? null : this._ground?.column;
       const weight = column ? column.weight : 0;
-      if (this._ground && weight < 1) {
+      if (terrain && weight < 1 && deck < 1) {
         let bestScore = -Infinity;
         for (let k = 0; k < PULL.length; k++) {
           const px = f.x * PULL[k];
@@ -190,6 +229,13 @@ export class FigureGround {
         const turn = Math.atan2(spot.tx * column.dir, spot.tz * column.dir) - Math.atan2(m[8], m[10]) - f.yaw;
         f.face = f.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * weight;
       }
+      if (deck > 0) {
+        // Beim Ein- und Ausschiffen gehen alle zu ihrem Platz an Deck und blicken zum Bug
+        const seat = this._seats[i];
+        x += (seat.x - x) * deck;
+        z += (seat.z - z) * deck;
+        f.face *= 1 - deck;
+      }
       // Beim Marschieren weich umsetzen statt springen
       const dt = this._ground?.dt || 0;
       if (f.placed && dt > 0) {
@@ -209,7 +255,7 @@ export class FigureGround {
    * Einmal pro Bild vor `pose`. Das Gelände wird nur neu abgetastet, wenn sich die Truppe bewegt
    * (oder ihr Maßstab ändert).
    * @param {THREE.Object3D} squad Knoten, in dessen Raum die Figuren stehen
-   * @param {Ground | null | undefined} ground `null` = ebener Untergrund (Fährdeck)
+   * @param {Ground | null | undefined} ground `null` = ebener Untergrund
    * @param {number} time Spielzeit
    * @param {boolean} marching
    * @returns {boolean} true, wenn sich die Standplätze geändert haben können
@@ -217,23 +263,26 @@ export class FigureGround {
   begin(squad, ground, time, marching) {
     squad.updateWorldMatrix(true, false);
     const m = squad.matrixWorld.elements;
-    let moved = Boolean(ground) !== this._grounded;
+    const terrain = Boolean(ground) && !ground?.flat;
+    const deck = ground?.deck || 0;
+    let moved = terrain !== this._grounded;
     const column = ground?.column;
     const last = this._column;
     const road = column ? column.road : -1;
     const s = column ? column.s : 0;
     const dir = column ? column.dir : 0;
     const weight = column ? column.weight : 0;
-    if (road !== last[0] || s !== last[1] || dir !== last[2] || weight !== last[3]) {
+    if (road !== last[0] || s !== last[1] || dir !== last[2] || weight !== last[3] || deck !== last[4]) {
       last[0] = road;
       last[1] = s;
       last[2] = dir;
       last[3] = weight;
+      last[4] = deck;
       moved = true;
     }
-    for (let i = 0; !moved && ground && i < 16; i++) moved = Math.abs(m[i] - this._last[i]) > 1e-5;
+    for (let i = 0; !moved && terrain && i < 16; i++) moved = Math.abs(m[i] - this._last[i]) > 1e-5;
     this._ground = ground || null;
-    this._grounded = Boolean(ground);
+    this._grounded = terrain;
     this._m = m;
     this._time = time;
     this._marching = marching;
@@ -262,11 +311,13 @@ export class FigureGround {
     const sin = Math.sin(f.face);
     const phase = this._time * 6 + (i % 2) * 0.3;
 
+    // An Deck stehen alle aufrecht mit engem Schritt
+    const stride = 1 - 0.6 * (this._ground?.deck || 0);
     const kneeling = Boolean(f.kneel) && !this._marching;
     if (this._resample) f.spread = 1;
     for (let attempt = 0; attempt < 2; attempt++) {
       for (let side = 0; side < 2; side++) {
-        let fz = f.stance[side] * f.spread;
+        let fz = f.stance[side] * f.spread * stride;
         let lift = f.lift?.[side] || 0;
         if (kneeling) fz = side ? -0.21 : 0.17;
         if (this._marching) {
