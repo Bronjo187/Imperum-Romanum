@@ -19,6 +19,11 @@ import {
   geoToWorld,
 } from './italyGeography.js';
 import { PASS_ROADS, roadTiles } from './passRoutes.js';
+import {
+  getCoastDirMeta,
+  pickDynamicBarbarianCamp,
+  pickDynamicPirateCove,
+} from './dynamicSpawns.js';
 
 /**
  * Deterministisches 2D-Value-Noise (ohne externe Abhängigkeiten) für
@@ -227,7 +232,12 @@ function distanceToPolygonEdge(px, pz, polygon) {
  * Komplett unabhängig von Three.js oder DOM.
  */
 export class MapGrid {
-  constructor() {
+  /**
+   * @param {object} [options]
+   * @param {import('../core/prng.js').SeededPRNG | null} [options.prng=null]
+   * @param {boolean} [options.dynamicSpawns=false]
+   */
+  constructor(options = {}) {
     this.cols = MAP_BOUNDS.GRID_COLS;
     this.rows = MAP_BOUNDS.GRID_ROWS;
     this.cellSize = MAP_BOUNDS.CELL_SIZE;
@@ -324,6 +334,10 @@ export class MapGrid {
     this._openPassRoads();
     this._resolveAndValidatePois();
     this._resolveAndValidateCitiesAndPorts();
+    this.dynamicSpawnsEnabled = Boolean(options.dynamicSpawns && options.prng);
+    if (this.dynamicSpawnsEnabled) {
+      this._applyDynamicSpawns(options.prng);
+    }
   }
 
   /**
@@ -487,6 +501,16 @@ export class MapGrid {
       const terrainKey = cell ? cell.meta.key : 'OUT_OF_BOUNDS';
       const y = this.getTerrainHeight(x, z);
 
+      const extra =
+        def.id === 'pirateCove'
+          ? (() => {
+              const meta = getCoastDirMeta('W');
+              return { coastDir: meta.dir, rotY: meta.rotY, seaYaw: meta.seaYaw };
+            })()
+          : def.id === 'barbarianCamp'
+            ? { spawnZone: 'north' }
+            : {};
+
       resolved[def.id] = Object.freeze({
         id: def.id,
         name: def.name,
@@ -499,6 +523,7 @@ export class MapGrid {
         y,
         terrainId,
         terrainKey,
+        ...extra,
       });
     }
 
@@ -508,6 +533,100 @@ export class MapGrid {
     if (!check.valid) {
       throw new Error(`Ungültige POI-Platzierung:\n${check.errors.join('\n')}`);
     }
+  }
+
+  /**
+   * Platziert Piraten-Station (immer direkt an einer Küste) und Barbaren-Lager
+   * (70 % Norditalien / 30 % Süditalien) deterministisch über den Seeded PRNG neu.
+   * @param {import('../core/prng.js').SeededPRNG} prng
+   */
+  _applyDynamicSpawns(prng) {
+    const nextPois = { ...this.pois };
+
+    // 1) Piraten-Station: immer direkt an einer einsamen Küste/Insel im Mittelmeer
+    const pickedCove = pickDynamicPirateCove(this, prng);
+    if (pickedCove && nextPois.pirateCove) {
+      const { x, z } = this.gridToWorld(pickedCove.col, pickedCove.row);
+      const cell = this.getCell(pickedCove.col, pickedCove.row);
+      nextPois.pirateCove = Object.freeze({
+        ...nextPois.pirateCove,
+        subtitle: 'Dynamisches Küstenversteck im Mittelmeer',
+        col: pickedCove.col,
+        row: pickedCove.row,
+        x,
+        z,
+        y: this.getTerrainHeight(x, z),
+        terrainId: cell ? cell.terrainId : TERRAIN_ID.SHALLOW_SEA,
+        terrainKey: cell ? cell.meta.key : 'SHALLOW_SEA',
+        coastDir: pickedCove.coastDir,
+        rotY: pickedCove.rotY,
+        seaYaw: pickedCove.seaYaw,
+      });
+    }
+
+    this.pois = Object.freeze(nextPois);
+
+    // 2) Barbaren-Lager: 70 % Norditalien/Alpenvorland, 30 % tiefes Süditalien/Bergland
+    const pickedCamp = pickDynamicBarbarianCamp(this, prng);
+    if (pickedCamp) {
+      this.relocateBarbarianCamp(pickedCamp.col, pickedCamp.row, pickedCamp.zone);
+    }
+
+    const check = this.validatePois();
+    if (!check.valid) {
+      throw new Error(`Ungültige dynamische POI-Platzierung:\n${check.errors.join('\n')}`);
+    }
+  }
+
+  /**
+   * Versetzt das Barbaren-Lager (POI & City-Objekt) atomar an eine neue passierbare Land-Kachel.
+   * @param {number} col
+   * @param {number} row
+   * @param {'north' | 'south'} [zone='north']
+   * @returns {boolean}
+   */
+  relocateBarbarianCamp(col, row, zone = 'north') {
+    if (!this.isPassable(col, row, 'land')) return false;
+    const { x, z } = this.gridToWorld(col, row);
+    const cell = this.getCell(col, row);
+    const terrainId = cell ? cell.terrainId : TERRAIN_ID.PLAINS;
+    const terrainKey = cell ? cell.meta.key : 'PLAINS';
+    const y = this.getTerrainHeight(x, z);
+    const subtitle =
+      zone === 'south'
+        ? 'Aufständische Bergstämme im süditalischen Hinterland'
+        : 'Norditalien nahe den Alpen-Pässen';
+
+    if (this.pois.barbarianCamp) {
+      const nextPois = { ...this.pois };
+      nextPois.barbarianCamp = Object.freeze({
+        ...nextPois.barbarianCamp,
+        subtitle,
+        col,
+        row,
+        x,
+        z,
+        y,
+        terrainId,
+        terrainKey,
+        spawnZone: zone,
+      });
+      this.pois = Object.freeze(nextPois);
+    }
+
+    const campCity = this.cities.barbarianCamp;
+    if (campCity) {
+      campCity.col = col;
+      campCity.row = row;
+      campCity.x = x;
+      campCity.z = z;
+      campCity.y = y;
+      campCity.terrainId = terrainId;
+      campCity.terrainKey = terrainKey;
+      campCity.spawnZone = zone;
+    }
+
+    return true;
   }
 
   /**

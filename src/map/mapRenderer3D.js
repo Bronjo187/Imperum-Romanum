@@ -26,7 +26,7 @@ import { useFoliage } from './foliageTexture.js';
 import { GroundTextures } from './groundTextures.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
-import { carveCove, coveGroundColor, createPirateCove, isInCove } from './pirateCove.js';
+import { carveCove, coveGroundColor, coveLocalToWorld, createPirateCove, isInCove } from './pirateCove.js';
 import { ViewCuller } from './viewCulling.js';
 import { isAqueductResearched } from '../gameplay/researchModule.js';
 import { ShadowCache } from './shadowCache.js';
@@ -1412,12 +1412,16 @@ export class MapRenderer3D {
     if (cove) {
       this._pirateCove = createPirateCove(
         this._seaTime,
-        (x, z) => this._surfaceHeight(cove.x + x, cove.z + z) - grid.waterSurfaceY,
+        (x, z) => {
+          const [wx, wz] = coveLocalToWorld(cove, x, z);
+          return this._surfaceHeight(wx, wz) - grid.waterSurfaceY;
+        },
         this._getFloraMaterial()
       );
       const g = this._pirateCove.group;
       const baseY = grid.waterSurfaceY;
       g.position.set(cove.x, baseY, cove.z);
+      g.rotation.y = typeof cove.rotY === 'number' ? cove.rotY : 0;
       g.visible = false;
       this.scene.add(g);
       for (const material of this._pirateCove.fogMaterials) this._fogMaterialTargets.push({ material, mode: 'prop' });
@@ -1436,6 +1440,35 @@ export class MapRenderer3D {
       this.scene.add(g);
       this._poiLandmarks.push({ id: 'barbarianCamp', group: g, col: camp.col, row: camp.row, baseY, isSea: false });
     }
+  }
+
+  /**
+   * Synchronisiert 3D-Anker, Status-Marker und Ensemble-Geometrie nach einer dynamischen
+   * Verlegung des Barbaren-Lagers (`campaign:campRespawned` mit `relocated: true`).
+   */
+  syncBarbarianCampPosition() {
+    const camp = this._mapGrid.getPoi('barbarianCamp');
+    if (!camp) return;
+    const baseY = this._surfaceHeight(camp.x, camp.z);
+
+    for (let i = 0; i < this._poiLandmarks.length; i++) {
+      const poi = this._poiLandmarks[i];
+      if (poi.id === 'barbarianCamp') {
+        poi.col = camp.col;
+        poi.row = camp.row;
+        poi.baseY = baseY;
+        poi.group.position.set(camp.x, baseY, camp.z);
+        break;
+      }
+    }
+
+    const marker = this._cityStatusMarkers.get('barbarianCamp');
+    if (marker) {
+      if (marker.romanBannerGroup) marker.romanBannerGroup.position.set(camp.x, baseY, camp.z);
+      if (marker.razedGroup) marker.razedGroup.position.set(camp.x, baseY, camp.z);
+    }
+
+    this._cityEnsembles.rebuild();
   }
 
   /**
