@@ -5,13 +5,12 @@ D='/home/user/Imperum-Romanum/prototypes/ui-overhaul/bilder/'
 def antik(n,f,sat,q=88):
     i=Image.open(f'out/{n}.png').convert('RGBA'); a=i.getchannel('A'); r=ImageEnhance.Color(i.convert('RGB')).enhance(sat); r=r.point(lambda v:int(255*(v/255)**1.18*f)); r=r.convert('RGBA'); r.putalpha(a); r.save(D+n+'.webp',quality=q,method=6)
 def nahtlos():
-    a=np.asarray(Image.open('out/frame.png').convert('RGBA')).astype(float).copy(); T=16; c=128; e=480-128
-    for ax in (0,1):
-        b=a if ax==0 else a.transpose(1,0,2)
-        for sl in (slice(0,40),slice(440,480)):
-            m=b[sl,c:e].reshape(40,-1,T,4).mean(1); b[sl,c:e]=np.tile(m,(1,(e-c)//T,1))
-    Image.fromarray(a.clip(0,255).astype('uint8')).save('out/frame_n.png')
-nahtlos(); antik('frame_n',.80,.72); os.replace(D+'frame_n.webp',D+'frame.webp'); antik('crest',.88,.8); antik('branch',.88,.8); antik('button',.78,.75); antik('seal',.75,.75)
+    # je Seite ein gemitteltes Profil, in den Ecken auf Gehrung gestoßen
+    a=np.asarray(Image.open('out/frame.png').convert('RGBA')).astype(float); N=480; m=slice(120,360)
+    o,l=a[:,m].mean(1),a[m].mean(0); y,x=np.mgrid[:N,:N]; d=np.stack([y,N-1-y,x,N-1-x]); k=d.argmin(0)
+    r=np.where((k<2)[...,None],o[y],l[x]); r[d.min(0)>=24]=0
+    Image.fromarray(r.clip(0,255).astype('uint8')).save('out/frame_n.png')
+nahtlos(); antik('frame_n',.80,.72); os.replace(D+'frame_n.webp',D+'frame.webp')
 c=Image.open('out/coins.png')
 for k,n in enumerate(['gold','silber','rot']): ImageEnhance.Brightness(c.crop((k*64,0,k*64+64,64))).enhance([1,1,.72][k]).save(D+f'muenze-{n}.webp',quality=92)
 for n in ['marble','red','green','slate']: Image.open(f'out/{n}.png').convert('RGB').save(D+n+'.webp',quality=80,method=6)

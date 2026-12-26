@@ -36,25 +36,8 @@ def branch(m,x0,y0,L,ang,bend,n,ll,lw,z=.3,taper=.5):
         x+=L/n*math.cos(a); y+=L/n*math.sin(a); a+=bend/n
     leaf(m,(x,y),a,ll*(1-taper),lw*(1-taper),.4,z); curve([pts],m,bevel=lw*.1,closed=False); return x,y
 if what=='frame':
-    w,h=stage(240,240); b=bronze(); g=bright(); dk=mat('d',(.06,.038,.02),metal=1,rough=.5)
-    sweep(24,24,[(0,0),(0,.35),(.12,.5),(.28,.42),(.34,.2),(.40,.16),(1.12,.16),(1.18,.3),(1.26,.42),(1.36,.42),(1.44,.25),(1.5,0)],b)
-    # Eierstab in der Kehle, Periode 0.8 -> 8px
-    n=30
-    for i in range(n):
-        t=-12+.4+i*.8
-        for x,y,r in((t,11.24,0),(t,-11.24,0),(11.24,t,1),(-11.24,t,1)): sphere((x,y,.2),(.31,.24,.26) if not r else (.24,.31,.26),g,seg=12)
-    for sx in(-1,1):
-        for sy in(-1,1):
-            x,y=sx*10.75,sy*10.75
-            box(x-1.25,x+1.25,y-1.25,y+1.25,0,.75,b,.14); box(x-.95,x+.95,y-.95,y+.95,.6,.78,dk,.05)
-            curve([[(x-.95,y-.95,.78),(x+.95,y-.95,.78),(x+.95,y+.95,.78),(x-.95,y+.95,.78)]],g,bevel=.07); rosette(g,x,y,.82,.85)
-            for ax in(0,1):
-                p=(x-sx*2.35,y-sy*.55) if ax==0 else (x-sx*.55,y-sy*2.35)
-                a=math.atan2(0,-sx) if ax==0 else math.atan2(-sy,0)
-                fl=(1 if sx*sy>0 else -1)*(1 if ax==0 else -1)
-                scroll(g,p[0]-(sx*.35 if ax==0 else 0)+(0 if ax==0 else -sx*.35),p[1]-(sy*.35 if ax==0 else 0)+(0 if ax==0 else -sy*.35),.72,a+math.pi,fl,.12)
-                q=(p[0]-sx*1.0,p[1]-sy*.1) if ax==0 else (p[0]-sx*.1,p[1]-sy*1.0)
-                leaf(g,q,a,1.7,.7,.4,.3); leaf(g,q,a+fl*.45,1.2,.5,.4,.36)
+    w,h=stage(240,240); b=mat('fr',(.46,.32,.17),metal=1,rough=.42)
+    sweep(24,24,[(0,0),(0,.3),(.10,.42),(.22,.42),(.34,.2),(.66,.14),(.76,.26),(.86,.26),(.95,0)],b)
 if what=='crest':
     w,h=stage(260,60); g=bright(); b=bronze()
     for s in(-1,1):
