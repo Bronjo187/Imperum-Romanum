@@ -311,6 +311,12 @@ export class CityEnsembleRenderer {
     this._showModels();
   }
 
+  /** Baut Städte- & Lager-Geometrien neu auf (z. B. nach Verlegung des Barbarenlagers). */
+  rebuild() {
+    this._job = null;
+    this._build();
+  }
+
   /** Sichtbarkeit und Detailstufe der Blender-Netze. */
   _showModels() {
     const { distance, x, z } = this._view;

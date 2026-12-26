@@ -1,6 +1,7 @@
 // @ts-check
 
 import { isTileInPatrolZone } from '../units/patrolZone.js';
+import { pickDynamicBarbarianCamp } from '../map/dynamicSpawns.js';
 import {
   LAND_CLASSES,
   SHIP_CLASSES,
@@ -142,6 +143,8 @@ export const CAMPAIGN_CONFIG = Object.freeze({
 
   // Städte- & Lager-Belagerung, Plünderung ('raze') & Besetzung ('occupy')
   CAMP_RESPAWN_TICKS: 400,
+  CAMP_RESPAWN_MIN_TICKS: 600,
+  CAMP_RESPAWN_MAX_TICKS: 900,
   CAMP_RESPAWN_BLOCKED_RETRY_TICKS: 50,
   OCCUPY_INITIAL_LOYALTY: 40,
   OCCUPY_GARRISON_RATIO: 0.35,
@@ -2584,7 +2587,37 @@ export class CampaignModule {
           city.respawnReadyAtTick >= 0 &&
           tick >= city.respawnReadyAtTick
         ) {
-          if (this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.COMBAT_RANGE_SQ)) {
+          let relocated = false;
+          if (
+            city.id === 'barbarianCamp' &&
+            this._prng &&
+            typeof this._mapGrid.relocateBarbarianCamp === 'function'
+          ) {
+            /** @type {Array<{ col: number, row: number }>} */
+            const romanLandGuards = [];
+            for (let u = 0; u < units.length; u++) {
+              const unit = units[u];
+              if (!unit.alive || unit.faction !== 'rome' || unit.domain !== 'land') continue;
+              romanLandGuards.push({
+                col: Math.round(unit.currPos.x),
+                row: Math.round(unit.currPos.y),
+              });
+            }
+            const romeFog = this._gameState.factions?.rome?.fogOfWar || null;
+            const nextSpot = pickDynamicBarbarianCamp(this._mapGrid, this._prng, {
+              excludePos: { col: city.col, row: city.row },
+              avoidPositions: romanLandGuards,
+              fogArray: romeFog,
+            });
+            if (nextSpot && this._mapGrid.relocateBarbarianCamp(nextSpot.col, nextSpot.row, nextSpot.zone)) {
+              relocated = true;
+              if (this._gameState.map) {
+                this._gameState.map.pois = this._mapGrid.pois;
+              }
+            }
+          }
+
+          if (!relocated && this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.COMBAT_RANGE_SQ)) {
             city.respawnReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_BLOCKED_RETRY_TICKS;
             continue;
           }
@@ -2596,11 +2629,21 @@ export class CampaignModule {
           city.nextCombatAtTick = 0;
           city.revoltRiskDays = 0;
           this._setCityOwnership(city, city.initialFaction);
-          this._gameState.pushLog('system', `${city.name} neu besetzt`, 'Feindliche Truppen haben das Lager wieder errichtet');
+          this._gameState.pushLog(
+            'system',
+            `${city.name} neu errichtet`,
+            relocated
+              ? 'Barbaren haben im Verborgenen ein neues Lager an einem anderen Ort aufgeschlagen'
+              : 'Feindliche Truppen haben das Lager wieder errichtet'
+          );
           this._eventBus.emit('campaign:campRespawned', {
             targetId: city.id,
             name: city.name,
             faction: city.faction,
+            col: city.col,
+            row: city.row,
+            zone: city.spawnZone || 'north',
+            relocated,
             tick,
           });
         }
@@ -3687,7 +3730,14 @@ export class CampaignModule {
       city.nextCombatAtTick = 0;
 
       if (city.type === 'camp') {
-        city.respawnReadyAtTick = tick + CAMPAIGN_CONFIG.CAMP_RESPAWN_TICKS;
+        const respawnDelay =
+          city.id === 'barbarianCamp' && this._prng
+            ? this._prng.nextInt(
+                CAMPAIGN_CONFIG.CAMP_RESPAWN_MIN_TICKS,
+                CAMPAIGN_CONFIG.CAMP_RESPAWN_MAX_TICKS
+              )
+            : CAMPAIGN_CONFIG.CAMP_RESPAWN_TICKS;
+        city.respawnReadyAtTick = tick + respawnDelay;
         if (city.id === 'barbarianCamp' && this.respawns.barbarianReadyAtTick >= 0) {
           this.respawns.barbarianReadyAtTick = Math.max(
             this.respawns.barbarianReadyAtTick,

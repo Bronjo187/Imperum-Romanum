@@ -29,18 +29,67 @@ const CARVE = new Map([
 ]);
 
 /**
- * @param {{ col: number, row: number }} cove
+ * Dreht einen lokalen Offset `(lx, lz)` (Referenz: Land im Westen, Meer im Osten)
+ * in die Welt-Offsets der tatsächlichen Küstenrichtung (`'W' | 'S' | 'E' | 'N'`).
+ * @param {{ x: number, z: number, coastDir?: string } | null | undefined} cove
+ * @param {number} lx
+ * @param {number} lz
+ * @returns {[number, number]}
+ */
+export function coveLocalToWorld(cove, lx, lz) {
+  if (!cove) return [lx, lz];
+  switch (cove.coastDir) {
+    case 'S':
+      return [cove.x + lz, cove.z - lx];
+    case 'E':
+      return [cove.x - lx, cove.z - lz];
+    case 'N':
+      return [cove.x - lz, cove.z + lx];
+    default:
+      return [cove.x + lx, cove.z + lz];
+  }
+}
+
+/**
+ * Inverse Drehung: Welt-Offset `(dx, dz)` zurück in lokale Bucht-Koordinaten `(lx, lz)`.
+ * @param {string | undefined} coastDir
+ * @param {number} dx
+ * @param {number} dz
+ * @returns {[number, number]}
+ */
+function worldOffsetToLocal(coastDir, dx, dz) {
+  switch (coastDir) {
+    case 'S':
+      return [-dz, dx];
+    case 'E':
+      return [-dx, -dz];
+    case 'N':
+      return [dz, -dx];
+    default:
+      return [dx, dz];
+  }
+}
+
+/**
+ * @param {{ col: number, row: number, coastDir?: string } | null | undefined} cove
  * @param {number} ix
  * @param {number} iz
  * @param {number} y ursprüngliche Höhe
  */
 export function carveCove(cove, ix, iz, y) {
-  return CARVE.get(`${ix - cove.col},${iz - cove.row}`) ?? y;
+  if (!cove) return y;
+  const vx = ix - (cove.col + 0.5);
+  const vz = iz - (cove.row + 0.5);
+  const [lx, lz] = worldOffsetToLocal(cove.coastDir, vx, vz);
+  const key = `${Math.round(lx + 0.5)},${Math.round(lz + 0.5)}`;
+  return CARVE.get(key) ?? y;
 }
 
 /** Liegt der Weltpunkt im Lager (dort wächst keine Landschafts-Vegetation)? */
 export function isInCove(cove, x, z) {
-  return Math.hypot((x - cove.x + 1.9) / 1.3, (z - cove.z) / 1.6) < 1;
+  if (!cove) return false;
+  const [lx, lz] = worldOffsetToLocal(cove.coastDir, x - cove.x, z - cove.z);
+  return Math.hypot((lx + 1.9) / 1.3, lz / 1.6) < 1;
 }
 
 const SAND = new THREE.Color('#d9c496');

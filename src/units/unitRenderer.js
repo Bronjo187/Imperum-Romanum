@@ -1542,7 +1542,8 @@ export class UnitRenderer {
         const targetYaw = Math.atan2(moveDx, moveDz);
         visual.yaw += shortestAngleDelta(visual.yaw, targetYaw) * rotAlpha;
       } else if (unit.type === 'pirate' && unit.state === 'idle' && cove && Math.hypot(wx - cove.x, wz - cove.z) < 0.5) {
-        visual.yaw += shortestAngleDelta(visual.yaw, Math.PI / 2) * rotAlpha * 0.2;
+        const coveYaw = typeof cove.seaYaw === 'number' ? cove.seaYaw : Math.PI / 2;
+        visual.yaw += shortestAngleDelta(visual.yaw, coveYaw) * rotAlpha * 0.2;
       } else if (
         (unit.state === 'moving' || unit.state === 'patrolling' || unit.state === 'intercepting') &&
         unit.path.length > unit.pathIndex

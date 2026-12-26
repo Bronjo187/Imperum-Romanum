@@ -36,12 +36,24 @@ function bootstrap() {
   const engine = new Engine({ timeSystem, eventBus });
   const gameState = new GameState({ timeSystem, eventBus });
 
+  // Deterministischer Mulberry32-PRNG (Zustand in gameState.prngState; ?seed= für exakte Replays)
+  const urlSeedRaw =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('seed') : null;
+  const parsedSeed = urlSeedRaw !== null && urlSeedRaw !== '' ? Number(urlSeedRaw) : NaN;
+  const sessionSeed = Number.isFinite(parsedSeed)
+    ? parsedSeed >>> 0
+    : ((Date.now() ^ Math.floor((typeof performance !== 'undefined' ? performance.now() : 0) * 1000)) >>> 0) ||
+      gameState.prngState;
+  const prng = new SeededPRNG(sessionSeed, gameState);
+
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('viewport-canvas'));
 
   const mapModule = new MapModule({
     canvas,
     gameState,
     eventBus,
+    prng,
+    dynamicSpawns: true,
   });
 
   const unitsModule = new UnitsModule({
@@ -49,9 +61,6 @@ function bootstrap() {
     eventBus,
     mapGrid: mapModule.grid,
   });
-
-  // Deterministischer Mulberry32-PRNG (Zustand in gameState.prngState)
-  const prng = new SeededPRNG(gameState.prngState, gameState);
 
   // Spielkreislauf (Karawane, Piraten, Barbaren, Abfang & Kampf) NACH UnitsModule, VOR FogOfWar
   const campaignModule = new CampaignModule({

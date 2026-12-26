@@ -18,14 +18,16 @@ export class MapModule {
    * @param {HTMLCanvasElement} params.canvas
    * @param {import('../state/gameState.js').GameState} params.gameState
    * @param {import('../core/eventBus.js').EventBus} params.eventBus
+   * @param {import('../core/prng.js').SeededPRNG | null} [params.prng=null]
+   * @param {boolean} [params.dynamicSpawns]
    */
-  constructor({ canvas, gameState, eventBus }) {
+  constructor({ canvas, gameState, eventBus, prng = null, dynamicSpawns = Boolean(prng) }) {
     this._canvas = canvas;
     this._gameState = gameState;
     this._eventBus = eventBus;
 
     // 1) Reine 2D-Logikdaten erzeugen (unabhängig von 3D)
-    this.grid = new MapGrid();
+    this.grid = new MapGrid({ prng, dynamicSpawns });
 
     // Logik-Zusammenfassung, POIs, Städte & Seehäfen im zentralen GameState ablegen
     this._gameState.map.mode = 'step6-italy-carthage-diorama-3d';
@@ -53,6 +55,14 @@ export class MapModule {
       onHoverMove: (clientX, clientY) => this._handleHover(clientX, clientY),
       onHoverLeave: () => this._clearHover(),
     });
+
+    this._onCampRespawned = (payload) => {
+      if (payload?.relocated) {
+        this._gameState.map.pois = this.grid.pois;
+        this.renderer3D.syncBarbarianCampPosition();
+      }
+    };
+    this._eventBus.on('campaign:campRespawned', this._onCampRespawned);
 
     this._onResize = () => this.renderer3D.resize();
     window.addEventListener('resize', this._onResize);
