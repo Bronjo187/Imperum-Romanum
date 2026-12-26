@@ -42,16 +42,36 @@ function spline(points) {
   return out;
 }
 
+/** Nimmt enge Zickzacks heraus, solange die berührten Kacheln dieselben bleiben. */
+function calm(road) {
+  const tilesOf = (r) => roadTiles(r).map(([c, t]) => `${c},${t}`).sort().join(';');
+  const wanted = tilesOf(road);
+  const out = road.map(([x, y]) => /** @type {[number, number]} */ ([x, y]));
+  for (let pass = 0; pass < 8; pass++) {
+    // In kleinen Abschnitten, damit eine enge Stelle nicht den ganzen Weg festhält
+    for (let start = 1 + (pass % 6); start < out.length - 1; start += 6) {
+      const end = Math.min(out.length - 1, start + 6);
+      const before = out.slice(start, end);
+      for (let i = start; i < end; i++) {
+        out[i] = [(out[i - 1][0] + 2 * out[i][0] + out[i + 1][0]) / 4, (out[i - 1][1] + 2 * out[i][1] + out[i + 1][1]) / 4];
+      }
+      if (tilesOf(out) !== wanted) out.splice(start, before.length, ...before);
+    }
+  }
+  return out;
+}
+
 /** Weite und Länge der zusätzlichen Kehren (in Kacheln). */
-const BEND = 0.42;
-const BEND_LENGTH = 1.7;
+const BEND = 0.28;
+const BEND_LENGTH = 2.0;
 
 /**
  * Lässt den Weg in Kehren schlängeln, ohne eine Kachel zu verlassen oder neu zu berühren:
  * Begehbarkeit und Wegfolge bleiben exakt wie beim ruhigen Verlauf.
  * @param {Array<[number, number]>} road
  */
-function meander(road) {
+function meander(input) {
+  const road = calm(input);
   const tilesOf = (r) => roadTiles(r).map(([c, t]) => `${c},${t}`).sort().join(';');
   const wanted = tilesOf(road);
   let length = 0;

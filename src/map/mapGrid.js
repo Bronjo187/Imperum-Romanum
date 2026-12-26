@@ -1526,6 +1526,26 @@ export class MapGrid {
     /** @type {Uint8Array} Wie passRoadId, dazu die flachen Zufahrtsfelder (nur Darstellung) */
     this._roadCell = new Uint8Array(this.terrain.length);
 
+    /** Je Pass: an welcher Stelle des Wegs (Punktnummer) jedes Wegfeld liegt (nur Darstellung) */
+    this._passMarks = PASS_ROADS.map((road) => {
+      const marks = new Map();
+      let from = 0;
+      for (const [col, row] of roadTiles(road)) {
+        let best = Infinity;
+        let found = from;
+        for (let i = from; i < Math.min(road.length, from + 40); i++) {
+          const d = (road[i][0] - col) ** 2 + (road[i][1] - row) ** 2;
+          if (d < best) {
+            best = d;
+            found = i;
+          }
+        }
+        from = found;
+        marks.set(this.index(col, row), found);
+      }
+      return { road, marks };
+    });
+
     PASS_ROADS.forEach((road, n) => {
       // Auch die Passmitte gehört dazu (beim Isonzo liegt sie direkt neben dem Weg)
       const mid = this.worldToGrid(...MOUNTAIN_PASSES[n].center);
@@ -1536,6 +1556,13 @@ export class MapGrid {
         if (t !== TERRAIN_ID.MOUNTAIN && t !== TERRAIN_ID.MOUNTAIN_PASS) continue;
         this.terrain[i] = TERRAIN_ID.MOUNTAIN_PASS;
         this.passRoadId[i] = n + 1;
+      }
+      // Passmitte neben dem Weg: auf den nächsten Wegpunkt
+      const i = this.index(mid.col, mid.row);
+      const { marks } = this._passMarks[n];
+      if (!marks.has(i)) {
+        const near = road.map(([x, y]) => (x - mid.col) ** 2 + (y - mid.row) ** 2);
+        marks.set(i, near.indexOf(Math.min(...near)));
       }
     });
 
@@ -1583,22 +1610,24 @@ export class MapGrid {
     }
     if (!id) return out;
 
-    const road = PASS_ROADS[id - 1];
-    let best = Infinity;
-    let x = col;
-    let y = row;
-    for (let i = 1; i < road.length; i++) {
-      const [ax, ay] = road[i - 1];
-      const vx = road[i][0] - ax;
-      const vy = road[i][1] - ay;
-      const t = Math.max(0, Math.min(1, ((col - ax) * vx + (row - ay) * vy) / (vx * vx + vy * vy || 1)));
-      const d = (ax + vx * t - col) ** 2 + (ay + vy * t - row) ** 2;
-      if (d < best) {
-        best = d;
-        x = ax + vx * t;
-        y = ay + vy * t;
-      }
+    // Nicht auf den nächsten Punkt (springt in Kurven), sondern der Reihe nach am Weg entlang
+    const { road, marks } = this._passMarks[id - 1];
+    let at = 0;
+    let weight = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = c0 + (k & 1);
+      const r = r0 + (k >> 1);
+      const w = (1 - Math.abs(col - c)) * (1 - Math.abs(row - r));
+      const mark = w > 0 ? marks.get(this.index(c, r)) : undefined;
+      if (mark === undefined) continue;
+      at += w * mark;
+      weight += w;
     }
+    if (!weight) return out;
+    const i = Math.min(road.length - 2, Math.floor(at / weight));
+    const t = at / weight - i;
+    const x = road[i][0] + (road[i + 1][0] - road[i][0]) * t;
+    const y = road[i][1] + (road[i + 1][1] - road[i][1]) * t;
     out.col += (x - col) * (on / sum);
     out.row += (y - row) * (on / sum);
     return out;
