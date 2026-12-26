@@ -15,7 +15,7 @@ const HULLS = {
   trireme: { bow: 1.4, beam: 0.24, stern: -1.5 },
   quinquereme: { bow: 1.75, beam: 0.36, stern: -1.8 },
   ferry: { bow: 1.9, beam: 0.7, stern: -1.4 },
-  merchant: { bow: 1.35, beam: 0.45, stern: -0.9 },
+  merchant: { bow: 0.95, beam: 0.24, stern: -1.05 },
 };
 
 /** Abstand der Staubfahne hinter der Truppenmitte und halbe Breite. */
