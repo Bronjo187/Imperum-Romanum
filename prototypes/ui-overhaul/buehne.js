@@ -16,9 +16,36 @@
   const gesperrt = new Set();
   const vz = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
 
+  /* Sitzplätze je Partei, aus der 3D-Curia projiziert (Bühne 840 × 250), spaltenweise vom linken Rand */
+  const SITZE = [
+    [[325.9, 182.4], [287.2, 164.7], [248.3, 146.8], [265.9, 127.8], [339.3, 167.2], [308.0, 143.1], [290.0, 111.7], [359.8, 155.2], [339.1, 126.6], [319.1, 99.0]],
+    [[394.0, 145.8], [382.3, 115.5], [371.1, 86.5], [403.6, 83.3], [420.0, 143.9], [420.0, 112.7], [436.4, 83.3], [446.0, 145.8], [457.7, 115.5], [468.9, 86.5]],
+    [[480.2, 155.2], [500.9, 126.6], [520.9, 99.0], [550.0, 111.7], [500.7, 167.2], [532.0, 143.1], [574.1, 127.8], [514.1, 182.4], [552.8, 164.7], [591.7, 146.8]],
+  ];
+  const PARTEI = [['Optimaten', 'gold', '#d9a94c'], ['Populares', 'silber', '#cfcdc6'], ['Militaristen', 'rot', '#b8433a']];
+
+  /* Jede Partei sitzt geschlossen in ihrer Farbe; der Zustand steht im Zeichen: voll, leer, Kreuz */
+  function setzeSenat() {
+    const svg = drawer.querySelector('.curia-svg');
+    if (!svg) return;
+    const stufe = { Loyal: 'loyal', Unentschlossen: 'undecided', Opposition: 'opposition' };
+    const reihe = Object.values(stufe);
+    const g = PARTEI.map(([name, muenze, farbe], p) => {
+      const st = [...svg.querySelectorAll('circle > title')].filter((t) => t.textContent.startsWith(name + ':'))
+        .map((t) => stufe[t.textContent.split(': ')[1]]).sort((a, b) => reihe.indexOf(a) - reihe.indexOf(b));
+      return st.map((z, i) => {
+        const [x, y] = SITZE[p][i];
+        return `<g class="sitz is-${z}" style="--partei:${farbe}" transform="translate(${(x - 190).toFixed(1)} ${y})"><title>${name}: ${Object.keys(stufe)[reihe.indexOf(z)]}</title>
+          <circle class="muenze" r="9.5" fill="url(#muenze-${muenze})"/><circle class="rand" r="8.6"/>${z === 'opposition' ? '<path class="kreuz" d="M-3.4-3.4 3.4 3.4M3.4-3.4-3.4 3.4"/>' : ''}</g>`;
+      }).join('');
+    }).join('');
+    svg.insertAdjacentHTML('beforeend', `<g class="sitze">${g}</g>`);
+  }
+
   /* Neue Fassung: gleiche Fenster, aber ohne doppelte Angaben */
   function entschlacke(win) {
     if (gemalt.disabled) return;
+    if (win === 'senate') setzeSenat();
     if (win === 'research') slot.querySelector('.rf-title').after(slot.querySelector('.rt-tabs'));
     if (win !== 'diplomacy') return;
     drawer.querySelector('.right-drawer-header-actions').prepend(drawer.querySelector('.dip-tension-pill'));

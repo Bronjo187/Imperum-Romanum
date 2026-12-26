@@ -19,8 +19,15 @@ def ring(r0,r1,z0,z1,m,a0=0,a1=math.pi,n=96,bv=.045):
     o=mesh('ring',v,f,m,bevel=bv); return o
 R=[2.75,3.85,4.95]; Z=[.42,.92,1.42]
 ring(2.02,2.2,0,.14,marble)
-for r,z in zip(R,Z):
-    ring(r-.55,r+.56,0,z,stone); ring(r-.59,r-.40,z-.10,z+.015,marble,bv=.03)
+# Drei Bänke, eine je Partei, getrennt durch Treppengänge
+deg=math.radians; BLOCK=[(121.5,180),(65,115),(0,58.5)]
+tuch=[mat('t%d'%i,c,rough=.95,c2=tuple(v*.6 for v in c),scale=9,bump=.2) for i,c in enumerate([(.15,.085,.02),(.11,.105,.095),(.10,.012,.01)])]
+for (a0,a1),t in zip(BLOCK,tuch):
+    for r,z in zip(R,Z):
+        ring(r-.55,r+.56,0,z,stone,deg(a0),deg(a1),48); ring(r-.59,r-.40,z-.10,z+.015,marble,deg(a0),deg(a1),48,bv=.03)
+        ring(r-.36,r+.38,z,z+.05,t,deg(a0+1.6),deg(a1-1.6),48,bv=.02)
+for a0,a1 in((115,121.5),(58.5,65)):
+    for i in range(7): ring(2.35+i*.45,5.5,0,.10+i*.17,stone,deg(a0),deg(a1),8,bv=.02)
 ring(5.5,5.82,0,1.95,stone); ring(5.42,5.92,1.95,2.07,marble)
 for sx in(-1,1):
     box(sx*5.86-.32,sx*5.86+.32,-.42,.22,0,2.0,stone); box(sx*5.86-.4,sx*5.86+.4,-.5,.3,2.0,2.14,marble)
@@ -71,7 +78,11 @@ area((0,-1.0,9),(0,3,0),2.6,950,(1,.86,.66)); area((-7,-7,8),(0,2,0),5,60,(1,.8,
 cam=camera((0,-21.5,14.6),(0,2.45,1.35),lens=50); cam.data.sensor_width=36
 cam.data.lens=36*Vector((0,23.95,13.25)).length/25.2
 bpy.context.view_layer.update()
-seats=json.load(open('seats.json')); out=[]
-for cx,cy in seats:
-    dx,dy=cx-230,200-cy; r=math.hypot(dx,dy); a=math.atan2(dy,dx); i=min(range(3),key=lambda k:abs([88,122,156][k]-r)); v=world_to_camera_view(s,cam,Vector((R[i]*math.cos(a),R[i]*math.sin(a),Z[i]+.06))); out.append([v.x*840,(1-v.y)*250,i])
+out=[]
+for a0,a1 in((172,127.5),(110.5,69.5),(52.5,8)):
+    blk=[]
+    for i,n in enumerate((3,3,4)):
+        for k in range(n):
+            pad=(0.5/R[i])*57.3*.35; f=k/(n-1); a=deg(a0-pad+(a1-a0+2*pad)*f); v=world_to_camera_view(s,cam,Vector((R[i]*math.cos(a),R[i]*math.sin(a),Z[i]+.1))); blk.append([v.x*840,(1-v.y)*250,f+i*.01])
+    out.append([[round(q[0],1),round(q[1],1)] for q in sorted(blk,key=lambda q:q[2])])
 json.dump(out,open('seats_out.json','w')); render('out/curia.png')

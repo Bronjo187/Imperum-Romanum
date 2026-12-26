@@ -65,7 +65,7 @@ if what=='seal':
 if what in('marble','slate','red','wood','pergament'):
     sz=dict(marble=(720,110),slate=(512,512),red=(860,64),wood=(1440,860),pergament=(720,300))[what]
     s=stage(*sz,transparent=False); s=bpy.context.scene; s.view_settings.view_transform='Standard'; s.view_settings.exposure=-2.1
-    if what=='wood': bpy.context.scene.render.resolution_percentage=50
+    if what=='wood': bpy.context.scene.render.resolution_percentage=140
     w,h=s=(sz[0]/10,sz[1]/10)
     m=bpy.data.materials.new('t'); m.use_nodes=True; n=m.node_tree.nodes; l=m.node_tree.links; p=n.get('Principled BSDF'); g=n.new('ShaderNodeNewGeometry')
     mp=n.new('ShaderNodeMapping'); l.new(g.outputs['Position'],mp.inputs['Vector'])
