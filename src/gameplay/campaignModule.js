@@ -3731,7 +3731,7 @@ export class CampaignModule {
 
       if (city.type === 'camp') {
         const respawnDelay =
-          city.id === 'barbarianCamp' && this._prng
+          city.id === 'barbarianCamp' && this._mapGrid?.dynamicSpawnsEnabled && this._prng
             ? this._prng.nextInt(
                 CAMPAIGN_CONFIG.CAMP_RESPAWN_MIN_TICKS,
                 CAMPAIGN_CONFIG.CAMP_RESPAWN_MAX_TICKS

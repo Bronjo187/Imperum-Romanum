@@ -334,7 +334,8 @@ export class MapGrid {
     this._openPassRoads();
     this._resolveAndValidatePois();
     this._resolveAndValidateCitiesAndPorts();
-    if (options.dynamicSpawns && options.prng) {
+    this.dynamicSpawnsEnabled = Boolean(options.dynamicSpawns && options.prng);
+    if (this.dynamicSpawnsEnabled) {
       this._applyDynamicSpawns(options.prng);
     }
   }
