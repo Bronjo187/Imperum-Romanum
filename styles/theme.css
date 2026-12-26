@@ -391,13 +391,13 @@
   --bronze-rahmen: url(../assets/ui/frame.webp);
   /* Eine Tonfamilie: Rahmen = Tischholz, Fenster dunkles Nussbraun, nur die Karte ist hell */
   --blatt: linear-gradient(rgba(66, 47, 33, 0.8), rgba(66, 47, 33, 0.8)), url(../assets/ui/slate.webp) center / cover;
-  --leiste: linear-gradient(rgba(44, 25, 15, 0.5), rgba(44, 25, 15, 0.5)), var(--holz);
+  /* Fugenlose Holzleiste: kachelt ohne sichtbaren Stoß */
+  --leiste: url(../assets/ui/leiste.webp);
   --karte: #57402d;
   --knopf: #6d5034;
   --linie: #80623e;
   --kopf: #64261f;
   --porphyr: url(../assets/ui/red.webp) center / cover;
-  --holz: url(../assets/ui/holz.webp) 0 0 / 1440px 860px;
   --tinte: #f0e4ca;
   --tinte-hell: #d3bf9b;
   --metal: var(--knopf);
@@ -607,10 +607,11 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .dip-banner strong { font-size: 17px; }
 
 /* ---------- Äußerer Rahmen und Leisten: Pergament mit Tinte ---------- */
-#top-frame-fill { fill: url(#holz-muster); filter: brightness(0.72); }
+#top-frame-fill { fill: url(#holz-muster); }
 #top-frame-gold { stroke: #8f7046; stroke-width: 1.5; }
 #top-frame-inner { stroke: rgba(236, 206, 152, 0.28); }
 .frame-edge { background: var(--leiste); border-color: #8f7046; }
+.frame-edge-left, .frame-edge-right { background: url(../assets/ui/leiste-hoch.webp); }
 .frame-inner-line { display: none; }
 .frame-corner { display: none; }
 .res-badge, .res-badge[data-level] { height: 42px; margin: 0; padding-inline: 7px 10px; border-radius: 0; background: none; box-shadow: none; color: var(--tinte); }
@@ -811,6 +812,27 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 @media (min-width: 1280px) and (max-width: 1340px) {
   .res-badge, .res-badge[data-level] { padding-inline: 5px 7px; }
 }
+
+/* ---------- Armee & Rekrutierung: ein Raster für alle Zeilen ---------- */
+.right-drawer .drawer-section-head { align-items: center; min-height: 30px; }
+.right-drawer .drawer-section-head .drawer-select { width: auto; max-width: 190px; padding: 3px 8px; font-size: 13px; }
+.right-drawer .drawer-loc-single { color: #dbc9a7; font-size: 13px; }
+.right-drawer :is(.drawer-recruit-row, .drawer-queue-item) { padding: 9px 0; gap: 12px; }
+.right-drawer .drawer-queue-item { border-bottom-color: rgba(220, 184, 126, 0.28); box-shadow: none; }
+.right-drawer .drawer-section .drawer-empty-inline { padding-inline: 0; }
+.right-drawer .drawer-unit-select { padding: 9px 0 4px; }
+.right-drawer .drawer-unit-actions { padding: 2px 0 10px; }
+.right-drawer .drawer-unit-card { border-left: 0; }
+.right-drawer .drawer-unit-card.is-selected { box-shadow: inset 2px 0 0 #dfb868 !important; background: rgba(223, 184, 104, 0.09); }
+.right-drawer .drawer-unit-card.is-selected :is(.drawer-unit-select, .drawer-unit-actions) { padding-inline: 8px; }
+.right-drawer .drawer-recruit-head { align-items: baseline; gap: 8px; }
+.right-drawer .drawer-recruit-tag { font-size: 12px; font-weight: 400; color: #bfa983 !important; }
+.right-drawer .drawer-recruit-row .btn { flex: none; min-width: 78px; }
+.right-drawer .drawer-recruit-row .research-lock-hint { justify-content: flex-end; min-width: 0; padding-inline: 0; border: 0; background: none; box-shadow: none; color: #bfa983; font-weight: 400; }
+.right-drawer .drawer-domain-pill { padding: 0; border: 0; font-size: 12px; font-weight: 400; color: #bfa983; }
+.right-drawer .drawer-unit-meta { justify-content: flex-start; gap: 4px 16px; }
+.right-drawer .drawer-unit-meta .drawer-mandate { margin-left: auto; }
+.right-drawer .drawer-unit-actions .btn { flex: 1; }
 
 /* ---------- Übrige Fenster, Karten und Hinweise: gleiche Fläche, gleiche Kante ---------- */
 .app-shell .inspector-panel, .app-shell .unit-hud, .app-shell .city-info-card, .app-shell .conquest-action-menu, .app-shell .settings-menu,
