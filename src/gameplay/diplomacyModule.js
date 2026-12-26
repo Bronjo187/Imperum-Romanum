@@ -47,6 +47,10 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   PROVOKE_COOLDOWN_TICKS: 100, // 10 Spieltage
   PROVOKE_RELATION_DELTA: -25,
   PROVOKE_TENSION_DELTA: 8,
+  GIFT_RELATION_PER_GOLD: 0.3, // 10 Gold = +3
+  GIFT_RELATION_PER_GRAIN: 0.15, // 20 Getreide = +3
+  GIFT_MAX_RELATION_DELTA: 25, // Obergrenze je Geschenk
+  GIFT_COOLDOWN_TICKS: 100, // 10 Spieltage je Reich
   FABRICATE_CB_COST_GOLD: 30,
   FABRICATE_CB_DURATION_TICKS: 100, // 10 Spieltage
   HOSTILE_CB_RELATION_THRESHOLD: -50,
@@ -110,6 +114,7 @@ function createPairRelation(a, b, initialRelation = 0) {
     hasCasusBelli: false,
     fabricatingUntilBaseTick: 0,
     provokeCooldownUntilBaseTick: 0,
+    giftCooldownUntilBaseTick: 0,
     lastChangedAtBaseTick: 0,
   };
 }
@@ -175,6 +180,7 @@ export function ensureDiplomacyState(state) {
         if (typeof r.hasCasusBelli !== 'boolean') r.hasCasusBelli = false;
         if (!Number.isFinite(r.fabricatingUntilBaseTick)) r.fabricatingUntilBaseTick = 0;
         if (!Number.isFinite(r.provokeCooldownUntilBaseTick)) r.provokeCooldownUntilBaseTick = 0;
+        if (!Number.isFinite(r.giftCooldownUntilBaseTick)) r.giftCooldownUntilBaseTick = 0;
       }
     }
   }
@@ -397,6 +403,117 @@ export function provokeBorderIncident(
     hasCasusBelli: rel.hasCasusBelli,
     worldTension: dip.worldTension,
     cooldownUntilTick: rel.provokeCooldownUntilBaseTick,
+  };
+}
+
+/**
+ * Wirkung eines Geschenks auf die Beziehung (gemeinsame Rechnung für Spiellogik und Vorschau im Fenster).
+ * @param {number} gold
+ * @param {number} grain
+ * @param {number} relation aktueller Beziehungswert
+ * @returns {{ raw: number, delta: number }} `raw` ohne, `delta` mit Obergrenze
+ */
+export function computeGiftRelationDelta(gold, grain, relation) {
+  const raw = Math.round(
+    gold * DIPLOMACY_CONFIG.GIFT_RELATION_PER_GOLD + grain * DIPLOMACY_CONFIG.GIFT_RELATION_PER_GRAIN
+  );
+  const delta = Math.max(
+    0,
+    Math.min(raw, DIPLOMACY_CONFIG.GIFT_MAX_RELATION_DELTA, DIPLOMACY_CONFIG.RELATION_MAX - relation)
+  );
+  return { raw, delta };
+}
+
+/**
+ * Befehl: `SEND_DIPLOMATIC_GIFT` — Gold und/oder Getreide verschenken, um die Beziehung zu verbessern.
+ * Nicht im Krieg möglich; danach nimmt das Reich 10 Spieltage lang kein weiteres Geschenk an.
+ *
+ * @param {any} state
+ * @param {object} params
+ * @param {string} [params.faction='rome']
+ * @param {string} params.targetFaction
+ * @param {number} [params.gold=0] ganzzahlig, >= 0
+ * @param {number} [params.grain=0] ganzzahlig, >= 0
+ * @param {number} [params.currentBaseTick]
+ * @param {any} [params.eventBus=null]
+ */
+export function sendDiplomaticGift(
+  state,
+  { faction = 'rome', targetFaction, gold = 0, grain = 0, currentBaseTick, eventBus = null }
+) {
+  if (!faction || !targetFaction || faction === targetFaction) {
+    return { ok: false, reason: 'invalid_target_faction' };
+  }
+  if (!isDiplomaticFaction(faction) || !isDiplomaticFaction(targetFaction)) {
+    return { ok: false, reason: 'non_diplomatic_faction' };
+  }
+  if (isFactionDissolved(state, targetFaction)) {
+    return { ok: false, reason: 'faction_dissolved' };
+  }
+  if (!Number.isInteger(gold) || !Number.isInteger(grain) || gold < 0 || grain < 0) {
+    return { ok: false, reason: 'invalid_gift' };
+  }
+
+  ensureDiplomacyState(state);
+  const rel = getDiplomacyRelation(state, faction, targetFaction);
+  if (!rel) return { ok: false, reason: 'invalid_relation' };
+  if (rel.status === 'war') return { ok: false, reason: 'already_at_war' };
+
+  const nowTick =
+    typeof currentBaseTick === 'number' && Number.isFinite(currentBaseTick)
+      ? Math.floor(currentBaseTick)
+      : getCurrentBaseTick(state);
+  if (nowTick < (rel.giftCooldownUntilBaseTick || 0)) {
+    return { ok: false, reason: 'gift_cooldown', cooldownUntilTick: rel.giftCooldownUntilBaseTick };
+  }
+
+  const { delta } = computeGiftRelationDelta(gold, grain, rel.relation);
+  if (delta <= 0) return { ok: false, reason: 'gift_without_effect' };
+
+  const factionObj = state?.factions?.[faction];
+  const politics = factionObj?.politics;
+  if (gold > 0 && (politics?.treasury || 0) < gold) {
+    return { ok: false, reason: 'insufficient_treasury', requiredGold: gold };
+  }
+  if (grain > 0 && (factionObj?.grain || 0) < grain) {
+    return { ok: false, reason: 'insufficient_grain', requiredGrain: grain };
+  }
+
+  if (gold > 0) politics.treasury = Math.max(0, Math.round(politics.treasury - gold));
+  if (grain > 0) factionObj.grain = Math.max(0, factionObj.grain - grain);
+  rel.relation = clamp(rel.relation + delta, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
+  rel.giftCooldownUntilBaseTick = nowTick + DIPLOMACY_CONFIG.GIFT_COOLDOWN_TICKS;
+  rel.lastChangedAtBaseTick = nowTick;
+
+  if (typeof state.pushLog === 'function') {
+    const parts = [gold > 0 ? `${gold} Gold` : '', grain > 0 ? `${grain} Getreide` : ''].filter(Boolean);
+    const name = state.factions?.[targetFaction]?.name || targetFaction;
+    state.pushLog('political', 'Geschenk gesandt', `${parts.join(' und ')} an ${name} (Beziehung ${rel.relation}).`);
+  }
+
+  if (eventBus) {
+    eventBus.emit('diplomacy:giftSent', {
+      faction,
+      targetFaction,
+      gold,
+      grain,
+      relationDelta: delta,
+      relation: rel.relation,
+      cooldownUntilTick: rel.giftCooldownUntilBaseTick,
+      tick: nowTick,
+    });
+    eventBus.emit('politics:curiaUpdated', { factionId: faction });
+  }
+
+  return {
+    ok: true,
+    faction,
+    targetFaction,
+    gold,
+    grain,
+    relationDelta: delta,
+    relation: rel.relation,
+    cooldownUntilTick: rel.giftCooldownUntilBaseTick,
   };
 }
 

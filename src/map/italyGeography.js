@@ -935,7 +935,7 @@ export const PORT_DEFINITIONS = Object.freeze({
  * Kamera-Fokuspunkte für schnelles Springen im Inspector.
  */
 export const CAMERA_PRESETS = Object.freeze({
-  overview: Object.freeze({ label: 'Gesamtansicht', x: 6, z: 12, distance: 128, yaw: 0.05, pitch: 0.92 }),
+  overview: Object.freeze({ label: 'Gesamtansicht', x: 4, z: 23, distance: 145, yaw: 0.05, pitch: 0.95 }),
   alps: Object.freeze({ label: 'Alpen & Po-Ebene', x: -6, z: -38, distance: 58, yaw: -0.18, pitch: 0.68 }),
   apennines: Object.freeze({ label: 'Rom & Apennin', x: 6, z: -4, distance: 50, yaw: 0.3, pitch: 0.66 }),
   sicily: Object.freeze({ label: 'Sizilien & Messina', x: 18, z: 38, distance: 46, yaw: -0.24, pitch: 0.65 }),

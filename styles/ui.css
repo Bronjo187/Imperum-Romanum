@@ -821,23 +821,6 @@
   flex-shrink: 0;
 }
 
-.right-drawer-gold {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(24, 15, 10, 0.58);
-  border: 1px solid rgba(201, 162, 75, 0.42);
-  color: var(--accent-gold-bright);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.right-drawer-gold[hidden] {
-  display: none;
-}
-
 .right-drawer-close {
   width: 28px;
   height: 28px;
@@ -4573,17 +4556,6 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
  * Diplomatie & Verträge (Rechtes Seitenmenü + Eingehendes Auto-Pause-Modal)
  * ============================================================================ */
 
-.dip-card-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dip-card-title strong {
-  font-size: 13px;
-  color: #eadcc3;
-}
-
 .dip-capital-sub {
   font-size: 11px;
   color: rgba(234, 220, 195, 0.72);
@@ -4710,13 +4682,6 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
  * Casus Belli, Dilectus-Zustimmungsbalken & HUD-Volks-Trend (Schritt 2)
  * ============================================================================ */
 
-.dip-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .dip-tension-pill {
   padding: 2px 7px;
   border-radius: 999px;
@@ -4726,28 +4691,6 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
   background: rgba(93, 64, 44, 0.65);
   border: 1px solid rgba(201, 162, 75, 0.45);
   white-space: nowrap;
-}
-
-.dip-badge-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.dip-cb-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  background: rgba(54, 104, 62, 0.85);
-  border: 1px solid rgba(132, 196, 144, 0.68);
-  color: #e3f7e6;
 }
 
 .dilectus-chance-wrap {
@@ -5395,49 +5338,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   display: flex;
 }
 
-.rt-banner {
-  display: grid;
-  grid-template-columns: 36px 1fr;
-  align-content: center;
-  column-gap: 7px;
-  width: 148px;
-  height: 92px;
-  flex-shrink: 0;
-  margin-right: 8px;
-  padding: 0 4px 0 7px;
-  border: 1px solid rgba(201, 162, 75, 0.45);
-  border-left: 5px solid var(--rf-accent);
-  border-radius: 4px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--rf-accent) 45%, #261810), #261810);
-  box-shadow: inset 0 1px 0 var(--edge-glint), 0 3px 8px rgba(0, 0, 0, 0.35);
-}
-
-.rt-banner svg {
-  grid-row: span 2;
-  align-self: center;
-  box-sizing: border-box;
-  width: 36px;
-  height: 36px;
-  padding: 7px;
-  border: 1.5px solid var(--rf-accent);
-  border-radius: 50%;
-  background: rgba(20, 11, 6, 0.6);
-  color: #f3e2b4;
-}
-
-.rt-banner strong {
-  font-family: var(--font-display);
-  font-size: 11px;
-  line-height: 1.25;
-  text-transform: uppercase;
-}
-
-.rt-banner span {
-  font-size: 12px;
-  color: #f6dc93;
-  font-variant-numeric: tabular-nums;
-}
-
 .rt-arrow {
   width: 32px;
   flex-shrink: 0;
@@ -5979,7 +5879,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   color: #f0d794;
 }
 
-.right-drawer-gold,
 .right-drawer .btn,
 .right-drawer .senate-inline-cta,
 .right-drawer .dip-status-badge {
@@ -6251,11 +6150,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 }
 
 /* ---------- Diplomatie: Master-Detail ---------- */
-.dip-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
 .dip-master {
   display: grid;
@@ -6306,15 +6200,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   flex-shrink: 0;
 }
 
-.dip-emblem.is-large {
-  width: 56px;
-  height: 56px;
-}
-
-.dip-emblem.is-large svg {
-  height: 56px;
-}
-
 .dip-emblem svg {
   display: block;
   width: 100%;
@@ -6352,48 +6237,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   border-color: rgba(205, 86, 74, 0.75);
 }
 
-.dip-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-
-.dip-card-head .dip-card-title {
-  flex: 1;
-  gap: 3px;
-}
-
-.dip-situation {
-  font-size: 12.5px;
-  color: #f2e6cf;
-}
-
-.dip-info-zone {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: center;
-}
-
-.dip-info-zone .dip-badge-group {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-}
-
-.dip-info-zone .dip-cb-badge {
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: none;
-}
-
-.dip-info-zone .dip-cb-badge.is-ok { color: #c8f0c0; background: rgba(52, 110, 62, 0.55); border: 1px solid #58a665; }
-.dip-info-zone .dip-cb-badge.is-warn { color: #ffe0a3; background: rgba(150, 100, 25, 0.45); border: 1px solid #e5ad52; }
-
 .dip-rel-track.is-centered {
   position: relative;
 }
@@ -6408,28 +6251,10 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   background: #fff1cd;
 }
 
-.dip-scale {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: #bca687;
-}
-
 .dip-action-zone {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.dip-action-head {
-  padding-top: 10px;
-  border-top: 1px solid rgba(201, 162, 75, 0.5);
-  font-family: var(--font-display);
-  font-size: 11.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  text-align: center;
-  color: #f0d794;
 }
 
 /* Ruhige Aktions-Buttons: gemeinsame Umbra-Bronze-Fläche, nur der Akzent unterscheidet sie */
@@ -6709,16 +6534,7 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   .senate-power-group .senate-power-row { padding: 8px 12px; }
 }
 
-/* Niedrige Bildschirme: Diplomatie verdichten, damit alle Aktions-Buttons sichtbar bleiben */
-@media (max-height: 760px) {
-  .is-diplomacy-window .dip-banner { gap: 2px; padding-top: 6px; padding-bottom: 9px; }
-  .is-diplomacy-window .dip-banner .dip-emblem { width: 32px; }
-  .is-diplomacy-window .dip-card { gap: 8px; padding-top: 10px; padding-bottom: 12px; }
-  .dip-action-zone { gap: 6px; }
-  .dip-action-head { padding-top: 6px; }
-}
-
-.senate-power-text .dilectus-chance-track,
+/* Niedrige Bildschirme: Diplomatie verdichten,
 .senate-power-text .dilectus-chance-fill {
   display: block;
 }
@@ -7049,14 +6865,11 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
 }
 
 /* Werte als ruhiger Text statt Kapseln */
-.right-drawer .right-drawer-gold,
 .rf-medallion,
 .build-card-effect,
 .dip-tension-pill,
 .dip-act-pill,
-.rt-pill,
-.dip-info-zone .dip-cb-badge.is-ok,
-.dip-info-zone .dip-cb-badge.is-warn {
+.rt-pill {
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -7064,9 +6877,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   background: none;
   box-shadow: none;
 }
-
-.dip-info-zone .dip-cb-badge.is-warn { font-weight: 400; color: var(--accent-warn); }
-.dip-info-zone .dip-cb-badge.is-ok { font-weight: 400; }
 
 /* Keine Kästen im Kasten: Abschnitte trennt eine dünne Linie */
 .right-drawer .drawer-recruit-row,

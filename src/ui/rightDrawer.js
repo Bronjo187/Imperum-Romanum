@@ -41,6 +41,7 @@ import {
   hasValidCasusBelli,
 } from '../gameplay/diplomacyModule.js';
 import { RESEARCH_BRANCH_SVGS } from './researchTreeModal.js';
+import { GiftModal, formatSigned } from './giftModal.js';
 import { BUILDING_MEDALLIONS, DILECTUS_SEAL_SVG, REALM_META } from './panelIcons.js';
 
 const SHIP_RECRUIT_ORDER = /** @type {const} */ (['transport', 'liburna', 'trireme', 'quinquereme']);
@@ -67,42 +68,34 @@ function formatResearchReq(branch, level) {
   return `Benötigt: ${branchLabel} ${roman}`.trim();
 }
 
-const SEMICIRCLE_ROWS = Object.freeze([
-  { radius: 88, count: 8, split: [3, 2, 3], dotR: 7.2 },
-  { radius: 122, count: 10, split: [3, 4, 3], dotR: 7.2 },
-  { radius: 156, count: 12, split: [4, 4, 4], dotR: 7.2 },
+/**
+ * Sitzplätze je Partei, aus der gerenderten Curia (assets/ui/curia.webp) projiziert.
+ * Spaltenweise geordnet, damit gleiche Haltungen innerhalb der Partei beieinander sitzen.
+ */
+const SEAT_LAYOUT = Object.freeze({
+  optimates: [[135.9, 182.4], [97.2, 164.7], [58.3, 146.8], [75.9, 127.8], [149.3, 167.2], [118, 143.1], [100, 111.7], [169.8, 155.2], [149.1, 126.6], [129.1, 99]],
+  populares: [[204, 145.8], [192.3, 115.5], [181.1, 86.5], [213.6, 83.3], [230, 143.9], [230, 112.7], [246.4, 83.3], [256, 145.8], [267.7, 115.5], [278.9, 86.5]],
+  militarists: [[290.2, 155.2], [310.9, 126.6], [330.9, 99], [360, 111.7], [310.7, 167.2], [342, 143.1], [384.1, 127.8], [324.1, 182.4], [362.8, 164.7], [401.7, 146.8]],
+});
+
+/** Ehrenplätze der Adlectio (bis 15) auf der Rückwand, von der Mitte nach außen. */
+const ADLECTIO_LAYOUT = Object.freeze([
+  [230, 56.7], [211.8, 57.1], [248.2, 57.1], [193.8, 58.3], [266.2, 58.3], [175.9, 60.3], [284.1, 60.3], [158.4, 63.1],
+  [301.6, 63.1], [141.3, 66.6], [318.7, 66.6], [124.7, 71], [335.3, 71], [108.7, 76.2], [351.3, 76.2],
 ]);
 
-const SVG_CX = 230;
-const SVG_CY = 200;
+/** Münze und Farbe je Partei (Muster in index.html). */
+const PARTY_COINS = Object.freeze({
+  optimates: { coin: 'gold', color: '#d9a94c' },
+  populares: { coin: 'silber', color: '#cfcdc6' },
+  militarists: { coin: 'rot', color: '#b8433a' },
+});
 
-const SEAT_LAYOUT = (() => {
-  /** @type {Record<'optimates' | 'populares' | 'militarists', Array<{ x: number, y: number, r: number }>>} */
-  const byBlock = { optimates: [], populares: [], militarists: [] };
-  const keys = /** @type {const} */ (['optimates', 'populares', 'militarists']);
-
-  for (let rIdx = 0; rIdx < SEMICIRCLE_ROWS.length; rIdx++) {
-    const row = SEMICIRCLE_ROWS[rIdx];
-    const startDeg = 171;
-    const endDeg = 9;
-    const stepDeg = (startDeg - endDeg) / (row.count - 1);
-
-    let cursor = 0;
-    for (let b = 0; b < 3; b++) {
-      const n = row.split[b];
-      const blockKey = keys[b];
-      for (let k = 0; k < n; k++) {
-        const deg = startDeg - cursor * stepDeg;
-        const rad = (deg * Math.PI) / 180;
-        const x = Number((SVG_CX + Math.cos(rad) * row.radius).toFixed(1));
-        const y = Number((SVG_CY - Math.sin(rad) * row.radius).toFixed(1));
-        byBlock[blockKey].push({ x, y, r: row.dotR });
-        cursor += 1;
-      }
-    }
-  }
-  return byBlock;
-})();
+const SEAT_STATUS_LABELS = Object.freeze({
+  loyal: 'Loyal',
+  undecided: 'Unentschlossen',
+  opposition: 'Opposition',
+});
 
 const FACTION_META = Object.freeze([
   { key: /** @type {const} */ ('optimates'), name: 'Optimaten', subtitle: 'Tradition & Senatsrechte' },
@@ -119,6 +112,7 @@ const DIPLOMACY_ACTION_ICONS = Object.freeze(
       sword: '<path d="M14.5 3H21v6.500L10 20.500 3.500 14z"/><path d="M3 21l3.500-3.500M2.500 13l8.500 8.500"/>',
       laurel: '<path d="M9 21C3 17 3 8 8 3M15 21c6-4 6-13 1-18M5 8l4 1M4.500 13l4.500 1M19 8l-4 1M19.500 13 15 14M9 21h6"/>',
       coins: '<circle cx="9" cy="9" r="6"/><path d="M14 9.500a6 6 0 1 1-4.500 5"/>',
+      gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-2-5-7-4-5-1 1 1 3 1 5 1zM12 7c2-5 7-4 5-1-1 1-3 1-5 1z"/>',
       crown: '<path d="M4 18 2.500 6l5.500 5 4-7 4 7 5.500-5L20 18z"/><path d="M4 21h16"/>',
     }).map(([key, body]) => [
       key,
@@ -126,6 +120,29 @@ const DIPLOMACY_ACTION_ICONS = Object.freeze(
     ])
   )
 );
+
+/** @param {number} n */
+function giftCooldownLabel(n) {
+  return `Wieder in ${n} ${n === 1 ? 'Tag' : 'Tagen'}`;
+}
+
+/**
+ * Status-Zeile eines Reichs inkl. Beziehungswert (Farbfeld in der Reiche-Übersicht).
+ * @param {any} rel
+ * @param {number} truceDays
+ */
+function realmStatusLabel(rel, truceDays) {
+  if (rel.status === 'truce') return `Waffenruhe · ${truceDays} T`;
+  const label =
+    rel.status === 'war'
+      ? 'Krieg'
+      : rel.status === 'alliance'
+        ? 'Bündnis'
+        : rel.status === 'client'
+          ? 'Klientel'
+          : 'Neutral';
+  return `${label} (${formatSigned(Math.round(Number(rel.relation) || 0))})`;
+}
 
 const TAB_HEADER_META = Object.freeze({
   army: { title: 'Armee & Rekrutierung' },
@@ -194,7 +211,7 @@ export class RightDrawer {
   }) {
     this._root = root;
     this._titleEl = /** @type {HTMLElement} */ (root.querySelector('[data-drawer-title]'));
-    this._goldEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-gold]'));
+    this._tensionEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-dip-tension]'));
     this._senatePillEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-senate-pill]'));
     this._senateFiguresEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-drawer-senate-figures]'));
     this._folderTabsEl = /** @type {HTMLElement | null} */ (root.querySelector('[data-army-folder-tabs]'));
@@ -240,6 +257,16 @@ export class RightDrawer {
     this._selectedSpeechTone = null;
     /** @type {string | null} */
     this._selectedRealmId = null;
+
+    this._giftModal = new GiftModal({
+      gameState,
+      commandDispatcher,
+      eventBus,
+      onClose: () => {
+        this._render(false);
+        /** @type {HTMLElement | null} */ (this._bodyEl.querySelector('[data-dip-gift]'))?.focus();
+      },
+    });
 
     this._tabButtons = /** @type {HTMLButtonElement[]} */ ([
       ...document.querySelectorAll('[data-drawer-tab]'),
@@ -332,6 +359,7 @@ export class RightDrawer {
     this._eventBus.on('diplomacy:warDeclared', markDirty);
     this._eventBus.on('diplomacy:peaceConcluded', markDirty);
     this._eventBus.on('diplomacy:borderProvoked', markDirty);
+    this._eventBus.on('diplomacy:giftSent', markDirty);
     this._eventBus.on('diplomacy:casusBelliStarted', markDirty);
     this._eventBus.on('diplomacy:casusBelliFabricated', markDirty);
     this._eventBus.on('politics:stanceChanged', markDirty);
@@ -528,6 +556,13 @@ export class RightDrawer {
     if (realmBtn) {
       this._selectedRealmId = realmBtn.getAttribute('data-dip-select');
       this._render(false);
+      return;
+    }
+
+    // 3c-1b) Diplomatie: Geschenk-Fenster öffnen
+    const giftBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-dip-gift]'));
+    if (giftBtn) {
+      if (!giftBtn.disabled) this._giftModal.open(giftBtn.getAttribute('data-dip-gift') || '');
       return;
     }
 
@@ -1079,6 +1114,7 @@ export class RightDrawer {
     if (this._activeTab === null) return;
     this._clearPendingDisband(false);
     this._activeTab = null;
+    this._giftModal.close();
     this._lastRenderKey = '';
     this._dirty = false;
     this._liveUpdateAccum = 0;
@@ -1086,16 +1122,16 @@ export class RightDrawer {
     this._root.setAttribute('aria-hidden', 'true');
     this._root.classList.remove('has-folder-tabs', 'is-senate-window', 'is-diplomacy-window', 'is-build-tab');
     if (this._folderTabsEl) this._folderTabsEl.hidden = true;
-    if (this._goldEl) this._goldEl.hidden = true;
     this._syncTabButtons();
     this._syncSenateHead();
   }
 
-  /** Status-Pill & Kennzahlen im Kopf sind nur beim Senat sichtbar. */
+  /** Status-Pill & Kennzahlen im Kopf: nur beim Senat, Kriegsspannung nur bei der Diplomatie. */
   _syncSenateHead() {
     const isSenate = this._activeTab === 'senate';
     if (this._senatePillEl) this._senatePillEl.hidden = !isSenate;
     if (this._senateFiguresEl) this._senateFiguresEl.hidden = !isSenate;
+    if (this._tensionEl) this._tensionEl.hidden = this._activeTab !== 'diplomacy';
   }
 
   /**
@@ -1111,6 +1147,7 @@ export class RightDrawer {
     }
 
     if (this._activeTab === null) return;
+    this._giftModal.update();
 
     this._liveUpdateAccum += Math.max(0, realDeltaTime);
     if (this._dirty || this._liveUpdateAccum >= this._liveUpdateInterval) {
@@ -1130,13 +1167,9 @@ export class RightDrawer {
 
   _syncArmyFolderTabs() {
     const isArmy = this._activeTab === 'army';
-    const isBuild = this._activeTab === 'build';
     this._root.classList.toggle('has-folder-tabs', isArmy);
     if (this._folderTabsEl) {
       this._folderTabsEl.hidden = !isArmy;
-    }
-    if (this._goldEl) {
-      this._goldEl.hidden = !(isArmy || isBuild);
     }
     for (const btn of this._armySubTabButtons) {
       const isActive = btn.dataset.armySubtab === this._armySubTab;
@@ -1800,13 +1833,6 @@ export class RightDrawer {
    * @param {object} ctx
    */
   _updateArmyLiveValues({ isSeaTab, treasury, blockaded, pool, tabUnits, selectedIds, tabQueue, currentTick }) {
-    if (this._goldEl) {
-      const goldText = `${treasury} Gold`;
-      if (this._goldEl.textContent !== goldText) {
-        this._goldEl.textContent = goldText;
-      }
-    }
-
     if (isSeaTab) {
       const ferrySummary = this._bodyEl.querySelector('[data-ferry-summary]');
       if (ferrySummary) ferrySummary.textContent = `Fähren: ${pool.available}/${pool.total} frei`;
@@ -2526,7 +2552,6 @@ export class RightDrawer {
         this._lastRenderKey = emptyKey;
         this._bodyEl.innerHTML = `<div class="drawer-empty-inline">Keine unzerstörten römischen Städte verfügbar.</div>`;
       }
-      if (this._goldEl) this._goldEl.textContent = `${treasury} Gold`;
       return;
     }
 
@@ -2769,7 +2794,6 @@ export class RightDrawer {
           <section class="drawer-section">
             <div class="drawer-section-head">
               <h3>Stadt-Ausbau</h3>
-              <span class="mono">${esc(selectedCity.id === 'rome' ? 'Rom' : selectedCity.name)}</span>
             </div>
             <div class="build-cards-list">${buildingCardsHtml}</div>
           </section>
@@ -2798,13 +2822,6 @@ export class RightDrawer {
    * @param {object} ctx
    */
   _updateBuildLiveValues({ treasury, queue, activeOrderIdByCity, currentTick }) {
-    if (this._goldEl) {
-      const goldText = `${treasury} Gold`;
-      if (this._goldEl.textContent !== goldText) {
-        this._goldEl.textContent = goldText;
-      }
-    }
-
     const buildBtns = this._bodyEl.querySelectorAll('[data-build-construct]');
     for (let i = 0; i < buildBtns.length; i++) {
       const btn = /** @type {HTMLButtonElement} */ (buildBtns[i]);
@@ -3045,6 +3062,7 @@ export class RightDrawer {
         hasCasusBelli: false,
         fabricatingUntilBaseTick: 0,
         provokeCooldownUntilBaseTick: 0,
+        giftCooldownUntilBaseTick: 0,
       };
       const cap = mapGrid && typeof mapGrid.getCity === 'function' ? mapGrid.getCity(r.capitalId) : null;
       const capitalOccupiedByRome = Boolean(cap && cap.faction === 'rome');
@@ -3061,10 +3079,15 @@ export class RightDrawer {
         rel.provokeCooldownUntilBaseTick > currentTick
           ? Math.max(1, Math.ceil((rel.provokeCooldownUntilBaseTick - currentTick) / ticksPerDay))
           : 0;
-      return { realm: r, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays };
+      const giftCdDays =
+        rel.giftCooldownUntilBaseTick > currentTick
+          ? Math.max(1, Math.ceil((rel.giftCooldownUntilBaseTick - currentTick) / ticksPerDay))
+          : 0;
+      return { realm: r, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays };
     });
 
     const canAffordProvoke = treasury >= DIPLOMACY_CONFIG.PROVOKE_COST_GOLD;
+    const canAffordGift = treasury >= 5 || Math.floor(rome?.grain || 0) >= 5;
     const canAffordFab = treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
 
     if (!entries.some((e) => e.realm.id === this._selectedRealmId)) {
@@ -3072,46 +3095,29 @@ export class RightDrawer {
     }
 
     const structureKey =
-      `dip-v4|sel:${this._selectedRealmId}|t:${worldTension}|g:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
+      `dip-v5|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
       entries
         .map(
-          ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays }) =>
-            `${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+          ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
+            `${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
         )
         .join(',');
 
     if (force || structureKey !== this._lastRenderKey) {
       this._lastRenderKey = structureKey;
 
-      const statusBadge = (rel, truceDays) => {
-        const status = rel.status || 'neutral';
-        if (status === 'war') return { label: 'Krieg', cls: 'is-war' };
-        if (status === 'truce') return { label: `Waffenstillstand · ${truceDays} T`, cls: 'is-truce' };
-        if (status === 'alliance') return { label: 'Bündnis', cls: 'is-alliance' };
-        if (status === 'client') return { label: 'Klientelstaat', cls: 'is-client' };
-        return { label: 'Neutral', cls: 'is-neutral' };
-      };
-      const relInfo = (rel) => {
-        const v = Math.round(Number(rel.relation) || 0);
-        return {
-          sign: v > 0 ? `+${v}` : String(v),
-          pct: Math.max(0, Math.min(100, Math.round(((v + 100) / 200) * 100))),
-        };
-      };
-
       const bannersHtml = entries
         .map(({ realm, rel, truceDays, capitalOccupiedByRome }) => {
           const meta = REALM_META[realm.id];
-          const badge = statusBadge(rel, truceDays);
-          const info = relInfo(rel);
+          const relPct = Math.max(0, Math.min(100, Math.round(((rel.relation + 100) / 200) * 100)));
           const selected = realm.id === this._selectedRealmId;
           return `
             <button type="button" class="dip-banner ${selected ? 'is-selected' : ''} ${rel.status === 'war' ? 'is-war' : ''}" style="--realm:${meta.color}" data-dip-select="${esc(realm.id)}" aria-pressed="${selected}" data-tip="${esc(meta.culture)}">
               <span class="dip-emblem">${meta.emblem}</span>
               <strong>${esc(realm.name)}</strong>
               <span class="dip-capital-sub">${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
-              <span class="dip-status-badge ${badge.cls}" data-dip-banner-badge="${esc(realm.id)}">${esc(badge.label)}</span>
-              <span class="dip-rel-track"><span class="dip-rel-fill" data-dip-banner-bar="${esc(realm.id)}" style="width:${info.pct}%"></span></span>
+              <span class="dip-status-badge" data-dip-banner-badge="${esc(realm.id)}">${esc(realmStatusLabel(rel, truceDays))}</span>
+              <span class="dip-rel-track"><span class="dip-rel-fill" data-dip-banner-bar="${esc(realm.id)}" style="width:${relPct}%"></span></span>
             </button>
           `;
         })
@@ -3119,34 +3125,13 @@ export class RightDrawer {
 
       const detailHtml = entries
         .filter((e) => e.realm.id === this._selectedRealmId)
-        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays }) => {
+        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays }) => {
           const meta = REALM_META[realm.id];
           const status = rel.status || 'neutral';
-          const info = relInfo(rel);
-          const badge = statusBadge(rel, truceDays);
-          const situation =
-            status === 'war'
-              ? `Rom führt Krieg gegen ${realm.name}.`
-              : status === 'truce'
-                ? 'Die Waffen ruhen.'
-                : status === 'alliance'
-                  ? 'Rom ist mit diesem Reich verbündet.'
-                  : status === 'client'
-                    ? 'Dieses Reich ist Roms Klient.'
-                    : hasCb
-                      ? 'Frieden — ein gerechter Kriegsgrund liegt vor.'
-                      : 'Frieden ohne Kriegsgrund.';
           const warScoreVal = Math.round(Number(rel.warScore) || 0);
           const canTribute = warScoreVal >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE;
           const canSubjugate =
             warScoreVal >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE || capitalOccupiedByRome;
-
-          const cbBadgeHtml =
-            status !== 'neutral'
-              ? ''
-              : hasCb
-                ? '<span class="dip-cb-badge is-ok">✓ Gerechter Kriegsgrund vorhanden</span>'
-                : '<span class="dip-cb-badge is-warn">Kein Kriegsgrund (Abzug bei Kriegserklärung)</span>';
 
           // Effekt-Pills zeigen ausschließlich die echten Werte aus DIPLOMACY_CONFIG
           const actionBtn = ({ cls, attrs, disabled, tip, icon, title, pill, pillAttr = '', extra = '' }) => `
@@ -3162,6 +3147,21 @@ export class RightDrawer {
           const titleHtml = (text, attr = '') => `<strong class="dip-act-title" ${attr}>${esc(text)}</strong>`;
           const days = (ticks) => Math.round(ticks / ticksPerDay);
 
+          const giftMaxed = rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX;
+          const giftHtml =
+            status === 'war'
+              ? ''
+              : actionBtn({
+                  cls: 'is-geschenk',
+                  attrs: `data-dip-gift="${esc(realm.id)}"`,
+                  disabled: giftCdDays > 0 || giftMaxed || !canAffordGift,
+                  tip: `Gold oder Getreide schenken: bis +${DIPLOMACY_CONFIG.GIFT_MAX_RELATION_DELTA} Beziehung, alle ${days(DIPLOMACY_CONFIG.GIFT_COOLDOWN_TICKS)} Tage`,
+                  icon: 'gift',
+                  title: titleHtml('Beziehungen verbessern'),
+                  pill: giftMaxed ? 'Beste Beziehungen' : giftCdDays > 0 ? giftCooldownLabel(giftCdDays) : 'Gold oder Getreide',
+                  pillAttr: `data-dip-gift-label="${esc(realm.id)}"`,
+                });
+
           let actionsHtml = '';
           if (status === 'neutral') {
             const fabInstant = rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD;
@@ -3169,6 +3169,7 @@ export class RightDrawer {
               ? '0 Abzug (Casus Belli)'
               : `${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_PEOPLE_PENALTY} Volk · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY} Opt. · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY} Nachbarn`.replaceAll('-', '−');
             actionsHtml =
+              giftHtml +
               actionBtn({
                 cls: 'is-provoke',
                 attrs: `data-dip-provoke="${esc(realm.id)}"`,
@@ -3240,9 +3241,9 @@ export class RightDrawer {
               });
           } else if (status === 'truce') {
             actionsHtml = `
-              <div class="dip-truce-note mono" data-dip-truce="${esc(realm.id)}">
-                Waffenstillstand aktiv (${truceDays} T verbleibend)${
-                  rel.tributePerDay > 0 ? ` · Tribut +${rel.tributePerDay} Gold/Tag` : ''
+              <div class="dip-truce-note">
+                Bis die Waffenruhe endet, kann niemand Krieg erklären.${
+                  rel.tributePerDay > 0 ? ` Tribut: +${rel.tributePerDay} Gold/Tag.` : ''
                 }
               </div>
             `;
@@ -3254,59 +3255,33 @@ export class RightDrawer {
               tip: 'Beendet den bestehenden Vertrag',
               icon: 'seal',
               title: titleHtml('Vertrag auflösen'),
-              pill: status === 'client' ? 'Klientel endet' : 'Bündnis endet',
+              pill:
+                status === 'client'
+                  ? `Klientel endet${rel.tributePerDay > 0 ? ` · −${rel.tributePerDay} Gold/Tag` : ''}`
+                  : 'Bündnis endet',
             });
           }
 
           return `
             <div class="dip-card is-${esc(status)}" data-dip-card="${esc(realm.id)}" style="--realm:${meta.color}">
-              <div class="dip-info-zone">
-                <div class="dip-card-head">
-                  <span class="dip-emblem is-large">${meta.emblem}</span>
-                  <div class="dip-card-title">
-                    <strong>${esc(realm.name)}</strong>
-                    <span class="dip-capital-sub">${esc(meta.culture)} · Hauptstadt: ${esc(realm.capitalName)}${capitalOccupiedByRome ? ' (Besetzt)' : ''}</span>
-                    <span class="dip-situation">${esc(situation)}${rel.tributePerDay > 0 ? ` Tribut +${rel.tributePerDay} Gold/Tag.` : ''}</span>
-                    <span class="dip-badge-group">
-                      <span class="dip-status-badge ${badge.cls}" data-dip-badge="${esc(realm.id)}">${esc(badge.label)}</span>
-                      ${cbBadgeHtml}
-                    </span>
-                  </div>
-                </div>
-
-                <div class="dip-metrics">
-                  <div class="dip-metric-row">
-                    <span>Beziehung</span>
-                    <strong class="mono" data-dip-rel="${esc(realm.id)}">${info.sign}</strong>
-                  </div>
-                  <div class="dip-rel-track is-centered">
-                    <div class="dip-rel-fill" data-dip-rel-bar="${esc(realm.id)}" style="width:${info.pct}%"></div>
-                  </div>
-                  <div class="dip-scale mono" aria-hidden="true"><span>−100</span><span>0</span><span>+100</span></div>
-                  ${status === 'war' ? `<div class="dip-metric-row is-warscore">
-                    <span>Kriegsstand</span>
-                    <strong class="mono" data-dip-warscore="${esc(realm.id)}">${warScoreVal} %</strong>
-                  </div>
-                  <div class="dip-rel-track">
-                    <div class="dip-rel-fill is-war" data-dip-warscore-bar="${esc(realm.id)}" style="width:${Math.max(0, Math.min(100, warScoreVal))}%"></div>
-                  </div>` : ''}
-                </div>
-              </div>
-
-              <div class="dip-action-zone">
-                <div class="dip-action-head">Diplomatische Maßnahmen</div>
-                ${actionsHtml}
-              </div>
+              ${
+                status === 'war'
+                  ? `<div class="dip-metrics">
+                      <div class="dip-metric-row is-warscore">
+                        <span>Kriegsstand</span>
+                        <strong data-dip-warscore="${esc(realm.id)}">${formatSigned(warScoreVal)}</strong>
+                      </div>
+                      <div class="dip-war-track"><div class="dip-war-fill" data-dip-warscore-bar="${esc(realm.id)}" style="width:${(warScoreVal + 100) / 2}%"></div></div>
+                    </div>`
+                  : ''
+              }
+              <div class="dip-action-zone">${actionsHtml}${status === 'neutral' ? '' : giftHtml}</div>
             </div>
           `;
         })
         .join('');
 
       this._bodyEl.innerHTML = `
-        <div class="dip-top-row">
-          <span class="dip-intro-note">Reiche${infoMark('Verträge, Kriegsgründe & Kriegserklärungen')}</span>
-          <span class="dip-tension-pill mono" data-dip-tension>Spannung: ${worldTension} %</span>
-        </div>
         <div class="dip-master">${bannersHtml}</div>
         ${detailHtml}
       `;
@@ -3317,29 +3292,27 @@ export class RightDrawer {
   }
 
   /**
-   * @param {Array<{ realm: { id: string }, rel: any, truceDays: number, fabDays: number, provCdDays: number }>} entries
+   * @param {Array<{ realm: { id: string }, rel: any, truceDays: number, fabDays: number, provCdDays: number, giftCdDays: number }>} entries
    * @param {number} worldTension
    */
   _updateDiplomacyLiveValues(entries, worldTension) {
-    const tensionEl = this._bodyEl.querySelector('[data-dip-tension]');
+    const tensionEl = this._tensionEl;
     const tensionText = `Spannung: ${worldTension} %`;
     if (tensionEl && tensionEl.textContent !== tensionText) {
       tensionEl.textContent = tensionText;
     }
 
     for (let i = 0; i < entries.length; i++) {
-      const { realm, rel, truceDays, fabDays, provCdDays } = entries[i];
+      const { realm, rel, truceDays, fabDays, provCdDays, giftCdDays } = entries[i];
       const relVal = Math.round(Number(rel.relation) || 0);
-      const relSign = relVal > 0 ? `+${relVal}` : String(relVal);
-      const relEl = this._bodyEl.querySelector(`[data-dip-rel="${realm.id}"]`);
-      if (relEl && relEl.textContent !== relSign) relEl.textContent = relSign;
+      const badgeEl = this._bodyEl.querySelector(`[data-dip-banner-badge="${realm.id}"]`);
+      const badgeText = realmStatusLabel(rel, truceDays);
+      if (badgeEl && badgeEl.textContent !== badgeText) badgeEl.textContent = badgeText;
 
-      const relBar = /** @type {HTMLElement | null} */ (
-        this._bodyEl.querySelector(`[data-dip-rel-bar="${realm.id}"]`)
-      );
-      if (relBar) {
-        const w = `${Math.max(0, Math.min(100, Math.round(((relVal + 100) / 200) * 100)))}%`;
-        if (relBar.style.width !== w) relBar.style.width = w;
+      if (giftCdDays > 0) {
+        const giftEl = this._bodyEl.querySelector(`[data-dip-gift-label="${realm.id}"]`);
+        const giftText = giftCooldownLabel(giftCdDays);
+        if (giftEl && giftEl.textContent !== giftText) giftEl.textContent = giftText;
       }
 
       if (fabDays > 0) {
@@ -3372,22 +3345,15 @@ export class RightDrawer {
 
       if (rel.status === 'war') {
         const wsEl = this._bodyEl.querySelector(`[data-dip-warscore="${realm.id}"]`);
-        const wsText = `${Math.round(Number(rel.warScore) || 0)} %`;
+        const warScore = Math.round(Number(rel.warScore) || 0);
+        const wsText = formatSigned(warScore);
         if (wsEl && wsEl.textContent !== wsText) wsEl.textContent = wsText;
         const wsBar = /** @type {HTMLElement | null} */ (
           this._bodyEl.querySelector(`[data-dip-warscore-bar="${realm.id}"]`)
         );
         if (wsBar) {
-          const w = `${Math.max(0, Math.min(100, Math.round(Number(rel.warScore) || 0)))}%`;
+          const w = `${(warScore + 100) / 2}%`;
           if (wsBar.style.width !== w) wsBar.style.width = w;
-        }
-      } else if (rel.status === 'truce') {
-        const badgeText = `Waffenstillstand · ${truceDays} T`;
-        const badges = this._bodyEl.querySelectorAll(
-          `[data-dip-badge="${realm.id}"], [data-dip-banner-badge="${realm.id}"]`
-        );
-        for (let b = 0; b < badges.length; b++) {
-          if (badges[b].textContent !== badgeText) badges[b].textContent = badgeText;
         }
       }
     }
@@ -3441,76 +3407,36 @@ export class RightDrawer {
    * @param {ReturnType<typeof computeCuriaSeats>} curia
    */
   _buildSemicircleSvg(curia) {
-    const keys = /** @type {const} */ (['optimates', 'populares', 'militarists']);
-    let circles = '';
-
-    for (let b = 0; b < keys.length; b++) {
-      const key = keys[b];
+    let seatsHtml = '';
+    for (const { key, name } of FACTION_META) {
+      const { coin, color } = PARTY_COINS[key];
       const positions = SEAT_LAYOUT[key];
       const statuses = curia.blocks[key].seats;
-
       for (let i = 0; i < positions.length; i++) {
-        const pos = positions[i];
         const st = statuses[i] || 'undecided';
-        const fill = st === 'loyal' ? '#dfb862' : st === 'opposition' ? '#c95345' : '#85735c';
-        const stroke = st === 'loyal' ? '#f7e4b2' : st === 'opposition' ? '#f2b1a8' : '#cbb898';
-        circles += `<circle cx="${pos.x}" cy="${pos.y}" r="${pos.r}" fill="${fill}" stroke="${stroke}" stroke-width="1.3"><title>${FACTION_META[b].name}: ${st === 'loyal' ? 'Loyal' : st === 'opposition' ? 'Opposition' : 'Unentschlossen'}</title></circle>`;
+        // Farbe = Partei, Zeichen = Haltung: volle Münze, leerer Ring, Kreuz
+        seatsHtml += `
+          <g class="sitz is-${st}" style="--partei:${color}" transform="translate(${positions[i][0]} ${positions[i][1]})">
+            <title>${name}: ${SEAT_STATUS_LABELS[st]}</title>
+            <circle class="muenze" r="9.5" fill="url(#muenze-${coin})"/><circle class="rand" r="8.6"/>
+            ${st === 'opposition' ? '<path class="kreuz" d="M-3.4-3.4 3.4 3.4M3.4-3.4-3.4 3.4"/>' : ''}
+          </g>`;
       }
     }
 
-    // Dynamische Adlectio-Sitze (1..15 -> bis 45 Gesamtsitze) auf äußerem Ehrenbogen
-    const adlectioSeats = curia.adlectioSeats || 0;
-    let adlectioArcHtml = '';
-    if (adlectioSeats > 0) {
-      const outerR = 172;
-      adlectioArcHtml = `<path d="M ${SVG_CX - outerR} ${SVG_CY} A ${outerR} ${outerR} 0 0 1 ${SVG_CX + outerR} ${SVG_CY}" fill="none" stroke="rgba(223,184,98,0.28)" stroke-dasharray="2 3" stroke-width="1" />`;
-      const startDeg = 172;
-      const endDeg = 8;
-      const stepDeg = adlectioSeats > 1 ? (startDeg - endDeg) / (adlectioSeats - 1) : 0;
-      for (let i = 0; i < adlectioSeats; i++) {
-        const deg = adlectioSeats === 1 ? 90 : startDeg - i * stepDeg;
-        const rad = (deg * Math.PI) / 180;
-        const x = (SVG_CX + Math.cos(rad) * outerR).toFixed(1);
-        const y = (SVG_CY - Math.sin(rad) * outerR).toFixed(1);
-        circles += `<circle cx="${x}" cy="${y}" r="5.6" fill="#f1cf7a" stroke="#fff2c6" stroke-width="1.4"><title>Adlectio: Loyaler Senator</title></circle>`;
-      }
+    const adlectioSeats = Math.min(curia.adlectioSeats || 0, ADLECTIO_LAYOUT.length);
+    for (let i = 0; i < adlectioSeats; i++) {
+      const [x, y] = ADLECTIO_LAYOUT[i];
+      seatsHtml += `
+          <g class="sitz is-adlectio" transform="translate(${x} ${y})"><title>Adlectio: Loyaler Senator</title><circle r="6.4"/></g>`;
     }
-
-    const div1X1 = (SVG_CX + Math.cos((118 * Math.PI) / 180) * 72).toFixed(1);
-    const div1Y1 = (SVG_CY - Math.sin((118 * Math.PI) / 180) * 72).toFixed(1);
-    const div1X2 = (SVG_CX + Math.cos((118 * Math.PI) / 180) * 172).toFixed(1);
-    const div1Y2 = (SVG_CY - Math.sin((118 * Math.PI) / 180) * 172).toFixed(1);
-
-    const div2X1 = (SVG_CX + Math.cos((62 * Math.PI) / 180) * 72).toFixed(1);
-    const div2Y1 = (SVG_CY - Math.sin((62 * Math.PI) / 180) * 72).toFixed(1);
-    const div2X2 = (SVG_CX + Math.cos((62 * Math.PI) / 180) * 172).toFixed(1);
-    const div2Y2 = (SVG_CY - Math.sin((62 * Math.PI) / 180) * 172).toFixed(1);
 
     return `
-      <svg class="curia-svg" viewBox="0 0 460 220" role="img" aria-label="Curia Iulia Halbkreis mit ${curia.totalSeats} Senatssitzen">
-        <defs>
-          <radialGradient id="drawerCuriaGrad" cx="50%" cy="95%" r="85%">
-            <stop offset="0%" stop-color="rgba(184,66,57,0.28)" />
-            <stop offset="65%" stop-color="rgba(52,34,22,0.45)" />
-            <stop offset="100%" stop-color="rgba(34,21,14,0.08)" />
-          </radialGradient>
-        </defs>
-        <path d="M 52 200 A 178 178 0 0 1 408 200 Z" fill="url(#drawerCuriaGrad)" stroke="rgba(201,162,75,0.34)" stroke-width="1.2" />
-        <path d="M 142 200 A 88 88 0 0 1 318 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
-        <path d="M 108 200 A 122 122 0 0 1 352 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
-        <path d="M 74 200 A 156 156 0 0 1 386 200" fill="none" stroke="rgba(201,162,75,0.18)" stroke-width="1" />
-        ${adlectioArcHtml}
-        <line x1="${div1X1}" y1="${div1Y1}" x2="${div1X2}" y2="${div1Y2}" stroke="rgba(201,162,75,0.28)" stroke-dasharray="3 3" stroke-width="1" />
-        <line x1="${div2X1}" y1="${div2Y1}" x2="${div2X2}" y2="${div2Y2}" stroke="rgba(201,162,75,0.28)" stroke-dasharray="3 3" stroke-width="1" />
-        <text x="68" y="38" fill="#dfb862" font-size="10" font-weight="700" letter-spacing="1.2" text-anchor="middle">OPTIMATEN</text>
-        <text x="230" y="16" fill="#dfb862" font-size="10" font-weight="700" letter-spacing="1.2" text-anchor="middle">POPULARES</text>
-        <text x="392" y="38" fill="#dfb862" font-size="10" font-weight="700" letter-spacing="1.2" text-anchor="middle">MILITARISTEN</text>
-        <g>${circles}</g>
-        <g transform="translate(230, 174)">
-          <circle cx="0" cy="4" r="30" fill="rgba(34,21,14,0.94)" stroke="rgba(201,162,75,0.72)" stroke-width="1.4" />
-          <path d="M -20 -2 C -13 -11 -6 -9 -2 -4 L 0 -12 L 2 -4 C 6 -9 13 -11 20 -2 C 13 -1 8 2 4 6 L 6 11 L 0 8 L -6 11 L -4 6 C -8 2 -13 -1 -20 -2 Z" fill="#dfb862" stroke="#f7e4b2" stroke-width="0.6" />
-          <text x="0" y="23" fill="#eadcc3" font-size="8.5" font-weight="800" letter-spacing="1.5" text-anchor="middle">SPQR</text>
-        </g>
+      <svg class="curia-svg" viewBox="0 0 460 220" role="img" aria-label="Curia Iulia mit ${curia.totalSeats} Senatssitzen, nach Parteien geordnet">
+        <text x="62" y="66" text-anchor="middle">Optimaten</text>
+        <text x="230" y="44" text-anchor="middle">Populares</text>
+        <text x="398" y="66" text-anchor="middle">Militaristen</text>
+        <g class="sitze">${seatsHtml}</g>
       </svg>
     `;
   }

@@ -1160,6 +1160,7 @@ export class CampaignModule {
         casusBelli: null,
         hasCasusBelli: false,
         fabricatingUntilBaseTick: 0,
+        giftCooldownUntilBaseTick: 0,
       });
     }
 

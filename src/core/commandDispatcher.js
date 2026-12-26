@@ -30,6 +30,7 @@ import {
   fabricateCasusBelli,
   offerPeace,
   provokeBorderIncident,
+  sendDiplomaticGift,
 } from '../gameplay/diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 
@@ -51,6 +52,7 @@ import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
  * - { type: 'GIVE_SENATE_SPEECH', faction: 'rome', tone: 'optimates' | 'populares' | 'militarists' }
  * - { type: 'CALL_BUDGET_VOTE', faction: 'rome', increment?: number }
  * - { type: 'EXPAND_SENATE_ADLECTIO', faction: 'rome' }
+ * - { type: 'SEND_DIPLOMATIC_GIFT', faction: 'rome', targetFaction, gold, grain }
  * - { type: 'RESOLVE_VETERAN_DEMAND', faction: 'rome', choice: 'gold' | 'grain' }
  * - { type: 'PROCLAIM_DILECTUS', faction: 'rome', spawnMilitia?: boolean }
  * - { type: 'RESOLVE_CRISIS_STATEMENT', faction: 'rome', eventId, choiceIndex }
@@ -242,6 +244,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'PROVOKE_BORDER_INCIDENT') {
       return this._handleProvokeBorderIncident(cmd);
+    }
+
+    if (cmd.type === 'SEND_DIPLOMATIC_GIFT') {
+      return this._handleSendDiplomaticGift(cmd);
     }
 
     if (cmd.type === 'FABRICATE_CASUS_BELLI') {
@@ -787,6 +793,33 @@ export class CommandDispatcher {
     const result = provokeBorderIncident(state, {
       faction: factionId,
       targetFaction: cmd.targetFaction,
+      eventBus: this._eventBus,
+    });
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {any} cmd
+   */
+  _handleSendDiplomaticGift(cmd) {
+    const state = this._getGameState();
+    if (!state) {
+      return this._reject(cmd, 'no_state');
+    }
+    if (typeof cmd.targetFaction !== 'string' || !cmd.targetFaction) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+    const result = sendDiplomaticGift(state, {
+      faction: typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome',
+      targetFaction: cmd.targetFaction,
+      gold: cmd.gold ?? 0,
+      grain: cmd.grain ?? 0,
       eventBus: this._eventBus,
     });
     if (!result.ok) {
