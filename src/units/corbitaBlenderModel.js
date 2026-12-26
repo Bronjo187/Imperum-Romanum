@@ -21,29 +21,20 @@ let loading = null;
 const load = () =>
   (loading ??= import('../../vendor/three/addons/GLTFLoader.js')
     .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
+    .then((gltf) => {
+      // Plankenfugen bleiben auch im flachen Kamerawinkel scharf
+      gltf.scene.traverse((/** @type {any} */ mesh) => {
+        if (mesh.isMesh && mesh.material.map) mesh.material.map.anisotropy = 4;
+      });
+      return gltf;
+    })
     .catch((error) => {
       console.warn('Blender-Corbita nicht ladbar, Fallback bleibt:', error);
       return null;
     }));
 
 /**
- * Positioniert Hauptsegel und schräges Bugsegel (Artemon) an den Masten der Corbita.
- * @param {THREE.Object3D | undefined} sail
- * @param {THREE.Object3D | undefined} artemon
- */
-export function placeCorbitaSails(sail, artemon) {
-  if (sail) {
-    sail.position.set(0, 1.78, 0.11);
-    sail.rotation.set(0, 0, 0);
-  }
-  if (artemon) {
-    artemon.position.set(0, 1.02, 1.50);
-    artemon.rotation.set(0.22, 0, 0);
-  }
-}
-
-/**
- * Sanftes Wind-Atmen für Hauptsegel und Artemon (Spielzeit -> friert in Pause ein).
+ * Sanftes Wind-Atmen für Hauptsegel und Artemon, deren Lage aus dem GLB kommt (Spielzeit -> friert in Pause ein).
  * @param {THREE.Object3D | undefined} sail
  * @param {THREE.Object3D | undefined} artemon
  */
@@ -77,7 +68,6 @@ function dress(ship, gltf) {
   ship.add(Hull);
   if (Sail) ship.add(Sail);
   if (Artemon) ship.add(Artemon);
-  placeCorbitaSails(Sail, Artemon);
   ship.userData.animate = corbitaAnimator(Sail, Artemon);
 }
 

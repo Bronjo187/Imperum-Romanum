@@ -976,8 +976,8 @@ export class UnitRenderer {
 
       const existingVisual = this._unitVisuals.get(unit.id);
       if (existingVisual) {
-        // Piraten haben keine Schiffsklasse, ihr Modell wird nie getauscht
-        if (existingVisual.shipSubModel && unit.type !== 'pirate') {
+        // Nur Kriegsflotten haben eine Schiffsklasse; Getreidefrachter und Piraten behalten ihr Modell
+        if (existingVisual.shipSubModel && (unit.type === 'fleet' || unit.type === 'carthageFleet')) {
           const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
           const targetClass = unit.shipClass || fallbackClass;
           if (existingVisual.shipSubModel.userData.shipClass !== targetClass) {
