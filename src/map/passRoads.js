@@ -8,9 +8,42 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { rockGeometry } from './rockModels.js';
 
-const HALF_WIDTH = 0.17;
-/** Querschnitt: dunkler Rand, helle Fahrspur, Mitte etwas bewachsen. */
-const LANES = [[-1, '#6b5a40'], [-0.66, '#a98f66'], [0, '#96825c'], [0.66, '#a98f66'], [1, '#6b5a40']];
+const HALF_WIDTH = 0.16;
+/**
+ * Querschnitt [Lage, Farbe, Deckung]: ausfransende Erdränder, Schotter, zwei ausgefahrene Spuren,
+ * in der Mitte etwas Bewuchs.
+ */
+const LANES = [
+  [-1.45, '#77704a', 0], [-1, '#8d7c5a', 0.8], [-0.72, '#a59270', 1], [-0.45, '#98845f', 1],
+  [-0.2, '#a5916c', 1], [0, '#9e8d67', 1],
+  [0.2, '#a5916c', 1], [0.45, '#98845f', 1], [0.72, '#a59270', 1], [1, '#8d7c5a', 0.8], [1.45, '#77704a', 0],
+];
+/** Zwischenschritte je Wegstück, damit die Kurven rund statt eckig wirken. */
+const ROUND = 3;
+
+/** Ruhiges Auf und Ab (-1..1) entlang des Wegs, ohne sichtbare Wiederholung. */
+const wobble = (s, seed) => (Math.sin(s * 2.3 + seed) + Math.sin(s * 5.1 + seed * 2.7) * 0.5) / 1.5;
+
+/** Catmull-Rom zwischen den Wegpunkten; `f` ist die Stelle als Bruchzahl der Punktnummer. */
+function roundRoad(road) {
+  const out = [];
+  for (let i = 0; i < road.length - 1; i++) {
+    const p0 = road[Math.max(0, i - 1)];
+    const p1 = road[i];
+    const p2 = road[i + 1];
+    const p3 = road[Math.min(road.length - 1, i + 2)];
+    for (let k = 0; k < ROUND; k++) {
+      const t = k / ROUND;
+      const at = (a) =>
+        0.5 * (2 * p1[a] + (p2[a] - p0[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t * t
+          + (3 * p1[a] - p0[a] - 3 * p2[a] + p3[a]) * t * t * t);
+      out.push({ x: at(0), z: at(1), f: i + t });
+    }
+  }
+  const [x, z] = road[road.length - 1];
+  out.push({ x, z, f: road.length - 1 });
+  return out;
+}
 
 /**
  * Stellen, an denen ein Weg über Wasser führt: je Brücke die Wegpunkte von Ufer zu Ufer und die
@@ -58,37 +91,49 @@ function roadGeometry(roads, height, wet) {
   const colors = [];
   const index = [];
   const color = new THREE.Color();
-  for (const road of roads) {
+  roads.forEach((road, r) => {
     const first = positions.length / 3;
     const spans = bridgeSpans(road, height, wet);
-    road.forEach(([x, z], n) => {
-      const [ax, az] = road[Math.max(0, n - 1)];
-      const [bx, bz] = road[Math.min(road.length - 1, n + 1)];
-      const len = Math.hypot(bx - ax, bz - az) || 1;
-      const nx = -(bz - az) / len;
-      const nz = (bx - ax) / len;
-      // An den Enden schmal auslaufen
-      const width = HALF_WIDTH * Math.min(1, 0.25 + Math.min(n, road.length - 1 - n) / 8);
-      const span = spans.find((s) => n >= s.from && n <= s.to);
-      for (const [side, tone] of LANES) {
-        const px = x + nx * side * width;
-        const pz = z + nz * side * width;
-        positions.push(px, (span ? span.deck[n - span.from] + 0.01 : height(px, pz)) + 0.035, pz);
-        color.set(tone).offsetHSL(0, 0, ((n * 7 + Math.round(side * 3)) % 5) * 0.006);
-        colors.push(color.r, color.g, color.b);
+    const line = roundRoad(road);
+    let along = 0;
+    line.forEach(({ x, z, f }, n) => {
+      const prev = line[Math.max(0, n - 1)];
+      const next = line[Math.min(line.length - 1, n + 1)];
+      along += Math.hypot(x - prev.x, z - prev.z);
+      const len = Math.hypot(next.x - prev.x, next.z - prev.z) || 1;
+      const nx = -(next.z - prev.z) / len;
+      const nz = (next.x - prev.x) / len;
+      const span = spans.find((s) => f >= s.from && f <= s.to);
+      let deck = 0;
+      if (span) {
+        const i = Math.min(span.deck.length - 2, Math.floor(f - span.from));
+        deck = span.deck[i] + (span.deck[i + 1] - span.deck[i]) * (f - span.from - i);
+      }
+      // An den Enden schmal auslaufen, unterwegs ungleich breit
+      const taper = Math.min(1, 0.25 + Math.min(n, line.length - 1 - n) / (8 * ROUND));
+      const width = HALF_WIDTH * taper * (span ? 1 : 1 + wobble(along, r * 3) * 0.16);
+      const shade = wobble(along * 0.55, r * 5 + 1) * 0.035;
+      for (const [side, tone, cover] of LANES) {
+        // Auf der Brücke endet der Weg an der Brüstung
+        const offset = span ? Math.max(-1, Math.min(1, side)) : side;
+        const px = x + nx * offset * width;
+        const pz = z + nz * offset * width;
+        positions.push(px, (span ? deck + 0.01 : height(px, pz)) + 0.035, pz);
+        color.set(tone).offsetHSL(0, 0, shade);
+        colors.push(color.r, color.g, color.b, span ? 1 : cover);
       }
     });
-    for (let n = 0; n < road.length - 1; n++) {
+    for (let n = 0; n < line.length - 1; n++) {
       for (let k = 0; k < LANES.length - 1; k++) {
         const a = first + n * LANES.length + k;
         const b = a + LANES.length;
         index.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
-  }
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
   return geometry;
@@ -226,6 +271,23 @@ function stationGeometry(roads, height, wet) {
       }
     }
   }
+  // Lose Steine am Wegrand, eingesunken
+  roads.forEach((road, r) => {
+    for (let n = 3; n < road.length - 3; n += 2) {
+      const seed = r * 977 + n;
+      if (chance(seed, 31) > 0.55 || wet(...road[n])) continue;
+      const [x, z] = road[n];
+      const [bx, bz] = road[n + 1];
+      const len = Math.hypot(bx - x, bz - z) || 1;
+      const offset = (chance(seed, 32) < 0.5 ? -1 : 1) * HALF_WIDTH * (1.15 + chance(seed, 33) * 0.35);
+      const px = x - ((bz - z) / len) * offset;
+      const pz = z + ((bx - x) / len) * offset;
+      if (wet(px, pz)) continue;
+      const size = 0.022 + chance(seed, 34) * 0.022;
+      add(new THREE.IcosahedronGeometry(size, 0).scale(1.3, 0.6, 1), ROCK_TONES[seed % 3],
+        px, height(px, pz) + size * 0.15, pz, chance(seed, 35) * Math.PI);
+    }
+  });
   scatterRocks(roads, height, add);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -247,6 +309,9 @@ export function createPassRoads(input, height, wet) {
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.95,
+      // Weiche Ränder: die äußersten Streifen blenden ins Gelände
+      transparent: true,
+      depthWrite: false,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
