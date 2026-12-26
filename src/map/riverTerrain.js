@@ -103,7 +103,7 @@ export class RiverTerrain {
         this._heightAt(p.x - tz * reach, p.z + tx * reach),
         this._heightAt(p.x + tz * reach, p.z - tx * reach)
       );
-      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, bankW, tx, tz, along });
+      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, drawW: p.drawW ?? p.halfW, bankW, tx, tz, along });
     }
 
     if (river.startJunction) samples[0].y = Math.max(floor, this._parentY(river.startJunction));
@@ -165,7 +165,7 @@ export class RiverTerrain {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.max(0, Math.hypot(x - a.x - dx * t, z - a.z - dz * t) - a.halfW - 0.15);
+      const d = Math.max(0, Math.hypot(x - a.x - dx * t, z - a.z - dz * t) - a.drawW - 0.15);
       const top = a.y + (b.y - a.y) * t + 0.14 + d * 0.62 + d * d * 0.16;
       if (top < cap) [cap, dist] = [top, d];
     }
@@ -186,8 +186,10 @@ export class RiverTerrain {
         if (this._bins.has(this._key((bx + 0.5) * BIN, (bz + 0.5) * BIN))) return true;
       }
     }
+    // So weit, wie query() die Seeufer formt; sonst reißen am Rand Spalten auf
+    const r = 0.3 + BLEND + LAKE_GROW;
     return this.lakes.some(({ box: [x0, z0, x1, z1] }) =>
-      maxX > x0 - 1 && minX < x1 + 1 && maxZ > z0 - 1 && minZ < z1 + 1);
+      maxX > x0 - r && minX < x1 + r && maxZ > z0 - r && minZ < z1 + r);
   }
 
   /**
@@ -228,6 +230,98 @@ export class RiverTerrain {
   /** Anteil des Flusstals an der Oberfläche; läuft unter dem Meeresspiegel aus. */
   influence(q, base) {
     return q.strength * smoothstep((base - this._grid.waterSurfaceY + 0.3) / 0.3);
+  }
+
+  /**
+   * Das Geländenetz ist gröber als die schmalen Flüsse: Wo es im Lauf noch über den Wasserspiegel
+   * ragt, werden die Ecken des betroffenen Dreiecks gesenkt, damit kein Fluss zerstückelt wird.
+   * @param {number[]} positions nicht-indizierte Dreiecke, wird geändert
+   * @param {(x: number, z: number) => boolean} keep Ecken, die stehen bleiben (Passwege)
+   */
+  openChannels(positions, keep) {
+    const cell = 0.5;
+    const tris = new Map();
+    const corners = new Map();
+    const vertexKey = (i) => Math.round(positions[i] * 100) * 100000 + Math.round(positions[i + 2] * 100);
+    const cellKey = (c, r) => c * 100000 + r;
+    for (let i = 0; i < positions.length; i += 9) {
+      const xs = [positions[i], positions[i + 3], positions[i + 6]];
+      const zs = [positions[i + 2], positions[i + 5], positions[i + 8]];
+      if (!this.touches(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs))) continue;
+      for (let c = Math.floor(Math.min(...xs) / cell); c <= Math.floor(Math.max(...xs) / cell); c++) {
+        for (let r = Math.floor(Math.min(...zs) / cell); r <= Math.floor(Math.max(...zs) / cell); r++) {
+          const list = tris.get(cellKey(c, r));
+          if (list) list.push(i);
+          else tris.set(cellKey(c, r), [i]);
+        }
+      }
+    }
+    // Gleiche Ecken benachbarter Dreiecke wandern gemeinsam, sonst klaffen Spalten
+    for (let i = 0; i < positions.length; i += 3) {
+      const list = corners.get(vertexKey(i));
+      if (list) list.push(i);
+      else corners.set(vertexKey(i), [i]);
+    }
+    // Ecke mitten auf der Kante eines ungeteilten Nachbarn: sie muss auf dieser Kante bleiben
+    const ties = new Map();
+    for (let i = 0; i < positions.length; i += 9) {
+      for (let e = 0; e < 3; e++) {
+        const a = i + e * 3;
+        const b = i + ((e + 1) % 3) * 3;
+        const mid = Math.round((positions[a] + positions[b]) * 50) * 100000
+          + Math.round((positions[a + 2] + positions[b + 2]) * 50);
+        if (corners.has(mid)) ties.set(mid, [a, b]);
+      }
+    }
+    const lower = (i, y) => {
+      const key = vertexKey(i);
+      if (positions[i + 1] <= y || keep(positions[i], positions[i + 2])) return;
+      for (const j of corners.get(key)) positions[j + 1] = y;
+      for (const end of ties.get(key) || []) lower(end, y);
+    };
+    const sea = this._grid.waterSurfaceY;
+    const dig = (x, z, y) => {
+      for (const i of tris.get(cellKey(Math.floor(x / cell), Math.floor(z / cell))) || []) {
+        const ax = positions[i] - positions[i + 6];
+        const az = positions[i + 2] - positions[i + 8];
+        const bx = positions[i + 3] - positions[i + 6];
+        const bz = positions[i + 5] - positions[i + 8];
+        const det = ax * bz - bx * az;
+        if (Math.abs(det) < 1e-12) continue;
+        const px = x - positions[i + 6];
+        const pz = z - positions[i + 8];
+        const u = (px * bz - bx * pz) / det;
+        const v = (ax * pz - px * az) / det;
+        if (u < -1e-5 || v < -1e-5 || u + v > 1 + 1e-5) continue;
+        const h = u * positions[i + 1] + v * positions[i + 4] + (1 - u - v) * positions[i + 7];
+        if (h <= sea || h <= y - 0.02) return;
+        for (let k = i; k < i + 9; k += 3) lower(k, y - 0.04);
+        return;
+      }
+    };
+    for (const { samples } of this.profiles.values()) {
+      for (let n = 0; n < samples.length - 1; n++) {
+        const a = samples[n];
+        const b = samples[n + 1];
+        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.06) || 1;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const halfW = a.drawW + (b.drawW - a.drawW) * t;
+          if (halfW < 0.012) continue;
+          const x = a.x + (b.x - a.x) * t;
+          const z = a.z + (b.z - a.z) * t;
+          const y = a.y + (b.y - a.y) * t;
+          for (const u of [-0.6, 0, 0.6]) dig(x - a.tz * halfW * u, z + a.tx * halfW * u, y);
+        }
+      }
+    }
+    // Spalten schließen (die Enden zuerst, falls sie selbst auf einer Kante liegen)
+    for (let pass = 0; pass < 3; pass++) {
+      for (const [key, [a, b]] of ties) {
+        const y = (positions[a + 1] + positions[b + 1]) / 2;
+        for (const j of corners.get(key)) positions[j + 1] = y;
+      }
+    }
   }
 
   /** Sichtbare Geländehöhe an (x, z) bei ursprünglicher Höhe `base`. */

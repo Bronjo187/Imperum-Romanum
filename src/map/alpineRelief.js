@@ -270,6 +270,58 @@ export class AlpineRelief {
     return y + (Math.max(0.2, h) - y) * near * coast;
   }
 
+  /**
+   * Nimmt den Graten die Sägezähne und Nadelspitzen: Hohe Ecken rücken zum Mittel ihrer Nachbarn.
+   * Nur tief im Gebirge (dort ist alles fein geteilt, es klafft nichts) und abseits der Wege.
+   */
+  _smoothCrests(pos) {
+    const ids = new Map();
+    const of = new Int32Array(pos.length / 3);
+    const spots = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const key = Math.round(pos[i] * 100) * 100000 + Math.round(pos[i + 2] * 100);
+      let id = ids.get(key);
+      if (id === undefined) {
+        ids.set(key, (id = spots.length));
+        spots.push({ x: pos[i], y: pos[i + 1], z: pos[i + 2], sum: 0, count: 0, top: -9, weight: 0 });
+      }
+      of[i / 3] = id;
+    }
+    for (const s of spots) {
+      if (s.z > ALPINE_MAX_Z) continue;
+      s.weight = smooth(3.2, 4.2, s.y) * smooth(1, 1.6, this._sample(this._edge, s.x, s.z))
+        * smooth(1.2, 2, this._sample(this._road, s.x, s.z));
+    }
+    // Nur die Dreiecke an zu glättenden Ecken durchgehen (kürzere Ladezeit)
+    const near = [];
+    for (let t = 0; t < of.length; t += 3) {
+      if (spots[of[t]].weight || spots[of[t + 1]].weight || spots[of[t + 2]].weight) near.push(t);
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      for (const s of spots) {
+        s.sum = s.count = 0;
+        s.top = -9;
+      }
+      for (const t of near) {
+        for (let k = 0; k < 3; k++) {
+          const s = spots[of[t + k]];
+          for (const n of [spots[of[t + ((k + 1) % 3)]], spots[of[t + ((k + 2) % 3)]]]) {
+            s.sum += n.y;
+            s.count++;
+            s.top = Math.max(s.top, n.y);
+          }
+        }
+      }
+      for (const s of spots) {
+        if (!s.weight || !s.count) continue;
+        s.y += (s.sum / s.count - s.y) * 0.55 * s.weight;
+        // Keine Nadel überragt ihre Nachbarschaft
+        s.y += (Math.min(s.y, s.top + 0.08) - s.y) * s.weight;
+      }
+    }
+    for (let i = 0; i < of.length; i++) pos[i * 3 + 1] = spots[of[i]].y;
+  }
+
   /** Kuppen, Mulden und Felsrippen bis weit neben den Weg; auf dem Weg selbst 0. */
   _knolls(x, z, road, h) {
     const beside = smooth(0.55, 1.5, road) * (1 - smooth(HILL_REACH - 2.5, HILL_REACH, road));
@@ -349,6 +401,7 @@ export class AlpineRelief {
       const [AB, BC, CA] = [[A, B], [B, C], [C, A]].map(([P, Q], n) => (split[n] ? raised(mids[n]) : mid(P, Q)));
       for (const p of [A, AB, CA, AB, B, BC, CA, BC, C, AB, BC, CA]) emit(p);
     }
+    this._smoothCrests(outPos);
     return { positions: outPos, colors: outCol };
   }
 }
