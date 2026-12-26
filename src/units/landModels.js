@@ -80,8 +80,6 @@ function finish(group, landClass, palette, size) {
 export function buildCenturiaModel(palette) {
   return finish(buildCenturia(palette.color, palette.accent), 'centuria', palette, {
     maxGrowth: 2,
-    embarkedScale: 0.68,
-    embarkedOffsetZ: 0.44,
   });
 }
 
@@ -93,22 +91,18 @@ export function buildCenturiaModel(palette) {
 export function buildCohorsModel(palette) {
   return finish(buildManipel(palette.color, palette.accent), 'cohors', palette, {
     maxGrowth: 2,
-    embarkedScale: 0.62,
-    embarkedOffsetZ: 0.44,
   });
 }
 
 /**
  * 3) Legion — geschlossener Block mit Adlerträger (4/4). Wächst wegen der Breite weniger mit;
- * in Städten und an Bord kleiner.
+ * in Städten kleiner.
  * @param {LandPalette} palette
  */
 export function buildLegioModel(palette) {
   return finish(buildLegion(palette.color, palette.accent), 'legio', palette, {
     maxGrowth: 1.6,
     garrisonScale: 0.32,
-    embarkedScale: 0.45,
-    embarkedOffsetZ: 0.34,
   });
 }
 
@@ -138,16 +132,16 @@ export function buildLandModel(landClass, palette) {
 const CARTHAGE_MODELS = {
   centuria: {
     build: () => buildSkirmishers(),
-    size: { maxGrowth: 2, embarkedScale: 0.68, embarkedOffsetZ: 0.44 },
+    size: { maxGrowth: 2 },
   },
   cohors: {
     build: (palette) =>
       buildCarthagePhalanx(palette.isPersonal ? palette.accent : undefined),
-    size: { maxGrowth: 2, embarkedScale: 0.62, embarkedOffsetZ: 0.44 },
+    size: { maxGrowth: 2 },
   },
   legio: {
     build: (palette) => buildSacredBand(palette.punicPurple),
-    size: { maxGrowth: 1.6, garrisonScale: 0.32, embarkedScale: 0.45, embarkedOffsetZ: 0.34 },
+    size: { maxGrowth: 1.6, garrisonScale: 0.32 },
   },
 };
 

@@ -286,7 +286,7 @@ export function buildManipel(red, rim) {
       // Im Gleichschritt marschieren, im Stand jeder mit eigenem Atem
       const step = Math.sin(time * 6 + (i % 2) * 0.35);
       const at = stand.pose(i, marching ? -0.02 * Math.abs(step) : (wave - 1) * 0.004, thighs, shins, feet);
-      manMatrix.copy(compose(at.x, at.y, at.z, 0, m.yaw + (marching ? 0 : Math.sin(phase * 0.6) * 0.05)));
+      manMatrix.copy(compose(at.x, at.y, at.z, 0, at.yaw + (marching ? 0 : Math.sin(phase * 0.6) * 0.05)));
 
       // Oberkörper neigt sich um die Hüfte nach vorn
       const lean = marching ? 0.07 : m.lean;

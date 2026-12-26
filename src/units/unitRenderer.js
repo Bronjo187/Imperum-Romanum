@@ -4,7 +4,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
-import { buildFerry, disposeFerryKits } from './ferryModel.js';
+import { disposeFerryKits } from './ferryModel.js';
+import { buildBlenderFerry, disposeBlenderFerry } from './ferryBlenderModel.js';
 import { buildPirateShip, disposePirateKit } from './pirateModel.js';
 import { disposeTriremeKits } from './triremeModel.js';
 import { disposeBlenderTrireme } from './triremeBlenderModel.js';
@@ -138,7 +139,7 @@ export class UnitRenderer {
     this._mapGrid = mapGrid;
     this._surfaceHeight = surfaceHeight || ((x, z) => mapGrid.getTerrainHeight(x, z));
     /** Untergrund für die Figuren; `dt` wird je Bild gesetzt. */
-    this._ground = { height: this._surfaceHeight, waterY: mapGrid.waterSurfaceY, dt: 0, column: null };
+    this._ground = { height: this._surfaceHeight, waterY: mapGrid.waterSurfaceY, dt: 0, column: null, flat: false, deck: 0 };
     this._passColumn = passRoads ? new PassColumn(passRoads) : null;
     /** @type {ReturnType<typeof createGroundRing>[]} geländefolgende Ringe der Landtruppen */
     this._groundRings = [];
@@ -603,7 +604,7 @@ export class UnitRenderer {
     const shipPalette = createShipPalette(this._materials, faction);
     const accentMat = /** @type {THREE.MeshStandardMaterial} */ (shipPalette.accent);
     const ferryAccent = shipPalette.factionColor || `#${accentMat.color.getHexString()}`;
-    const embarkBoat = buildFerry(ferryAccent);
+    const embarkBoat = buildBlenderFerry(ferryAccent);
     // Wasserlinie (y = 0 der Fähre) auf Meereshöhe ausrichten, während deckLift (+0.22) die Truppe aufs Deck hebt
     embarkBoat.position.set(0, -0.22, 0);
     embarkBoat.visible = false;
@@ -1464,16 +1465,16 @@ export class UnitRenderer {
         px += visual.offX;
         pz += visual.offZ;
       } else if (isEmbarked) {
-        // Fähre folgt derselben Kameraskalierung wie Kriegsschiffe (Größe ~ Liburne)
-        shipScale = this._shipScale(wx, wy, wz) * 0.56;
+        // Fähre im selben Maßstab wie die Kriegsschiffe (knapp Quinqueremen-Länge)
+        shipScale = this._shipScale(wx, wy, wz);
       }
 
       visual.worldX = px;
       visual.worldY = wy;
       visual.worldZ = pz;
       visual.group.position.set(px, wy, pz);
-      const marker = unit.domain === 'sea' ? Math.max(0.55, shipScale) : isEmbarked ? Math.max(0.55, shipScale / 0.56) : 1;
-      visual.ringScale = unit.domain === 'sea' ? marker * 0.8 : isEmbarked ? marker * 0.72 : 1;
+      const marker = onWater ? Math.max(0.55, shipScale) : 1;
+      visual.ringScale = unit.domain === 'sea' ? marker * 0.8 : isEmbarked ? marker * 0.95 : 1;
       if (unit.domain === 'sea') {
         if (visual.hitbox) {
           // flach, damit die Klickflächen einer Gruppe einander nicht verdecken
@@ -1517,13 +1518,6 @@ export class UnitRenderer {
           town *= 1 - boarded;
         }
         appliedScale = scale;
-        // Breite Verbände passen an Bord verkleinert und sauber vor dem Mast auf das Fährdeck
-        const embarkedScale = visual.landSubModel?.userData.embarkedScale;
-        if (embarkedScale) visual.landSubModel.scale.setScalar(THREE.MathUtils.lerp(1, embarkedScale, boarded));
-        if (visual.landSubModel) {
-          const embarkedOffsetZ = visual.landSubModel.userData.embarkedOffsetZ || 0;
-          visual.landSubModel.position.z = embarkedOffsetZ * boarded;
-        }
         visual.bodyGroup.scale.setScalar(scale);
         standZ = TOWN_STAND_Z * town;
         // Geprüft wird auch das Modell selbst, da Klassenwechsel es austauschen
@@ -1616,10 +1610,13 @@ export class UnitRenderer {
       const model = visual.landSubModel || visual.warband;
       const column = this._updateColumn(visual, wx, wz, groupBlend, onWater);
       this._ground.column = column;
+      // An Bord stellt sich die Truppe in vier Rotten aufs Deck, statt als Block zu schrumpfen
+      this._ground.flat = onWater;
+      this._ground.deck = visual.boarded || 0;
       model?.userData.animate?.(
         this._simAnimTime + unit.id,
         !isEmbarked && Math.hypot(moveDx, moveDz) > 1e-4,
-        onWater ? null : this._ground
+        this._ground
       );
       model?.userData.emit?.(this._flames);
       // Landtruppen: alle Bodenringe folgen dem Gelände
@@ -1632,7 +1629,7 @@ export class UnitRenderer {
 
       if (contact) {
         if (onWater) {
-          const size = isEmbarked ? 1 : shipScale;
+          const size = shipScale;
           contact.add(px, pz, 1.9 * size, 4.4 * size, visual.yaw, grid.waterSurfaceY + waterOffset);
         } else if (column) {
           const size = this._columnSize(visual);
@@ -2026,6 +2023,7 @@ export class UnitRenderer {
     this._ownedGeometries.length = 0;
     disposeLiburnaKits();
     disposeFerryKits();
+    disposeBlenderFerry();
     disposePirateKit();
     disposeTriremeKits();
     disposeBlenderTrireme();

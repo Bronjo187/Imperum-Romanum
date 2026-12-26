@@ -322,6 +322,7 @@ export function buildCenturia(red, rim) {
       const step = Math.sin(time * 6 + (i % 2) * 0.3);
       const at = stand.pose(i, marching ? -0.02 * Math.abs(step) : (wave - 1) * 0.004, thighs, shins, feet);
       m.man.position.set(at.x, at.y, at.z);
+      m.man.rotation.y = at.yaw;
       if (marching) {
         m.body.rotation.y = wave * 0.05;
         m.arm.rotation.x = wave * (m.f.pose === 'march' ? 0.18 : 0.07);

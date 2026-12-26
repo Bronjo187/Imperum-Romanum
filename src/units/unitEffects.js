@@ -14,7 +14,7 @@ const HULLS = {
   liburna: { bow: 1.2, beam: 0.2, stern: -1.3 },
   trireme: { bow: 1.4, beam: 0.24, stern: -1.5 },
   quinquereme: { bow: 1.75, beam: 0.36, stern: -1.8 },
-  ferry: { bow: 1.9, beam: 0.7, stern: -1.4 },
+  ferry: { bow: 1.75, beam: 0.3, stern: -1.8 },
   merchant: { bow: 0.95, beam: 0.24, stern: -1.05 },
 };
 

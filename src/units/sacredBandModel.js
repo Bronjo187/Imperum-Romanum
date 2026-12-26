@@ -63,7 +63,7 @@ const MEN = ROWS.flatMap((z, row) =>
   });
 
 /** Der Standartenträger steht als letzter Mann in den gemeinsamen Instanz-Puffern. */
-const BEARER = { x: 0, z: 0, ready: false, scale: false, yaw: 0, legL: -0.2, legR: 0.16, lean: 0 };
+const BEARER = { bearer: true, x: 0, z: 0, ready: false, scale: false, yaw: 0, legL: -0.2, legR: 0.16, lean: 0 };
 const ALL = [...MEN, BEARER];
 
 const READY_COUNT = MEN.filter((m) => m.ready).length;
@@ -570,7 +570,7 @@ export function buildSacredBand(purple, accent = GOLD) {
       // Gleichschritt im Marsch, im Stand atmet jeder für sich
       const step = Math.sin(time * 6 + (i % 2) * 0.2);
       const at = stand.pose(i, marching ? -0.018 * Math.abs(step) : (wave - 1) * 0.003, thighs, shins, feet);
-      manMatrix.copy(compose(at.x, at.y, at.z, 0, man.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.03)));
+      manMatrix.copy(compose(at.x, at.y, at.z, 0, at.yaw + (marching || isBearer ? 0 : Math.sin(phase * 0.6) * 0.03)));
 
       const lean = isBearer ? 0 : marching ? 0.05 : man.lean;
       torsoMatrix.multiplyMatrices(manMatrix, compose(0, HIP_Y, 0, lean));
