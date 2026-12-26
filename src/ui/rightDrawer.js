@@ -55,7 +55,7 @@ const CHECK_ICON_SVG =
   '<svg class="research-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
 
 /**
- * Formatiert eine kurze Sperr-Angabe (z. B. "Benötigt: Heer II").
+ * Formatiert eine kurze Sperr-Angabe (z. B. "Ab Heer II").
  * @param {string | undefined} branch
  * @param {number | undefined} level
  */
@@ -65,7 +65,7 @@ function formatResearchReq(branch, level) {
       ? RESEARCH_CATALOG[/** @type {keyof typeof RESEARCH_CATALOG} */ (branch)].label
       : 'Forschung';
   const roman = (level && ROMAN_LEVELS[level]) || String(level || '');
-  return `Benötigt: ${branchLabel} ${roman}`.trim();
+  return `Ab ${branchLabel} ${roman}`.trim();
 }
 
 /**
@@ -158,6 +158,21 @@ const TAB_HEADER_META = Object.freeze({
 /** Kleines ⓘ mit verzögerungsfreiem Hover-Tooltip */
 function infoMark(text) {
   return `<span class="info-mark" tabindex="0" data-tip="${esc(text)}">ⓘ</span>`;
+}
+
+/** Ort, Wartezustand und Restzeit eines Auftrags. */
+function formatQueueStatus(order, remaining) {
+  return [order.locationName, order.isActive ? '' : 'Wartet', remaining].filter(Boolean).join(' · ');
+}
+
+/** Stand des Fähren-Pools in Worten. */
+function formatFerryPool(pool) {
+  return pool.total ? `${pool.available} von ${pool.total} frei` : 'noch keine';
+}
+
+/** Zahl mit deutschem Komma, ohne überflüssige Nachkommastelle. */
+function formatStat(value) {
+  return String(Math.round(value * 10) / 10).replace('.', ',');
 }
 
 function esc(str) {
@@ -1273,8 +1288,8 @@ export class RightDrawer {
               isBarracks: false,
               isActive: true,
               allegiance: 'senate',
-              label: o.label,
-              locationName: o.kind === 'transport' ? 'Fähren-Pool' : o.locationName,
+              label: o.kind === 'transport' ? 'Fähre' : o.label,
+              locationName: o.kind === 'transport' ? '' : o.locationName,
               costGold: o.costGold,
               buildTicks: Math.max(1, o.readyAtBaseTick - o.startedAtBaseTick),
               startedAtBaseTick: o.startedAtBaseTick,
@@ -1356,7 +1371,7 @@ export class RightDrawer {
     const researchBonuses = getResearchBonuses(this._gameState, 'rome');
 
     // 1) Kompakter Struktur-Schlüssel: innerHTML wird AUSSCHLIESSLICH bei echter Strukturänderung ersetzt!
-    let structureKey = `army-v6:${subTab}|armyU:${armyUnlocked ? 1 : 0}|dilectus:${dilectusEval.eligible ? 1 : 0}:${dilectusEval.chance}:${dilectusEval.worldTension}:${dilectusHasBacking ? 1 : 0}:${curia.loyalSeats}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
+    let structureKey = `army-v7:${subTab}|armyU:${armyUnlocked ? 1 : 0}|dilectus:${dilectusEval.eligible ? 1 : 0}:${dilectusEval.chance}:${dilectusEval.worldTension}:${dilectusHasBacking ? 1 : 0}:${curia.loyalSeats}|res:${researchBonuses.armyLevel}:${researchBonuses.navyLevel}|cities:${cities.map((c) => c.id).join(',')}|ports:${ports.map((p) => p.id).join(',')}|loc:${this._selectedCityId}:c${selectedCityCastraLevel}:${this._selectedPortId}|mandate:${needsLegionMandate ? 1 : 0}|disband:${this._pendingDisbandUnitId ?? ''}|u:${tabUnits.length}:`;
     for (let i = 0; i < tabUnits.length; i++) {
       const u = tabUnits[i];
       structureKey += `${u.id}:${u.name}:${u.shipClass || ''}:${u.landClass || ''}:${u.shipCount || 0}:${u.allegiance}:${u.heroId || ''},`;
@@ -1385,17 +1400,17 @@ export class RightDrawer {
                 const shipSpec = isSea ? SHIP_CLASSES[u.shipClass || 'trireme'] : null;
                 const landSpec = !isSea ? LAND_CLASSES[u.landClass || 'legio'] : null;
                 const typeBadge = isSea
-                  ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
+                  ? `${shipSpec?.label || 'Flotte'}${u.shipCount > 1 ? ` ×${u.shipCount}` : ''}`
                   : u.isEmbarked
                     ? `${landSpec?.label || 'Legion'} · Fähre`
                     : landSpec?.label || 'Legion';
                 const isPersonal = u.allegiance === 'personal';
                 const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
                 const mandateLabel = isPersonal
-                  ? `Klientel (${upkeepGold}G/T)`
+                  ? `Klientel · ${upkeepGold} Gold/Tag`
                   : blockaded
-                    ? 'Senat (Blockiert!)'
-                    : 'Mandat: Senat';
+                    ? 'Senat blockiert'
+                    : 'Senat';
                 const canBind = !isPersonal && treasury >= CURIA_CONFIG.BIND_UNIT_COST;
                 const inCombat = Boolean(u.combatState && u.combatState !== 'none');
                 const isConfirmDisband = !inCombat && this._pendingDisbandUnitId === u.id;
@@ -1427,7 +1442,7 @@ export class RightDrawer {
                       <div class="drawer-unit-meta">
                         <span data-unit-state>${esc(formatUnitState(u))}</span>
                         <span class="mono" data-unit-hp>${u.hp}/${u.maxHp} HP</span>
-                        <span class="drawer-mandate ${isPersonal ? 'is-personal' : blockaded ? 'is-danger' : ''}" data-unit-mandate>${mandateLabel}</span>
+                        <span class="drawer-mandate ${isPersonal ? 'is-personal' : blockaded ? 'is-danger' : ''}" data-unit-mandate title="Blockiert der Senat, heilt die Einheit nicht und kämpft schwächer. Persönlich gebundene Einheiten sind davon nicht betroffen.">${mandateLabel}</span>
                       </div>
                     </button>
                     <div class="drawer-unit-actions">
@@ -1435,12 +1450,12 @@ export class RightDrawer {
                         !isPersonal
                           ? `<button
                               type="button"
-                              class="btn btn-imperial btn-xs"
+                              class="btn btn-secondary btn-xs"
                               data-bind-unit="${u.id}"
                               ${canBind ? '' : 'disabled'}
                               title="Einheit für ${CURIA_CONFIG.BIND_UNIT_COST} Gold persönlich an dich binden"
                             >
-                              An mich binden (${CURIA_CONFIG.BIND_UNIT_COST} Gold)
+                              Binden · ${CURIA_CONFIG.BIND_UNIT_COST} Gold
                             </button>`
                           : ''
                       }
@@ -1472,6 +1487,16 @@ export class RightDrawer {
         )
         .join('');
 
+      // Ort steht im Abschnittskopf; eine Auswahl gibt es erst ab zwei Orten
+      const portSelectorHtml =
+        ports.length > 1
+          ? `<select id="drawer-port-select" class="drawer-select" aria-label="Werft-Hafen">${portOptions}</select>`
+          : `<span class="drawer-loc-single">${esc(ports[0]?.name || 'Kein Hafen')}</span>`;
+      const citySelectorHtml =
+        cities.length > 1
+          ? `<select id="drawer-city-select" class="drawer-select" aria-label="Aushebungs-Stadt">${cityOptions}</select>`
+          : `<span class="drawer-loc-single">${esc(cities[0]?.name || '')}</span>`;
+
       const recruitCardsHtml = isSeaTab
         ? SHIP_RECRUIT_ORDER.map((id) => RECRUITMENT_CATALOG[id])
             .map((item) => {
@@ -1490,9 +1515,9 @@ export class RightDrawer {
               const lockHint = isLocked ? formatResearchReq(unlock.requiredBranch, unlock.requiredLevel) : '';
               const canAfford = !isLocked && treasury >= costGold;
               const isTransport = item.kind === 'transport';
-              const tag = isTransport ? 'Fähren-Pool' : 'Werft';
+              const tag = isTransport ? formatFerryPool(pool) : shipSpec?.role || '';
               const roleLine = shipSpec
-                ? `${shipSpec.role} · Tempo ${shipSpec.speedTilesPerDay.toFixed(1)} · Sicht ${shipSpec.visionRadius} · Angr. ${shipSpec.attack}`
+                ? `Tempo ${formatStat(shipSpec.speedTilesPerDay)} · Sicht ${shipSpec.visionRadius} · Angriff ${shipSpec.attack}`
                 : '';
               const tooltipText = isLocked
                 ? `${item.label} gesperrt — ${lockHint}`
@@ -1501,11 +1526,11 @@ export class RightDrawer {
                   : item.description;
 
               return `
-                <div class="drawer-recruit-row ${isTransport ? 'is-transport' : ''} ${isLocked ? 'is-research-locked' : ''}" title="${esc(tooltipText)}">
+                <div class="drawer-recruit-row ${isLocked ? 'is-research-locked' : ''}" title="${esc(tooltipText)}">
                   <div class="drawer-recruit-info">
                     <div class="drawer-recruit-head">
-                      <strong>${esc(item.label)}</strong>
-                      <span class="drawer-recruit-tag">${tag}</span>
+                      <strong>${esc(isTransport ? 'Fähre' : item.label)}</strong>
+                      <span class="drawer-recruit-tag" ${isTransport ? 'data-ferry-summary' : ''}>${esc(tag)}</span>
                     </div>
                     <div class="drawer-recruit-sub">${costGold} Gold · ${buildDays} Tage</div>
                     ${roleLine ? `<div class="drawer-recruit-sub">${esc(roleLine)}</div>` : ''}
@@ -1525,7 +1550,7 @@ export class RightDrawer {
                         </button>`
                       : `<button
                           type="button"
-                          class="btn ${isTransport ? 'btn-primary' : 'btn-secondary'} btn-xs"
+                          class="btn btn-secondary btn-xs"
                           data-drawer-recruit="${esc(item.id)}"
                           data-cost-gold="${costGold}"
                           data-research-locked="0"
@@ -1605,8 +1630,8 @@ export class RightDrawer {
             const canAffordSenate = !isLocked && !needsMandate && treasury >= spec.buildCost;
             const personalCost = spec.buildCost + 40;
             const canAffordPersonal = !isLocked && treasury >= personalCost;
-            const statsLine = `Tempo ${spec.speedTilesPerDay.toFixed(1)} · Sicht ${spec.visionRadius} · ${spec.maxHp} HP · ${spec.attack} Angr.`;
-            const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay}G &amp; ${spec.upkeepGrainPerDay} Getr.`;
+            const statsLine = `Tempo ${formatStat(spec.speedTilesPerDay)} · Sicht ${spec.visionRadius} · Angriff ${spec.attack} · ${spec.maxHp} HP`;
+            const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay} Gold, ${spec.upkeepGrainPerDay} Getreide`;
             const tooltipText = isLocked
               ? `${spec.label} gesperrt — ${lockHint}`
               : `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
@@ -1678,131 +1703,101 @@ export class RightDrawer {
             `;
           }).join('');
 
-      const emptyQueueText = isSeaTab
-        ? 'Keine laufenden Bauaufträge.'
-        : 'Keine laufenden Aushebungsaufträge.';
+      const queueHtml = tabQueue
+        .map((order) => {
+          const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
+          const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
+          const pct = order.isActive
+            ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
+            : 0;
+          const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
+          const remDaysLabel = order.isBarracks
+            ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} Tage`
+            : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} Tage`;
+          const allegianceBadge =
+            order.allegiance === 'personal'
+              ? ' <span class="drawer-queue-personal">Klientel</span>'
+              : '';
 
-      const queueHtml =
-        tabQueue.length === 0
-          ? `<div class="drawer-empty-inline">${emptyQueueText}</div>`
-          : tabQueue
-              .map((order) => {
-                const totalTicks = Math.max(1, order.buildTicks || order.readyAtBaseTick - order.startedAtBaseTick);
-                const elapsedTicks = order.isActive ? Math.max(0, currentTick - order.startedAtBaseTick) : 0;
-                const pct = order.isActive
-                  ? Math.min(100, Math.max(0, Math.round((elapsedTicks / totalTicks) * 100)))
-                  : 0;
-                const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
-                const remDaysLabel = order.isBarracks
-                  ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
-                  : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
-                const allegianceBadge =
-                  order.allegiance === 'personal'
-                    ? ' <span class="drawer-queue-personal">Klientel</span>'
-                    : '';
+          return `
+            <div class="drawer-queue-item ${order.isActive ? 'is-active' : 'is-queued'}" data-queue-id="${esc(order.queueKey)}">
+              <div class="drawer-queue-main">
+                <div class="drawer-queue-top">
+                  <strong>${esc(order.label)}${allegianceBadge}</strong>
+                  <span data-queue-rem>${esc(formatQueueStatus(order, remDaysLabel))}</span>
+                </div>
+                <div class="drawer-progress-track">
+                  <div class="drawer-progress-fill" data-queue-progress style="width:${pct}%"></div>
+                </div>
+              </div>
+              ${
+                order.isShipyard || order.isBarracks
+                  ? ''
+                  : `<button
+                      type="button"
+                      class="btn btn-danger-soft btn-xs"
+                      data-drawer-cancel="${order.id}"
+                      title="Auftrag abbrechen (+${order.costGold} Gold)"
+                    >✕</button>`
+              }
+            </div>
+          `;
+        })
+        .join('');
 
-                return `
-                  <div class="drawer-queue-item ${order.isActive ? 'is-active' : 'is-queued'}" data-queue-id="${esc(order.queueKey)}">
-                    <div class="drawer-queue-main">
-                      <div class="drawer-queue-top">
-                        <strong>${esc(order.label)}${allegianceBadge}</strong>
-                        <span data-queue-rem>${esc(order.locationName)}${order.isActive ? '' : ' · Wartet'} · ${remDaysLabel}</span>
-                      </div>
-                      <div class="drawer-progress-track">
-                        <div class="drawer-progress-fill" data-queue-progress style="width:${pct}%"></div>
-                      </div>
-                    </div>
-                    ${
-                      order.isShipyard || order.isBarracks
-                        ? ''
-                        : `<button
-                            type="button"
-                            class="btn btn-danger-soft btn-xs"
-                            data-drawer-cancel="${order.id}"
-                            title="Auftrag abbrechen (+${order.costGold} Gold)"
-                          >✕</button>`
-                    }
-                  </div>
-                `;
-              })
-              .join('');
+      // Leere Warteschlange braucht keinen eigenen Abschnitt
+      const queueSectionHtml = tabQueue.length
+        ? `<section class="drawer-section">
+            <div class="drawer-section-head">
+              <h3>${isSeaTab ? 'Im Bau' : 'In Aushebung'} (${tabQueue.length})</h3>
+            </div>
+            <div class="drawer-queue-list">${queueHtml}</div>
+          </section>`
+        : '';
 
       if (isSeaTab) {
         this._bodyEl.innerHTML = `
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Werft &amp; Fähren</h3>
-              <span class="mono" data-ferry-summary ${pool.total ? '' : 'hidden'}>Fähren: ${pool.available}/${pool.total} frei</span>
-            </div>
-            <div class="drawer-ferry-strip" ${pool.total ? '' : 'hidden'}>
-              <div><span>Frei</span><strong class="mono" data-ferry-available>${pool.available}</strong></div>
-              <div><span>Im Einsatz</span><strong class="mono" data-ferry-inuse>${pool.inUse}</strong></div>
-              <div><span>Gesamt</span><strong class="mono" data-ferry-total>${pool.total}</strong></div>
-            </div>
-            <div class="drawer-loc-grid is-single">
-              <label class="drawer-loc-field">
-                <span>Werft-Hafen</span>
-                <select id="drawer-port-select" class="drawer-select">${portOptions}</select>
-              </label>
+              <h3>Werft</h3>
+              ${portSelectorHtml}
             </div>
             <div class="drawer-recruit-list">${recruitCardsHtml}</div>
           </section>
 
+          ${queueSectionHtml}
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Werft-Warteschlange${tabQueue.length ? ` (${tabQueue.length})` : ''}</h3>
-            </div>
-            <div class="drawer-queue-list">${queueHtml}</div>
-          </section>
-
-          <section class="drawer-section">
-            <div class="drawer-section-head">
-              <h3>Aktive Flotten (${tabUnits.length})</h3>
+              <h3>Flotten${tabUnits.length ? ` (${tabUnits.length})` : ''}</h3>
               ${(() => {
                 const cnt = tabUnits.filter((u) => u.allegiance !== 'personal').length;
                 if (cnt < 2) return '';
                 const cost = cnt * CURIA_CONFIG.BIND_UNIT_COST;
-                return `<button type="button" class="btn btn-imperial btn-xs" data-bind-all-units="sea" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Flotten für ${cost} Gold persönlich an dich binden">Alle binden (${cost} G)</button>`;
+                return `<button type="button" class="btn btn-secondary btn-xs" data-bind-all-units="sea" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Flotten für ${cost} Gold persönlich an dich binden">Alle binden · ${cost} Gold</button>`;
               })()}
             </div>
             <div class="drawer-units-list">${unitCardsHtml}</div>
           </section>
         `;
       } else {
-        const citySelectorHtml =
-          cities.length > 1
-            ? `<div class="drawer-loc-grid is-single">
-                <label class="drawer-loc-field">
-                  <span>Aushebungs-Stadt</span>
-                  <select id="drawer-city-select" class="drawer-select">${cityOptions}</select>
-                </label>
-              </div>`
-            : '';
-
         this._bodyEl.innerHTML = `
           <section class="drawer-section">
             <div class="drawer-section-head">
               <h3>Aushebung</h3>
+              ${citySelectorHtml}
             </div>
-            ${citySelectorHtml}
             <div class="drawer-recruit-list">${recruitCardsHtml}</div>
           </section>
 
+          ${queueSectionHtml}
           <section class="drawer-section">
             <div class="drawer-section-head">
-              <h3>Aushebungs-Warteschlange${tabQueue.length ? ` (${tabQueue.length})` : ''}</h3>
-            </div>
-            <div class="drawer-queue-list">${queueHtml}</div>
-          </section>
-
-          <section class="drawer-section">
-            <div class="drawer-section-head">
-              <h3>Aktive Landeinheiten${tabUnits.length ? ` (${tabUnits.length})` : ''}</h3>
+              <h3>Einheiten${tabUnits.length ? ` (${tabUnits.length})` : ''}</h3>
               ${(() => {
                 const cnt = tabUnits.filter((u) => u.allegiance !== 'personal').length;
                 if (cnt < 2) return '';
                 const cost = cnt * CURIA_CONFIG.BIND_UNIT_COST;
-                return `<button type="button" class="btn btn-imperial btn-xs" data-bind-all-units="land" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Landeinheiten für ${cost} Gold persönlich an dich binden">Alle binden (${cost} G)</button>`;
+                return `<button type="button" class="btn btn-secondary btn-xs" data-bind-all-units="land" ${treasury >= cost ? '' : 'disabled'} title="Alle ${cnt} ungebundenen Landeinheiten für ${cost} Gold persönlich an dich binden">Alle binden · ${cost} Gold</button>`;
               })()}
             </div>
             <div class="drawer-units-list">${unitCardsHtml}</div>
@@ -1835,16 +1830,8 @@ export class RightDrawer {
   _updateArmyLiveValues({ isSeaTab, treasury, blockaded, pool, tabUnits, selectedIds, tabQueue, currentTick }) {
     if (isSeaTab) {
       const ferrySummary = this._bodyEl.querySelector('[data-ferry-summary]');
-      if (ferrySummary) ferrySummary.textContent = `Fähren: ${pool.available}/${pool.total} frei`;
-      const ferryAvail = this._bodyEl.querySelector('[data-ferry-available]');
-      if (ferryAvail) ferryAvail.textContent = String(pool.available);
-      const ferryInUse = this._bodyEl.querySelector('[data-ferry-inuse]');
-      if (ferryInUse) ferryInUse.textContent = String(pool.inUse);
-      const ferryTotal = this._bodyEl.querySelector('[data-ferry-total]');
-      if (ferryTotal) ferryTotal.textContent = String(pool.total);
-      for (const el of this._bodyEl.querySelectorAll('[data-ferry-summary], .drawer-ferry-strip')) {
-        el.toggleAttribute('hidden', !pool.total);
-      }
+      const ferryText = formatFerryPool(pool);
+      if (ferrySummary && ferrySummary.textContent !== ferryText) ferrySummary.textContent = ferryText;
     }
 
     // Aktive Einheiten in-place aktualisieren
@@ -1863,7 +1850,7 @@ export class RightDrawer {
       const typeBadgeEl = card.querySelector('[data-unit-type-badge]');
       if (typeBadgeEl) {
         const typeBadge = isSea
-          ? `${shipSpec?.label || 'Flotte'} · ${u.shipCount || 1}`
+          ? `${shipSpec?.label || 'Flotte'}${u.shipCount > 1 ? ` ×${u.shipCount}` : ''}`
           : u.isEmbarked
             ? `${landSpec?.label || 'Legion'} · Fähre`
             : landSpec?.label || 'Legion';
@@ -1889,10 +1876,10 @@ export class RightDrawer {
       if (mandateEl) {
         const upkeepGold = u.upkeepPerDay || (isSea ? shipSpec?.upkeepPerDay : landSpec?.upkeepPerDay) || 0;
         const mandateText = isPersonal
-          ? `Klientel (${upkeepGold}G/T)`
+          ? `Klientel · ${upkeepGold} Gold/Tag`
           : blockaded
-            ? 'Senat (Blockiert!)'
-            : 'Mandat: Senat';
+            ? 'Senat blockiert'
+            : 'Senat';
         if (mandateEl.textContent !== mandateText) mandateEl.textContent = mandateText;
         mandateEl.classList.toggle('is-danger', !isPersonal && blockaded);
       }
@@ -1934,7 +1921,7 @@ export class RightDrawer {
       const totalCost = bindableCount * CURIA_CONFIG.BIND_UNIT_COST;
       bindAllBtn.hidden = bindableCount < 2;
       bindAllBtn.disabled = bindableCount < 2 || treasury < totalCost;
-      const text = `Alle binden (${totalCost} G)`;
+      const text = `Alle binden · ${totalCost} Gold`;
       if (bindAllBtn.textContent !== text) bindAllBtn.textContent = text;
     }
 
@@ -1961,11 +1948,11 @@ export class RightDrawer {
         : 0;
       const remTicks = Math.max(0, order.readyAtBaseTick - currentTick);
       const remDaysLabel = order.isBarracks
-        ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} T`
-        : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} T`;
+        ? `${Math.max(0, Math.ceil(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY))} Tage`
+        : `${(remTicks / TIME_CONFIG.BASE_TICKS_PER_DAY).toFixed(1).replace('.', ',')} Tage`;
 
       const remEl = itemEl.querySelector('[data-queue-rem]');
-      const remText = `${order.locationName}${order.isActive ? '' : ' · Wartet'} · ${remDaysLabel}`;
+      const remText = formatQueueStatus(order, remDaysLabel);
       if (remEl && remEl.textContent !== remText) {
         remEl.textContent = remText;
       }
