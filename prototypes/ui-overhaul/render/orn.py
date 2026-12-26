@@ -62,8 +62,8 @@ if what=='coins':
 if what=='seal':
     w,h=stage(64,64); g=bright(); b=bronze(); lathe([(3.05,0),(3.05,.4),(2.85,.6),(2.6,.6),(2.45,.3),(0.0,.28)],b,n=96)
     lathe([(2.42,.3),(2.38,.4),(2.3,.3)],g,n=96)
-if what in('marble','slate','red','wood','green'):
-    sz=dict(marble=(720,110),slate=(512,512),red=(860,64),wood=(1440,860),green=(700,64))[what]
+if what in('marble','slate','red','wood','pergament'):
+    sz=dict(marble=(720,110),slate=(512,512),red=(860,64),wood=(1440,860),pergament=(720,300))[what]
     s=stage(*sz,transparent=False); s=bpy.context.scene; s.view_settings.view_transform='Standard'; s.view_settings.exposure=-2.1
     if what=='wood': bpy.context.scene.render.resolution_percentage=50
     w,h=s=(sz[0]/10,sz[1]/10)
@@ -84,8 +84,8 @@ if what in('marble','slate','red','wood','green'):
         base=ramp(noise(.18,8,.6),(.3,(.50,.46,.41)),(.7,(.74,.71,.66))); v=ramp(noise(.09,12,2.2),(.485,W),(.5,(.42,.36,.30)),(.515,W)); v2=ramp(noise(.22,12,1.5),(.49,W),(.5,(.62,.56,.5)),(.51,W)); c=mul(mul(base,v,.8),v2,.7); p.inputs['Roughness'].default_value=.45
     if what=='slate':
         c=mul(ramp(noise(.12,10,.4),(.3,(.020,.0155,.012)),(.7,(.042,.033,.026))),ramp(noise(.1,12,2.0),(.49,W),(.5,(1.9,1.7,1.4)),(.51,W)),.6); bump(noise(.8,10),.12); p.inputs['Roughness'].default_value=.75
-    if what=='green':
-        c=ramp(noise(.15,10,.6),(.3,(.012,.020,.018)),(.7,(.026,.042,.037))); bump(noise(.7,10),.15); p.inputs['Roughness'].default_value=.65
+    if what=='pergament':
+        c=mul(ramp(noise(.07,12,.5),(.3,(.50,.37,.215)),(.7,(.68,.545,.355))),ramp(noise(.9,10,.3),(.3,(.88,.86,.82)),(.6,W)),.7); bump(noise(1.5,8),.05); p.inputs['Roughness'].default_value=.85
     if what=='red':
         mp.inputs['Rotation'].default_value=(0,0,0); k=n.new('ShaderNodeTexVoronoi'); k.inputs['Scale'].default_value=.62; k.inputs['Randomness'].default_value=0; k.distance='MANHATTAN'; l.new(mp.outputs[0],k.inputs['Vector'])
         w_=n.new('ShaderNodeMath'); w_.operation='PINGPONG'; w_.inputs[1].default_value=.17; l.new(k.outputs['Distance'],w_.inputs[0])

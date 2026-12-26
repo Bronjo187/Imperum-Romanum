@@ -12,9 +12,11 @@
   --font-display: "Cinzel", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
   --bronze-rahmen: url(bilder/frame.webp);
-  --schiefer: url(bilder/slate.webp) center / cover;
+  --schiefer: linear-gradient(rgba(96, 62, 36, 0.42), rgba(96, 62, 36, 0.42)), url(bilder/slate.webp) center / cover;
   --porphyr: url(bilder/red.webp) center / cover;
-  --patina: url(bilder/green.webp) center / cover;
+  --pergament: url(bilder/pergament.webp) 0 0 / 1440px 600px;
+  --tinte: #2f1d10;
+  --tinte-hell: #4a2f19;
   --metal: linear-gradient(180deg, #5d4630 0%, #46331f 50%, #38281a 100%);
   --leather: linear-gradient(180deg, #41342a 0%, #322820 55%, #281f18 100%);
 }
@@ -73,12 +75,12 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
   clip-path: none;
   border: 1px solid #6f5836;
   border-radius: 2px;
-  background: #35291e;
+  background: #4a3422;
   color: #efe2c6;
   text-shadow: none;
   box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.1), 0 1px 2px rgba(0, 0, 0, 0.5);
 }
-.right-drawer .btn, .right-drawer .senate-inline-cta, .geschenk .btn { font-size: 14px; font-weight: 600; background: #463522; }
+.right-drawer .btn, .right-drawer .senate-inline-cta, .geschenk .btn { font-size: 14px; font-weight: 600; background: #5a3f27; }
 .right-drawer .senate-inline-cta { min-height: 36px; }
 .right-drawer .senate-tone-btn { min-height: 32px; font-size: 13.5px; }
 .right-drawer .btn:hover:not(:disabled), .right-drawer .senate-inline-cta:hover:not(:disabled), .right-drawer .senate-tone-btn:hover:not(:disabled),
@@ -95,7 +97,7 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .geschenk .btn:disabled { background: #1f1813; border-color: #40352a; color: #a89a83; opacity: 1; }
 
 /* ---------- Reiter: Text mit Unterstrich ---------- */
-#right-drawer .senate-tabs, #right-drawer .drawer-folder-tabs { gap: 0; margin-top: 4px; padding: 0 !important; border: 0; border-bottom: 1px solid #4b3b27; background: #1d1611; box-shadow: none; }
+#right-drawer .senate-tabs, #right-drawer .drawer-folder-tabs { gap: 0; margin-top: 4px; padding: 0 !important; border: 0; border-bottom: 1px solid #4b3b27; background: #2a1c12; box-shadow: none; }
 #right-drawer .drawer-folder-tab, .rt-tab {
   height: 42px;
   border: 0;
@@ -184,7 +186,7 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .senate-panel .senate-mandate-card :is(.senate-living-note, .senate-living-headline, span, strong, small) { color: #2c1d10; font-size: 14px; }
 
 /* ---------- Reformen und Diplomatie ---------- */
-.rf-band, .build-fixed-top { background: #1d1510; }
+.rf-band, .build-fixed-top { background: #2b1d13; }
 .rf-body { background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4)), var(--schiefer); }
 .rf-detail { background: rgba(70, 52, 34, 0.35); }
 .rf-detail h4 { font-size: 20px; }
@@ -193,24 +195,36 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .dip-act-face { padding-left: 14px; }
 .dip-banner strong { font-size: 17px; }
 
-/* ---------- Leisten: Patina-Grün, Pausentafel in Porphyr ---------- */
-#top-frame-fill { fill: #202b27; }
-#top-frame-inner { stroke: rgba(201, 162, 75, 0.45); }
-.frame-edge { background: #202b27; }
-.res-badge { background: none; box-shadow: none; padding-inline: 6px 9px; margin: 0; border-radius: 0; }
-.res-badge + .res-badge { box-shadow: -1px 0 0 rgba(201, 162, 75, 0.28); }
-.res-badge:hover { background: rgba(230, 190, 110, 0.12); }
+/* ---------- Äußerer Rahmen und Leisten: Pergament mit Tinte ---------- */
+#top-frame-fill { fill: url(#pergament-muster); }
+#top-frame-gold { stroke: #4b321d; stroke-width: 1.5; }
+#top-frame-inner { stroke: rgba(75, 50, 29, 0.35); }
+.frame-edge { background: var(--pergament); border-color: #4b321d; }
+.frame-inner-line { display: none; }
+.frame-corner { display: none; }
+.res-badge, .res-badge[data-level] { height: 42px; margin: 0; padding-inline: 7px 10px; border-radius: 0; background: none; box-shadow: none; color: var(--tinte); }
+.res-badge + .res-badge { box-shadow: -1px 0 0 rgba(75, 50, 29, 0.28); }
+.res-badge:hover { background: rgba(75, 50, 29, 0.12); }
 .res-badge-icon, .res-badge-icon svg { width: 24px; height: 24px; }
-.res-badge-icon { color: #ddb86c; filter: drop-shadow(0 1px 1px #000); }
-.res-badge-label { font-size: 10px; font-weight: 600; letter-spacing: 0.03em; }
-.res-badge-val { font-size: 15px; }
-.wing-date-main { font-family: var(--font-sans); font-size: 15px; }
-.wing-date-sub { font-size: 12px; }
+.res-badge-icon { color: #6b2320; }
+.res-badge-label { font-size: 10px; font-weight: 700; letter-spacing: 0.03em; color: var(--tinte-hell); }
+.res-badge .res-badge-val, .res-badge-gold .res-badge-val { font-size: 15px; color: var(--tinte); }
+.res-badge-val-row small { font-size: 11.5px; color: var(--tinte-hell); }
+.res-badge[data-level='warn'] .res-badge-val { color: #7d4a00; }
+.res-badge[data-level='danger'] .res-badge-val { color: #861a10; }
+.res-badge .res-trend, .res-badge .res-delta { color: #2b4512 !important; }
+.res-badge :is([data-trend='down'], [data-tone='danger']) { color: #861a10 !important; }
+.wing-date-main { font-family: var(--font-sans); font-size: 15px; color: var(--tinte); }
+.wing-date-sub { font-size: 12px; color: var(--tinte-hell); }
+.wing-divider { background: rgba(75, 50, 29, 0.35); }
 .pause-plaque::before, .pause-plaque::after { content: none; }
 .pause-plaque { background: none; clip-path: none; }
-.pause-plaque-body { position: relative; clip-path: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)), var(--porphyr); box-shadow: inset 0 0 14px rgba(20, 2, 2, 0.8); }
+.pause-plaque-body { clip-path: none; background: var(--porphyr); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, 0.35); }
 .pause-plaque-label { font-family: var(--font-display); color: #f0d9a4; }
-.viewport-hints, .campaign-plaque, .dev-chip, .dev-fps-chip { border-radius: 2px; background: #202b27; border-color: rgba(201, 162, 75, 0.5); font-size: 13px; }
+.viewport-hints, .campaign-plaque, .dev-chip, .dev-fps-chip, .campaign-plaque:hover, .dev-chip:hover { border: 1px solid #4b321d; border-radius: 2px; background: var(--pergament); color: var(--tinte); font-size: 13px; }
+.viewport-hints span { color: var(--tinte); }
+.viewport-hints kbd { background: rgba(75, 50, 29, 0.14); border-color: rgba(75, 50, 29, 0.45); color: var(--tinte); }
+.campaign-plaque-dot { background: #7a2825; box-shadow: none; }
 
 @media (max-height: 820px) {
   .right-drawer.is-senate-window, .right-drawer.is-diplomacy-window { top: 84px; max-height: calc(100vh - 100px); }
@@ -235,19 +249,19 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .rt-plate, .rt-card.is-done .rt-plate, .rt-card.is-selected .rt-plate { padding: 1px; }
 .rt-face { padding: 0 14px; gap: 12px; }
 .rt-face::after { content: none; }
-.rt-card .rt-face, .rt-card.is-available .rt-face { background: #3d2f21; }
-.rt-card.is-done { --rt-frame: #64805a; }
-.rt-card.is-done .rt-face { background: #2b3b2b; }
+.rt-card .rt-face, .rt-card.is-available .rt-face { background: #4e3724; }
+.rt-card.is-done { --rt-frame: #8b8a54; }
+.rt-card.is-done .rt-face { background: #434327; }
 .rt-card.is-done .rt-mark { background: none; color: #a9c795; box-shadow: none; }
 .rt-card.is-available { --rt-frame: #cfa961; }
 .rt-card.is-locked, .rt-card.is-selected.is-locked { --rt-frame: #3f372f; filter: none; }
-.rt-card.is-locked .rt-face { background: #241e19; }
+.rt-card.is-locked .rt-face { background: #30241a; }
 .rt-card.is-selected, .rt-card.is-selected.is-locked { filter: none; outline: 2px solid #f0dcae; outline-offset: 2px; }
 .rt-level { font-family: var(--font-sans); font-size: 13px; color: #cbb587; }
 .rt-text strong { font-size: 16px; text-shadow: none !important; }
 .rt-pill { font-size: 13px; }
 .rt-arrow, .rt-branch-connector { opacity: 0.85; }
-.rf-detail { background: #211a14; }
+.rf-detail { background: #2f2116; }
 .rf-history, .rf-bonus, .rf-checks { font-size: 14px; }
 
 .rt-branch-card-wrap { width: 276px; }
@@ -319,11 +333,15 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .geschenk-knoepfe { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
 .geschenk .btn { min-height: 42px; }
 
-/* ---------- Obere Leiste: flach ---------- */
-.time-btn, .submenu-icon-btn { background: #2b2219; color: #dccaa0; text-shadow: none; box-shadow: 0 0 0 1px #8d7043; }
-.time-btn { box-shadow: none; background: none; }
-.time-btn:hover, .submenu-icon-btn:hover { background: #46351f; }
-.time-btn.is-active, .time-btn-pause.is-paused, .submenu-icon-btn.is-active { background: #c39a4f; color: #22160a; text-shadow: none; box-shadow: none; }
+/* ---------- Obere Knöpfe: Tinte auf Pergament, aktiv = Rot ---------- */
+.wing-time-buttons { background: rgba(75, 50, 29, 0.14); box-shadow: inset 0 0 0 1px rgba(75, 50, 29, 0.3); }
+.time-btn, .submenu-icon-btn { background: none; color: var(--tinte); text-shadow: none; box-shadow: none; }
+.submenu-icon-btn { box-shadow: 0 0 0 1px rgba(75, 50, 29, 0.55); }
+.time-btn:hover, .submenu-icon-btn:hover { background: rgba(75, 50, 29, 0.16); color: var(--tinte); }
+.time-btn.is-active, .time-btn-pause.is-paused, .submenu-icon-btn.is-active { background: #6b2320; color: #f3e2bd; text-shadow: none; box-shadow: none; }
+
+/* Doppelte Angaben in den Seitenfenstern: Gold steht oben, die Stadt im Auswahlfeld */
+.right-drawer .right-drawer-gold, .is-build-tab .drawer-section-head span { display: none; }
 
 /* Sitzpositionen: aus der 3D-Szene projiziert. Im Spiel gehört das als Formel in die Sitzberechnung. */
 .curia-svg > g:not([transform]) circle:nth-child(1) { cx: 134.8px; cy: 183.9px; }
