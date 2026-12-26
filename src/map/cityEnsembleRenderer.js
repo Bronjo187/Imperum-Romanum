@@ -626,8 +626,9 @@ export class CityEnsembleRenderer {
       shape.moveTo(top[0][0], top[0][1] - 0.01);
       for (const [x, y] of top) shape.lineTo(x, y + 0.035);
       for (let i = top.length - 1; i > 0; i--) shape.lineTo(top[i][0], top[i][1] - 0.01);
-      const left = extrude(0.014, -0.064);
-      const right = extrude(0.014, 0.05);
+      // Etwas vor der Brückenwand: liegen beide Flächen aufeinander, flimmert die Fahrbahnkante
+      const left = extrude(0.019, -0.069);
+      const right = extrude(0.019, 0.05);
       const geo = new THREE.BufferGeometry();
       for (const name of ['position', 'normal']) {
         geo.setAttribute(
@@ -970,19 +971,12 @@ export class CityEnsembleRenderer {
 
     if (rome && this.road) this._layoutFarBank(city, seed);
     if (rome && this.road) {
-      // Nur Brücke und Kairampe als Körper, der Rest ist in den Boden gemalt
+      // Nur die Brücke als Körper, der Rest ist in den Boden gemalt
       const road = this.road;
-      const last = road.points[road.points.length - 1];
       const deck = road.points.filter((p) => p.bridgeU !== undefined);
-      const quay = road.points.filter((p) => p.bridgeU === undefined && Math.hypot(p.x - last.x, p.z - last.z) < 0.24);
-      for (const part of [deck, quay]) {
-        if (part.length < 2) continue;
-        models.paved(this, part.map((p) => ({ x: p.x, z: p.z, u: p.bridgeU })), 0.075, (x, z, u) => {
-          if (u !== undefined) return this._deckY(road.bridge, u);
-          const toQuay = Math.max(0, 1 - Math.hypot(x - last.x, z - last.z) / 0.22);
-          const y = this._height(x, z);
-          return Math.max(y, y + (road.quayTop - y) * toQuay);
-        });
+      if (deck.length > 1) {
+        models.paved(this, deck.map((p) => ({ x: p.x, z: p.z, u: p.bridgeU })), 0.075, (x, z, u) =>
+          this._deckY(road.bridge, u));
       }
     }
     this._paintTown(city, gates);
