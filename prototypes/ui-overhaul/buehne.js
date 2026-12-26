@@ -4,6 +4,7 @@
   const drawer = document.getElementById('right-drawer');
   const slot = document.getElementById('rf-slot');
   const css = document.getElementById('overhaul');
+  const gemalt = document.getElementById('gemalt');
   const start = { senate: 'senate:mandate', research: 'research:0:4', diplomacy: 'diplomacy:etruscans', build: 'build', army: 'army:land' };
   let now = '';
 
@@ -35,7 +36,7 @@
 
   addEventListener('message', (e) => {
     if (!e.data) return;
-    if ('neu' in e.data) css.disabled = !e.data.neu;
+    if ('stil' in e.data) { css.disabled = e.data.stil === 'alt'; gemalt.disabled = e.data.stil !== 'gemalt'; }
     if ('oeffne' in e.data) zeige(start[e.data.oeffne] || Z[e.data.oeffne] && e.data.oeffne || '');
   });
   zeige('senate:mandate');

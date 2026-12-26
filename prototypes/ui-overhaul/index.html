@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Imperium Romanum: UI-Probe</title>
-<meta name="claude:search" content="Interaktive Vorher-Nachher-Probe für die Oberfläche des Strategiespiels Imperium Romanum. Man schaltet zwischen aktuellem und neuem Look um und klickt sich durch Senat, Forschung, Diplomatie, Bauen und Armee. Dunkle Seite mit Bronze und Gold, UI-Mockup, Game-UI, Redesign.">
+<meta name="claude:search" content="Interaktive Vorher-Nachher-Probe für die Oberfläche des Strategiespiels Imperium Romanum. Man schaltet zwischen dem aktuellen Look, einer reinen CSS-Fassung und einer gemalten Fassung mit gerenderter Curia um und klickt sich durch Senat, Forschung, Diplomatie, Bauen und Armee. Dunkle Seite mit Bronze und Gold, UI-Mockup, Game-UI, Redesign.">
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark}
@@ -26,8 +26,9 @@ p{margin:0;padding:12px 20px 20px;color:#cdb791;font-size:14px;max-width:80ch}
 <header>
   <h1>UI-Probe</h1>
   <div role="group" aria-label="Fassung" id="fassung">
-    <button data-neu="" aria-pressed="false">Vorher</button>
-    <button data-neu="1" aria-pressed="true">Nachher</button>
+    <button data-stil="alt" aria-pressed="false">Aktuell</button>
+    <button data-stil="css" aria-pressed="false">Nur CSS</button>
+    <button data-stil="gemalt" aria-pressed="true">Gemalt</button>
   </div>
   <div role="group" aria-label="Fenster" id="fenster">
     <button data-f="senate" aria-pressed="true">Senat</button>
@@ -38,19 +39,19 @@ p{margin:0;padding:12px 20px 20px;color:#cdb791;font-size:14px;max-width:80ch}
   </div>
 </header>
 <div id="rahmen"><div id="mass"><iframe id="buehne" src="./buehne.html" title="Spieloberfläche"></iframe></div></div>
-<p>Die Fenster stammen aus dem laufenden Spiel. Reiter, Reiche, Reformen und die Symbole oben rechts reagieren auf Klicks; Aktionen wie „Etat erhöhen“ zeigen nur das Knopfgefühl.</p>
+<p>Die Fenster stammen aus dem laufenden Spiel. Reiter, Reiche, Reformen und die Symbole oben rechts reagieren auf Klicks; Aktionen wie „Etat erhöhen“ zeigen nur das Knopfgefühl. In „Gemalt“ ist der Holztisch in die Kartenaufnahme eingesetzt.</p>
 <script>
 {
   const $ = (i) => document.getElementById(i), f = $('buehne'), r = $('rahmen');
   const sende = (m) => f.contentWindow.postMessage(m, '*');
   const druck = (g, b) => { for (const x of g.children) x.setAttribute('aria-pressed', x === b); };
-  let neu = true, breit = 0;
+  let stil = 'gemalt', breit = 0;
 
-  $('fassung').onclick = (e) => { const b = e.target.closest('button'); if (b) { neu = !!b.dataset.neu; druck($('fassung'), b); sende({ neu }); } };
+  $('fassung').onclick = (e) => { const b = e.target.closest('button'); if (b) { stil = b.dataset.stil; druck($('fassung'), b); sende({ stil }); } };
   $('fenster').onclick = (e) => { const b = e.target.closest('button'); if (b) sende({ oeffne: b.dataset.f }); };
   addEventListener('message', (e) => {
     if (e.source !== f.contentWindow || !e.data) return;
-    if (e.data.bereit) sende({ neu });
+    if (e.data.bereit) sende({ stil });
     if ('fenster' in e.data) druck($('fenster'), $('fenster').querySelector('[data-f="' + e.data.fenster + '"]'));
   });
 
