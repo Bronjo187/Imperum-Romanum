@@ -324,7 +324,8 @@ export class MapRenderer3D {
       }
 
       // Höhe wie MapGrid.getTerrainHeight(x, z); nur die Piratenbucht ist sichtbar eingekerbt
-      const finalY = carveCove(grid.getPoi('pirateCove'), ix, iz, grid.getVertexElevation(ix, iz, grid.reliefElevation));
+      const finalY = carveCove(grid.getPoi('pirateCove'), ix, iz, grid.getVertexElevation(ix, iz, grid.reliefElevation),
+        (i, j) => grid.getVertexElevation(i, j, grid.reliefElevation));
       pos.setXYZ(i, vx, finalY, vz);
     }
 
@@ -706,6 +707,10 @@ export class MapRenderer3D {
       }
     }
 
+    // Am Passweg bleibt der Boden, wie er ist; nur unter Brücken darf das Bett durch
+    rivers.openChannels(positions, (x, z) =>
+      this._relief.roadDistance(x, z) < 0.3 && !((rivers.query(x, z)?.edge ?? 1) < 0.12));
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -750,6 +755,7 @@ export class MapRenderer3D {
       scene: this.scene,
       mapGrid: this._mapGrid,
       riverTerrain: this._riverTerrain,
+      surface: this._surface,
     });
     if (this._riverRenderer.material) {
       this._fogMaterialTargets.push({ material: this._riverRenderer.material, mode: 'river' });

@@ -177,11 +177,13 @@ export function riverCourses(grid) {
         }
       }
     }
+    const fromLake = lakeShapes().some((l) => lakeDistance(l.ring, line[0][0], line[0][1]) < LAKE_GROW);
     let total = 0;
     const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
     const splinePoints = line.map(([x, z], i) => {
       const p = along[i] / (total || 1);
-      const taper = startJunction ? 1 : Math.min(1, along[i] / 1.4);
+      // Ein Abfluss aus einem See beginnt in voller Breite, sonst klafft zwischen beiden eine Lücke
+      const taper = startJunction || fromLake ? 1 : Math.min(1, along[i] / 1.4);
       const flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
       return { x, z, progress: p, halfW: (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare };
     });
@@ -215,5 +217,15 @@ export function riverCourses(grid) {
   DELTA.forEach(([id, pts], n) => {
     add(id, 0.36, 0.3, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');
   });
+  // Mündet ein Zufluss an der Quelle ein (Dora Riparia in den Po), läuft der Fluss so breit weiter
+  for (const { endJunction, splinePoints } of done.values()) {
+    if (!endJunction) continue;
+    const parent = done.get(endJunction.parentId).splinePoints;
+    const at = parent.indexOf(nearest(parent, [endJunction.x, endJunction.z]).point);
+    if (at > 4) continue;
+    const width = splinePoints[splinePoints.length - 1].halfW;
+    // Nur das gezeichnete Wasser: Tal und Ufer (und damit die Passwege daneben) bleiben, wie sie sind
+    for (let i = at; i < parent.length; i++) parent[i].drawW = Math.max(parent[i].halfW, width);
+  }
   return [...done.values()];
 }

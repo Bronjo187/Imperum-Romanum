@@ -19,9 +19,11 @@ export class RiverRenderer {
    * @param {THREE.Scene} params.scene
    * @param {import('./mapGrid.js').MapGrid} params.mapGrid
    * @param {import('./riverTerrain.js').RiverTerrain} params.riverTerrain
+   * @param {import('./riverTerrain.js').TerrainSurface} params.surface fertiges Gelände
    */
-  constructor({ scene, mapGrid, riverTerrain }) {
+  constructor({ scene, mapGrid, riverTerrain, surface }) {
     this._scene = scene;
+    this._surface = surface;
     this._seaY = mapGrid.waterSurfaceY;
     this._profiles = riverTerrain.profiles;
     this._lakes = riverTerrain.lakes;
@@ -45,7 +47,7 @@ export class RiverRenderer {
     const parent = junction && this._profiles.get(junction.parentId);
     if (!parent) return 1;
     let edge = Infinity;
-    for (const s of parent.samples) edge = Math.min(edge, Math.hypot(sample.x - s.x, sample.z - s.z) - s.halfW);
+    for (const s of parent.samples) edge = Math.min(edge, Math.hypot(sample.x - s.x, sample.z - s.z) - s.drawW);
     return smoothstep((edge + 0.3) / 0.35);
   }
 
@@ -58,18 +60,25 @@ export class RiverRenderer {
 
     for (const { river, samples } of this._profiles.values()) {
       const rows = samples.map((s) => {
-        const half = s.halfW > 0.004 ? s.halfW + OVERLAP * smoothstep(s.halfW / 0.1) : 0;
+        const half = s.drawW > 0.004 ? s.drawW + OVERLAP * smoothstep(s.drawW / 0.1) : 0;
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
-        // Im See übernimmt die Seefläche
-        const lake = s.lake ? 0 : 1;
+        // Im See übernimmt die Seefläche, erst ein Stück hinter dem Ufer (sonst bleibt eine Lücke)
+        const lake = s.lake && this._lakes.some((l) => lakeDistance(l.ring, s.x, s.z) < LAKE_GROW - 0.12) ? 0 : 1;
         const fade = lake * sea * this._junctionAlpha(s, river.startJunction) * this._junctionAlpha(s, river.endJunction);
-        return LANES.map((u) => ({
-          pos: [s.x - s.tz * half * u, s.y, s.z + s.tx * half * u],
-          col: cDeep.clone().lerp(cShallow, Math.abs(u)),
-          alpha: (0.86 - 0.22 * Math.abs(u)) * fade,
-          flow: [s.along, u],
-        }));
+        return LANES.map((u) => {
+          const x = s.x - s.tz * half * u;
+          const z = s.z + s.tx * half * u;
+          // Nichts schwebt: Wo der Boden unter dem Wasserspiegel wegfällt, liegt das Wasser auf ihm
+          const ground = this._surface.heightAt(x, z);
+          const drop = Math.abs(u) === 1 ? 0.004 : 0.24;
+          return {
+            pos: [x, ground < s.y - drop ? ground + (drop > 0.1 ? 0.03 : 0.004) : s.y, z],
+            col: cDeep.clone().lerp(cShallow, Math.abs(u)),
+            alpha: (0.86 - 0.22 * Math.abs(u)) * fade,
+            flow: [s.along, u],
+          };
+        });
       });
       for (let i = 0; i < rows.length - 1; i++) {
         for (let k = 0; k < LANES.length - 1; k++) {
@@ -95,9 +104,13 @@ export class RiverRenderer {
           for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
             const px = x + u * STEP;
             const pz = z + v * STEP;
-            const depth = smoothstep((LAKE_GROW - lakeDistance(ring, px, pz)) / 0.35);
+            const edge = lakeDistance(ring, px, pz) - LAKE_GROW;
+            const depth = smoothstep(-edge / 0.35);
             const col = cShallow.clone().lerp(cDeep, depth);
-            positions.push(px, level, pz);
+            // Außerhalb des Ufers taucht die Fläche unter tieferes Gelände, statt darüber zu schweben
+            const ground = edge > -0.05 ? this._surface.heightAt(px, pz) : level;
+            const spill = edge > 0.06 || ground < level - 0.03;
+            positions.push(px, spill ? Math.min(ground, level) - 0.02 : level, pz);
             colors.push(col.r, col.g, col.b, 0.7 + 0.22 * depth);
             flow.push(px * 0.5, 0.5);
           }

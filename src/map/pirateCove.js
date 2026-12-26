@@ -28,6 +28,13 @@ const CARVE = new Map([
   ['-3,0', 1.15], ['-3,1', 1.15],
 ]);
 
+/** Liegt hinter dem Lager in Wahrheit Wasser, entsteht eine flache Felsinsel statt eines Lochs. */
+const ISLET = new Map([
+  ['-3,-1', 0.2], ['-3,0', 0.42], ['-3,1', 0.34], ['-3,2', 0.18],
+  ['-2,-1', 0.32], ['-2,0', 0.4], ['-2,1', 0.36], ['-2,2', 0.3],
+  ['-1,-1', 0.22], ['-1,0', 0.06], ['-1,1', 0.06], ['-1,2', 0.2],
+]);
+
 /**
  * Dreht einen lokalen Offset `(lx, lz)` (Referenz: Land im Westen, Meer im Osten)
  * in die Welt-Offsets der tatsächlichen Küstenrichtung (`'W' | 'S' | 'E' | 'N'`).
@@ -75,14 +82,20 @@ function worldOffsetToLocal(coastDir, dx, dz) {
  * @param {number} ix
  * @param {number} iz
  * @param {number} y ursprüngliche Höhe
+ * @param {(ix: number, iz: number) => number} heightAt ursprüngliche Höhe anderer Ecken
  */
-export function carveCove(cove, ix, iz, y) {
+export function carveCove(cove, ix, iz, y, heightAt) {
   if (!cove) return y;
   const vx = ix - (cove.col + 0.5);
   const vz = iz - (cove.row + 0.5);
   const [lx, lz] = worldOffsetToLocal(cove.coastDir, vx, vz);
   const key = `${Math.round(lx + 0.5)},${Math.round(lz + 0.5)}`;
-  return CARVE.get(key) ?? y;
+  if (!CARVE.has(key) && !ISLET.has(key)) return y;
+  const [bx, bz] = coveLocalToWorld(cove, -2, 0);
+  const [ox, oz] = coveLocalToWorld(cove, 0, 0);
+  const back = heightAt(Math.round(cove.col + 0.5 + bx - ox), Math.round(cove.row + 0.5 + bz - oz));
+  if (back > 0.2) return CARVE.get(key) ?? y;
+  return Math.max(y, ISLET.get(key) ?? y);
 }
 
 /** Liegt der Weltpunkt im Lager (dort wächst keine Landschafts-Vegetation)? */
@@ -97,7 +110,11 @@ const SHORE_ROCK = new THREE.Color('#9a8a6c');
 
 /** Sandboden in der Bucht, warmer Fels an ihren Flanken. */
 export function coveGroundColor(cove, x, z, y, color) {
-  if (!isInCove(cove, x, z)) return;
+  if (!cove) return;
+  // Die Felsinsel liegt auf Meereskacheln: was aus dem Wasser ragt, darf nicht Meeresgrund-blau sein
+  const [lx, lz] = worldOffsetToLocal(cove.coastDir, x - cove.x, z - cove.z);
+  const dry = y > 0.02 && color.b > color.r && Math.hypot((lx + 1.8) / 2.4, lz / 2.8) < 1;
+  if (!dry && !isInCove(cove, x, z)) return;
   color.copy(SAND).lerp(SHORE_ROCK, THREE.MathUtils.smoothstep(y, 0.3, 0.75));
 }
 
