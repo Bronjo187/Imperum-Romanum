@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="./styles/tokens.css" />
     <link rel="stylesheet" href="./styles/base.css" />
     <link rel="stylesheet" href="./styles/ui.css" />
+    <link rel="stylesheet" href="./styles/theme.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -77,6 +78,20 @@
                 <stop offset="22.2%" stop-color="#3b2518" />
                 <stop offset="100%" stop-color="#311f14" />
               </linearGradient>
+              <!-- Tischholz für den oberen Rahmen -->
+              <pattern id="holz-muster" width="1440" height="860" patternUnits="userSpaceOnUse">
+                <image href="./assets/ui/holz.webp" width="1440" height="860" preserveAspectRatio="none" />
+              </pattern>
+              <!-- Senatssitze als Münzen: eine Farbe je Partei -->
+              <pattern id="muenze-gold" width="1" height="1" patternContentUnits="objectBoundingBox">
+                <image href="./assets/ui/muenze-gold.webp" x="-.05" y="-.05" width="1.1" height="1.1" />
+              </pattern>
+              <pattern id="muenze-silber" width="1" height="1" patternContentUnits="objectBoundingBox">
+                <image href="./assets/ui/muenze-silber.webp" x="-.05" y="-.05" width="1.1" height="1.1" />
+              </pattern>
+              <pattern id="muenze-rot" width="1" height="1" patternContentUnits="objectBoundingBox">
+                <image href="./assets/ui/muenze-rot.webp" x="-.05" y="-.05" width="1.1" height="1.1" />
+              </pattern>
             </defs>
             <path
               id="top-frame-fill"
@@ -478,7 +493,7 @@
                 <span class="senate-head-pill" data-drawer-senate-pill hidden></span>
               </div>
               <div class="right-drawer-header-actions">
-                <span class="right-drawer-gold mono" data-drawer-gold hidden>150 Gold</span>
+                <span class="dip-tension-pill" data-dip-tension data-tip="Globale Kriegsspannung" hidden></span>
                 <div class="senate-head-figures" data-drawer-senate-figures hidden></div>
                 <button
                   type="button"

@@ -91,7 +91,8 @@ Romanum-Imperum/
 ├── index.html                  # Zero-Build Einstiegspunkt (relative Pfade)
 ├── package.json                # Skripte: start, dev, test (keine Runtime-Deps)
 ├── scripts/serve.mjs           # Statischer Node-Webserver (lokal / Raspberry Pi)
-├── styles/                     # tokens.css, base.css, ui.css
+├── assets/                     # models, textures, ui (Oberflächen-Bilder), fonts (OFL-Schriften)
+├── styles/                     # tokens.css, base.css, ui.css, theme.css (Erscheinungsbild, zuletzt geladen)
 ├── vendor/three/               # Lokales Three.js ES-Modul (Zero-Build)
 ├── src/
 │   ├── main.js                 # Bootstrap & Modulverdrahtung
@@ -99,13 +100,13 @@ Romanum-Imperum/
 │   ├── time/                   # timeConfig.js, pauseStack.js, timeSystem.js
 │   ├── state/                  # gameState.js
 │   ├── map/                    # italyGeography.js, terrainTypes.js, mapGrid.js, mapModule.js,
-│   │                           # mapRenderer3D.js, riverRenderer.js, cameraController3D.js
+│   │                           # mapRenderer3D.js, riverRenderer.js, tableRenderer.js, cameraController3D.js
 │   ├── fog/                    # fogOfWar.js, fogRenderer.js
 │   ├── units/                  # unitTypes.js, pathfinding.js, patrolZone.js, unitsModule.js,
 │   │                           # unitRenderer.js, patrolRenderer.js, unitInput.js
 │   ├── gameplay/               # campaignModule.js, politicsModule.js
 │   ├── data/                   # dilemmas.js
 │   └── ui/                     # uiManager.js, hotkeyController.js, timeControlsBar.js,
-│                               # pauseBanner.js, unitHud.js, curiaModal.js, dilemmaModal.js
+│                               # pauseBanner.js, unitHud.js, curiaModal.js, dilemmaModal.js, giftModal.js
 └── tests/                      # Node-Testsuite (9 *.test.mjs Dateien, 48 Tests)
 ```

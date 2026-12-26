@@ -15,6 +15,7 @@ import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
 import { applySurfaceShading } from './surfaceShading.js';
 import { createSeaDepthTexture, createSeaMesh, injectSeaShader } from './seaShading.js';
+import { createTable } from './tableRenderer.js';
 import { createDioramaFrame, createDioramaWall } from './dioramaPlinth.js';
 import { createSkyEnvironment } from './skyEnvironment.js';
 import { TabletopPost } from './tabletopPost.js';
@@ -114,8 +115,8 @@ export class MapRenderer3D {
     };
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#9fd3ee');
-    this.scene.fog = new THREE.FogExp2('#b4dcf0', 0.0028);
+    this.scene.background = new THREE.Color('#1d120b');
+    this.scene.fog = new THREE.FogExp2('#5a4634', 0.0012);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
 
@@ -293,6 +294,7 @@ export class MapRenderer3D {
 
   _buildDioramaPlinth() {
     this.scene.add(createDioramaFrame({ grid: this._mapGrid, walnut: this._pbr.walnut, brass: this._pbr.brass }));
+    this.scene.add(createTable(this._mapGrid));
   }
 
   _buildTerrainMesh() {

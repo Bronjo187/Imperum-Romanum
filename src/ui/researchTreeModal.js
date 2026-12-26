@@ -74,12 +74,6 @@ const NODE_SVGS = Object.freeze({
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-3 1-4-4 1-3z"/><path d="M15 9l-9 9"/><path d="M3 18l3 3"/><path d="M2 8h9"/><path d="M3 8c0 4 2 6 4 6h1"/></svg>',
 });
 
-const LANE_TITLES = Object.freeze({
-  economy: 'Wirtschaft & Staat',
-  army: 'Heer & Logistik',
-  navy: 'Flotte & Seefahrt',
-});
-
 /** Effekt-Kurz-Pill je Plakette */
 const NODE_PILLS = Object.freeze({
   economy_1: 'Wirtschaftsgeb. I',
@@ -470,17 +464,17 @@ export class ResearchTreeModal {
           ? `Keine Akademie (−${reductionPct} %)`
           : 'Keine Akademie (0 %)';
 
-    let bandHtml = `
-      <span class="rf-dot" aria-hidden="true"></span>
-      <strong>Forschungsplatz frei · Alle Reformen kosten 0 Gold</strong>`;
+    let bandHtml = '';
     if (active) {
       const activeSpec = active.isSpecial
         ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (active.id)]
         : RESEARCH_CATALOG[active.branch]?.levels?.[active.targetLevel - 1];
       bandHtml = `
+        <div class="rf-band">
         <strong class="rf-band-name">${esc(activeSpec?.name || active.levelName || '')}</strong>
         <div class="rf-bar"><div class="rf-bar-fill" data-rt-progress></div></div>
-        <span class="rf-band-rem" data-rt-rem></span>`;
+        <span class="rf-band-rem" data-rt-rem></span>
+        </div>`;
     }
 
     // Zweig-Auswahlleiste: immer nur ein Forschungszweig sichtbar (Wirtschaft, Heer, Flotte)
@@ -536,15 +530,9 @@ export class ResearchTreeModal {
         </div>`
       : '';
 
-    const doneCount = allBranchNodes.filter((n) => n.status === 'done').length;
     const laneHtml = `
       <div class="rt-single-tree rf-accent-${bId}" role="tabpanel" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
         <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
-          <div class="rt-banner">
-            ${RESEARCH_BRANCH_SVGS[bId]}
-            <strong>${esc(LANE_TITLES[bId])}</strong>
-            <span>${doneCount}/${allBranchNodes.length}</span>
-          </div>
           ${mainCardsHtml}
         </div>
         ${specialRowHtml}
@@ -554,11 +542,11 @@ export class ResearchTreeModal {
       <div class="rf-modal">
         <header class="rf-header">
           <h3 class="rf-title">Reformen &amp; Forschung</h3>
+          <nav class="rt-tabs" role="tablist" aria-label="Forschungszweige">${tabsHtml}</nav>
           ${akadLvl > 0 || reductionPct > 0 ? `<span class="rf-medallion" data-tip="Höchste ausgebaute Akademie im Reich und aktuelle Verkürzung der Forschungszeit.">${esc(akadLabel)}</span>` : ''}
           <button type="button" class="rf-close" data-rt-close aria-label="Schließen" data-tip="Schließen (Esc)">✕</button>
         </header>
-        <div class="rf-band ${active ? 'is-running' : ''}">${bandHtml}</div>
-        <nav class="rt-tabs" role="tablist" aria-label="Forschungszweige">${tabsHtml}</nav>
+        ${bandHtml}
         <div class="rf-body">
           <div class="rt-board">${laneHtml}</div>
           <div class="rt-divider" aria-hidden="true"></div>

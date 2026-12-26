@@ -120,5 +120,7 @@ export class TopFrameSvg {
     this._fillEl.setAttribute('d', fill);
     this._goldEl.setAttribute('d', gold);
     this._innerEl.setAttribute('d', inner);
+    // Mitte der Aussparung: dort sitzt die Pausen-Plakette, auch wenn die Flügel ungleich breit sind
+    document.documentElement.style.setProperty('--notch-center', `${Math.round((leftW + w - rightW) / 2)}px`);
   }
 }
