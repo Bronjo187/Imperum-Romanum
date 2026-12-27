@@ -55,7 +55,7 @@ const outer = (x) => Math.max(smooth(48, 66, x), 1 - smooth(-78, -60, x));
 export const warmShift = (x) => 0.55 + 0.5 * outer(x);
 
 /** Weicher Wüstenrand (0..1) zu isDesertAt, damit das Gelände dort keine Stufe bekommt. */
-const dryness = (x, z) => (x < ATLAS_X
+export const dryness = (x, z) => (x < ATLAS_X
   ? smooth(-3.5, 3.5, z - desertEdge(x))
   : Math.max(smooth(40, 47, z) * (1 - smooth(-11, -5, x)), smooth(80, 87, z)));
 

@@ -3,7 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
-import { LandRelief, smooth, warmShift } from './landRelief.js';
+import { LandRelief, dryness, smooth, warmShift } from './landRelief.js';
 import { createPassRoads } from './passRoads.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { CityEffects } from './cityEffects.js';
@@ -36,18 +36,8 @@ import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
 import { isDesertAt } from './italyGeography.js';
+import { LandCover } from './landCover.js';
 import { applyPaintedGround, createSoftColors, refineTerrain, softenNormals } from './terrainPainting.js';
-
-/** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
-function valueNoise(x, z, seed) {
-  const x0 = Math.floor(x);
-  const z0 = Math.floor(z);
-  const tx = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
-  const tz = (z - z0) * (z - z0) * (3 - 2 * (z - z0));
-  const top = seededRand(x0, z0, seed) * (1 - tx) + seededRand(x0 + 1, z0, seed) * tx;
-  const bottom = seededRand(x0, z0 + 1, seed) * (1 - tx) + seededRand(x0 + 1, z0 + 1, seed) * tx;
-  return top * (1 - tz) + bottom * tz;
-}
 
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
@@ -376,24 +366,10 @@ export class MapRenderer3D {
     const fNorm = faceted.attributes.normal;
     const colors = new Float32Array(fPos.count * 3);
     const color = new THREE.Color();
-    // Kräftige mediterrane Civ-6-Farbpalette nach Reliefkarte (grüne Tiefländer -> gold-ocker Apennin-Hügel)
+    const rgb = [0, 0, 0];
+    // Meer und Wüste; das übrige Land färbt das Landschaftsschema
     const cDeepSeaBed = new THREE.Color('#174c6e');
     const cShallowSand = new THREE.Color('#2d829e');
-    const cBeach = new THREE.Color('#ecd49c');
-    const cCoastGrass = new THREE.Color('#86b044');
-    const cPlainsFertile = new THREE.Color('#74b834');
-    const cPlainsLush = new THREE.Color('#8cc63a');
-    const cPlainsSun = new THREE.Color('#b6d24c');
-    const cHillsFoothill = new THREE.Color('#9fc244');
-    const cHillsOlive = new THREE.Color('#c6bc50');
-    const cHillsCrest = new THREE.Color('#c4a85e');
-    const cHillsLimestone = new THREE.Color('#cfb678');
-    const cForest = new THREE.Color('#4e7a2e');
-    const cAlpValley = new THREE.Color('#668f3a');
-    const cRockWarm = new THREE.Color('#a3a29d');
-    const cEtnaBasalt = new THREE.Color('#4f4846');
-    const cEtnaAsh = new THREE.Color('#6c6460');
-    const cSardiniaRock = new THREE.Color('#86816f');
     // Nordafrika / Karthago Palette (gemäß Referenzbildern: warme Terrakotta-Ebene, helle Dünen, Sandsteinklippen, Oasen)
     const cDesertCoast = new THREE.Color('#e6cc93');
     const cDesertPlainWarm = new THREE.Color('#cc8452');
@@ -452,90 +428,13 @@ export class MapRenderer3D {
             color.lerp(cSteepCliff, Math.min(0.45, (0.82 - ny) * 1.8));
           }
         }
-      } else if (tid === TERRAIN_ID.MOUNTAIN_PASS) {
-        // Grüner Talboden; den Weg zeichnet passRoads.js
-        color.copy(cAlpValley).lerp(cRockWarm, 0.18);
-      } else if (cz < ALPINE_MAX_Z && (tid === TERRAIN_ID.MOUNTAIN || cy > 2.95)) {
-        // Alpen: hier nur Talgrün; Wald, Fels und Schnee malt der Boden-Shader nach der sichtbaren Höhe
-        color.copy(cAlpValley).lerp(cPlainsLush, 0.3);
-      } else if (tid === TERRAIN_ID.MOUNTAIN || cy > 2.95) {
-        const isEtnaZone = cz > 28 && cx > 12;
-        const isSardiniaZone = cx < -20 && cz > 4;
-
-        if (isEtnaZone) {
-          // Geschlossenes, proportionales Ätna-Vulkanrelief direkt im DEM-Terrain (dunkler Basalt -> Asche/Schnee)
-          // Schnee bleibt der Alpen-Hochlage vorbehalten: Ätna-Gipfel aus heller Asche
-          if (cy > 3.85 && ny > 0.52) {
-            color.copy(cEtnaAsh);
-          } else {
-            const slopeT = Math.max(0, Math.min(1, (cy - 1.7) / 2.2));
-            color.copy(cHillsOlive).lerp(cEtnaBasalt, 0.45 + slopeT * 0.55);
-          }
-        } else if (isSardiniaZone) {
-          // Kompaktes mediterranes Mittelgebirge auf Sardinien (keine Alpen-Schneespitzen)
-          const sardT = Math.max(0, Math.min(1, (cy - 1.6) / 1.5));
-          color.copy(cHillsFoothill).lerp(cSardiniaRock, 0.35 + sardT * 0.55);
-        } else if (cy < 2.65 && ny > 0.68) {
-          // Grüne Täler & bewaldete Vorberge
-          const vT = Math.max(0, Math.min(1, (cy - 1.6) / 1.05));
-          color.copy(cAlpValley).lerp(cRockWarm, vT * 0.62);
-        } else {
-          // Untere Felsflanken: warmer Kalkstein/Granit ins grüne Tal übergehend
-          const midT = Math.max(0, Math.min(1, (cy - 2.2) / 1.6));
-          color.copy(cAlpValley).lerp(cRockWarm, 0.45 + midT * 0.55);
-        }
-      } else if (coastDist < 1.15 && cy < 0.62) {
-        // Küstengras; den Sandsaum darunter malt der Boden-Shader
-        color.copy(cCoastGrass).lerp(cBeach, 0.18);
-      } else if (tid === TERRAIN_ID.FOREST) {
-        color.copy(cForest).lerp(cPlainsLush, 0.18 + moisture * 0.28);
-      } else if (tid === TERRAIN_ID.HILLS) {
-        // Organisches mediterranes Hügelland: von grünen Ausläufern über Oliv bis zu warmen gold-ocker Kuppen
-        const hillT = Math.min(1, Math.max(0, (cy - 1.15) / 1.35));
-        if (hillT < 0.48) {
-          color.copy(cHillsFoothill).lerp(cHillsOlive, hillT / 0.48);
-        } else {
-          color.copy(cHillsOlive).lerp(cHillsCrest, (hillT - 0.48) / 0.52);
-        }
-        // Feuchtere Nord-/Westhänge bleiben etwas grüner, sonnige Südhänge wärmer
-        if (moisture > 0.54) {
-          color.lerp(cPlainsLush, (moisture - 0.54) * 0.3);
-        }
       } else {
-        // Fruchtbare grüne Tiefländer (Po-Ebene, Latium/Rom, Kampanien, Apulien)
-        const northFertility = Math.max(0, Math.min(1, (-cz - 14) / 26));
-        const southWarmth = Math.max(0, Math.min(1, (cz + 22) / 76));
-        color.copy(cPlainsLush).lerp(cPlainsSun, 0.22 + southWarmth * 0.42);
-        if (northFertility > 0) {
-          color.lerp(cPlainsFertile, northFertility * 0.48);
-        }
-        // Küstengras-Saum zwischen Sandstrand und Binnenland
-        if (coastDist < 2.6) {
-          color.lerp(cCoastGrass, Math.min(0.85, (2.6 - coastDist) / 1.4));
-        }
-        if (cy > 1.05) {
-          const apronBlend = Math.min(0.45, (cy - 1.05) * 0.72);
-          color.lerp(cHillsFoothill, apronBlend);
-        }
+        // Übriges Land: Farbe aus dem Landschaftsschema (landCover.js)
+        color.setRGB(...this._landCover.color(cx, cz, rgb));
       }
 
-      // Steile Flanken leicht abtönen: bei Hügeln warmer Kalkstein, bei Nordafrika warmer Sandstein
-      const isNorthAfricaTile =
-        tid === TERRAIN_ID.DESERT_PLAINS ||
-        tid === TERRAIN_ID.DUNES ||
-        tid === TERRAIN_ID.OASIS ||
-        tid === TERRAIN_ID.STEEP_DUNES;
-      if (tid === TERRAIN_ID.HILLS) {
-        if (ny < 0.8) {
-          const softSlopeT = Math.min(0.28, (0.8 - ny) * 1.15);
-          color.lerp(cHillsLimestone, softSlopeT);
-        }
-      } else if (!isNorthAfricaTile && cz >= ALPINE_MAX_Z && ny < 0.74 && cy > 0.65 && tid !== TERRAIN_ID.MOUNTAIN_PASS) {
-        const cliffT = Math.min(0.65, (0.74 - ny) * 1.9);
-        color.lerp(cRockWarm, cliffT);
-      }
-
-      color.offsetHSL(0, 0.03, shadeJitter);
+      // Meer und Wüste mit leichter Unruhe je Facette
+      if (cy < 0.08 || isDesertAt(cx, cz)) color.offsetHSL(0, 0.03, shadeJitter);
 
       for (let k = 0; k < 3; k++) {
         colors[(i + k) * 3] = color.r;
@@ -576,6 +475,11 @@ export class MapRenderer3D {
     // An den Pässen und Städten schneidet kein Tal ein
     this._riverTerrain = new RiverTerrain(grid, natural, (x, z) =>
       smooth(0.7, 2.2, this._relief.roadDistance(x, z)));
+    this._landCover = new LandCover(grid, this._landRelief, this._riverTerrain);
+    this._landUniforms = {
+      uLand: { value: this._landCover.createTexture() },
+      uLandMap: { value: new THREE.Vector4(grid.originX, grid.originZ, 1 / grid.worldWidth, 1 / grid.worldHeight) },
+    };
   }
 
   /** Wie MapGrid.getTerrainHeight, aber ohne die Flussbetten der 2D-Karte. */
@@ -592,65 +496,32 @@ export class MapRenderer3D {
   }
 
   /**
-   * Hebt das Land auf die echten Höhen und färbt danach: Täler dunkler und grüner, Rücken heller.
+   * Hebt das Land auf die echten Höhen; nur der Ätna bekommt dabei seine eigene Farbe.
    * @param {number[]} positions
    * @param {Float32Array} colors
    */
   _raiseLand(positions, colors) {
     const land = this._landRelief;
-    const valley = new THREE.Color('#4c7426');
-    const slope = new THREE.Color('#6f8a32');
-    const crest = new THREE.Color('#b3a56a');
     const basalt = new THREE.Color('#5c5148');
     const ash = new THREE.Color('#8d847c');
-    const ridge = new THREE.Color('#94846a');
-    const gorge = new THREE.Color('#3f6428');
     const color = new THREE.Color();
     const seen = new Map();
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i];
       const z = positions[i + 2];
       const key = Math.round(x * 100) * 100000 + Math.round(z * 100);
-      let found = seen.get(key);
-      if (!found) {
-        const y = land.height(x, z, positions[i + 1]);
-        const old = land.foreland(x, z);
-        const { m, local } = land.terrain(x, z);
-        const dry = isDesertAt(x, z) ? 0 : 1;
-        // Außerhalb des Alpenvorlands färbt die Höhenkarte; hohe Lagen übernimmt der Boden-Shader
-        found = [y, smooth(250, 800, m) * dry * (1 - old), local, 0, 0];
-        if (old > 0) {
-          const weight = land.weight(x, z);
-          const far = land.meters(x, z);
-          const chain = land.apennine(x, z);
-          const near = (land.apennine(x - 0.6, z) + land.apennine(x + 0.6, z)
-            + land.apennine(x, z - 0.6) + land.apennine(x, z + 0.6)) / 4;
-          found[1] += smooth(250, 800, far.e) * weight * old;
-          found[2] += (far.local - local) * old;
-          found[3] = chain * weight * old;
-          found[4] = chain - near;
-        }
-        seen.set(key, found);
+      let y = seen.get(key);
+      if (y === undefined) {
+        y = land.height(x, z, positions[i + 1]);
+        seen.set(key, y);
       }
-      positions[i + 1] = found[0];
-      const [, amount, local, chain, crestness] = found;
-      if (chain > 150) {
-        color.fromArray(colors, i);
-        color.lerp(gorge, smooth(200, 700, chain) * smooth(20, -140, crestness) * 0.3);
-        color.lerp(ridge, smooth(500, 1150, chain) * 0.55);
-        color.toArray(colors, i);
-      }
-      if (amount <= 0) continue;
-      color.fromArray(colors, i);
-      const up = smooth(-60, 280, local);
-      const target = up < 0.5 ? valley.clone().lerp(slope, up * 2) : slope.clone().lerp(crest, up * 2 - 1);
-      color.lerp(target, amount * 0.85);
+      const cone = y > 0.12 ? land.etna(x, z) : 0;
+      positions[i + 1] = y;
+      if (cone <= 0) continue;
       // Ätna: dunkler Basalt, oben helle Asche
-      const cone = land.etna(x, z);
-      if (cone > 0) {
-        color.lerp(basalt, smooth(0.15, 0.55, cone));
-        color.lerp(ash, smooth(0.65, 0.9, cone));
-      }
+      color.fromArray(colors, i);
+      color.lerp(basalt, smooth(0.15, 0.55, cone));
+      color.lerp(ash, smooth(0.65, 0.9, cone));
       color.toArray(colors, i);
     }
   }
@@ -681,9 +552,13 @@ export class MapRenderer3D {
     const cove = map.getPoi('pirateCove');
     const rgb = [0, 0, 0];
     const color = new THREE.Color();
+    const ground = new THREE.Color();
     for (let i = 0; i < positions.length; i += 3) {
       sample(positions[i], positions[i + 1], positions[i + 2], rgb);
       color.setRGB(rgb[0], rgb[1], rgb[2]);
+      const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
+      const green = smooth(0.02, 0.2, y) * (1 - dryness(x, z));
+      if (green > 0) color.lerp(ground.setRGB(...this._landCover.color(x, z, rgb)), green);
       coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
       color.toArray(colors, i);
     }
@@ -858,23 +733,21 @@ export class MapRenderer3D {
         if (tid !== TERRAIN_ID.FOREST && tid !== TERRAIN_ID.HILLS && tid !== TERRAIN_ID.PLAINS) continue;
 
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        const elev = grid.elevation[idx];
-        const isNorth = wz < -28;
         const isPlain = tid === TERRAIN_ID.PLAINS;
-
-        // Große, unregelmäßig geformte Waldflächen statt gleichmäßig gestreuter Einzelbäume
-        const forest = valueNoise(wx / 5.5, wz / 5.5, 1301) * 0.72 + valueNoise(wx / 2.1, wz / 2.1, 1307) * 0.28;
-        let threshold;
-        if (tid === TERRAIN_ID.FOREST) threshold = 0.4;
-        else if (tid === TERRAIN_ID.HILLS) threshold = 0.56;
-        else if (grid.coastDistance[idx] > 1.7) threshold = 0.66;
-        else continue;
-        const wooded = forest > threshold;
-        if (!wooded && seededRand(gx, gz, 1201) > 0.022) continue;
+        if (isPlain && grid.coastDistance[idx] <= 1.7) continue;
+        // Wo Wald steht, entscheidet das Landschaftsschema; dort ist auch der Boden dunkler
+        const wood = this._landCover.wood(wx, wz);
+        const wooded = wood > 0.62;
+        // Einzelbäume: dicht genug für eine lichte Baumweide, sonst nur vereinzelt
+        const pasture = this._landCover.pasture(wx, wz);
+        if (!wooded && (seededRand(gx, gz, 1201) > 0.022 + pasture * 0.2
+          || this._landCover.farm(wx, wz) > 0.5 || this._landCover.orchard(wx, wz) > 0.3)) continue;
+        // Feuchtes Klima: Eichen und Tannen; trockenes: Oliven, Pinien und Zypressen
+        const isNorth = this._landCover.dryness(wx, wz) < 0.26;
 
         const lead = seededRand(Math.floor(gx / 5), Math.floor(gz / 5), 1319);
         // Waldrand lichter als das Innere
-        const count = !wooded ? 1 : forest > threshold + 0.07 ? 5 : 3;
+        const count = !wooded ? 1 : wood > 0.92 ? 5 : 3;
 
         for (let t = 0; t < count; t++) {
           const tx = wx + (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 1.1;
@@ -887,8 +760,9 @@ export class MapRenderer3D {
           // Höhenstufen wie im Boden-Shader: Tannen im Bergwald, darüber kahler Fels und Schnee
           const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx));
           if (climb > 3.1 + seededRand(gx, gz, 1381 + t) * 0.5) continue;
-          if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
-          else if (isNorth) kind = isPlain ? (pick < 0.6 ? 'oak' : 'cypress') : pick < 0.8 ? 'fir' : 'oak';
+          if (!wooded && pasture > 0.2) kind = pick < 0.75 ? 'oak' : 'olive';
+          else if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
+          else if (isNorth) kind = isPlain ? (pick < 0.82 ? 'oak' : 'fir') : pick < 0.8 ? 'fir' : 'oak';
           else if (isPlain) kind = pick < 0.4 ? 'olive' : pick < 0.7 ? 'pine' : pick < 0.85 ? 'cypress' : 'oak';
           else kind = pick < 0.34 ? 'oak' : pick < 0.62 ? 'pine' : pick < 0.82 ? 'cypress' : 'olive';
 
@@ -919,6 +793,7 @@ export class MapRenderer3D {
     }
 
     this._addAlpineForest(trees.fir);
+    this._plantOliveGroves(trees.olive);
 
     const material = this._getFloraMaterial();
     for (const kind of /** @type {const} */ (['fir', 'cypress', 'pine', 'olive', 'oak'])) {
@@ -926,14 +801,42 @@ export class MapRenderer3D {
     }
   }
 
-  /** Bergwald an den unteren Alpenhängen: Tannen in Flecken, nach oben lichter. */
+  /** Olivenhaine in Reihen, ausgerichtet wie die Äcker im Boden-Shader. */
+  _plantOliveGroves(olives) {
+    const grid = this._mapGrid;
+    const GAP = 0.52;
+    const [c, s] = [0.88, 0.47];
+    const reach = Math.ceil(Math.hypot(grid.worldWidth, grid.worldHeight) / GAP);
+    for (let i = -reach; i < reach; i++) {
+      for (let j = -reach; j < reach; j++) {
+        const u = i * GAP + (seededRand(i, j, 1409) - 0.5) * 0.06;
+        const v = j * GAP + (seededRand(i, j, 1411) - 0.5) * 0.06;
+        const x = c * u - s * v;
+        const z = s * u + c * v;
+        if (grid.edgeDistance(x, z) < 1 || this._landCover.orchard(x, z) < 0.5) continue;
+        // Lücken, wo ein Baum fehlt
+        if (seededRand(i, j, 1423) < 0.06 || !this._canPlaceFlora(x, z)) continue;
+        const light = 0.9 + seededRand(i, j, 1427) * 0.25;
+        olives.push({
+          x,
+          y: this._surfaceHeight(x, z) - 0.03,
+          z,
+          scale: 0.39 + seededRand(i, j, 1429) * 0.07,
+          rot: seededRand(i, j, 1433) * Math.PI * 2,
+          color: new THREE.Color(light, light, light * 0.96),
+        });
+      }
+    }
+  }
+
+  /** Bergwald an den unteren Alpenhängen: Tannen nach dem Landschaftsschema, nach oben lichter. */
   _addAlpineForest(firs) {
     const grid = this._mapGrid;
     for (let gz = 1; gz < grid.rows - 1 && grid.gridToWorld(0, gz).wz < ALPINE_MAX_Z; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
         if (grid.reliefTerrain[grid.index(gx, gz)] !== TERRAIN_ID.MOUNTAIN) continue;
         const { wx, wz } = grid.gridToWorld(gx, gz);
-        if (valueNoise(wx / 3.1, wz / 3.1, 1361) < 0.56) continue;
+        if (this._landCover.wood(wx, wz) < 0.62) continue;
         for (let t = 0; t < 2; t++) {
           const x = wx + (seededRand(gx, gz, 1367 + t * 7) - 0.5) * 1.1;
           const z = wz + (seededRand(gx, gz, 1373 + t * 11) - 0.5) * 1.1;
@@ -992,6 +895,8 @@ export class MapRenderer3D {
       cities: this._cityEnsembles,
       time: this._seaTime,
       tide: this._seaTide,
+      landUniforms: this._landUniforms,
+      landCover: this._landCover,
     });
     const grassMaterial = this._details.adoptDistantGrass(this._getFloraMaterial());
     for (const child of this.scene.children) {
@@ -1052,6 +957,15 @@ export class MapRenderer3D {
     const cBloom = new THREE.Color('#9a8f3c');
     const cFoothill = new THREE.Color('#3c6436');
     const cDryScrub = new THREE.Color('#7d7a45');
+    const cGarrigue = new THREE.Color('#7f8450');
+    // Buschgruppen: in manchen 7×7-Feldern ein Kern mit wenigen Ausläufern, dazwischen freies Land
+    const thicket = (gx, gz) => {
+      const [bx, bz] = [Math.floor(gx / 7), Math.floor(gz / 7)];
+      if (seededRand(bx, bz, 2473) > 0.62) return 0;
+      const cx = bx * 7 + 2 + seededRand(bx, bz, 2477) * 3;
+      const cz = bz * 7 + 2 + seededRand(bx, bz, 2503) * 3;
+      return Math.max(0, 1 - Math.hypot(gx - cx, gz - cz) / 3.2);
+    };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
@@ -1076,9 +990,14 @@ export class MapRenderer3D {
           if (coast >= 1.6 && patch > 0.45 && seededRand(gx, gz, 2427) < (tid === TERRAIN_ID.DUNES ? 0.1 : 0.3)) {
             kind = 'scrub';
           }
-        } else if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
-        else if (coast >= 0.8 && coast < 2.4 && patch > 0.55 && seededRand(gx, gz, 2417) < 0.5) kind = 'macchia';
+        } else if (riverside && seededRand(gx, gz, 2411) < (seededRand(Math.floor(gx / 4), Math.floor(gz / 4), 2413) > 0.56 ? 0.72 : 0.07)) {
+          // Auwald in Gruppen, dazwischen freies Ufer
+          kind = 'poplar';
+        }
+        else if (coast >= 0.8 && coast < 2.4 && seededRand(gx, gz, 2417) < thicket(gx, gz) * 1.7) kind = 'macchia';
         else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
+        else if (this._landCover.dryness(wx, wz) > 0.4 && seededRand(gx, gz, 2437) < thicket(gx, gz) * 1.2 - 0.25
+          && Math.max(this._landCover.farm(wx, wz), this._landCover.orchard(wx, wz)) < 0.1) kind = 'garrigue';
         if (!kind) continue;
 
         const count = kind === 'poplar' ? 2 : 3;
@@ -1086,7 +1005,8 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
-          const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
+          const spread = seededRand(gx, gz, 2447 + k * 13);
+          const size = kind === 'garrigue' ? 0.45 + spread * spread * 0.75 : 0.75 + spread * 0.5;
           const tall = kind === 'poplar';
           const light = 0.86 + seededRand(gx, gz, 2459 + k) * 0.3;
           plants.push({
@@ -1098,7 +1018,7 @@ export class MapRenderer3D {
             rot: seededRand(gx, gz, 2467 + k) * Math.PI * 2,
             color: tall
               ? new THREE.Color(light, light, light)
-              : (kind === 'scrub' ? cDryScrub : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
+              : (kind === 'scrub' ? cDryScrub : kind === 'garrigue' ? cGarrigue : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
                   .clone()
                   .multiplyScalar(light),
           });
@@ -2128,7 +2048,7 @@ export class MapRenderer3D {
     const clouds = this._clouds;
     const detail = this._details.detailUniform;
     applySurfaceShading(this._terrainMaterial, { clouds });
-    applyPaintedGround(this._terrainMaterial, this._mapGrid.getAllCities());
+    applyPaintedGround(this._terrainMaterial, this._landUniforms);
     applyRockDetail(this._terrainMaterial, detail);
     const ground = new GroundTextures();
     ground.apply(this._terrainMaterial);
