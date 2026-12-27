@@ -279,16 +279,22 @@ export class LandRelief {
     const v = z + g.originZ;
     const c = Math.max(0, Math.min(g.cols - 1, Math.floor(u)));
     const r = Math.max(0, Math.min(g.rows - 1, Math.floor(v)));
-    // Runde Kuppen um jede Landmitte, weich verbunden: keine Sprünge an den Feldgrenzen
-    let gap = 1;
+    // Land (+1) und Meer (−1) gleichberechtigt gemischt: Null ist eine runde Linie zwischen den
+    // Feldern. So bleibt auch eine Kerbe von einem Feld offen, statt als Loch im Sand zu enden.
+    let sum = 0;
+    let total = 0;
     for (let j = Math.max(0, r - 1); j <= Math.min(g.rows - 1, r + 1); j++) {
       for (let i = Math.max(0, c - 1); i <= Math.min(g.cols - 1, c + 1); i++) {
-        if (g.coastDistance[j * g.cols + i] > 0) gap *= smooth(0.05, 0.95, Math.hypot(u - i - 0.5, v - j - 0.5));
+        const k = 1 - smooth(0, 1.2, Math.hypot(u - i - 0.5, v - j - 0.5));
+        sum += g.coastDistance[j * g.cols + i] > 0 ? k : -k;
+        total += k;
       }
     }
-    y = Math.max(y, 0.38 * (1 - gap));
-    if (g.coastDistance[r * g.cols + c] > 0) return y;
-    return Math.min(y, 0.6 - 0.62 * (1 - smooth(0.05, 0.6, Math.hypot(u - c - 0.5, v - r - 0.5))));
+    const side = sum / total;
+    // Um diese Linie bleibt etwas Spiel für Buchten und Landzungen
+    const low = g.waterSurfaceY - 0.1 + 0.42 * side;
+    const high = g.waterSurfaceY + 0.1 + (side < 0 ? 0.42 : 0.9) * side;
+    return Math.max(low, Math.min(high, y));
   }
 
   /** Hinter dem Strand erst ein flacher Uferstreifen, dann begrenzter Anstieg; Ätna und Wüste ausgenommen. */
