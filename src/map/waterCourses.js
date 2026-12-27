@@ -37,6 +37,11 @@ const DELTA = [
 ];
 /** Ab hier (nach Süden) gilt am Tiber der bisherige Lauf, auf den Rom mit Brücke und Hafen gebaut ist. */
 const TIBER_JOIN = [12.489, 42.339];
+/**
+ * Unnatürliche Ecken [x, z, Umkreis] (Welt-Einheiten): am Po ein Rückschritt in den Kartendaten, am
+ * Tiber die Nahtstelle zum Unterlauf. Der Lauf im Umkreis wird durch einen weichen Bogen ersetzt.
+ */
+const KINKS = { po: [-4.4, -33.6, 1.9], tiber: [-0.7, -6.3, 2.2] };
 
 const hash = (a, b) => {
   const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -65,6 +70,29 @@ function course(points, seed) {
   }
   out.push(points[points.length - 1]);
   return out;
+}
+
+/** Ersetzt den Lauf im Umkreis einer Ecke durch einen Bogen, der an beiden Enden anschließt. */
+function straighten(line, [cx, cz, radius]) {
+  const near = line.map(([x, z]) => Math.hypot(x - cx, z - cz) < radius);
+  const i = near.indexOf(true);
+  const j = near.lastIndexOf(true);
+  if (i < 1 || j > line.length - 2) return line;
+  const [a, b] = [line[i], line[j]];
+  const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const slope = (p, q) => {
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    return [((q[0] - p[0]) / len) * span, ((q[1] - p[1]) / len) * span];
+  };
+  const [m0, m1] = [slope(line[i - 1], a), slope(b, line[j + 1])];
+  const steps = Math.ceil(span / 0.25);
+  const arc = [];
+  for (let n = 0; n <= steps; n++) {
+    const t = n / steps;
+    const h = [(1 + 2 * t) * (1 - t) ** 2, t * (1 - t) ** 2, t * t * (3 - 2 * t), t * t * (t - 1)];
+    arc.push([0, 1].map((k) => h[0] * a[k] + h[1] * m0[k] + h[2] * b[k] + h[3] * m1[k]));
+  }
+  return [...line.slice(0, i), ...arc, ...line.slice(j + 1)];
 }
 
 /** Abstand zum Uferpolygon, im See negativ. */
@@ -330,6 +358,7 @@ export function riverCourses(grid) {
       line = line.slice(0, Math.max(1, line.findIndex((p) => p[1] > joinZ - 0.8)));
       line.push(...lower.map((p) => /** @type {[number, number]} */ ([p.x, p.z])));
     }
+    if (KINKS[river.id]) line = straighten(line, KINKS[river.id]);
     // Ein Oberlauf, der einen Passweg kreuzt, beginnt erst darunter: die Pässe bleiben trocken
     let cut = 0;
     line.forEach(([x, z], i) => {
