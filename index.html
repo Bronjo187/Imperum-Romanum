@@ -549,7 +549,7 @@
           </div>
         </aside>
 
-        <!-- Römische Bronze-Pause-Plakette, bündig unter dem oberen Rahmen (Klick = Fortsetzen) -->
+        <!-- Pause-Tafel im Stil der Holzleisten (Klick = Fortsetzen) -->
         <aside
           id="pause-banner"
           class="pause-banner is-visible"
@@ -558,17 +558,14 @@
           aria-hidden="false"
           title="Klicken zum Fortsetzen"
         >
-          <div class="pause-plaque">
-            <div class="pause-plaque-body">
-              <span class="pause-plaque-status">
-                <span class="pause-plaque-ornament" aria-hidden="true"></span>
-                <strong class="pause-plaque-label" data-pause-title>PAUSIERT</strong>
-                <span class="pause-plaque-ornament" aria-hidden="true"></span>
-              </span>
-              <span class="pause-plaque-sep" aria-hidden="true"></span>
-              <span class="pause-plaque-hint" data-pause-hint>Leertaste zum Fortsetzen</span>
-            </div>
-          </div>
+          <span class="pause-knob" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path class="pause-icon-play" d="M8.5 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4a.8.8 0 0 0-1.2.7z" />
+              <path class="pause-icon-wait" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+            </svg>
+          </span>
+          <strong class="pause-title">Pausiert</strong>
+          <span class="pause-hint" data-pause-hint><kbd>Leertaste</kbd> zum Fortsetzen</span>
         </aside>
 
         <!-- Platzierungs-Modus-Banner für See-Patrouillen (Taste P) -->

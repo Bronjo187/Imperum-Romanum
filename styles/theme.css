@@ -629,10 +629,6 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .wing-date-main { font-family: var(--font-sans); font-size: 15px; color: var(--tinte); }
 .wing-date-sub { font-size: 12px; color: var(--tinte-hell); }
 .wing-divider { background: rgba(236, 206, 152, 0.28); }
-.pause-plaque::before, .pause-plaque::after { content: none; }
-.pause-plaque { background: none; clip-path: none; }
-.pause-plaque-body { clip-path: none; background: var(--kopf); box-shadow: none; }
-.pause-plaque-label { font-family: var(--font-display); color: #f8ebcb; }
 .viewport-hints, .campaign-plaque, .dev-chip, .dev-fps-chip, .campaign-plaque:hover, .dev-chip:hover { border: 1px solid #8f7046; border-radius: 2px; background: var(--leiste); box-shadow: none; color: var(--tinte); font-size: 13px; }
 .viewport-hints span { color: var(--tinte); }
 .viewport-hints kbd { background: rgba(236, 206, 152, 0.11); border-color: rgba(236, 206, 152, 0.36); color: var(--tinte); }
