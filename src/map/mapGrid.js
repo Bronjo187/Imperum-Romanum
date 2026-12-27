@@ -243,11 +243,17 @@ const NILE_DELTA = [[31.2, 30.1], [30.2, 31.6], [32.1, 31.6]].map(([lon, lat]) =
 /** @type {{ coast: Float32Array, meters: (x: number, z: number) => number } | null} */
 let frontierCache = null;
 
+/** Einzelne Meereskerben, die nur eckig darstellbar waren, sind Land: [Spalte, Zeile]. */
+const COAST_FILLS = [
+  [280, 98], // linkes Ufer des Golfs bei Athen
+];
+
 /** Entpackt Küste und Höhen der erweiterten Karte (einmal je Sitzung). */
 function frontierFields() {
   if (frontierCache) return frontierCache;
   const coast = Float32Array.from(atob(FRONTIER_COAST_BASE64), (c) => (c.charCodeAt(0) - 128) / 8);
   const relief = Uint8Array.from(atob(FRONTIER_RELIEF_BASE64), (c) => c.charCodeAt(0));
+  for (const [col, row] of COAST_FILLS) coast[row * MAP_BOUNDS.GRID_COLS + col] = 0.25;
   const meters = (x, z) => {
     // Mittel der vier Höhenpunkte im Feld
     const c = Math.max(0, Math.min(FRONTIER_COLS - 2, Math.round((x + MAP_BOUNDS.ORIGIN_X) / FRONTIER_STEP) - 1));
