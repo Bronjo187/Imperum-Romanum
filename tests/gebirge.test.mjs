@@ -60,16 +60,18 @@ test('Küste: hinter dem Strand flach, keine Bergwand am Wasser', () => {
   assert.ok(checked > 200);
 });
 
-test('Küste: auch einzelne Inselfelder ragen aus dem Meer', () => {
+test('Küste: Landfelder bleiben trocken, Meeresfelder nass', () => {
   let checked = 0;
   for (let row = 2; row < grid.rows - 2; row++) {
     for (let col = 2; col < grid.cols - 2; col++) {
-      if (grid.coastDistance[row * grid.cols + col] < 0.9) continue;
+      const coast = grid.coastDistance[row * grid.cols + col];
+      if (Math.abs(coast) > 1.2) continue;
       const x = col + 0.5 - grid.originX;
       const z = row + 0.5 - grid.originZ;
       checked++;
-      // Selbst wenn die Mittelung über Nachbarfelder unter dem Meeresspiegel landet
-      assert.ok(land.height(x, z, -0.3) > grid.waterSurfaceY + 0.1, `Land unter Wasser bei ${x}/${z}`);
+      // Selbst wenn die Mittelung über Nachbarfelder das Gegenteil ergibt
+      if (coast <= 0) assert.ok(land.height(x, z, 0.4) < grid.waterSurfaceY, `Meer trocken bei ${x}/${z}`);
+      else assert.ok(land.height(x, z, -0.3) > grid.waterSurfaceY + 0.1, `Land unter Wasser bei ${x}/${z}`);
     }
   }
   assert.ok(checked > 1000);

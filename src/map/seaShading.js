@@ -401,7 +401,7 @@ const COLOR = `
 
   // Farbverlauf nach Uferabstand, weich verbogen: helles Türkis -> Blaugrün -> tiefes Blau
   float seaOff = max(0.0, seaData.g);
-  float seaDist = max(0.0, seaOff + ((seaPatch.g - 0.5) * 1.3 + seaBend.r * 1.1 + (seaNoise(seaXZ * 0.62 + 17.0).b - 0.5) * 1.7) * smoothstep(0.1, 1.6, seaOff));
+  float seaDist = max(0.0, seaOff + ((seaPatch.g - 0.5) * 1.3 + seaBend.r * 1.1 + (seaNoise(seaXZ * 0.62 + 17.0).b - 0.5) * 1.7 + (seaNoise(seaXZ * 0.19 + 5.0).r - 0.5) * 2.2) * smoothstep(0.1, 1.6, seaOff));
   vec3 seaCol = mix(uShallow, uShelf, smoothstep(0.25, 1.05, seaDist));
   seaCol = mix(seaCol, uOpen, smoothstep(0.7, 2.5, seaDist));
   seaCol = mix(seaCol, uAbyss, smoothstep(2.4, 9.5, seaDist + (seaPatch.r - 0.5) * 3.0) * 0.95);
@@ -588,7 +588,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
   });
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v11`;
+  material.customProgramCacheKey = () => `${baseKey}|sea-v12`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);

@@ -505,10 +505,13 @@ export class MapRenderer3D {
     const basalt = new THREE.Color('#5c5148');
     const ash = new THREE.Color('#8d847c');
     const color = new THREE.Color();
+    const ground = new THREE.Color();
+    const rgb = [0, 0, 0];
     const seen = new Map();
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i];
       const z = positions[i + 2];
+      const before = positions[i + 1];
       const key = Math.round(x * 100) * 100000 + Math.round(z * 100);
       let y = seen.get(key);
       if (y === undefined) {
@@ -517,6 +520,14 @@ export class MapRenderer3D {
       }
       const cone = y > 0.12 ? land.etna(x, z) : 0;
       positions[i + 1] = y;
+      // Gehobener Uferstreifen: Sand und Gras statt der Farbe des Meeresbodens
+      const lifted = smooth(0.1, 0.2, y) * (1 - smooth(0.12, 0.26, before));
+      if (lifted > 0) {
+        ground.set('#cdb988').toArray(rgb);
+        const green = smooth(0.22, 0.34, y) * (1 - dryness(x, z));
+        if (green > 0) ground.lerp(color.setRGB(...this._landCover.color(x, z, rgb)), green);
+        color.fromArray(colors, i).lerp(ground, lifted).toArray(colors, i);
+      }
       if (cone <= 0) continue;
       // Ätna: dunkler Basalt, oben helle Asche
       color.fromArray(colors, i);
@@ -532,6 +543,8 @@ export class MapRenderer3D {
     const col = geometry.attributes.color.array;
     const map = new Map();
     for (let i = 0; i < pos.length; i += 3) {
+      // Meeresboden zählt nicht, sonst wird das Gras am Ufer blau
+      if (pos[i + 1] < 0.22) continue;
       map.set(`${Math.round(pos[i])},${Math.round(pos[i + 2])}`, i);
     }
     return (x, z, out) => {
@@ -752,7 +765,8 @@ export class MapRenderer3D {
         for (let t = 0; t < count; t++) {
           const tx = wx + (seededRand(gx, gz, 1213 + t * 17) - 0.5) * 1.1;
           const tz = wz + (seededRand(gx, gz, 1229 + t * 19) - 0.5) * 1.1;
-          if (!this._canPlaceFlora(tx, tz)) continue;
+          // Kein Baum auf dem Strand
+          if (!this._canPlaceFlora(tx, tz) || this._surfaceHeight(tx, tz) < 0.27) continue;
 
           // Meist die Leitart des Hains, gelegentlich ein Gast
           const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
