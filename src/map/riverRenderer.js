@@ -6,7 +6,10 @@ import { LAKE_GROW, lakeDistance } from './waterCourses.js';
 
 /** Überstand des Wasserbands in die Böschung; die Uferlinie entsteht durch den Schnitt mit dem Gelände. */
 const OVERLAP = 0.09;
-const LANES = [-1, -0.55, 0, 0.55, 1];
+const LANES = [-1, -0.7, -0.35, 0, 0.35, 0.7, 1];
+
+const QUAD = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]];
+const QUAD_FLIPPED = [[0, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 0]];
 
 /**
  * Wasserflächen aller Flüsse als 1 Mesh (+1 Draw-Call). Bett und Ufer liegen im Terrain-Mesh
@@ -51,6 +54,16 @@ export class RiverRenderer {
     return smoothstep((edge + 0.3) / 0.35);
   }
 
+  /** Im See übernimmt die Seefläche; der Fluss blendet erst ein Stück hinter dem Ufer aus. */
+  _outsideLake(x, z) {
+    let edge = Infinity;
+    for (const { ring, box } of this._lakes) {
+      if (x < box[0] - 1 || x > box[2] + 1 || z < box[1] - 1 || z > box[3] + 1) continue;
+      edge = Math.min(edge, lakeDistance(ring, x, z) - LAKE_GROW);
+    }
+    return smoothstep((edge + 0.3) / 0.3);
+  }
+
   _build() {
     const positions = [];
     const colors = [];
@@ -58,24 +71,35 @@ export class RiverRenderer {
     const cDeep = new THREE.Color('#2585a0');
     const cShallow = new THREE.Color('#5fb8b4');
 
+    // Geht ein Zufluss an der Quelle in den Hauptfluss über, teilen beide die Querrichtung: keine Naht
+    const heads = new Map();
+    for (const { river, samples } of this._profiles.values()) {
+      if (!river.endJunction?.head) continue;
+      const a = samples[samples.length - 1];
+      const b = this._profiles.get(river.endJunction.parentId).samples[0];
+      const len = Math.hypot(a.tx + b.tx, a.tz + b.tz) || 1;
+      const turn = { tx: (a.tx + b.tx) / len, tz: (a.tz + b.tz) / len };
+      heads.set(a, turn).set(b, turn);
+    }
+
     for (const { river, samples } of this._profiles.values()) {
       const rows = samples.map((s) => {
         const half = s.drawW > 0.004 ? s.drawW + OVERLAP * smoothstep(s.drawW / 0.1) : 0;
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
-        // Im See übernimmt die Seefläche, erst ein Stück hinter dem Ufer (sonst bleibt eine Lücke)
-        const lake = s.lake && this._lakes.some((l) => lakeDistance(l.ring, s.x, s.z) < LAKE_GROW - 0.12) ? 0 : 1;
-        const fade = lake * sea * this._junctionAlpha(s, river.startJunction) * this._junctionAlpha(s, river.endJunction);
+        const fade = sea * this._junctionAlpha(s, river.startJunction) * (river.endJunction?.head ? 1 : this._junctionAlpha(s, river.endJunction));
+        const { tx, tz } = heads.get(s) ?? s;
         return LANES.map((u) => {
-          const x = s.x - s.tz * half * u;
-          const z = s.z + s.tx * half * u;
+          const x = s.x - tz * half * u;
+          const z = s.z + tx * half * u;
           // Nichts schwebt: Wo der Boden unter dem Wasserspiegel wegfällt, liegt das Wasser auf ihm
           const ground = this._surface.heightAt(x, z);
           const drop = Math.abs(u) === 1 ? 0.004 : 0.24;
           return {
             pos: [x, ground < s.y - drop ? ground + (drop > 0.1 ? 0.03 : 0.004) : s.y, z],
             col: cDeep.clone().lerp(cShallow, Math.abs(u)),
-            alpha: (0.86 - 0.22 * Math.abs(u)) * fade,
+            // Zum Ufer hin klar auslaufend statt mit harter Kante
+            alpha: 0.86 * (1 - smoothstep((Math.abs(u) - 0.4) / 0.6)) * fade * this._outsideLake(x, z),
             flow: [s.along, u],
           };
         });
@@ -96,22 +120,27 @@ export class RiverRenderer {
       }
     }
     // Seen als flache Kacheln bis knapp ins Ufer; die Uferlinie entsteht wie bei den Flüssen am Gelände
-    const STEP = 0.2;
+    const STEP = 0.1;
     for (const { ring, box, level } of this._lakes) {
       for (let x = box[0] - LAKE_GROW - STEP; x < box[2] + LAKE_GROW + STEP; x += STEP) {
         for (let z = box[1] - LAKE_GROW - STEP; z < box[3] + LAKE_GROW + STEP; z += STEP) {
           if (lakeDistance(ring, x + STEP / 2, z + STEP / 2) - LAKE_GROW > STEP * 0.8) continue;
-          for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
+          // Diagonale entlang der Uferlinie, sonst wirkt der Rand geriffelt
+          const at = (u, v) => lakeDistance(ring, x + u * STEP, z + v * STEP);
+          const flip = Math.abs(at(0, 0) - at(1, 1)) > Math.abs(at(0, 1) - at(1, 0));
+          for (const [u, v] of flip ? QUAD_FLIPPED : QUAD) {
             const px = x + u * STEP;
             const pz = z + v * STEP;
             const edge = lakeDistance(ring, px, pz) - LAKE_GROW;
             const depth = smoothstep(-edge / 0.35);
             const col = cShallow.clone().lerp(cDeep, depth);
             // Außerhalb des Ufers taucht die Fläche unter tieferes Gelände, statt darüber zu schweben
-            const ground = edge > -0.05 ? this._surface.heightAt(px, pz) : level;
-            const spill = edge > 0.06 || ground < level - 0.03;
+            const ground = this._surface.heightAt(px, pz);
+            const spill = edge > 0.2 || (edge > 0.06 && ground < level - 0.03);
             positions.push(px, spill ? Math.min(ground, level) - 0.02 : level, pz);
-            colors.push(col.r, col.g, col.b, 0.7 + 0.22 * depth);
+            // Seichtes Wasser läuft klar aus; Mulden abseits des Sees bleiben trocken
+            const shallow = smoothstep((level - ground + 0.005) / 0.055) * (1 - smoothstep((edge + 0.02) / 0.1));
+            colors.push(col.r, col.g, col.b, (0.74 + 0.18 * depth) * shallow);
             flow.push(px * 0.5, 0.5);
           }
         }
