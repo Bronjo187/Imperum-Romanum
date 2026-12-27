@@ -8,6 +8,10 @@ const LIP = 0.07;
 const BIN = 1;
 /** So weit formt ein Fluss sein Tal ins Gebirge. */
 const VALLEY = 3;
+/** Steiler fällt kein Fluss: Statt über eine Stufe zu stürzen, gräbt er sich oberhalb tiefer ein. */
+const MAX_FALL = 0.6;
+/** Eine Quelle rückt höchstens um diesen Anteil des Laufs talwärts. */
+const SOURCE_TRIM = 0.3;
 
 export function smoothstep(t) {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -40,8 +44,14 @@ export class RiverTerrain {
     });
 
     // Reihenfolge aus riverCourses: Elternflüsse zuerst, damit Zuflüsse deren Wasserspiegel treffen
-    for (const river of riverCourses(grid)) {
-      const samples = this._buildProfile(river);
+    const courses = riverCourses(grid);
+    for (const river of courses) {
+      let samples = this._buildProfile(river);
+      const cut = this._sourceCut(river, samples, courses);
+      if (cut > 0) {
+        this._trimSource(river, cut);
+        samples = this._buildProfile(river);
+      }
       this.profiles.set(river.id, { river, samples });
       this._binSegments(samples);
     }
@@ -76,6 +86,44 @@ export class RiverTerrain {
       }
     }
     return best.y;
+  }
+
+  /**
+   * Erster Punkt, an dem der Fluss in einer Senke liegt statt am Steilhang zu hängen.
+   * Quellen aus Seen, Abzweige und alles unterhalb eines Zuflusses bleiben, wo sie sind.
+   */
+  _sourceCut(river, samples, courses) {
+    if (river.startJunction || samples[0].lake || samples[0].drawW > 0.004) return 0;
+    let last = samples.findIndex((s) => s.along > samples[samples.length - 1].along * SOURCE_TRIM);
+    for (const { startJunction, endJunction } of courses) {
+      for (const j of [startJunction, endJunction]) {
+        if (j?.parentId !== river.id) continue;
+        const at = samples.findIndex((s) => Math.hypot(s.x - j.x, s.z - j.z) < 0.01);
+        if (at >= 0) last = Math.min(last, at - 5);
+      }
+    }
+    for (let i = 0; i < last; i++) {
+      const s = samples[i];
+      const low = Math.min(
+        this._heightAt(s.x - s.tz, s.z + s.tx),
+        this._heightAt(s.x + s.tz, s.z - s.tx)
+      );
+      const next = samples[i + 3];
+      const cutIn = this._heightAt(s.x, s.z) - s.y;
+      const fall = (this._heightAt(s.x, s.z) - this._heightAt(next.x, next.z)) / (next.along - s.along || 1);
+      if (low > s.y - 0.1 && cutIn < 0.6 && fall < MAX_FALL) return i;
+    }
+    return Math.max(0, last);
+  }
+
+  /** Lässt den Fluss erst bei Punkt `cut` beginnen, wieder als Rinnsal. */
+  _trimSource(river, cut) {
+    const pts = river.splinePoints.slice(cut);
+    let along = 0;
+    river.splinePoints = pts.map((p, i) => {
+      if (i) along += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
+      return { ...p, halfW: p.halfW * Math.min(1, along / 1.4) };
+    });
   }
 
   _buildProfile(river) {
@@ -126,6 +174,10 @@ export class RiverTerrain {
       for (let k = 0; k < i; k++) samples[k].y = Math.max(samples[k].y, lake.level);
       for (let k = i; k < n; k++) samples[k].y = Math.max(floor, Math.min(samples[k].y, lake.level));
       samples[i].lake = true;
+    }
+    for (let i = n - 2; i >= 0; i--) {
+      const run = samples[i + 1].along - samples[i].along;
+      samples[i].y = Math.min(samples[i].y, samples[i + 1].y + run * MAX_FALL);
     }
     return samples;
   }

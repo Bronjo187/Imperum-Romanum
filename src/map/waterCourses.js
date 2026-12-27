@@ -28,7 +28,7 @@ const MAJOR = { po: [0.08, 0.86], tiber: [0.06, 0.6], adige: [0.05, 0.46], arno:
 const MINOR_SOURCE = 0.11;
 const MINOR_MOUTH = 0.24;
 /** Kleine Arme, die das Bild nur unruhig machen. */
-const SKIPPED = new Set(['sesia', 'taro', 'secchia', 'panaro', 'trebbia', 'chiana', 'metauro', 'tronto',
+const SKIPPED = new Set(['sesia', 'taro', 'secchia', 'panaro', 'trebbia', 'chiana',
   'biferno', 'tavignano', 'flumendosa']);
 /** Mündungsarme des Po: Abzweig bei, Ziel. */
 const DELTA = [
