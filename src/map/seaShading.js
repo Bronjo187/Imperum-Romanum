@@ -401,7 +401,7 @@ const COLOR = `
 
   // Farbverlauf nach Uferabstand, weich verbogen: helles Türkis -> Blaugrün -> tiefes Blau
   float seaOff = max(0.0, seaData.g);
-  float seaDist = max(0.0, seaOff + ((seaPatch.g - 0.5) * 1.5 + seaBend.r * 0.7) * smoothstep(0.1, 1.6, seaOff));
+  float seaDist = max(0.0, seaOff + ((seaPatch.g - 0.5) * 1.3 + seaBend.r * 1.1 + (seaNoise(seaXZ * 0.62 + 17.0).b - 0.5) * 1.7) * smoothstep(0.1, 1.6, seaOff));
   vec3 seaCol = mix(uShallow, uShelf, smoothstep(0.25, 1.05, seaDist));
   seaCol = mix(seaCol, uOpen, smoothstep(0.7, 2.5, seaDist));
   seaCol = mix(seaCol, uAbyss, smoothstep(2.4, 9.5, seaDist + (seaPatch.r - 0.5) * 3.0) * 0.95);
@@ -471,12 +471,13 @@ const LIGHT = `
                                    * (1.0 - 0.65 * seaClear));
   diffuseColor.a = min(1.0, diffuseColor.a + fresnel * 0.35);
 
+  float seaFree = smoothstep(0.8, 2.6, seaOff); // in Ufernähe und engen Golfen keine groben Lichtstriche
   // Sonnenreflexe: weiche, quer liegende Lichtstriche auf den passend geneigten Flanken
   float seaCalm = 1.0 - smoothstep(0.007, 0.018, seaPx);
   float glint = pow(max(dot(reflect(-seaV, seaM), normalize(vec3(-0.22, 0.8, -0.56))), 0.0), 110.0);
   float spark = smoothstep(0.62, 0.86, seaNoise(vec2(seaXZ.x * 9.0 + uTime * 1.1, seaXZ.y * 26.0 - uTime * 1.8)).g);
   // Die gestreckten Lichtstriche nur aus der Ferne; nah wären es weiße Schmierer
-  outgoingLight += vec3(1.0, 0.92, 0.74) * glint * (0.02 + 0.02 * seaCalm + spark * 0.22 * seaCalm * (1.0 - seaNear));
+  outgoingLight += vec3(1.0, 0.92, 0.74) * glint * (0.02 + 0.02 * seaCalm + spark * 0.22 * seaFree * seaCalm * (1.0 - seaNear));
   // Nah: kleine Glanzlichter auf den Wellenrücken
   float twinkle = smoothstep(0.52, 0.74, seaNoise(seaXZ * 13.0 + vec2(uTime * 0.5, -uTime * 0.35)).b);
   float ridge = smoothstep(0.2, 0.42, seaCrest);
@@ -490,7 +491,7 @@ const LIGHT = `
     // Feines Funkeln über dem klaren Flachwasser
     float glimmer = smoothstep(0.68, 0.86, seaNoise0(seaXZ * 7.0 + vec2(uTime * 0.45, uTime * 0.3)).r)
                   * smoothstep(0.55, 0.8, seaNoise0(seaXZ * 11.0 - vec2(uTime * 0.35, uTime * 0.5)).g);
-    outgoingLight += vec3(1.0, 0.95, 0.8) * glimmer * seaClear * 0.22 * (1.0 - smoothstep(0.012, 0.035, seaPx));
+    outgoingLight += vec3(1.0, 0.95, 0.8) * glimmer * seaClear * 0.08 * (1.0 - smoothstep(0.012, 0.035, seaPx));
   }
 
   // Brandung: durchgehende, unregelmäßig geschwungene Linien, die anlaufen und zurückweichen.
@@ -521,7 +522,7 @@ const LIGHT = `
       // Jede Welle läuft weich aus und setzt woanders neu an, statt als Höhenlinie die Küste nachzuziehen
       float reachAlong = smoothstep(0.32, 0.66, seaNoise0(seaXZ * 1.05 + 63.0).r);
       float life = sin(3.14159 * phase) * strong * (0.12 + 0.88 * reachAlong) * (1.0 - smoothstep(0.05, 0.14, seaPx));
-      foam += (crest * 0.42 + tail * 0.1) * life;
+      foam += (crest * 0.32 + tail * 0.1) * life;
     }
     float open_ = 1.0 - smoothstep(0.05, 0.5, seaData.b);
     foam = clamp(foam * open_ * clamp(0.055 / max(seaPx, 1e-4), 0.22, 1.0), 0.0, 0.9);
@@ -571,8 +572,8 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uSeaLevel: { value: grid.waterSurfaceY },
     uTime: time,
     uTide: tide,
-    uShallow: color('#4fc4bb'),
-    uShelf: color('#2494a3'),
+    uShallow: color('#5bb9b0'),
+    uShelf: color('#2a8a9f'),
     uOpen: color('#106b9e'),
     uAbyss: color('#0d477f'),
     uSand: color('#cdbf8e'),
@@ -587,7 +588,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
   });
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v10`;
+  material.customProgramCacheKey = () => `${baseKey}|sea-v11`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);

@@ -246,6 +246,22 @@ export function riverCourses(grid) {
   const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.originX + 0.5, r - grid.originZ + 0.5]);
   const coast = (x, z) => grid.getCellAtWorld(x, z)?.coastDistance ?? -9;
 
+  /** Meer, das mit der offenen See zusammenhängt (kleine Lagunen im Flusslauf zählen nicht). */
+  const openSea = (x, z) => {
+    if (coast(x, z) > 0) return false;
+    const seen = new Set();
+    const todo = [[Math.floor(x + grid.originX), Math.floor(z + grid.originZ)]];
+    while (todo.length && seen.size < 200) {
+      const [c, r] = todo.pop();
+      if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) continue;
+      const key = grid.index(c, r);
+      if (seen.has(key) || grid.coastDistance[key] > 0) continue;
+      seen.add(key);
+      todo.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
+    }
+    return seen.size >= 200;
+  };
+
   /** Städte und Passwege bleiben trocken. */
   const push = ([x, z]) => {
     for (const [list, keep] of [[towns, 1.6], [roads, 0.6]]) {
@@ -336,6 +352,10 @@ export function riverCourses(grid) {
           line.push([x, z]);
         }
       }
+      // Schmale Bucht: Läuft der Fluss vom offenen Meer wieder an Land, endet er schon in der Bucht
+      const bay = line.findIndex((p) => openSea(p[0], p[1]));
+      const shore = bay < 0 ? -1 : line.findIndex((p, i) => i > bay && coast(p[0], p[1]) > 0);
+      if (shore > 0) line.length = Math.min(shore, bay + 4);
     }
     const fromLake = lakeShapes().some((l) => lakeDistance(l.ring, line[0][0], line[0][1]) < LAKE_GROW);
     let total = 0;

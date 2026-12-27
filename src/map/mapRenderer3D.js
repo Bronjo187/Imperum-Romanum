@@ -1017,7 +1017,7 @@ export class MapRenderer3D {
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
           // Auf Inseln nur oben auf dem Grün, nicht am Strand
-          if (kind === 'islet' && this._surfaceHeight(x, z) < grid.waterSurfaceY + 0.24) continue;
+          if (kind === 'islet' && this._surfaceHeight(x, z) < grid.waterSurfaceY + 0.17) continue;
           const spread = seededRand(gx, gz, 2447 + k * 13);
           const size = kind === 'garrigue' || kind === 'islet' ? 0.45 + spread * spread * 0.75 : 0.75 + spread * 0.5;
           const tall = kind === 'poplar';

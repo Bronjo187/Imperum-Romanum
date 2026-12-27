@@ -263,7 +263,7 @@ export class LandRelief {
   _shoreCap(x, z, h) {
     const coast = this._coast(x, z);
     if (coast > 6 || h < 0.3) return h;
-    const cap = 0.36 + 0.2 * Math.max(0, coast) + 0.75 * Math.max(0, coast - 0.9);
+    const cap = 0.36 + 0.2 * Math.max(0, coast) + 0.75 * Math.max(0, coast - 0.9) + 0.35 * Math.max(0, coast - 1.7);
     // Weiches Minimum, damit keine Kante entsteht
     const mix = Math.max(0, 0.5 - Math.abs(h - cap));
     const soft = Math.min(h, cap) - mix * mix * 0.5;

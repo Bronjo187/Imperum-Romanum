@@ -356,7 +356,7 @@ export function applyPaintedGround(material, landUniforms) {
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v36`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v37`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, landUniforms);
@@ -458,10 +458,12 @@ export function applyPaintedGround(material, landUniforms) {
           }
 
           // Sandsaum je Pixel nach Höhe über dem Wasser: unregelmäßig statt entlang der Dreiecke
-          float shore = vSurfPos.y + (paintNoise(p * 1.4 + 3.3) - 0.5) * 0.16 + (paintNoise(p * 4.6) - 0.5) * 0.05;
-          float beach = (1.0 - smoothstep(0.22, 0.33, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
-          vec3 sandTone = mix(vec3(0.72, 0.53, 0.26), vec3(0.87, 0.68, 0.37), smoothstep(0.3, 0.7, wide));
-          diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab), beach);
+          float shore = vSurfPos.y + (paintNoise(p * 1.4 + 3.3) - 0.5) * 0.16 + (paintNoise(p * 4.6) - 0.5) * 0.07 + (paintNoise(p * 13.0) - 0.5) * 0.03;
+          float beach = (1.0 - smoothstep(0.215, 0.255, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
+          // Auf der Schattenseite wärmer, sonst macht das Himmelslicht den Sand milchig grau
+          float beachSun = dot(inverseTransformDirection(normal, viewMatrix), vec3(-0.754, 0.559, -0.34));
+          vec3 sandTone = mix(vec3(0.74, 0.51, 0.22), vec3(0.88, 0.65, 0.31), smoothstep(0.3, 0.7, wide));
+          diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab) * mix(vec3(0.94, 0.8, 0.6), vec3(1.0), smoothstep(0.25, 0.55, beachSun)), beach);
           // Felsige Abschnitte: warmgraue Platten statt Sand, bis knapp über den Strand
           float crag = coastRockiness(p) * (1.0 - smoothstep(0.3, 0.46, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
           if (crag > 0.0) {
