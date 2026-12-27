@@ -1862,6 +1862,10 @@ export class UIManager {
       samnites: 'Samniten',
       magna_graecia: 'Magna Graecia',
       carthage: 'Karthago',
+      macedon: 'Makedonien',
+      hellas: 'Griechische Poleis',
+      egypt: 'Ptolemäer',
+      seleucids: 'Seleukiden',
     };
 
     let html = '';
@@ -1890,6 +1894,10 @@ export class UIManager {
       samnites: 'die Samniten',
       magna_graecia: 'Magna Graecia',
       carthage: 'Karthago',
+      macedon: 'Makedonien',
+      hellas: 'die griechischen Poleis',
+      egypt: 'die Ptolemäer',
+      seleucids: 'die Seleukiden',
       barbarians: 'Barbaren',
     };
     const conqueror = factionLabels[gameOver.conquerorFaction] || gameOver.conquerorFaction || 'Feinde';

@@ -294,7 +294,7 @@ export class MapGrid {
     this.isNorthAfrica = new Uint8Array(total);
     /** @type {Uint8Array} 1 = Land-Tile auf der italienischen Halbinsel südlich des Alpenwalls, sonst 0 */
     this.isItalyPeninsula = new Uint8Array(total);
-    /** @type {Uint8Array} 1 = Land der erweiterten Karte (Balkan, Kleinasien, Ägypten …), noch ohne Städte */
+    /** @type {Uint8Array} 1 = Land der erweiterten Karte (Balkan, Kleinasien, Ägypten …) */
     this.isFrontier = new Uint8Array(total);
 
     this.stats = {
@@ -901,6 +901,7 @@ export class MapGrid {
         initialFaction: def.faction,
         type: def.type,
         portId: def.portId,
+        ...(def.territoryRadius ? { territoryRadius: def.territoryRadius } : null),
         col,
         row,
         x,

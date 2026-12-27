@@ -10,6 +10,10 @@ const FACTION_LABELS = Object.freeze({
   samnites: 'Samniten (Bovianum)',
   magna_graecia: 'Magna Graecia (Tarent)',
   carthage: 'Karthago',
+  macedon: 'Makedonien (Pella)',
+  hellas: 'Griechische Poleis (Athen)',
+  egypt: 'Ptolemäer (Alexandria)',
+  seleucids: 'Seleukiden (Antiochia)',
   rome: 'Rom',
 });
 

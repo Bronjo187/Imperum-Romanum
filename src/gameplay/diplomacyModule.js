@@ -3,7 +3,7 @@
 /**
  * 2D-Diplomatie-Modul (Chronicle Engine, 100 % deterministisch & Node-kompatibel).
  *
- * Verwaltet Beziehungen je Fraktionspaar (`rome`, `etruscans`, `samnites`, `magna_graecia`, `carthage`):
+ * Verwaltet Beziehungen je Fraktionspaar (Rom, italische Rivalen, Karthago und die Reiche des Ostens):
  * - `status`: `'neutral' | 'war' | 'truce' | 'alliance' | 'client'`
  * - `relation`: `-100..100`
  * - `warScore`: `-100..100`
@@ -22,7 +22,14 @@ export const DIPLOMACY_FACTIONS = Object.freeze([
   'samnites',
   'magna_graecia',
   'carthage',
+  'macedon',
+  'hellas',
+  'egypt',
+  'seleucids',
 ]);
+
+/** Reiche der erweiterten Karte (Balkan, Ägypten, Asien). */
+export const EASTERN_FACTIONS = Object.freeze(['macedon', 'hellas', 'egypt', 'seleucids']);
 
 export const ALWAYS_HOSTILE_FACTIONS = new Set(['pirates', 'barbarians']);
 

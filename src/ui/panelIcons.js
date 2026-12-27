@@ -65,6 +65,30 @@ export const REALM_META = Object.freeze({
     // Zeichen der Tanit
     emblem: emblem('<circle cx="20" cy="13" r="4"/><path d="M11 21h18M11 21v-3M29 21v-3M20 21 12 34h16z"/>'),
   },
+  macedon: {
+    color: '#8468cf',
+    culture: 'Königreich der Phalanx',
+    // Stern von Vergina
+    emblem: emblem('<circle cx="20" cy="21" r="3.4"/><path d="M20 9v7M20 26v7M8 21h7M25 21h7M11.5 12.500l5 5M23.500 24.500l5 5M28.500 12.500l-5 5M16.500 24.500l-5 5"/>'),
+  },
+  hellas: {
+    color: '#3fa9a3',
+    culture: 'Bund von Athen und Sparta',
+    // Korinthischer Helm
+    emblem: emblem('<path d="M11 24c0-9 4-14 9-14s9 5 9 14l-3 8-4-3v-7h-4v7l-4 3z"/><path d="M13.500 20.500h4M22.500 20.500h4M20 10V7"/>'),
+  },
+  egypt: {
+    color: '#dcb53a',
+    culture: 'Königreich am Nil',
+    // Pyramide unter der Sonne
+    emblem: emblem('<path d="M9 31 20 16l11 15z"/><path d="M20 16l3.500 15"/><circle cx="20" cy="9.500" r="2.600"/>'),
+  },
+  seleucids: {
+    color: '#cf6a48',
+    culture: 'Großreich in Asien',
+    // Anker der Seleukiden
+    emblem: emblem('<circle cx="20" cy="10.500" r="2.600"/><path d="M20 13v20M14 17h12M10 24c1 6 5 9 10 9s9-3 10-9M10 24l-1.500 3.500M30 24l1.500 3.500"/>'),
+  },
 });
 
 export const DILECTUS_SEAL_SVG =

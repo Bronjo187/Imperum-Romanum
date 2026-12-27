@@ -47,7 +47,8 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 ### 3.1 Strikte Trennung: 2D-Logik vs. 3D-Rendering
 - **2D-Logik-Schicht** (muss vollständig ohne Browser/DOM/Three.js in Node.js lauffähig und testbar bleiben):
   - Karte & Geodaten: `src/map/mapGrid.js` (`isPassable`, `getTerrainHeight`, `gridToWorld`, `worldToGrid`), `src/map/italyGeography.js`, `src/map/terrainTypes.js`
-  - Kartengröße 270×180: Der Weltnullpunkt liegt bei Italien, nicht in der Mitte (`originX`/`originZ`, `centerX`/`centerZ`, `edgeDistance`). Kernraum (Spalte < 120, Zeile < 130) = handgebautes Italien; Balkan, Kleinasien, Levante, Ägypten, Libyen kommen aus `src/map/frontierData.js` (`scripts/bake-ostkarte.py`), Kennung `isFrontier`, noch ohne Städte.
+  - Kartengröße 270×180: Der Weltnullpunkt liegt bei Italien, nicht in der Mitte (`originX`/`originZ`, `centerX`/`centerZ`, `edgeDistance`). Kernraum (Spalte < 120, Zeile < 130) = handgebautes Italien; Balkan, Kleinasien, Levante, Ägypten, Libyen kommen aus `src/map/frontierData.js` (`scripts/bake-ostkarte.py`), Kennung `isFrontier`.
+  - Städte im Osten: 14 Einträge am Ende von `CITY_DEFINITIONS` (Reihenfolge Pflicht: Bodenshader und Bodenbemalung trennen Kernraum und Osten bei `EAST_X`). Reiche `EASTERN_FACTIONS` = Makedonien, Griechische Poleis, Ptolemäer, Seleukiden; Byzantion, Rhodos und Knossos sind frei. Heerestyp je Reich nur über `landArmyTypeOf`.
   - Wegfindung & Einheiten: `src/units/pathfinding.js`, `src/units/unitsModule.js`, `src/units/unitTypes.js`, `src/units/patrolZone.js`
   - Kriegsnebel: `src/fog/fogOfWar.js` (flaches `Uint8Array` pro Fraktion unter `gameState.factions[factionId].fogOfWar`)
   - Spielzustand & Fraktionen: `src/state/gameState.js`, `src/gameplay/campaignModule.js`, `src/gameplay/politicsModule.js`

@@ -215,7 +215,7 @@ export class DetailLod {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, this._uniforms);
       let pars = GROW_PARS;
-      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`;
+      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`;
       if (foam) pars += '\nuniform float uTide;';
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${pars}`)
@@ -313,7 +313,7 @@ export class DetailLod {
         base.call(far, shader, renderer);
         Object.assign(shader.uniforms, this._uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`)
+          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - detailGrow(instanceMatrix[3].xyz);');
         paintLikeGround(shader);
         softGrassLight(shader);

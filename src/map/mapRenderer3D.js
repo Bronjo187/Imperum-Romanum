@@ -56,6 +56,10 @@ const CITY_FACTION_PALETTE = Object.freeze({
   samnites: Object.freeze({ banner: '#4d7c52', border: '#7eb683' }),
   magna_graecia: Object.freeze({ banner: '#3b74a6', border: '#6ba8db' }),
   carthage: Object.freeze({ banner: '#7e2262', border: '#c062a6' }),
+  macedon: Object.freeze({ banner: '#5a3f9a', border: '#9c84d8' }),
+  hellas: Object.freeze({ banner: '#2f8f8a', border: '#6fcac4' }),
+  egypt: Object.freeze({ banner: '#a8861c', border: '#ecc95a' }),
+  seleucids: Object.freeze({ banner: '#a8452c', border: '#e58a68' }),
   barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
   neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
 });

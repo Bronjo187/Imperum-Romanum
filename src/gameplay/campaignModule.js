@@ -8,6 +8,7 @@ import {
   applyMergedLandStats,
   getEffectiveCombatDomain,
   getLandStatsForWeight,
+  landArmyTypeOf,
 } from '../units/unitTypes.js';
 import {
   CURIA_CONFIG,
@@ -55,6 +56,7 @@ import {
 } from '../map/territoryModule.js';
 import {
   canAttackFaction,
+  EASTERN_FACTIONS,
   ITALIAN_RIVAL_FACTIONS,
   processDiplomacyDailyTick,
 } from './diplomacyModule.js';
@@ -187,6 +189,7 @@ const ROME_HOSTILE_FACTIONS = new Set([
   'etruscans',
   'samnites',
   'magna_graecia',
+  ...EASTERN_FACTIONS,
 ]);
 
 /**
@@ -827,6 +830,7 @@ export class CampaignModule {
    * @param {boolean} [params.spawnPirate=true]
    * @param {boolean} [params.spawnBarbarian=true]
    * @param {boolean} [params.spawnCarthage=true]
+   * @param {boolean} [params.spawnEasternRealms] Startheere der Reiche im Osten (Vorgabe wie spawnCarthage)
    * @param {boolean} [params.spawnItalianRivals=true]
    */
   constructor({
@@ -839,6 +843,7 @@ export class CampaignModule {
     spawnPirate = true,
     spawnBarbarian = true,
     spawnCarthage = true,
+    spawnEasternRealms = spawnCarthage,
     spawnItalianRivals = true,
   }) {
     this._gameState = gameState;
@@ -909,6 +914,7 @@ export class CampaignModule {
     }
     if (spawnCarthage) this.spawnCarthageForces();
     if (spawnItalianRivals) this.spawnItalianRivalForces();
+    if (spawnEasternRealms) this.spawnEasternForces();
   }
 
   /**
@@ -1278,7 +1284,26 @@ export class CampaignModule {
         ],
       },
     ];
+    return this._spawnRealmForces(specs);
+  }
 
+  /** Startheere der Reiche auf der erweiterten Karte (Makedonien, Poleis, Ptolemäer, Seleukiden). */
+  spawnEasternForces() {
+    if (typeof this._mapGrid?.getCity !== 'function') return [];
+    return this._spawnRealmForces([
+      { cityId: 'pella', faction: 'macedon', units: [{ name: 'Phalanx von Pella', landClass: 'cohors' }] },
+      { cityId: 'amphipolis', faction: 'macedon', units: [{ name: 'Thrakische Grenzwache', landClass: 'centuria' }] },
+      { cityId: 'athens', faction: 'hellas', units: [{ name: 'Attische Hopliten', landClass: 'centuria' }] },
+      { cityId: 'sparta', faction: 'hellas', units: [{ name: 'Spartiaten', landClass: 'cohors' }] },
+      { cityId: 'alexandria', faction: 'egypt', units: [{ name: 'Garde von Alexandria', landClass: 'cohors' }] },
+      { cityId: 'cyrene', faction: 'egypt', units: [{ name: 'Kyrenische Schar', landClass: 'centuria' }] },
+      { cityId: 'antioch', faction: 'seleucids', units: [{ name: 'Syrisches Feldheer', landClass: 'cohors' }] },
+      { cityId: 'ephesus', faction: 'seleucids', units: [{ name: 'Ionisches Aufgebot', landClass: 'centuria' }] },
+    ]);
+  }
+
+  /** @param {Array<{ cityId: string, faction: string, units: Array<{ name: string, landClass: 'centuria' | 'cohors' }> }>} specs */
+  _spawnRealmForces(specs) {
     /** @type {import('../units/unitTypes.js').UnitEntity[]} */
     const spawned = [];
     const usedKeys = new Set();
@@ -1297,7 +1322,7 @@ export class CampaignModule {
         const unit = this._unitsModule.spawnUnit({
           name: uSpec.name,
           faction: s.faction,
-          type: 'italianArmy',
+          type: landArmyTypeOf(s.faction),
           landClass: uSpec.landClass,
           col: tile.col,
           row: tile.row,
@@ -1977,12 +2002,7 @@ export class CampaignModule {
         const spawnRow = resolvedCity ? resolvedCity.row : order.row;
         if (!this._mapGrid.isPassable(spawnCol, spawnRow, 'land')) continue;
 
-        const unitType =
-          order.faction === 'rome'
-            ? 'legion'
-            : order.faction === 'carthage'
-              ? 'carthageArmy'
-              : 'italianArmy';
+        const unitType = landArmyTypeOf(order.faction);
 
         const unit = this._unitsModule.spawnUnit({
           name: this._allocateNextLandUnitName(spec.key),
@@ -4256,7 +4276,9 @@ export class CampaignModule {
     this._gameState.pushLog(
       'system',
       `Aufstand in ${city.name}!`,
-      `Die Stadt fällt an ${revertFaction} zurück`
+      revertFaction === 'neutral'
+        ? 'Die Stadt ist wieder frei'
+        : `Die Stadt fällt an ${this._gameState.factions[revertFaction]?.name || 'die Barbaren'} zurück`
     );
     this._eventBus.emit('campaign:cityRevolted', {
       targetId: city.id,

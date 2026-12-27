@@ -7,23 +7,55 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { EAST_X } from './italyGeography.js';
 
 /** Halbe Kantenlänge einer Kachel in Welteinheiten. */
 export const PAINT_HALF = 3.2;
-const TILE = 1024;
-const SCALE = TILE / (PAINT_HALF * 2);
-const COLUMNS = 4;
-const ROWS = 2;
+/** Zwei Blätter: Kernraum fein, Osten gröber. Jeder Bildpunkt prüft nur das Blatt seiner Kartenhälfte. */
+const SHEETS = Object.freeze([
+  { tile: 1024, columns: 4, rows: 2, where: `vSurfPos.x <= ${EAST_X}.0` },
+  { tile: 512, columns: 4, rows: 4, where: `vSurfPos.x > ${EAST_X}.0` },
+]);
 
+/** Verteilt die Städte auf die beiden Blätter. */
 export class GroundPaint {
-  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 */
+  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 16 im Osten */
   constructor(sites) {
-    this._sites = sites.slice(0, COLUMNS * ROWS);
+    const halves = [sites.filter((s) => s.x <= EAST_X), sites.filter((s) => s.x > EAST_X)];
+    this._sheets = halves.map((list, i) => new PaintSheet(list, SHEETS[i], i)).filter((s) => s.count > 0);
+    this._places = sites.map((site) => {
+      const sheet = this._sheets.find((s) => s.indexOf(site) >= 0);
+      return sheet ? { sheet, index: sheet.indexOf(site) } : null;
+    });
+  }
+
+  draw(index, key, paint) {
+    const place = this._places[index];
+    place?.sheet.draw(place.index, key, paint);
+  }
+
+  show(index, visible) {
+    const place = this._places[index];
+    place?.sheet.show(place.index, visible);
+  }
+
+  /** @param {THREE.Material} material */
+  apply(material) {
+    for (const sheet of this._sheets) sheet.apply(material);
+  }
+}
+
+class PaintSheet {
+  constructor(sites, { tile, columns, rows, where }, id) {
+    Object.assign(this, { _tile: tile, _columns: columns, _rows: rows, _where: where, _id: id });
+    this._scale = tile / (PAINT_HALF * 2);
+    this._sites = sites.slice(0, columns * rows);
+    this.count = this._sites.length;
     this._keys = this._sites.map(() => '');
     const canvas = globalThis.document?.createElement('canvas');
     if (canvas) {
-      canvas.width = TILE * COLUMNS;
-      canvas.height = TILE * ROWS;
+      canvas.width = tile * columns;
+      canvas.height = tile * rows;
     }
     this._ctx = canvas?.getContext('2d') ?? null;
     this._texture = canvas ? new THREE.CanvasTexture(canvas) : new THREE.Texture();
@@ -31,9 +63,13 @@ export class GroundPaint {
     this._texture.flipY = false;
     this._texture.anisotropy = 8;
     this._uniforms = {
-      uCityPaint: { value: this._texture },
-      uCityTiles: { value: this._sites.map((s) => new THREE.Vector3(s.x, s.z, 0)) },
+      [`uCityPaint${id}`]: { value: this._texture },
+      [`uCityTiles${id}`]: { value: this._sites.map((s) => new THREE.Vector3(s.x, s.z, 0)) },
     };
+  }
+
+  indexOf(site) {
+    return this._sites.indexOf(site);
   }
 
   /**
@@ -48,8 +84,9 @@ export class GroundPaint {
     const site = this._sites[index];
     if (!ctx || !site || this._keys[index] === key) return;
     this._keys[index] = key;
-    const left = (index % COLUMNS) * TILE;
-    const top = Math.floor(index / COLUMNS) * TILE;
+    const [TILE, SCALE] = [this._tile, this._scale];
+    const left = (index % this._columns) * TILE;
+    const top = Math.floor(index / this._columns) * TILE;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(left, top, TILE, TILE);
@@ -63,7 +100,7 @@ export class GroundPaint {
   }
 
   show(index, visible) {
-    const tile = this._uniforms.uCityTiles.value[index];
+    const tile = this._uniforms[`uCityTiles${this._id}`].value[index];
     if (tile) tile.z = visible ? 1 : 0;
   }
 
@@ -72,15 +109,17 @@ export class GroundPaint {
    * @param {THREE.Material} material
    */
   apply(material) {
-    const count = this._sites.length;
+    const count = this.count;
+    const [paint, tiles] = [`uCityPaint${this._id}`, `uCityTiles${this._id}`];
+    const [TILE, SCALE, COLUMNS, ROWS] = [this._tile, this._scale, this._columns, this._rows];
     const compile = material.onBeforeCompile;
     const baseKey = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => `${baseKey}|city-paint-${count}`;
+    material.customProgramCacheKey = () => `${baseKey}|city-paint-v2-${this._id}-${count}`;
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, this._uniforms);
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', `uniform sampler2D uCityPaint;\nuniform vec3 uCityTiles[${count}];\nvoid main() {`)
+        .replace('void main() {', `uniform sampler2D ${paint};\nuniform vec3 ${tiles}[${count}];\nvoid main() {`)
         .replace(
           '#include <lights_physical_fragment>',
           `{
@@ -88,11 +127,11 @@ export class GroundPaint {
           vec2 perUnit = vec2(${(SCALE / (TILE * COLUMNS)).toFixed(8)}, ${(SCALE / (TILE * ROWS)).toFixed(8)});
           vec2 dx = dFdx(vSurfPos.xz) * perUnit;
           vec2 dy = dFdy(vSurfPos.xz) * perUnit;
-          for (int i = 0; i < ${count}; i++) {
-            vec2 local = (vSurfPos.xz - uCityTiles[i].xy) / ${(PAINT_HALF * 2).toFixed(2)} + 0.5;
-            if (uCityTiles[i].z < 0.5 || any(lessThan(local, vec2(0.0))) || any(greaterThan(local, vec2(1.0)))) continue;
+          if (${this._where}) for (int i = 0; i < ${count}; i++) {
+            vec2 local = (vSurfPos.xz - ${tiles}[i].xy) / ${(PAINT_HALF * 2).toFixed(2)} + 0.5;
+            if (${tiles}[i].z < 0.5 || any(lessThan(local, vec2(0.0))) || any(greaterThan(local, vec2(1.0)))) continue;
             vec2 cell = vec2(mod(float(i), ${COLUMNS}.0), floor(float(i) / ${COLUMNS}.0));
-            vec4 paint = textureGrad(uCityPaint, (cell + local) / vec2(${COLUMNS}.0, ${ROWS}.0), dx, dy);
+            vec4 paint = textureGrad(${paint}, (cell + local) / vec2(${COLUMNS}.0, ${ROWS}.0), dx, dy);
             diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a * smoothstep(0.16, 0.24, vSurfPos.y));
           }
         }

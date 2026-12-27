@@ -2,6 +2,7 @@
 
 import { Vector2 } from '../../vendor/three/three.module.min.js';
 import { COAST_ROCK_GLSL } from './coastRock.js';
+import { EAST_X } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -270,10 +271,11 @@ const hash2 = (x, z) => {
 /**
  * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
  * (Vertex-Shader) teilen sie, damit jeder Halm die Farbe seines Untergrunds trägt.
- * Braucht `uniform vec2 uTowns[townCount]`.
- * @param {number} townCount
+ * Braucht `uniform vec2 uTowns[towns.length]`.
+ * @param {Array<{ x: number }>} towns Kernraum zuerst, danach die Städte des Ostens
  */
-export function paintColorGlsl(townCount) {
+export function paintColorGlsl(towns) {
+  const west = towns.filter((t) => t.x <= EAST_X).length;
   return `
   float paintHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -323,7 +325,9 @@ export function paintColorGlsl(townCount) {
     float pick = paintHash(floor(cell) + 3.7);
     vec2 inset = min(fract(cell), 1.0 - fract(cell));
     float townDist = 1e3;
-    for (int i = 0; i < ${townCount}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    // Nur die Städte der eigenen Kartenhälfte prüfen (der Osten steht in der Liste hinten)
+    if (p.x > ${EAST_X}.0) for (int i = ${west}; i < ${towns.length}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    else for (int i = 0; i < ${west}; i++) townDist = min(townDist, distance(p, uTowns[i]));
     // Felderring um jede Stadt, dazu einzelne Äcker im Umland
     float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
       1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
@@ -366,7 +370,7 @@ export function applyPaintedGround(material, towns) {
         '#include <clipping_planes_pars_fragment>',
         `#include <clipping_planes_pars_fragment>
         uniform vec2 uTowns[${towns.length}];
-        ${paintColorGlsl(towns.length)}
+        ${paintColorGlsl(towns)}
         ${COAST_ROCK_GLSL}
         float paintRidge(vec2 p) {
           float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
