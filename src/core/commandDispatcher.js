@@ -32,7 +32,7 @@ import {
   provokeBorderIncident,
   sendDiplomaticGift,
 } from '../gameplay/diplomacyModule.js';
-import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
+import { LAND_CLASSES, SHIP_CLASSES, landArmyTypeOf } from '../units/unitTypes.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -1418,12 +1418,7 @@ export class CommandDispatcher {
 
     let unit;
     if (landSpec) {
-      const unitType =
-        spawnFaction === 'rome'
-          ? 'legion'
-          : spawnFaction === 'carthage'
-            ? 'carthageArmy'
-            : 'italianArmy';
+      const unitType = landArmyTypeOf(spawnFaction);
       const unitName =
         this._campaignModule && typeof this._campaignModule._allocateNextLandUnitName === 'function'
           ? this._campaignModule._allocateNextLandUnitName(landSpec.key)

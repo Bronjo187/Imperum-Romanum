@@ -26,6 +26,10 @@ const STATE_COLORS = {
   etruscans: '#c98a2e',
   samnites: '#4d7c52',
   magna_graecia: '#3b74a6',
+  macedon: '#5a3f9a',
+  hellas: '#2f8f8a',
+  egypt: '#d3a92c',
+  seleucids: '#a8452c',
   neutral: '#788496',
 };
 

@@ -419,7 +419,7 @@ export class ConquestOverlay {
   }
 
   /**
-   * Projiziert eine Stadt (gridToWorld + getTerrainHeight) in Screen-Koordinaten
+   * Projiziert eine Stadt (gridToWorld + sichtbare Geländehöhe) in Screen-Koordinaten
    * und klemmt das Overlay sauber innerhalb des Viewports.
    *
    * @param {HTMLElement} el
@@ -429,7 +429,7 @@ export class ConquestOverlay {
    */
   _positionElementAboveCity(el, city, heightOffset, marginPx) {
     const world = this._mapGrid.gridToWorld(city.col, city.row);
-    const wy = this._mapGrid.getTerrainHeight(world.x, world.z) + heightOffset;
+    const wy = this._mapRenderer3D.getSurfaceHeight(world.x, world.z) + heightOffset;
     const proj = this._mapRenderer3D.projectWorldToScreen(world.x, wy, world.z, this._projOut);
 
     if (!proj.inView) {

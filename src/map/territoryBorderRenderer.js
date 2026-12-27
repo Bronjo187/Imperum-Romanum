@@ -13,6 +13,10 @@ export const FACTION_BORDER_STYLES = Object.freeze({
   samnites: Object.freeze({ color: '#5f8f63', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   magna_graecia: Object.freeze({ color: '#4c88b8', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   carthage: Object.freeze({ color: '#a85597', opacity: 0.36, width: 0.18, yOffset: 0.09 }),
+  macedon: Object.freeze({ color: '#8468cf', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  hellas: Object.freeze({ color: '#3fa9a3', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  egypt: Object.freeze({ color: '#dcb53a', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  seleucids: Object.freeze({ color: '#cf6a48', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   barbarians: Object.freeze({ color: '#7a7267', opacity: 0.34, width: 0.16, yOffset: 0.085 }),
   default: Object.freeze({ color: '#94a3b8', opacity: 0.35, width: 0.16, yOffset: 0.085 }),
 });

@@ -60,6 +60,7 @@ export class BounceLight {
     this._uniforms = {
       uGiMap: { value: /** @type {THREE.DataTexture | null} */ (null) },
       uGiScale: { value: new THREE.Vector2(1 / mapGrid.worldWidth, 1 / mapGrid.worldHeight) },
+      uGiOrigin: { value: new THREE.Vector2(mapGrid.originX, mapGrid.originZ) },
     };
     this._collectPlants();
   }
@@ -106,8 +107,8 @@ export class BounceLight {
     const occ = new Uint8Array(w * h);
     // `strength(d)` je Bildpunkt im Umkreis; der stärkste Wert gewinnt, Wälder werden so nicht schwarz
     const stamp = (x, z, radius, strength) => {
-      const cx = (x + grid.worldWidth / 2) * DENSITY;
-      const cz = (z + grid.worldHeight / 2) * DENSITY;
+      const cx = (x + grid.originX) * DENSITY;
+      const cz = (z + grid.originZ) * DENSITY;
       const r = radius * DENSITY;
       for (let v = Math.max(0, Math.floor(cz - r)); v < Math.min(h, cz + r); v++) {
         for (let u = Math.max(0, Math.floor(cx - r)); u < Math.min(w, cx + r); u++) {
@@ -196,13 +197,13 @@ export class BounceLight {
         `#include <common>
         varying vec3 vGiPos;
         uniform sampler2D uGiMap;
-        uniform vec2 uGiScale;`
+        uniform vec2 uGiScale, uGiOrigin;`
       )
       .replace(
         '#include <aomap_fragment>',
         `#include <aomap_fragment>
         {
-          vec4 giSample = texture2D(uGiMap, vGiPos.xz * uGiScale + 0.5);
+          vec4 giSample = texture2D(uGiMap, (vGiPos.xz + uGiOrigin) * uGiScale);
           vec3 giTint = giSample.rgb * 2.0;
           ${
             ground

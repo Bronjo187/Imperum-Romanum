@@ -185,7 +185,7 @@ export class UnitRenderer {
     /** @type {THREE.BufferGeometry[]} */
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
-    this._effects = new UnitEffects(this._rootGroup, mapGrid, fogRenderer?.uniforms);
+    this._effects = new UnitEffects(this._rootGroup, this._surfaceHeight, fogRenderer?.uniforms);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
     this._stacks = new UnitStacks(this._rootGroup, unitsModule, collectMapLabels);
     this._initBadgeTooltip();
@@ -1001,7 +1001,7 @@ export class UnitRenderer {
       let built;
       if (unit.type === 'fleet') {
         built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
-      } else if (unit.type === 'legion' || unit.type === 'italianArmy') {
+      } else if (unit.type === 'legion' || unit.type === 'italianArmy' || unit.type === 'hellenicArmy') {
         built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance, unit.faction);
       } else if (unit.type === 'caravan') {
         built = this._createCaravanVisual();
@@ -1332,8 +1332,8 @@ export class UnitRenderer {
       const spacing = 2.6 * scale;
       const grid = this._mapGrid;
       // Alle um denselben Mittelpunkt (Anführer); jedes Schiff nimmt den nächsten freien Wasserplatz
-      const cx = head === visual ? wx : -grid.halfWidth + (head.col + 0.5) * grid.cellSize;
-      const cz = head === visual ? wz : -grid.halfHeight + (head.row + 0.5) * grid.cellSize;
+      const cx = head === visual ? wx : -grid.originX + (head.col + 0.5) * grid.cellSize;
+      const cz = head === visual ? wz : -grid.originZ + (head.row + 0.5) * grid.cellSize;
       let free = visual.slot;
       for (let i = 0; i < GROUP_SLOTS.length; i++) {
         const x = cx + GROUP_SLOTS[i][0] * spacing;
@@ -1377,8 +1377,8 @@ export class UnitRenderer {
     const alpha = snap.ticks.baseProgress;
     const units = this._unitsModule.getAllUnits();
     const grid = this._mapGrid;
-    const halfW = grid.halfWidth;
-    const halfH = grid.halfHeight;
+    const halfW = grid.originX;
+    const halfH = grid.originZ;
     const cellSize = grid.cellSize;
     const cove = grid.getPoi('pirateCove');
     const rotAlpha = 1 - Math.exp(-10 * Math.max(0, realDeltaTime));
@@ -1839,8 +1839,8 @@ export class UnitRenderer {
     }
 
     const grid = this._mapGrid;
-    const halfW = grid.halfWidth;
-    const halfH = grid.halfHeight;
+    const halfW = grid.originX;
+    const halfH = grid.originZ;
     const cellSize = grid.cellSize;
 
     // Punktliste: Start = interpolierte Einheitenposition, dann verbleibende Wegpunkte

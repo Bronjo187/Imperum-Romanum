@@ -84,11 +84,13 @@ export class FogRenderer {
 
     this._devFogDisabled = false;
     this._lastUploadedVersion = -1;
+    /** Steigt bei jeder sichtbaren Änderung des Nebels. */
+    this.revision = 0;
 
     // Gemeinsame Shader-Uniforms für alle gepatchten Materialien
     this._sharedUniforms = {
       uFogTex: { value: this.fogTexture },
-      uFogHalfSize: { value: new THREE.Vector2(mapGrid.halfWidth, mapGrid.halfHeight) },
+      uFogOrigin: { value: new THREE.Vector2(mapGrid.originX, mapGrid.originZ) },
       uFogWorldSize: { value: new THREE.Vector2(mapGrid.worldWidth, mapGrid.worldHeight) },
       uFogEnabled: { value: 1.0 },
     };
@@ -118,6 +120,7 @@ export class FogRenderer {
     this._devFogDisabled = next;
     this._sharedUniforms.uFogEnabled.value = next ? 0.0 : 1.0;
     this._gameState.dev.fogDisabled = next;
+    this.revision++;
     this._eventBus.emit('fog:devOverrideChanged', { disabled: next });
   }
 
@@ -188,8 +191,23 @@ export class FogRenderer {
     }
 
     this.fogTexture.needsUpdate = true;
+    this.revision++;
     fog.renderDirty = false;
     this._lastUploadedVersion = fog.version;
+  }
+
+  /** Ist in diesem Weltausschnitt (samt einem Feld Rand) irgendetwas entdeckt? */
+  isAreaKnown(x0, z0, x1, z1) {
+    if (this._devFogDisabled) return true;
+    const { originX, originZ } = this._mapGrid;
+    const c1 = Math.min(this._cols - 1, Math.ceil(x1 + originX) + 1);
+    const r1 = Math.min(this._rows - 1, Math.ceil(z1 + originZ) + 1);
+    for (let r = Math.max(0, Math.floor(z0 + originZ) - 1); r <= r1; r++) {
+      for (let c = Math.max(0, Math.floor(x0 + originX) - 1); c <= c1; c++) {
+        if (this._texData[(r * this._cols + c) * 4] > 0) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -205,7 +223,7 @@ export class FogRenderer {
 
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uFogTex = uniforms.uFogTex;
-      shader.uniforms.uFogHalfSize = uniforms.uFogHalfSize;
+      shader.uniforms.uFogOrigin = uniforms.uFogOrigin;
       shader.uniforms.uFogWorldSize = uniforms.uFogWorldSize;
       shader.uniforms.uFogEnabled = uniforms.uFogEnabled;
 
@@ -214,7 +232,7 @@ export class FogRenderer {
         '#include <common>',
         `#include <common>
         uniform sampler2D uFogTex;
-        uniform vec2 uFogHalfSize;
+        uniform vec2 uFogOrigin;
         uniform vec2 uFogWorldSize;
         uniform float uFogEnabled;
         varying vec2 vFogUv;
@@ -228,13 +246,13 @@ export class FogRenderer {
           `#include <begin_vertex>
           vec4 fogWPos = modelMatrix * vec4(transformed, 1.0);
           vFogWorldXZ = fogWPos.xz;
-          vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
+          vFogUv = clamp((fogWPos.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998);
           float fogExploredV = texture2D(uFogTex, vFogUv).r;
           float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, fogExploredV), uFogEnabled);
           float parchmentY = ${PARCHMENT_Y} + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.02${riverExtra};
           // Meeresboden flach halten (unter Wasser unsichtbar), sonst verdeckt der Abhang zum
           // Pergament das Meer als harte Kante; am Kartenrand bleibt er passend zur Schnittwand
-          vec2 fogRim = uFogHalfSize - abs(fogWPos.xz);
+          vec2 fogRim = min(fogWPos.xz + uFogOrigin, uFogWorldSize - uFogOrigin - fogWPos.xz);
           float floorY = uFogEnabled > 0.5 && min(fogRim.x, fogRim.y) > 0.6 ? max(transformed.y, ${SEA_FLOOR_Y}) : transformed.y;
           transformed.y = mix(parchmentY, floorY, fogRevealV);`
         );
@@ -245,7 +263,7 @@ export class FogRenderer {
           `#include <begin_vertex>
           vec4 fogWPos = modelMatrix * vec4(transformed, 1.0);
           vFogWorldXZ = fogWPos.xz;
-          vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
+          vFogUv = clamp((fogWPos.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998);
           float fogRevealV = mix(1.0, smoothstep(0.06, 0.68, texture2D(uFogTex, vFogUv).r), uFogEnabled);
           float parchmentY = ${PARCHMENT_Y} + sin(fogWPos.x * 0.11) * cos(fogWPos.z * 0.11) * 0.02;
           // Oberkanten (ab Meeresspiegel) schließen bündig an das Pergament an
@@ -258,7 +276,7 @@ export class FogRenderer {
           `#include <begin_vertex>
           vec4 fogWPos = modelMatrix * vec4(transformed, 1.0);
           vFogWorldXZ = fogWPos.xz;
-          vFogUv = clamp((fogWPos.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);`
+          vFogUv = clamp((fogWPos.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998);`
         );
       } else {
         // mode === 'prop' (InstancedMesh Gebirge, Schneegipfel, Zypressen, Pinien)
@@ -271,7 +289,7 @@ export class FogRenderer {
           #endif
           vec4 fogAnchorWorld = modelMatrix * fogAnchorLocal;
           vFogWorldXZ = fogAnchorWorld.xz;
-          vFogUv = clamp((fogAnchorWorld.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998);
+          vFogUv = clamp((fogAnchorWorld.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998);
           float fogExploredV = texture2D(uFogTex, vFogUv).r;
           float fogPropReveal = mix(1.0, smoothstep(0.18, 0.72, fogExploredV), uFogEnabled);
           transformed *= fogPropReveal;

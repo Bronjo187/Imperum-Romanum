@@ -22,6 +22,7 @@ import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
 import * as models from './cityBlenderLayout.js';
 import { radiusAt, wallShape } from './cityShape.js';
 import { planCountryside, plotCount } from './cityCountryside.js';
+import { EAST_X } from './italyGeography.js';
 import { GroundPaint, paintRoad } from './cityGroundPaint.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
@@ -32,7 +33,7 @@ const WALL_SIDES = 10;
 /** Tiefe des Steinsockels unter jedem Mauer-, Turm- und Gebäudeteil. */
 const SOCKET = 0.25;
 /** Häfen mit Leuchtfeuer: Ostia (bei Rom), Tarent und Syrakus; Karthago im Kothon. */
-const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse']);
+const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse', 'athens', 'alexandria', 'rhodos']);
 const ROOFS = ['#b84a32', '#c85a3a', '#9e3b26'];
 const CROPS = ['#c8a54e', '#bb9743', '#d2b260'];
 
@@ -115,6 +116,9 @@ function createFoamMaterial(time) {
   return material;
 }
 
+/** Städte der erweiterten Karte: überall griechisch geprägt, nur Tyros und Pelusion aus Sandstein. */
+const EASTERN_CULTURE = Object.freeze({ tyros: 'punic', pelusion: 'punic' });
+
 /** Rom-besetzte Städte erhalten die römische Architektur. */
 function cultureOf(city) {
   if (city.id === 'rome' || ((city.occupied || city.italianCore) && city.faction === 'rome')) return 'rome';
@@ -122,6 +126,7 @@ function cultureOf(city) {
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
   if (city.id === 'bovianum') return 'samnite';
+  if (city.x > EAST_X) return EASTERN_CULTURE[city.id] || 'greek';
   return 'etruscan';
 }
 
@@ -515,10 +520,15 @@ export class CityEnsembleRenderer {
     swap(this._detail, '_sites', 'detailSites');
   }
 
-  /** Abstand eines Punkts zur Straße Roma–Hafen oder zu einem Feldweg. */
+  /** Abstand eines Punkts zur Straße Roma–Hafen oder zu einem Feldweg (genau nur unter 1, sonst „weit weg“). */
   roadDistance(x, z) {
     let best = Infinity;
-    for (const t of this._trails) best = Math.min(best, Math.hypot(x - t.x, z - t.z));
+    // Läuft je Pflanze und Halm über alle Städte: Fernes ohne Wurzel verwerfen
+    for (const t of this._trails) {
+      const dx = x - t.x;
+      const dz = z - t.z;
+      if (dx < 1 && dx > -1 && dz < 1 && dz > -1) best = Math.min(best, Math.hypot(dx, dz));
+    }
     if (!this.road) return best;
     const p = this.road.points;
     for (let i = 0; i < p.length - 1; i++) {
@@ -532,7 +542,7 @@ export class CityEnsembleRenderer {
 
   /** Felder und Garnisonsplätze der Städte. */
   isOccupied(x, z) {
-    return this._occupied.some((o) => Math.hypot(x - o.x, z - o.z) < o.r);
+    return this._occupied.some((o) => Math.abs(x - o.x) < o.r && Math.hypot(x - o.x, z - o.z) < o.r);
   }
 
   /** Vom Westtor quer über den Tiber zum Kai, als weich geschwungener Linienzug. */

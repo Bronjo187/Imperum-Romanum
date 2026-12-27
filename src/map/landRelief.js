@@ -1,17 +1,21 @@
 // @ts-check
 
 /**
- * Sichtbares Gebirge nach echten Höhendaten (reliefData.js). Reine Darstellung: liest das MapGrid,
- * verändert weder Höhenfeld noch Begehbarkeit. Die Zuordnung ist die Umkehrung von geoToWorld,
- * also ohne Verzerrung; wo die vereinfachte Spielküste von der echten abweicht, läuft das Relief aus.
+ * Sichtbares Gebirge nach echten Höhendaten. Reine Darstellung: liest das MapGrid, verändert weder
+ * Höhenfeld noch Begehbarkeit. Wo die vereinfachte Spielküste von der echten abweicht, läuft es aus.
+ *
+ * Alle Gebirge folgen dem Maßstab der Alpen (alpineRelief.js) und kommen erodiert aus mountainData.js
+ * (assets/karte/hoehenkarte.json). Nur das Vorland der Alpen behält sein eigenes, abgestimmtes Relief
+ * (reliefData.js, apennineData.js), damit Alpen und Pässe unverändert bleiben.
  */
 
 import { APENNINE_BASE64, APENNINE_SIZE, APENNINE_STEP, APENNINE_UNIT_M, APENNINE_X0, APENNINE_Z0 } from './apennineData.js';
 import { RELIEF_BASE64, RELIEF_COLS, RELIEF_ROWS, RELIEF_STEP, RELIEF_UNIT_M } from './reliefData.js';
-import { MOUNTAIN_RANGES } from './italyGeography.js';
+import { ALPINE_MAX_Z, FOOT_M, UNITS_PER_M, peakFactor, ridgeRelief } from './alpineRelief.js';
+import { MOUNTAIN_BASE64, MOUNTAIN_COLS, MOUNTAIN_ROWS, MOUNTAIN_STEP, MOUNTAIN_UNIT_M } from './mountainData.js';
+import { MOUNTAIN_RANGES, isDesertAt } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID } from './terrainTypes.js';
-import { isDesertAt } from './terrainPainting.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const smooth = (a, b, v) => {
@@ -44,6 +48,12 @@ export function ridgeNoise(x, z) {
   return a * 0.7 + one(x * 1.7 - z * 1.3 + 9.2, x * 1.3 + z * 1.7 + 4.1) ** 2 * 0.3 * (0.4 + a);
 }
 
+/** Um so viel höher als in den Alpen liegen Wald-, Fels- und Schneegrenze (wie im Boden-Shader). */
+export const warmShift = (x) => 0.55 + 0.5 * smooth(48, 66, x);
+
+/** Weicher Wüstenrand (0..1) zu isDesertAt, damit das Gelände dort keine Stufe bekommt. */
+const dryness = (x, z) => Math.max(smooth(40, 47, z) * (1 - smooth(-11, -5, x)), smooth(80, 87, z));
+
 export class LandRelief {
   /** @param {import('./mapGrid.js').MapGrid} grid */
   constructor(grid) {
@@ -62,9 +72,80 @@ export class LandRelief {
     this._soft = this._blur(this._m, 1);
     /** Mittlere Umgebungshöhe: Unterschied dazu = Rücken (+) oder Tal (−). */
     this._avg = this._blur(this._m, 4);
-    this._roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.halfWidth + 0.5, r - grid.halfHeight + 0.5]);
+    const peaks = Float32Array.from(atob(MOUNTAIN_BASE64), (c) => c.charCodeAt(0) * MOUNTAIN_UNIT_M);
+    /** Leicht gerundet, damit die 16-m-Stufen und einzelne Spitzen verschwinden */
+    this._peaks = this._blur(peaks, 1, MOUNTAIN_COLS, MOUNTAIN_ROWS);
+    this._around = this._blur(peaks, 3, MOUNTAIN_COLS, MOUNTAIN_ROWS);
+    this._region = this._blur(this._around, 6, MOUNTAIN_COLS, MOUNTAIN_ROWS);
+    this._alps = this._distanceToAlps();
+    this._roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.originX + 0.5, r - grid.originZ + 0.5]);
     this._flat = grid.getAllCities().map((c) => [c.x, c.z]);
     for (const p of grid.getAllPorts()) this._flat.push([p.x, p.z]);
+    /** Bauplatz je Stadt: eben auf der Höhe des Umlands statt in einem Loch */
+    this._sites = grid.getAllCities().map((c) => ({
+      x: c.x,
+      z: c.z,
+      y: 0.75 + this._lift(this._sampleMap(this._region, c.x, c.z), c.x, c.z) * smooth(0.6, 3, this._coast(c.x, c.z)),
+    }));
+  }
+
+  /** Abstand jedes Feldes zum gesperrten Alpenblock (Zwei-Durchlauf-Näherung). */
+  _distanceToAlps() {
+    const g = this._grid;
+    const d = new Float32Array(g.cols * g.rows).fill(999);
+    const lastRow = ALPINE_MAX_Z + g.originZ;
+    for (let i = 0; i < g.cols * lastRow; i++) if (g.reliefTerrain[i] === TERRAIN_ID.MOUNTAIN) d[i] = 0;
+    const relax = (i, n, cost) => {
+      if (d[n] + cost < d[i]) d[i] = d[n] + cost;
+    };
+    for (const dir of [1, -1]) {
+      for (let n = 0; n < d.length; n++) {
+        const i = dir > 0 ? n : d.length - 1 - n;
+        const c = i % g.cols;
+        const r = (i - c) / g.cols;
+        const side = c - dir;
+        const back = r - dir;
+        const hasSide = side >= 0 && side < g.cols;
+        if (hasSide) relax(i, i - dir, 1);
+        if (back < 0 || back >= g.rows) continue;
+        relax(i, i - dir * g.cols, 1);
+        if (hasSide) relax(i, i - dir * g.cols - dir, Math.SQRT2);
+        if (c + dir >= 0 && c + dir < g.cols) relax(i, i - dir * g.cols + dir, Math.SQRT2);
+      }
+    }
+    return d;
+  }
+
+  /** 1 im Vorland der Alpen (altes Relief), 0 überall sonst (Höhenkarte). */
+  foreland(x, z) {
+    return 1 - smooth(4, 13, this._sampleCells(this._alps, x, z));
+  }
+
+  /** Höhe über dem Fuß im Maßstab der Alpen; Italien gedämpfter, damit es gut bespielbar bleibt. */
+  _lift(m, x, z) {
+    const green = 0.6 + 0.4 * smooth(48, 66, x);
+    const scale = green + (0.5 - green) * dryness(x, z);
+    // Sanfter Einstieg statt Kante am Fuß
+    const over = Math.max(0, m - 80);
+    return ((over * over) / (over + (FOOT_M - 80))) * UNITS_PER_M * scale;
+  }
+
+  /** Bilinear aus einem Feld der Gebirgskarte (Meter). */
+  _sampleMap(field, x, z) {
+    const u = Math.max(0, Math.min(MOUNTAIN_COLS - 1.001, (x + this._grid.originX) / MOUNTAIN_STEP - 0.5));
+    const v = Math.max(0, Math.min(MOUNTAIN_ROWS - 1.001, (z + this._grid.originZ) / MOUNTAIN_STEP - 0.5));
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const i = r * MOUNTAIN_COLS + c;
+    const top = field[i] + (field[i + 1] - field[i]) * (u - c);
+    const bottom = field[i + MOUNTAIN_COLS] + (field[i + MOUNTAIN_COLS + 1] - field[i + MOUNTAIN_COLS]) * (u - c);
+    return top + (bottom - top) * (v - r);
+  }
+
+  /** Echte Höhe und Lage zur Umgebung (Rücken +, Tal −) in Metern, außerhalb des Alpenvorlands. */
+  terrain(x, z) {
+    const m = this._sampleMap(this._peaks, x, z);
+    return { m, local: m - this._sampleMap(this._around, x, z) };
   }
 
   /** Gleitendes Mittel in beide Richtungen (Radius in Rasterpunkten). */
@@ -86,8 +167,10 @@ export class LandRelief {
   }
 
   _sample(field, x, z) {
-    const u = Math.max(0, Math.min(RELIEF_COLS - 1.001, (x + this._grid.halfWidth) / RELIEF_STEP - 0.5));
-    const v = Math.max(0, Math.min(RELIEF_ROWS - 1.001, (z + this._grid.halfHeight) / RELIEF_STEP - 0.5));
+    const east = (x + this._grid.originX) / RELIEF_STEP - 0.5;
+    const south = (z + this._grid.originZ) / RELIEF_STEP - 0.5;
+    const u = Math.max(0, Math.min(RELIEF_COLS - 1.001, east));
+    const v = Math.max(0, Math.min(RELIEF_ROWS - 1.001, south));
     const c = Math.floor(u);
     const r = Math.floor(v);
     const i = r * RELIEF_COLS + c;
@@ -124,14 +207,16 @@ export class LandRelief {
   weight(x, z) {
     const g = this._grid;
     if (isDesertAt(x, z)) return 0;
-    let w = smooth(0.6, 3.2, Math.min(g.halfWidth - Math.abs(x), g.halfHeight - Math.abs(z)));
+    let w = smooth(0.6, 3.2, g.edgeDistance(x, z));
     if (w <= 0) return 0;
     w *= smooth(0.15, 1.7, this._coast(x, z));
     for (const [cx, cz] of this._flat) {
       const d = (x - cx) ** 2 + (z - cz) ** 2;
       if (d < 16) w *= 0.12 + 0.88 * smooth(1.5, 4, Math.sqrt(d));
     }
-    if (z < -18) {
+    if (w <= 0) return 0;
+    // Passwege gibt es nur in den Alpen
+    if (z < -18 && x < 60) {
       let road = 25;
       for (const [rx, rz] of this._roads) road = Math.min(road, (x - rx) ** 2 + (z - rz) ** 2);
       w *= smooth(1.2, 3.5, Math.sqrt(road));
@@ -141,13 +226,17 @@ export class LandRelief {
 
   /** Küstenabstand, weich zwischen den Kachelmitten. */
   _coast(x, z) {
+    return this._sampleCells(this._grid.coastDistance, x, z);
+  }
+
+  /** Bilinear zwischen den Feldmitten der Karte. */
+  _sampleCells(f, x, z) {
     const g = this._grid;
-    const u = Math.max(0, Math.min(g.cols - 1.001, x + g.halfWidth - 0.5));
-    const v = Math.max(0, Math.min(g.rows - 1.001, z + g.halfHeight - 0.5));
+    const u = Math.max(0, Math.min(g.cols - 1.001, x + g.originX - 0.5));
+    const v = Math.max(0, Math.min(g.rows - 1.001, z + g.originZ - 0.5));
     const c = Math.floor(u);
     const r = Math.floor(v);
     const i = r * g.cols + c;
-    const f = g.coastDistance;
     const top = f[i] + (f[i + 1] - f[i]) * (u - c);
     const bottom = f[i + g.cols] + (f[i + g.cols + 1] - f[i + g.cols]) * (u - c);
     return top + (bottom - top) * (v - r);
@@ -159,6 +248,39 @@ export class LandRelief {
    */
   height(x, z, y) {
     if (y <= 0.12) return y;
+    const old = this.foreland(x, z);
+    if (old >= 1) return this._forelandHeight(x, z, y);
+    const own = this._mountainHeight(x, z, y);
+    return old > 0 ? own + (this._forelandHeight(x, z, y) - own) * old : own;
+  }
+
+  /** Gebirge aus der Höhenkarte im Maßstab der Alpen. */
+  _mountainHeight(x, z, y) {
+    const coast = this._coast(x, z);
+    const w = smooth(0.6, 3.2, this._grid.edgeDistance(x, z)) * smooth(0.1, 2.2, coast);
+    if (w <= 0) return y;
+    const { m, local } = this.terrain(x, z);
+    const dry = dryness(x, z);
+    const rise = this._lift(m, x, z) * (0.35 + 0.65 * peakFactor(x, z)) + ridgeRelief(local * 1.4, m) * (1 - 0.6 * dry);
+    // In der Wüste tragen die Dünen und Klippen der 2D-Karte das Relief, sonst nur eine ruhige Grundfläche
+    const ground = Math.min(y, 0.55 + Math.min(y, 1.5) * 0.18);
+    let h = Math.max(0.3, ground + (y - ground) * dry + rise);
+    // Gesperrte Berge (Gennargentu) bleiben auch sichtbar Berge
+    const g = this._grid;
+    const i = Math.floor(z + g.originZ) * g.cols + Math.floor(x + g.originX);
+    if (g.reliefTerrain[i] === TERRAIN_ID.MOUNTAIN && z > ALPINE_MAX_Z) h = Math.max(h, 1.5 + (y - 1.5) * 0.5);
+    h = y + (h - y) * w;
+    for (const s of this._sites) {
+      const d = (x - s.x) ** 2 + (z - s.z) ** 2;
+      if (d < 20) h += (s.y - h) * (1 - smooth(1.4, 4.4, Math.sqrt(d))) * 0.94 * smooth(0.1, 1.2, coast);
+    }
+    // Ätna: ein großer, einzeln stehender Kegel (ohne Krater), knapp an der Ostküste
+    const cone = this.etna(x, z);
+    return cone > 0 ? Math.max(h, 0.7 + 3.9 * cone ** 1.5 * smooth(-0.2, 1.1, coast)) : h;
+  }
+
+  /** Bisheriges Relief, abgestimmt auf Fuß und Pässe der Alpen. */
+  _forelandHeight(x, z, y) {
     const w = this.weight(x, z);
     if (w <= 0) return y;
     // Südlich der Alpen sanfte Hügel: flacher, breiter, ohne Spitzen (1 = Apennin und Inseln)
@@ -171,17 +293,9 @@ export class LandRelief {
     // Rücken und Täler herausarbeiten
     h += Math.max(-0.4, Math.min(0.45, local * 0.001)) * smooth(100, 500, e) * (1 - 0.8 * south);
     h += (ridgeNoise(x * 0.7 + 3, z * 0.7) - 0.45) * 0.45 * high * (1 - 0.9 * south);
-    // Gesperrte Berge (Ätna, Gennargentu) bleiben auch sichtbar Berge
-    const g = this._grid;
-    const i = Math.floor(z + g.halfHeight) * g.cols + Math.floor(x + g.halfWidth);
-    if (g.reliefTerrain[i] === TERRAIN_ID.MOUNTAIN && z > -18) h = Math.max(h, 1.5 + (y - 1.5) * 0.5);
     // Apennin: durchgehender, bewusst flacher Kamm mit Seitentälern
     h += this.apennine(x, z) * (0.0015 - 0.0007 * south);
-    h = y + (Math.max(0.3, h) - y) * w;
-    // Ätna: ein großer, einzeln stehender Kegel (ohne Krater), knapp an der Ostküste
-    const cone = this.etna(x, z);
-    if (cone > 0) h = Math.max(h, 0.7 + 3.9 * cone ** 1.5 * smooth(-0.2, 1.1, this._coast(x, z)));
-    return h;
+    return y + (Math.max(0.3, h) - y) * w;
   }
 
   /** 1 am Ätna-Gipfel, 0 ab 3,2 Einheiten Abstand. */

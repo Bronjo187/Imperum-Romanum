@@ -109,8 +109,8 @@ export class PatrolRenderer {
    */
   _buildMergedFillGeometry(zone) {
     const grid = this._mapGrid;
-    const halfW = grid.halfWidth;
-    const halfH = grid.halfHeight;
+    const halfW = grid.originX;
+    const halfH = grid.originZ;
     const cs = grid.cellSize;
     const tiles = zone.tiles;
     const count = tiles.length;
@@ -170,8 +170,8 @@ export class PatrolRenderer {
    */
   _buildOuterContourGeometry(zone) {
     const grid = this._mapGrid;
-    const halfW = grid.halfWidth;
-    const halfH = grid.halfHeight;
+    const halfW = grid.originX;
+    const halfH = grid.originZ;
     const cs = grid.cellSize;
     const tiles = zone.tiles;
     const keys = zone.tileKeys;

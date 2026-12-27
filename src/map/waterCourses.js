@@ -7,6 +7,7 @@
 
 import { geoToWorld } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
+import { FRONTIER_RIVERS } from './frontierData.js';
 import { LAKES, RIVER_COURSES } from './waterData.js';
 
 /** Seen sind oft nur ein paar Kilometer breit; so viel wird rundum verbreitert, damit man sie sieht. */
@@ -22,8 +23,14 @@ const LAKE_PLACE = {
   bolsena: { scale: 0.7, dx: -0.3, dz: 0.1 },
   bracciano: { scale: 1, dx: 0.1, dz: 0.3 },
 };
-/** Nur diese Flüsse sind kräftig: [Breite an der Quelle, an der Mündung]. */
-const MAJOR = { po: [0.08, 0.86], tiber: [0.06, 0.6], adige: [0.05, 0.46], arno: [0.05, 0.46] };
+/** Nur diese Flüsse sind kräftig: [Breite an der Quelle, an der Mündung]; die östlichen stehen in frontierData.js. */
+const MAJOR = {
+  ...Object.fromEntries(FRONTIER_RIVERS.map((r) => [r.id, r.w])),
+  po: [0.08, 0.86],
+  tiber: [0.06, 0.6],
+  adige: [0.05, 0.46],
+  arno: [0.05, 0.46],
+};
 /** Alle anderen beginnen als Rinnsal und bleiben schmal. */
 const MINOR_SOURCE = 0.11;
 const MINOR_MOUTH = 0.24;
@@ -235,7 +242,7 @@ export function lakeShapes() {
  */
 export function riverCourses(grid) {
   const towns = grid.getAllCities();
-  const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.halfWidth + 0.5, r - grid.halfHeight + 0.5]);
+  const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.originX + 0.5, r - grid.originZ + 0.5]);
   const coast = (x, z) => grid.getCellAtWorld(x, z)?.coastDistance ?? -9;
 
   /** Städte und Passwege bleiben trocken. */
@@ -275,7 +282,20 @@ export function riverCourses(grid) {
     return { point: best, dist };
   };
 
+  /** Kommt der Fluss von außerhalb der Karte, beginnt er genau am Kartenrand. */
+  const clip = (line) => {
+    const i = line.findIndex((p) => grid.edgeDistance(p[0], p[1]) > 0);
+    if (i < 1) return line;
+    const [a, b] = [line[i - 1], line[i]];
+    const [da, db] = [a, b].map((p) => grid.edgeDistance(p[0], p[1]));
+    const t = da / (da - db);
+    return [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...line.slice(i)];
+  };
+
   const add = (id, w0, w1, line, parentId, fork) => {
+    const length = line.length;
+    line = clip(line);
+    const fromEdge = line.length < length || grid.edgeDistance(line[0][0], line[0][1]) < 0.05;
     let startJunction = null;
     let endJunction = null;
     let merge = Infinity;
@@ -321,8 +341,8 @@ export function riverCourses(grid) {
     const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
     const splinePoints = line.map(([x, z], i) => {
       const p = along[i] / (total || 1);
-      // Ein Abfluss aus einem See beginnt in voller Breite, sonst klafft zwischen beiden eine Lücke
-      const taper = startJunction || fromLake ? 1 : Math.min(1, along[i] / 1.4);
+      // Abflüsse aus Seen und Flüsse vom Kartenrand beginnen in voller Breite, sonst klafft eine Lücke
+      const taper = startJunction || fromLake || fromEdge ? 1 : Math.min(1, along[i] / 1.4);
       let flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
       // Trichter: Die Mündung öffnet sich zum Hauptfluss hin
       if (merge < Infinity) flare = 1 + 0.45 * Math.max(0, 1 - Math.abs(along[merge] - 0.5 - along[i]) / 1.1);
@@ -347,7 +367,7 @@ export function riverCourses(grid) {
   const garda = lakeShapes().find((l) => l.id === 'garda').ring;
   const outlet = garda.reduce((a, b) => (b[1] > a[1] ? b : a));
 
-  RIVER_COURSES.forEach((river, seed) => {
+  [...RIVER_COURSES, ...FRONTIER_RIVERS].forEach((river, seed) => {
     if (SKIPPED.has(river.id)) return;
     let points = river.pts.map(([lon, lat]) => geoToWorld(lon, lat));
     if (river.id === 'mincio') points = [[outlet[0], outlet[1] - 0.2], ...points];
@@ -366,7 +386,7 @@ export function riverCourses(grid) {
     });
     line = line.slice(cut);
     const [w0, w1] = MAJOR[river.id] ?? [MINOR_SOURCE, Math.min(MINOR_MOUTH, river.w[1])];
-    add(river.id, w0, w1, line, river.parent, null);
+    add(river.id, w0, w1, line, river.parent, river.fork ?? null);
   });
   DELTA.forEach(([id, pts], n) => {
     add(id, 0.36, 0.3, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');

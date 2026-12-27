@@ -2,6 +2,7 @@
 
 import { Vector2 } from '../../vendor/three/three.module.min.js';
 import { COAST_ROCK_GLSL } from './coastRock.js';
+import { EAST_X, MOUNTAIN_RANGES } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -21,15 +22,17 @@ function valueNoise(x, z) {
   return top * (1 - tz) + bottom * tz;
 }
 
-/** Nordafrika liegt geschlossen im Südwesten der Karte; dort wird alles weich gerundet. */
-export const isDesertAt = (x, z) => x < -8 && z > 43.5;
+/** Gleiche Fläche wie `isDesertAt` (italyGeography.js), mit weichem Übergang für die Shader. */
+export const DESERT_GLSL = (p) =>
+  `max(step(${p}.x, -8.0) * smoothstep(43.5, 45.5, ${p}.z), smoothstep(81.5, 86.5, ${p}.z))`;
 
 const smooth = (a, b, v) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-const vertexKey = (p, i) => `${p[i].toFixed(3)},${p[i + 2].toFixed(3)}`;
+/** Zahl statt Text: bei einer halben Million Ecken spürbar schneller. */
+const vertexKey = (p, i) => Math.round(p[i] * 1000) * 1e6 + Math.round(p[i + 2] * 1000);
 
 /** Gemittelte Flächennormale je gemeinsamem Eckpunkt. */
 function cornerNormals(positions) {
@@ -140,22 +143,22 @@ function forEachSubTriangle(N, point, emit) {
  *
  * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
  * @param {ArrayLike<number>} colors eine Farbe je Ecke (je Facette gleich)
- * @param {{ halfWidth: number, halfHeight: number, waterSurfaceY: number }} map
+ * @param {{ originX: number, originZ: number, worldWidth: number, worldHeight: number, waterSurfaceY: number }} map
  * @returns {(x: number, y: number, z: number, out: number[]) => number[]}
  */
 export function createSoftColors(positions, colors, map) {
   const RES = 3;
-  const width = Math.ceil(map.halfWidth * 2 * RES);
-  const height = Math.ceil(map.halfHeight * 2 * RES);
+  const width = Math.ceil(map.worldWidth * RES);
+  const height = Math.ceil(map.worldHeight * RES);
   // Je Schicht (Meer, Land): r, g, b, Deckung
   const layers = [new Float32Array(width * height * 4), new Float32Array(width * height * 4)];
   for (let i = 0; i < positions.length; i += 9) {
-    const ax = (positions[i] + map.halfWidth) * RES - 0.5;
-    const az = (positions[i + 2] + map.halfHeight) * RES - 0.5;
-    const bx = (positions[i + 3] + map.halfWidth) * RES - 0.5;
-    const bz = (positions[i + 5] + map.halfHeight) * RES - 0.5;
-    const cx = (positions[i + 6] + map.halfWidth) * RES - 0.5;
-    const cz = (positions[i + 8] + map.halfHeight) * RES - 0.5;
+    const ax = (positions[i] + map.originX) * RES - 0.5;
+    const az = (positions[i + 2] + map.originZ) * RES - 0.5;
+    const bx = (positions[i + 3] + map.originX) * RES - 0.5;
+    const bz = (positions[i + 5] + map.originZ) * RES - 0.5;
+    const cx = (positions[i + 6] + map.originX) * RES - 0.5;
+    const cz = (positions[i + 8] + map.originZ) * RES - 0.5;
     const det = (ax - cx) * (bz - cz) - (bx - cx) * (az - cz);
     if (Math.abs(det) < 1e-9) continue;
     const land = (positions[i + 1] + positions[i + 4] + positions[i + 7]) / 3 > map.waterSurfaceY;
@@ -218,8 +221,8 @@ export function createSoftColors(positions, colors, map) {
   return (x, y, z, out) => {
     const wx = x + (valueNoise(x * 0.9, z * 0.9) - 0.5) * 1.1 + (valueNoise(x * 2.6, z * 2.6) - 0.5) * 0.3;
     const wz = z + (valueNoise(x * 0.9 + 19, z * 0.9 + 7) - 0.5) * 1.1 + (valueNoise(x * 2.6 + 5, z * 2.6 + 13) - 0.5) * 0.3;
-    const fx = (wx + map.halfWidth) * RES - 0.5;
-    const fz = (wz + map.halfHeight) * RES - 0.5;
+    const fx = (wx + map.originX) * RES - 0.5;
+    const fz = (wz + map.originZ) * RES - 0.5;
     read(layers[0], fx, fz, sea);
     read(layers[1], fx, fz, ground);
     let t = smooth(map.waterSurfaceY - 0.3, map.waterSurfaceY - 0.05, y);
@@ -268,10 +271,11 @@ const hash2 = (x, z) => {
 /**
  * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
  * (Vertex-Shader) teilen sie, damit jeder Halm die Farbe seines Untergrunds trägt.
- * Braucht `uniform vec2 uTowns[townCount]`.
- * @param {number} townCount
+ * Braucht `uniform vec2 uTowns[towns.length]`.
+ * @param {Array<{ x: number }>} towns Kernraum zuerst, danach die Städte des Ostens
  */
-export function paintColorGlsl(townCount) {
+export function paintColorGlsl(towns) {
+  const west = towns.filter((t) => t.x <= EAST_X).length;
   return `
   float paintHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -321,7 +325,9 @@ export function paintColorGlsl(townCount) {
     float pick = paintHash(floor(cell) + 3.7);
     vec2 inset = min(fract(cell), 1.0 - fract(cell));
     float townDist = 1e3;
-    for (int i = 0; i < ${townCount}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    // Nur die Städte der eigenen Kartenhälfte prüfen (der Osten steht in der Liste hinten)
+    if (p.x > ${EAST_X}.0) for (int i = ${west}; i < ${towns.length}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    else for (int i = 0; i < ${west}; i++) townDist = min(townDist, distance(p, uTowns[i]));
     // Felderring um jede Stadt, dazu einzelne Äcker im Umland
     float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
       1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
@@ -352,10 +358,12 @@ export function paintColorGlsl(townCount) {
  * @param {Array<{ x: number, z: number }>} towns Städte, um die sich die Felder sammeln
  */
 export function applyPaintedGround(material, towns) {
+  const [ea, eb] = MOUNTAIN_RANGES.find((r) => r.id === 'etna').points;
+  const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v27`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v28`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -364,7 +372,7 @@ export function applyPaintedGround(material, towns) {
         '#include <clipping_planes_pars_fragment>',
         `#include <clipping_planes_pars_fragment>
         uniform vec2 uTowns[${towns.length}];
-        ${paintColorGlsl(towns.length)}
+        ${paintColorGlsl(towns)}
         ${COAST_ROCK_GLSL}
         float paintRidge(vec2 p) {
           float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
@@ -425,7 +433,7 @@ export function applyPaintedGround(material, towns) {
           // Sonnige Töne: frisches Gelbgrün
           vec3 natural = paintNatural(diffuseColor.rgb);
           // Nordafrika (im Südwesten der Karte) behält seine warmen Töne
-          float desert = step(vSurfPos.x, -8.0) * smoothstep(43.5, 45.5, vSurfPos.z);
+          float desert = ${DESERT_GLSL('vSurfPos')};
           diffuseColor.rgb = mix(diffuseColor.rgb, natural, land * (1.0 - desert));
 
           if (desert > 0.0) {
@@ -462,14 +470,18 @@ export function applyPaintedGround(material, towns) {
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), wetSand);
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
-          // Alpenbogen: im Norden, im Westen weiter nach Süden; der Apennin zählt nicht dazu
+          // Alpenbogen: im Norden, im Westen weiter nach Süden
           float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x));
           vec2 rockSlope = vec2(0.0);
-          float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - alps);
-          float mount = smoothstep(1.5, 2.3, vSurfPos.y) * alps;
+          // Alle Gebirge tragen die Höhenstufen der Alpen; im wärmeren Süden liegen sie höher.
+          // Wüste und Ätna (Basalt) behalten ihren eigenen Fels.
+          float stages = (1.0 - desert) * smoothstep(2.6, 3.8, distance(p, ${etna}));
+          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, smoothstep(48.0, 66.0, p.x));
+          float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - stages);
+          float mount = smoothstep(1.5, 2.3, climb) * stages;
           if (high + mount > 0.0) {
             // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
-            // Im Apennin ohne Höhenanteil, sonst entstehen Ringe wie Höhenlinien
+            // Außerhalb der Alpen ohne Höhenanteil, sonst entstehen Ringe wie Höhenlinien
             float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y * alps);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
             // Alpen hellgrau, übrige Gipfel warmbraun
@@ -478,7 +490,7 @@ export function applyPaintedGround(material, towns) {
             rock *= mix(1.0, 0.9 + 0.2 * strata, alps) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
               float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
-              float level = vSurfPos.y + ragged;
+              float level = climb + ragged;
               float steep = 1.0 - wn.y;
               vec3 wood = mix(vec3(0.042, 0.088, 0.022), vec3(0.11, 0.17, 0.04), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
               vec3 alm = mix(vec3(0.19, 0.27, 0.055), vec3(0.34, 0.31, 0.1), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
@@ -506,7 +518,7 @@ export function applyPaintedGround(material, towns) {
               }
               land = mix(land, rock * (1.0 + gully * 0.18 + fine * 0.22), bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
-              float line = vSurfPos.y + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.25 - gully * 0.15 - steep * 0.85;
+              float line = climb + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.25 - gully * 0.15 - steep * 0.85;
               float cap = smoothstep(3.75, 4.5, line);
               // Schnee deckt die Rinnen weich zu
               rockSlope *= 1.0 - cap * 0.95;

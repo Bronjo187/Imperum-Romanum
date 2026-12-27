@@ -10,6 +10,10 @@ const RECIPIENTS = Object.freeze({
   samnites: 'die Samniten',
   magna_graecia: 'Magna Graecia',
   carthage: 'Karthago',
+  macedon: 'Makedonien',
+  hellas: 'die griechischen Poleis',
+  egypt: 'die Ptolemäer',
+  seleucids: 'die Seleukiden',
 });
 
 /** @param {number} n */

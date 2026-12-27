@@ -215,7 +215,7 @@ export class DetailLod {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, this._uniforms);
       let pars = GROW_PARS;
-      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`;
+      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`;
       if (foam) pars += '\nuniform float uTide;';
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${pars}`)
@@ -313,7 +313,7 @@ export class DetailLod {
         base.call(far, shader, renderer);
         Object.assign(shader.uniforms, this._uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(towns)}`)
+          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - detailGrow(instanceMatrix[3].xyz);');
         paintLikeGround(shader);
         softGrassLight(shader);
@@ -382,10 +382,10 @@ export class DetailLod {
 
     const grid = this._grid;
     const reach = radius + CHUNK * 0.75;
-    const c0 = Math.max(0, Math.floor((fx - reach + grid.halfWidth) / CHUNK));
-    const c1 = Math.min(Math.ceil(grid.worldWidth / CHUNK) - 1, Math.floor((fx + reach + grid.halfWidth) / CHUNK));
-    const r0 = Math.max(0, Math.floor((fz - reach + grid.halfHeight) / CHUNK));
-    const r1 = Math.min(Math.ceil(grid.worldHeight / CHUNK) - 1, Math.floor((fz + reach + grid.halfHeight) / CHUNK));
+    const c0 = Math.max(0, Math.floor((fx - reach + grid.originX) / CHUNK));
+    const c1 = Math.min(Math.ceil(grid.worldWidth / CHUNK) - 1, Math.floor((fx + reach + grid.originX) / CHUNK));
+    const r0 = Math.max(0, Math.floor((fz - reach + grid.originZ) / CHUNK));
+    const r1 = Math.min(Math.ceil(grid.worldHeight / CHUNK) - 1, Math.floor((fz + reach + grid.originZ) / CHUNK));
     const wanted = this._wanted;
     wanted.length = 0;
     const start = performance.now();
@@ -393,8 +393,8 @@ export class DetailLod {
     let checksum = 0;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const dx = (c + 0.5) * CHUNK - grid.halfWidth - fx;
-        const dz = (r + 0.5) * CHUNK - grid.halfHeight - fz;
+        const dx = (c + 0.5) * CHUNK - grid.originX - fx;
+        const dz = (r + 0.5) * CHUNK - grid.originZ - fz;
         if (dx * dx + dz * dz > reach * reach) continue;
         const key = r * 1000 + c;
         if (!this._chunks.has(key)) {
@@ -404,8 +404,8 @@ export class DetailLod {
           this._chunks.set(key, this._buildChunk(c, r));
         }
         if (frustum) {
-          const x0 = c * CHUNK - grid.halfWidth;
-          const z0 = r * CHUNK - grid.halfHeight;
+          const x0 = c * CHUNK - grid.originX;
+          const z0 = r * CHUNK - grid.originZ;
           this._box.min.set(x0 - VIEW_PAD, -1, z0 - VIEW_PAD);
           this._box.max.set(x0 + CHUNK + VIEW_PAD, 5, z0 + CHUNK + VIEW_PAD);
           if (!frustum.intersectsBox(this._box)) continue;
@@ -450,8 +450,8 @@ export class DetailLod {
   /** In Nordafrika sind die Steine wärmer, passend zum Sand. */
   _warmInAfrica(x, z, color) {
     const grid = this._grid;
-    const gx = Math.floor((x + grid.halfWidth) / grid.cellSize);
-    const gz = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    const gx = Math.floor((x + grid.originX) / grid.cellSize);
+    const gz = Math.floor((z + grid.originZ) / grid.cellSize);
     if (gx >= 0 && gz >= 0 && gx < grid.cols && gz < grid.rows && grid.isNorthAfrica[grid.index(gx, gz)]) {
       color.r *= 1.06;
       color.g *= 0.92;
@@ -513,8 +513,8 @@ export class DetailLod {
       list.color.push(tint.r, tint.g, tint.b);
       list.count++;
     };
-    const x0 = col * CHUNK - grid.halfWidth;
-    const z0 = row * CHUNK - grid.halfHeight;
+    const x0 = col * CHUNK - grid.originX;
+    const z0 = row * CHUNK - grid.originZ;
     const level = grid.waterSurfaceY;
 
     // Gras, Schilf und Macchia auf einem leicht verwürfelten Raster
@@ -527,8 +527,8 @@ export class DetailLod {
         const b = row * n + j;
         const x = x0 + (i + 0.1 + hash(a, b, 5) * 0.8) * step;
         const z = z0 + (j + 0.1 + hash(a, b, 7) * 0.8) * step;
-        const gx = Math.floor((x + grid.halfWidth) / grid.cellSize);
-        const gz = Math.floor((z + grid.halfHeight) / grid.cellSize);
+        const gx = Math.floor((x + grid.originX) / grid.cellSize);
+        const gz = Math.floor((z + grid.originZ) / grid.cellSize);
         if (gx < 0 || gz < 0 || gx >= grid.cols || gz >= grid.rows) continue;
         const idx = grid.index(gx, gz);
         const tid = grid.reliefTerrain[idx];
@@ -712,7 +712,7 @@ export class DetailLod {
         const a = (k / steps) * Math.PI * 2 + ring;
         const x = anchor.x + Math.cos(a) * ring;
         const z = anchor.z + Math.sin(a) * ring;
-        if (Math.abs(x) > this._grid.halfWidth - 1.5 || Math.abs(z) > this._grid.halfHeight - 1.5) continue;
+        if (this._grid.edgeDistance(x, z) < 1.5) continue;
         if (pools.some((p) => Math.hypot(p.x - x, p.z - z) < orbit * 3)) continue;
         let free = this._isWater(x, z) && !this._nearHarbor(x, z, 0);
         for (let s = 0; s < 12 && free; s++) {

@@ -7,7 +7,7 @@
  * Reine 2D-Logik ohne DOM/Three.js-Abhängigkeit (vollständig in Node.js testbar).
  */
 
-import { geoToWorld } from './italyGeography.js';
+import { MAP_BOUNDS, geoToWorld } from './italyGeography.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 
 /**
@@ -57,6 +57,17 @@ export const DYNAMIC_SPAWN_CONFIG = Object.freeze({
   BARBARIAN_RELOCATE_MIN_OLD_DIST: 8,
   BARBARIAN_RELOCATE_MIN_GUARD_DIST: 6,
 });
+
+/** Grenzt das Wasserfeld an Land der erweiterten Karte? */
+function nearFrontier(mapGrid, col, row) {
+  if (!mapGrid.isFrontier) return false;
+  for (let r = row - 2; r <= row + 2; r++) {
+    for (let c = col - 2; c <= col + 2; c++) {
+      if (mapGrid.isFrontier[r * mapGrid.cols + c]) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Prüft per Breitensuche alle erreichbaren Kacheln einer Domain ab einer Start-Kachel.
@@ -192,9 +203,11 @@ export function findPirateCoveCandidates(mapGrid, options = {}) {
   /** @type {Array<{ col: number, row: number, coastDir: 'W' | 'S' | 'E' | 'N', rotY: number, seaYaw: number }>} */
   const candidates = [];
 
-  for (let row = margin; row < rows - margin; row++) {
-    for (let col = margin; col < cols - margin; col++) {
+  // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
+  for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
+    for (let col = margin; col < Math.min(cols, MAP_BOUNDS.CORE_COLS) - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'sea')) continue;
+      if (nearFrontier(mapGrid, col, row)) continue;
       if (reachableSea && !reachableSea[row * cols + col]) continue;
       if (!satisfiesMinDistance(col, row, anchors, minDist)) continue;
 
@@ -296,12 +309,14 @@ export function findBarbarianCampCandidates(mapGrid, options = {}) {
   /** @type {Array<{ col: number, row: number, zone: 'south' }>} */
   const southVisibleFallback = [];
 
-  for (let row = margin; row < rows - margin; row++) {
-    for (let col = margin; col < cols - margin; col++) {
+  // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
+  for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
+    for (let col = margin; col < Math.min(cols, MAP_BOUNDS.CORE_COLS) - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'land')) continue;
       const idx = row * cols + col;
       if (mapGrid.terrain[idx] === TERRAIN_ID.MOUNTAIN_PASS) continue;
       if (mapGrid.isNorthAfrica && mapGrid.isNorthAfrica[idx]) continue;
+      if (mapGrid.isFrontier?.[idx]) continue;
       if (reachableLand && !reachableLand[idx]) continue;
 
       if (!satisfiesMinDistance(col, row, anchors, minCityDist)) continue;
