@@ -22,7 +22,7 @@ import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
 import * as models from './cityBlenderLayout.js';
 import { radiusAt, wallShape } from './cityShape.js';
 import { planCountryside, plotCount } from './cityCountryside.js';
-import { EAST_X } from './italyGeography.js';
+import { EAST_X, WEST_X } from './italyGeography.js';
 import { GroundPaint, paintRoad } from './cityGroundPaint.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
@@ -33,7 +33,7 @@ const WALL_SIDES = 10;
 /** Tiefe des Steinsockels unter jedem Mauer-, Turm- und Gebäudeteil. */
 const SOCKET = 0.25;
 /** Häfen mit Leuchtfeuer: Ostia (bei Rom), Tarent und Syrakus; Karthago im Kothon. */
-const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse', 'athens', 'alexandria', 'rhodos']);
+const BEACON_CITIES = new Set(['rome', 'tarentum', 'syracuse', 'athens', 'alexandria', 'rhodos', 'massilia', 'gades']);
 const ROOFS = ['#b84a32', '#c85a3a', '#9e3b26'];
 const CROPS = ['#c8a54e', '#bb9743', '#d2b260'];
 
@@ -116,8 +116,12 @@ function createFoamMaterial(time) {
   return material;
 }
 
-/** Städte der erweiterten Karte: überall griechisch geprägt, nur Tyros und Pelusion aus Sandstein. */
+/** Städte im Osten: überall griechisch geprägt, nur Tyros und Pelusion aus Sandstein. */
 const EASTERN_CULTURE = Object.freeze({ tyros: 'punic', pelusion: 'punic' });
+/** Im Westen Pflanzstädte der Griechen und Phönizier an der Küste, im Binnenland Bergstädte der Stämme. */
+const WESTERN_CULTURE = Object.freeze({
+  massilia: 'greek', emporion: 'greek', saguntum: 'greek', gades: 'punic', mastia: 'punic', tingis: 'punic', iol: 'punic',
+});
 
 /** Rom-besetzte Städte erhalten die römische Architektur. */
 function cultureOf(city) {
@@ -126,6 +130,7 @@ function cultureOf(city) {
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
   if (city.id === 'bovianum') return 'samnite';
+  if (city.x < WEST_X) return WESTERN_CULTURE[city.id] || 'samnite';
   if (city.x > EAST_X) return EASTERN_CULTURE[city.id] || 'greek';
   return 'etruscan';
 }

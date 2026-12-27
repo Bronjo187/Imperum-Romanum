@@ -5,14 +5,15 @@ import { EventBus } from '../src/core/eventBus.js';
 import { SeededPRNG } from '../src/core/prng.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { CampaignModule } from '../src/gameplay/campaignModule.js';
-import { DIPLOMACY_FACTIONS, EASTERN_FACTIONS, getDiplomacyRelation } from '../src/gameplay/diplomacyModule.js';
+import { DIPLOMACY_FACTIONS, FRONTIER_FACTIONS, getDiplomacyRelation } from '../src/gameplay/diplomacyModule.js';
 import { ResearchModule } from '../src/gameplay/researchModule.js';
-import { EAST_X } from '../src/map/italyGeography.js';
+import { EAST_X, WEST_X } from '../src/map/italyGeography.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { computeTerritoryMap } from '../src/map/territoryModule.js';
 import { GameState } from '../src/state/gameState.js';
 import { TimeSystem } from '../src/time/timeSystem.js';
 import { findPathAStar } from '../src/units/pathfinding.js';
+import { landArmyTypeOf } from '../src/units/unitTypes.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 
 function world() {
@@ -42,14 +43,15 @@ function world() {
 test('Jede Stadt der erweiterten Karte steht auf Land, ihr Hafen im Meer und ist von Ostia erreichbar', () => {
   const { mapGrid: grid } = world();
   const cities = grid.getAllCities();
-  const east = cities.filter((c) => grid.isFrontier[grid.index(c.col, c.row)] === 1);
-  assert.equal(east.length, 14);
-  // Der Bodenshader teilt die Städteliste an EAST_X: erst Kernraum, dann Osten
-  assert.deepEqual(cities.slice(-east.length), east);
-  assert.ok(cities.every((c) => c.x > EAST_X === east.includes(c)));
+  const outer = cities.filter((c) => grid.isFrontier[grid.index(c.col, c.row)] === 1);
+  assert.equal(outer.length, 31);
+  // Der Bodenshader teilt die Städteliste nach Kartenteilen: erst Kernraum, dann Osten, dann Westen
+  const part = (c) => (c.x > EAST_X ? 1 : c.x < WEST_X ? 2 : 0);
+  assert.deepEqual(cities.map(part), cities.map(part).sort());
+  assert.ok(cities.every((c) => part(c) > 0 === outer.includes(c)));
 
   const ostia = grid.getPoi('ostiaPort');
-  for (const c of east) {
+  for (const c of outer) {
     assert.ok(grid.isPassable(c.col, c.row, 'land'), c.name);
     if (!c.portId) continue;
     const port = grid.getPort(c.portId);
@@ -61,19 +63,19 @@ test('Jede Stadt der erweiterten Karte steht auf Land, ihr Hafen im Meer und ist
 test('Die Reiche sind in Zustand, Diplomatie und Gebiet angemeldet und starten friedlich', () => {
   const { gameState, mapGrid, unitsModule } = world();
   const territory = computeTerritoryMap(mapGrid, mapGrid.getAllCities());
-  for (const id of EASTERN_FACTIONS) {
+  for (const id of FRONTIER_FACTIONS) {
     const f = gameState.factions[id];
     assert.equal(f.isAI, true);
     assert.ok(DIPLOMACY_FACTIONS.includes(id));
     for (const cityId of f.cities) assert.equal(mapGrid.getCity(cityId).faction, id);
     for (const portId of f.ports) assert.equal(mapGrid.getPort(portId).faction, id);
     assert.equal(getDiplomacyRelation(gameState, 'rome', id).status, 'neutral');
-    assert.ok(unitsModule.getAllUnits().some((u) => u.faction === id && u.type === 'hellenicArmy'));
+    assert.ok(unitsModule.getAllUnits().some((u) => u.faction === id && u.type === landArmyTypeOf(id)));
     assert.ok(territory.tileCounts[id] > 50, `${id} hat Gebiet`);
   }
 });
 
-test('Krieg, Eroberung und Rückfall funktionieren auch im Osten', () => {
+test('Krieg, Eroberung und Rückfall funktionieren auf der erweiterten Karte', () => {
   const { gameState, mapGrid, campaign, dispatcher } = world();
   getDiplomacyRelation(gameState, 'rome', 'egypt').hasCasusBelli = true;
   assert.equal(dispatcher.dispatch({ type: 'DECLARE_WAR', faction: 'rome', targetFaction: 'egypt' }).ok, true);
@@ -91,7 +93,7 @@ test('Krieg, Eroberung und Rückfall funktionieren auch im Osten', () => {
 test('Hundertfünfzig Tage KI: niemand geht bankrott, Heere wachsen begrenzt, alle Städte bleiben', () => {
   const { gameState, mapGrid, unitsModule, advanceDays } = world();
   advanceDays(150);
-  for (const id of EASTERN_FACTIONS) {
+  for (const id of FRONTIER_FACTIONS) {
     const f = gameState.factions[id];
     const units = unitsModule.getAllUnits().filter((u) => u.alive && u.faction === id && u.domain === 'land');
     assert.ok(f.politics.treasury > 0 && f.grain > 0, `${id}: ${f.politics.treasury} Gold, ${f.grain} Getreide`);

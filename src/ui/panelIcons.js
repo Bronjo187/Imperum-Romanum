@@ -89,6 +89,30 @@ export const REALM_META = Object.freeze({
     // Anker der Seleukiden
     emblem: emblem('<circle cx="20" cy="10.500" r="2.600"/><path d="M20 13v20M14 17h12M10 24c1 6 5 9 10 9s9-3 10-9M10 24l-1.500 3.500M30 24l1.500 3.500"/>'),
   },
+  gauls: {
+    color: '#93b03a',
+    culture: 'Stämme unter den Arvernern',
+    // Gedrehter Halsring mit offenen Enden
+    emblem: emblem('<path d="M15.500 31a11.500 11.500 0 1 1 9 0"/><circle cx="15" cy="31.500" r="2.600"/><circle cx="25" cy="31.500" r="2.600"/><path d="M12 13.500l2.500 2M20 9.500v3M28 13.500l-2.500 2"/>'),
+  },
+  celtiberians: {
+    color: '#b5804a',
+    culture: 'Bergstämme der Hochebene',
+    // Rundschild vor gekreuzten Speeren
+    emblem: emblem('<path d="M9 9l6 6M31 9l-6 6M9 34l6-6M31 34l-6-6"/><circle cx="20" cy="21.500" r="8.500"/><circle cx="20" cy="21.500" r="2.600"/>'),
+  },
+  iberians: {
+    color: '#6b7bcb',
+    culture: 'Städte der Ostküste',
+    // Falcata, das geschwungene Schwert
+    emblem: emblem('<path d="M13 33c-3-2-3-6 0-7 2 1 4 0 5-3 2-6 6-11 11-14 1 6-1 12-6 16-3 2-5 3-6 6z"/><path d="M14 26l4 3"/>'),
+  },
+  lusitanians: {
+    color: '#d0688f',
+    culture: 'Stämme am Ozean',
+    // Stierkopf
+    emblem: emblem('<path d="M9 11c0 5 3 7 7 7h8c4 0 7-2 7-7M14 18l2 11 4 4 4-4 2-11M17.500 23h.01M22.500 23h.01"/>'),
+  },
 });
 
 export const DILECTUS_SEAL_SVG =

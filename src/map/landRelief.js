@@ -13,7 +13,7 @@ import { APENNINE_BASE64, APENNINE_SIZE, APENNINE_STEP, APENNINE_UNIT_M, APENNIN
 import { RELIEF_BASE64, RELIEF_COLS, RELIEF_ROWS, RELIEF_STEP, RELIEF_UNIT_M } from './reliefData.js';
 import { ALPINE_MAX_Z, FOOT_M, UNITS_PER_M, peakFactor, ridgeRelief } from './alpineRelief.js';
 import { MOUNTAIN_BASE64, MOUNTAIN_COLS, MOUNTAIN_ROWS, MOUNTAIN_STEP, MOUNTAIN_UNIT_M } from './mountainData.js';
-import { MOUNTAIN_RANGES, isDesertAt } from './italyGeography.js';
+import { ATLAS_X, MAP_BOUNDS, MOUNTAIN_RANGES, desertEdge, isDesertAt } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 
@@ -48,11 +48,16 @@ export function ridgeNoise(x, z) {
   return a * 0.7 + one(x * 1.7 - z * 1.3 + 9.2, x * 1.3 + z * 1.7 + 4.1) ** 2 * 0.3 * (0.4 + a);
 }
 
+/** 0 in Italien, 1 auf der erweiterten Karte: Dort stehen die Berge in voller Höhe (wie OUTER_GLSL im Boden-Shader). */
+const outer = (x) => Math.max(smooth(48, 66, x), 1 - smooth(-78, -60, x));
+
 /** Um so viel höher als in den Alpen liegen Wald-, Fels- und Schneegrenze (wie im Boden-Shader). */
-export const warmShift = (x) => 0.55 + 0.5 * smooth(48, 66, x);
+export const warmShift = (x) => 0.55 + 0.5 * outer(x);
 
 /** Weicher Wüstenrand (0..1) zu isDesertAt, damit das Gelände dort keine Stufe bekommt. */
-const dryness = (x, z) => Math.max(smooth(40, 47, z) * (1 - smooth(-11, -5, x)), smooth(80, 87, z));
+const dryness = (x, z) => (x < ATLAS_X
+  ? smooth(-3.5, 3.5, z - desertEdge(x))
+  : Math.max(smooth(40, 47, z) * (1 - smooth(-11, -5, x)), smooth(80, 87, z)));
 
 export class LandRelief {
   /** @param {import('./mapGrid.js').MapGrid} grid */
@@ -116,14 +121,14 @@ export class LandRelief {
     return d;
   }
 
-  /** 1 im Vorland der Alpen (altes Relief), 0 überall sonst (Höhenkarte). */
+  /** 1 im Vorland der Alpen (altes Relief, endet am Westrand des Kernraums), 0 überall sonst (Höhenkarte). */
   foreland(x, z) {
-    return 1 - smooth(4, 13, this._sampleCells(this._alps, x, z));
+    return (1 - smooth(4, 13, this._sampleCells(this._alps, x, z))) * smooth(MAP_BOUNDS.CORE_X_0, MAP_BOUNDS.CORE_X_0 + 5, x);
   }
 
   /** Höhe über dem Fuß im Maßstab der Alpen; Italien gedämpfter, damit es gut bespielbar bleibt. */
   _lift(m, x, z) {
-    const green = 0.6 + 0.4 * smooth(48, 66, x);
+    const green = 0.6 + 0.4 * outer(x);
     const scale = green + (0.5 - green) * dryness(x, z);
     // Sanfter Einstieg statt Kante am Fuß
     const over = Math.max(0, m - 80);
@@ -167,7 +172,7 @@ export class LandRelief {
   }
 
   _sample(field, x, z) {
-    const east = (x + this._grid.originX) / RELIEF_STEP - 0.5;
+    const east = (x - MAP_BOUNDS.CORE_X_0) / RELIEF_STEP - 0.5;
     const south = (z + this._grid.originZ) / RELIEF_STEP - 0.5;
     const u = Math.max(0, Math.min(RELIEF_COLS - 1.001, east));
     const v = Math.max(0, Math.min(RELIEF_ROWS - 1.001, south));
@@ -216,7 +221,7 @@ export class LandRelief {
     }
     if (w <= 0) return 0;
     // Passwege gibt es nur in den Alpen
-    if (z < -18 && x < 60) {
+    if (z < -18 && x < 60 && x > MAP_BOUNDS.CORE_X_0 - 4) {
       let road = 25;
       for (const [rx, rz] of this._roads) road = Math.min(road, (x - rx) ** 2 + (z - rz) ** 2);
       w *= smooth(1.2, 3.5, Math.sqrt(road));

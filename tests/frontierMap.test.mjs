@@ -21,9 +21,33 @@ test('Der Osten und Süden sind echtes Land und Meer', () => {
   for (const [lon, lat] of [[32, 43], [28, 34], [18, 33.5], [25.2, 37.9]]) assert.ok(grid.isPassable(...tile(lon, lat), 'sea'));
 });
 
-test('Schiffe erreichen von Ostia aus Alexandria, Tyros und das Schwarze Meer', () => {
+test('Spanien, Südgallien und der Maghreb sind echtes Land, ringsum Atlantik und Mittelmeer', () => {
+  for (const [name, lon, lat] of [['Madrid', -3.7, 40.4], ['Coimbra', -8.3, 40.2], ['Toulouse', 1.4, 43.5], ['Lyon', 4.6, 45.8],
+    ['Fès', -5.0, 34.0], ['Marrakesch', -7.8, 31.9], ['Mallorca', 3.0, 39.6]]) {
+    const [c, r] = tile(lon, lat);
+    assert.ok(grid.isPassable(c, r, 'land'), `${name} ist begehbar`);
+    assert.equal(grid.isFrontier[grid.index(c, r)], 1, `${name} gehört zur erweiterten Karte`);
+  }
+  for (const [lon, lat] of [[-10, 37], [-3, 45], [-5.6, 35.96], [-3, 36], [4, 41.5]]) assert.ok(grid.isPassable(...tile(lon, lat), 'sea'));
+  // Südspanien ist grün, Wüste beginnt erst hinter dem Atlas
+  assert.equal(grid.isNorthAfrica[grid.index(...tile(-4.7, 37.0))], 0);
+  assert.equal(grid.isNorthAfrica[grid.index(...tile(2.5, 32.0))], 1);
+});
+
+test('Der Kernraum schließt ohne Loch an den Westen an', () => {
+  const rome = grid.getPoi('rome');
+  assert.ok(findPathAStar(grid, rome.col, rome.row, ...tile(-4.0, 39.6), 'land').path?.length > 100);
+  // Kein Küstensprung über mehr als zwei Felder an der alten Kartenkante
+  const c = MAP_BOUNDS.CORE_COL_0;
+  for (let r = 0; r < grid.rows; r++) {
+    if (grid.isPassable(c - 1, r, 'sea') === grid.isPassable(c, r, 'sea')) continue;
+    assert.ok([-2, -1, 1, 2].some((d) => grid.isPassable(c - 1, r + d, 'sea') === grid.isPassable(c, r, 'sea')), `Zeile ${r}`);
+  }
+});
+
+test('Schiffe erreichen von Ostia aus den Atlantik, Alexandria, Tyros und das Schwarze Meer', () => {
   const ostia = grid.getPoi('ostiaPort');
-  for (const [lon, lat] of [[29.8, 31.6], [34.9, 33.2], [32, 43]]) {
+  for (const [lon, lat] of [[-10, 37], [29.8, 31.6], [34.9, 33.2], [32, 43]]) {
     assert.ok(findPathAStar(grid, ostia.col, ostia.row, ...tile(lon, lat), 'sea').path?.length > 50);
   }
 });
@@ -39,7 +63,7 @@ test('Lager entstehen weiter nur im Kernraum', () => {
     for (const id of ['pirateCove', 'barbarianCamp']) {
       const poi = g.getPoi(id);
       if (!poi) continue;
-      assert.ok(poi.col < MAP_BOUNDS.CORE_COLS && poi.row < MAP_BOUNDS.CORE_ROWS, `${id} bei Saat ${seed}`);
+      assert.ok(poi.col >= MAP_BOUNDS.CORE_COL_0 && poi.col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && poi.row < MAP_BOUNDS.CORE_ROWS, `${id} bei Saat ${seed}`);
       assert.equal(g.isFrontier[g.index(poi.col, poi.row)], 0);
     }
   }

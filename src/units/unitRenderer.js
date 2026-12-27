@@ -1001,7 +1001,7 @@ export class UnitRenderer {
       let built;
       if (unit.type === 'fleet') {
         built = this._createFleetVisual(unit.id, unit.shipClass || 'trireme', unit.faction);
-      } else if (unit.type === 'legion' || unit.type === 'italianArmy' || unit.type === 'hellenicArmy') {
+      } else if (unit.type === 'legion' || unit.type === 'italianArmy' || unit.type === 'hellenicArmy' || unit.type === 'tribalArmy') {
         built = this._createLegionVisual(unit.id, unit.landClass || 'legio', unit.allegiance, unit.faction);
       } else if (unit.type === 'caravan') {
         built = this._createCaravanVisual();

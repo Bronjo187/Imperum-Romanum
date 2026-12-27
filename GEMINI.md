@@ -47,8 +47,9 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 ### 3.1 Strikte Trennung: 2D-Logik vs. 3D-Rendering
 - **2D-Logik-Schicht** (muss vollständig ohne Browser/DOM/Three.js in Node.js lauffähig und testbar bleiben):
   - Karte & Geodaten: `src/map/mapGrid.js` (`isPassable`, `getTerrainHeight`, `gridToWorld`, `worldToGrid`), `src/map/italyGeography.js`, `src/map/terrainTypes.js`
-  - Kartengröße 270×180: Der Weltnullpunkt liegt bei Italien, nicht in der Mitte (`originX`/`originZ`, `centerX`/`centerZ`, `edgeDistance`). Kernraum (Spalte < 120, Zeile < 130) = handgebautes Italien; Balkan, Kleinasien, Levante, Ägypten, Libyen kommen aus `src/map/frontierData.js` (`scripts/bake-ostkarte.py`), Kennung `isFrontier`. Flüsse im Osten (`FRONTIER_RIVERS`) laufen durch dieselbe Darstellung wie die italienischen; `fork` = Mündungsarm, Wegpunkte jenseits der Karte = Fluss kommt breit vom Rand.
-  - Städte im Osten: 14 Einträge am Ende von `CITY_DEFINITIONS` (Reihenfolge Pflicht: Bodenshader und Bodenbemalung trennen Kernraum und Osten bei `EAST_X`). Reiche `EASTERN_FACTIONS` = Makedonien, Griechische Poleis, Ptolemäer, Seleukiden; Byzantion, Rhodos und Knossos sind frei. Heerestyp je Reich nur über `landArmyTypeOf`.
+  - Kartengröße 406×180: Der Weltnullpunkt liegt bei Italien, nicht in der Mitte (`originX`/`originZ`, `centerX`/`centerZ`, `edgeDistance`). Kernraum (120 Spalten ab `CORE_COL_0` = 136, Zeile < 130, Westrand `CORE_X_0`) = handgebautes Italien; Spalten nie als Weltkoordinate benutzen. Spanien, Gallien, Maghreb, Balkan, Kleinasien, Levante, Ägypten, Libyen kommen aus `src/map/frontierData.js` (`scripts/bake-ostkarte.py`), Kennung `isFrontier`. Flüsse der erweiterten Karte (`FRONTIER_RIVERS`) laufen durch dieselbe Darstellung wie die italienischen; `fork` = Mündungsarm, Wegpunkte jenseits der Karte = Fluss kommt breit vom Rand.
+  - Städte außerhalb: am Ende von `CITY_DEFINITIONS` erst 14 im Osten, dann 17 im Westen (Reihenfolge Pflicht: Bodenshader und Bodenbemalung trennen die Teile bei `EAST_X`/`WEST_X`; höchstens 32 zusammen). Reiche `EASTERN_FACTIONS` = Makedonien, Griechische Poleis, Ptolemäer, Seleukiden; `WESTERN_FACTIONS` = Gallier, Keltiberer, Iberer, Lusitaner; zusammen `FRONTIER_FACTIONS`. Frei: Byzantion, Rhodos, Knossos, Massilia, Emporion, Mastia, Gades, Tingis, Iol. Heerestyp je Reich nur über `landArmyTypeOf`.
+  - Wüstenrand: nur `desertEdge(x)` (folgt im Westen dem Atlas); der Shader nutzt denselben Verlauf (`atlasEdgeGlsl`).
   - Echte Höhen je Feld in Metern: `assets/karte/hoehenkarte.json` (`hoehe`, `gipfel`, Aufbau steht in der Datei; `scripts/bake-hoehenkarte.py`). Sichtbar wird sie über `src/map/mountainData.js` (`scripts/bake-gebirge.mjs`): gleiche Erosion und gleicher Maßstab wie die Alpen (`UNITS_PER_M` in `alpineRelief.js`), Italien etwas gedämpft. Reine Darstellung, `isPassable`/A* und die 2D-Höhen bleiben. Alpen und ihr Vorland (`foreland` in `landRelief.js`) nutzen weiter ihre eigenen Daten.
   - Wegfindung & Einheiten: `src/units/pathfinding.js`, `src/units/unitsModule.js`, `src/units/unitTypes.js`, `src/units/patrolZone.js`
   - Kriegsnebel: `src/fog/fogOfWar.js` (flaches `Uint8Array` pro Fraktion unter `gameState.factions[factionId].fogOfWar`)
@@ -104,7 +105,7 @@ Romanum-Imperum/
 │   ├── state/                  # gameState.js
 │   ├── map/                    # italyGeography.js, terrainTypes.js, mapGrid.js, mapModule.js,
 │   │                           # mapRenderer3D.js, riverRenderer.js, tableRenderer.js, cameraController3D.js,
-│   │                           # frontierData.js (Ostkarte), terrainTiles.js (Geländekacheln)
+│   │                           # frontierData.js (erweiterte Karte), terrainTiles.js (Geländekacheln)
 │   ├── fog/                    # fogOfWar.js, fogRenderer.js
 │   ├── units/                  # unitTypes.js, pathfinding.js, patrolZone.js, unitsModule.js,
 │   │                           # unitRenderer.js, patrolRenderer.js, unitInput.js

@@ -7,21 +7,22 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { EAST_X } from './italyGeography.js';
+import { EAST_X, WEST_X } from './italyGeography.js';
 
 /** Halbe Kantenlänge einer Kachel in Welteinheiten. */
 export const PAINT_HALF = 3.2;
-/** Zwei Blätter: Kernraum fein, Osten gröber. Jeder Bildpunkt prüft nur das Blatt seiner Kartenhälfte. */
+const isCore = (x) => x > WEST_X && x <= EAST_X;
+/** Zwei Blätter: Kernraum fein, Osten und Westen gröber. Jeder Bildpunkt prüft nur die Städte seines Kartenteils. */
 const SHEETS = Object.freeze([
-  { tile: 1024, columns: 4, rows: 2, where: `vSurfPos.x <= ${EAST_X}.0` },
-  { tile: 512, columns: 4, rows: 4, where: `vSurfPos.x > ${EAST_X}.0` },
+  { tile: 1024, columns: 4, rows: 2, core: true },
+  { tile: 512, columns: 8, rows: 4, core: false },
 ]);
 
 /** Verteilt die Städte auf die beiden Blätter. */
 export class GroundPaint {
-  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 16 im Osten */
+  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 32 außerhalb, der Osten vor dem Westen */
   constructor(sites) {
-    const halves = [sites.filter((s) => s.x <= EAST_X), sites.filter((s) => s.x > EAST_X)];
+    const halves = [sites.filter((s) => isCore(s.x)), sites.filter((s) => !isCore(s.x))];
     this._sheets = halves.map((list, i) => new PaintSheet(list, SHEETS[i], i)).filter((s) => s.count > 0);
     this._places = sites.map((site) => {
       const sheet = this._sheets.find((s) => s.indexOf(site) >= 0);
@@ -46,8 +47,13 @@ export class GroundPaint {
 }
 
 class PaintSheet {
-  constructor(sites, { tile, columns, rows, where }, id) {
-    Object.assign(this, { _tile: tile, _columns: columns, _rows: rows, _where: where, _id: id });
+  constructor(sites, { tile, columns, rows, core }, id) {
+    Object.assign(this, { _tile: tile, _columns: columns, _rows: rows, _id: id });
+    const east = sites.filter((s) => s.x > EAST_X).length;
+    /** Shader: Bereich [x, y) der Liste, der am Bildpunkt in Frage kommt */
+    this._range = core
+      ? `vSurfPos.x > ${WEST_X}.0 && vSurfPos.x <= ${EAST_X}.0 ? ivec2(0, ${sites.length}) : ivec2(0)`
+      : `vSurfPos.x > ${EAST_X}.0 ? ivec2(0, ${east}) : vSurfPos.x < ${WEST_X}.0 ? ivec2(${east}, ${sites.length}) : ivec2(0)`;
     this._scale = tile / (PAINT_HALF * 2);
     this._sites = sites.slice(0, columns * rows);
     this.count = this._sites.length;
@@ -114,7 +120,7 @@ class PaintSheet {
     const [TILE, SCALE, COLUMNS, ROWS] = [this._tile, this._scale, this._columns, this._rows];
     const compile = material.onBeforeCompile;
     const baseKey = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => `${baseKey}|city-paint-v2-${this._id}-${count}`;
+    material.customProgramCacheKey = () => `${baseKey}|city-paint-v3-${this._id}-${count}`;
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, this._uniforms);
@@ -127,7 +133,8 @@ class PaintSheet {
           vec2 perUnit = vec2(${(SCALE / (TILE * COLUMNS)).toFixed(8)}, ${(SCALE / (TILE * ROWS)).toFixed(8)});
           vec2 dx = dFdx(vSurfPos.xz) * perUnit;
           vec2 dy = dFdy(vSurfPos.xz) * perUnit;
-          if (${this._where}) for (int i = 0; i < ${count}; i++) {
+          ivec2 part = ${this._range};
+          for (int i = part.x; i < part.y; i++) {
             vec2 local = (vSurfPos.xz - ${tiles}[i].xy) / ${(PAINT_HALF * 2).toFixed(2)} + 0.5;
             if (${tiles}[i].z < 0.5 || any(lessThan(local, vec2(0.0))) || any(greaterThan(local, vec2(1.0)))) continue;
             vec2 cell = vec2(mod(float(i), ${COLUMNS}.0), floor(float(i) / ${COLUMNS}.0));

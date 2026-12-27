@@ -282,25 +282,29 @@ export class RiverTerrain {
   _queryRiver(x, z) {
     const list = this._bins.get(this._key(x, z));
     if (!list) return null;
-    let best = null;
-    for (const { a, b } of list) {
+    // Läuft beim Laden millionenfach: erst den nächsten Abschnitt suchen, dann ein Ergebnis anlegen
+    let edge = Infinity;
+    let at = 0;
+    let hit = null;
+    for (const segment of list) {
+      const { a, b } = segment;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-      const halfW = a.halfW + (b.halfW - a.halfW) * t;
-      const dist = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
-      const edge = dist - halfW;
-      if (best && edge >= best.edge) continue;
-      best = {
-        edge,
-        dist,
-        halfW,
-        y: a.y + (b.y - a.y) * t,
-        bankW: a.bankW + (b.bankW - a.bankW) * t,
-        strength: smoothstep(halfW / 0.09),
-      };
+      const ox = x - a.x - dx * t;
+      const oz = z - a.z - dz * t;
+      const e = Math.sqrt(ox * ox + oz * oz) - a.halfW - (b.halfW - a.halfW) * t;
+      if (e >= edge) continue;
+      edge = e;
+      at = t;
+      hit = segment;
     }
-    return best && best.edge < best.bankW + BLEND ? best : null;
+    if (!hit) return null;
+    const { a, b } = hit;
+    const bankW = a.bankW + (b.bankW - a.bankW) * at;
+    if (edge >= bankW + BLEND) return null;
+    const halfW = a.halfW + (b.halfW - a.halfW) * at;
+    return { edge, dist: edge + halfW, halfW, y: a.y + (b.y - a.y) * at, bankW, strength: smoothstep(halfW / 0.09) };
   }
 
   /** Anteil des Flusstals an der Oberfläche; läuft unter dem Meeresspiegel aus. */

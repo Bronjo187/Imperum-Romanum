@@ -205,7 +205,7 @@ export function findPirateCoveCandidates(mapGrid, options = {}) {
 
   // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
   for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
-    for (let col = margin; col < Math.min(cols, MAP_BOUNDS.CORE_COLS) - margin; col++) {
+    for (let col = MAP_BOUNDS.CORE_COL_0 + margin; col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'sea')) continue;
       if (nearFrontier(mapGrid, col, row)) continue;
       if (reachableSea && !reachableSea[row * cols + col]) continue;
@@ -311,7 +311,7 @@ export function findBarbarianCampCandidates(mapGrid, options = {}) {
 
   // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
   for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
-    for (let col = margin; col < Math.min(cols, MAP_BOUNDS.CORE_COLS) - margin; col++) {
+    for (let col = MAP_BOUNDS.CORE_COL_0 + margin; col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'land')) continue;
       const idx = row * cols + col;
       if (mapGrid.terrain[idx] === TERRAIN_ID.MOUNTAIN_PASS) continue;

@@ -5,7 +5,9 @@
  * (alpineRelief.js). Koordinaten in Kacheln, ganze Zahlen sind Kachelmitten.
  */
 
-/** Wegpunkte jeweils von der italienischen Seite nach außen. */
+import { MAP_BOUNDS } from './italyGeography.js';
+
+/** Wegpunkte jeweils von der italienischen Seite nach außen, Spalten ab dem Westrand des Kernraums. */
 const PASS_WAYPOINTS = [
   // Mont-Cenis: von Osten (Po-Ebene) nach Westen
   [[19.5, 30.8], [17, 29.6], [15, 30.4], [13, 29.2], [11.8, 29.6], [11, 29], [10.2, 28.4], [8.6, 29.2], [7, 28.6], [5.4, 29.4]],
@@ -119,7 +121,7 @@ export const PASS_ROADS = Object.freeze(
       // Leichtes Schlängeln, die Enden bleiben ruhig
       const bend = i === 0 || i === route.length - 1 ? 0 : (hash(Math.round(c * 7), Math.round(r * 7)) - 0.5) * 0.5;
       return [c + bend, r - bend * 0.5];
-    })))
+    }))).map(([c, r]) => /** @type {[number, number]} */ ([c + MAP_BOUNDS.CORE_COL_0, r]))
   )
 );
 

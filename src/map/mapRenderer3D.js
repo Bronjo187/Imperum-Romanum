@@ -60,6 +60,10 @@ const CITY_FACTION_PALETTE = Object.freeze({
   hellas: Object.freeze({ banner: '#2f8f8a', border: '#6fcac4' }),
   egypt: Object.freeze({ banner: '#a8861c', border: '#ecc95a' }),
   seleucids: Object.freeze({ banner: '#a8452c', border: '#e58a68' }),
+  gauls: Object.freeze({ banner: '#6f8a1e', border: '#b4d055' }),
+  celtiberians: Object.freeze({ banner: '#8a5a2e', border: '#cf9a62' }),
+  iberians: Object.freeze({ banner: '#46549a', border: '#8f9ee6' }),
+  lusitanians: Object.freeze({ banner: '#a8436a', border: '#ea8fb0' }),
   barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
   neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
 });

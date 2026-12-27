@@ -14,6 +14,10 @@ const RECIPIENTS = Object.freeze({
   hellas: 'die griechischen Poleis',
   egypt: 'die Ptolemäer',
   seleucids: 'die Seleukiden',
+  gauls: 'die Gallier',
+  celtiberians: 'die Keltiberer',
+  iberians: 'die Iberer',
+  lusitanians: 'die Lusitaner',
 });
 
 /** @param {number} n */

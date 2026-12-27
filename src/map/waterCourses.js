@@ -113,9 +113,10 @@ export function lakeDistance(ring, x, z) {
     const vx = bx - ax;
     const vz = bz - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
-    best = Math.min(best, Math.hypot(x - ax - vx * t, z - az - vz * t));
+    const [ox, oz] = [x - ax - vx * t, z - az - vz * t];
+    best = Math.min(best, ox * ox + oz * oz);
   }
-  return inside ? -best : best;
+  return inside ? -Math.sqrt(best) : Math.sqrt(best);
 }
 
 /** Rundet die Ecken des grob gezeichneten Uferpolygons ab. */

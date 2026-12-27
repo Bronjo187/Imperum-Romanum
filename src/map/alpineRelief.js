@@ -32,6 +32,8 @@ const ROLL = 0.75;
 const HILL_REACH = 9;
 /** Auflösung der vorberechneten Felder (Welt-Einheiten). */
 const STEP = 0.25;
+/** So weit (Felder) reichen die Alpenfelder über den Westrand des Kernraums hinaus. */
+const WEST_MARGIN = 8;
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, v) => {
@@ -85,8 +87,9 @@ export class AlpineRelief {
     this._grid = grid;
     this._land = land;
     this._walk = this._spreadWalkableHeights();
-    // Unpassierbares Gebirge und Passwege gibt es nur im Kernraum
-    this._cols = Math.ceil((Math.min(grid.cols, MAP_BOUNDS.CORE_COLS) * grid.cellSize) / STEP);
+    // Unpassierbares Gebirge und Passwege gibt es nur im Kernraum; westlich ein Streifen offenes Land dazu
+    this._x0 = MAP_BOUNDS.CORE_X_0 - WEST_MARGIN;
+    this._cols = Math.ceil((MAP_BOUNDS.CORE_COLS + WEST_MARGIN) / STEP);
     this._rows = Math.ceil((-ALPINE_MAX_Z + grid.originZ) / STEP) + 8;
     this._edge = this._distanceToOpenLand();
     /** @type {Array<Array<[number, number]>>} Passwege in Weltkoordinaten */
@@ -149,7 +152,7 @@ export class AlpineRelief {
     for (let j = 0; j < h; j++) {
       const r = Math.min(g.rows - 1, Math.floor((j + 0.5) * STEP));
       for (let i = 0; i < w; i++) {
-        d[j * w + i] = g.reliefTerrain[r * g.cols + Math.floor((i + 0.5) * STEP)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
+        d[j * w + i] = g.reliefTerrain[r * g.cols + Math.floor((i + 0.5) * STEP + this._x0 + g.originX)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
       }
     }
     const relax = (k, n, cost) => {
@@ -179,7 +182,7 @@ export class AlpineRelief {
 
   /** Bilinear aus einem der vorberechneten Felder. */
   _sample(field, x, z) {
-    const u = Math.max(0, Math.min(this._cols - 1.001, (x + this._grid.originX) / STEP - 0.5));
+    const u = Math.max(0, Math.min(this._cols - 1.001, (x - this._x0) / STEP - 0.5));
     const v = Math.max(0, Math.min(this._rows - 1.001, (z + this._grid.originZ) / STEP - 0.5));
     const c = Math.floor(u);
     const r = Math.floor(v);
@@ -206,11 +209,11 @@ export class AlpineRelief {
       const inner = smooth(0, 0.14, t) * smooth(0, 0.14, 1 - t);
       const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, SUMMIT - (from + to) / 2)
         + (noise(length * 0.42 + sx, 4.2) - 0.5) * ROLL * inner;
-      const ci = Math.floor((x + g.originX) / STEP);
+      const ci = Math.floor((x - this._x0) / STEP);
       const cj = Math.floor((z + g.originZ) / STEP);
       for (let j = Math.max(0, cj - reach); j <= Math.min(this._rows - 1, cj + reach); j++) {
         for (let i = Math.max(0, ci - reach); i <= Math.min(this._cols - 1, ci + reach); i++) {
-          const dist = Math.hypot((i + 0.5) * STEP - g.originX - x, (j + 0.5) * STEP - g.originZ - z);
+          const dist = Math.hypot((i + 0.5) * STEP + this._x0 - x, (j + 0.5) * STEP - g.originZ - z);
           const k = j * this._cols + i;
           if (dist < this._road[k]) {
             this._road[k] = dist;
