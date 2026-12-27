@@ -2,7 +2,7 @@
 
 import { Vector2 } from '../../vendor/three/three.module.min.js';
 import { COAST_ROCK_GLSL } from './coastRock.js';
-import { EAST_X, MOUNTAIN_RANGES } from './italyGeography.js';
+import { ATLAS_X, EAST_X, MOUNTAIN_RANGES, WEST_X, atlasEdgeGlsl } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -24,7 +24,11 @@ function valueNoise(x, z) {
 
 /** Gleiche Fläche wie `isDesertAt` (italyGeography.js), mit weichem Übergang für die Shader. */
 export const DESERT_GLSL = (p) =>
-  `max(step(${p}.x, -8.0) * smoothstep(43.5, 45.5, ${p}.z), smoothstep(81.5, 86.5, ${p}.z))`;
+  `(${p}.x < ${ATLAS_X.toFixed(1)} ? smoothstep(-2.5, 2.5, ${p}.z - ${atlasEdgeGlsl(`${p}.x`)})`
+  + ` : max(step(${p}.x, -8.0) * smoothstep(43.5, 45.5, ${p}.z), smoothstep(81.5, 86.5, ${p}.z)))`;
+
+/** 0 in Italien, 1 auf der erweiterten Karte (wie `outer` in landRelief.js). */
+const OUTER_GLSL = (x) => `max(smoothstep(48.0, 66.0, ${x}), 1.0 - smoothstep(-78.0, -60.0, ${x}))`;
 
 const smooth = (a, b, v) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
@@ -272,10 +276,11 @@ const hash2 = (x, z) => {
  * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
  * (Vertex-Shader) teilen sie, damit jeder Halm die Farbe seines Untergrunds trägt.
  * Braucht `uniform vec2 uTowns[towns.length]`.
- * @param {Array<{ x: number }>} towns Kernraum zuerst, danach die Städte des Ostens
+ * @param {Array<{ x: number }>} towns Kernraum zuerst, danach Osten, danach Westen
  */
 export function paintColorGlsl(towns) {
-  const west = towns.filter((t) => t.x <= EAST_X).length;
+  const core = towns.filter((t) => t.x > WEST_X && t.x <= EAST_X).length;
+  const east = core + towns.filter((t) => t.x > EAST_X).length;
   return `
   float paintHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -325,9 +330,9 @@ export function paintColorGlsl(towns) {
     float pick = paintHash(floor(cell) + 3.7);
     vec2 inset = min(fract(cell), 1.0 - fract(cell));
     float townDist = 1e3;
-    // Nur die Städte der eigenen Kartenhälfte prüfen (der Osten steht in der Liste hinten)
-    if (p.x > ${EAST_X}.0) for (int i = ${west}; i < ${towns.length}; i++) townDist = min(townDist, distance(p, uTowns[i]));
-    else for (int i = 0; i < ${west}; i++) townDist = min(townDist, distance(p, uTowns[i]));
+    // Nur die Städte des eigenen Kartenteils prüfen
+    ivec2 part = p.x > ${EAST_X}.0 ? ivec2(${core}, ${east}) : p.x < ${WEST_X}.0 ? ivec2(${east}, ${towns.length}) : ivec2(0, ${core});
+    for (int i = part.x; i < part.y; i++) townDist = min(townDist, distance(p, uTowns[i]));
     // Felderring um jede Stadt, dazu einzelne Äcker im Umland
     float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
       1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
@@ -363,7 +368,7 @@ export function applyPaintedGround(material, towns) {
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v28`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v29`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -471,12 +476,12 @@ export function applyPaintedGround(material, towns) {
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
           // Alpenbogen: im Norden, im Westen weiter nach Süden
-          float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x));
+          float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x)) * smoothstep(-78.0, -60.0, vSurfPos.x);
           vec2 rockSlope = vec2(0.0);
           // Alle Gebirge tragen die Höhenstufen der Alpen; im wärmeren Süden liegen sie höher.
           // Wüste und Ätna (Basalt) behalten ihren eigenen Fels.
           float stages = (1.0 - desert) * smoothstep(2.6, 3.8, distance(p, ${etna}));
-          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, smoothstep(48.0, 66.0, p.x));
+          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, ${OUTER_GLSL('p.x')});
           float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - stages);
           float mount = smoothstep(1.5, 2.3, climb) * stages;
           if (high + mount > 0.0) {

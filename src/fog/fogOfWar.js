@@ -1,6 +1,6 @@
 // @ts-check
 
-import { EASTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
+import { FRONTIER_FACTIONS } from '../gameplay/diplomacyModule.js';
 import { TERRAIN_ID } from '../map/terrainTypes.js';
 
 /**
@@ -146,7 +146,7 @@ export class FogOfWarModule {
     this._applyInitialItalyExplored('rome');
 
     // KI-Fraktionen (Karthago sowie italische Rivalen) mit ihren Städten initialisieren
-    const aiFactions = ['carthage', 'etruscans', 'samnites', 'magna_graecia', ...EASTERN_FACTIONS];
+    const aiFactions = ['carthage', 'etruscans', 'samnites', 'magna_graecia', ...FRONTIER_FACTIONS];
     for (let f = 0; f < aiFactions.length; f++) {
       const fId = aiFactions[f];
       if (!this._gameState.factions[fId]) continue;

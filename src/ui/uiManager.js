@@ -1866,6 +1866,10 @@ export class UIManager {
       hellas: 'Griechische Poleis',
       egypt: 'Ptolemäer',
       seleucids: 'Seleukiden',
+      gauls: 'Gallier',
+      celtiberians: 'Keltiberer',
+      iberians: 'Iberer',
+      lusitanians: 'Lusitaner',
     };
 
     let html = '';
@@ -1898,6 +1902,10 @@ export class UIManager {
       hellas: 'die griechischen Poleis',
       egypt: 'die Ptolemäer',
       seleucids: 'die Seleukiden',
+      gauls: 'die Gallier',
+      celtiberians: 'die Keltiberer',
+      iberians: 'die Iberer',
+      lusitanians: 'die Lusitaner',
       barbarians: 'Barbaren',
     };
     const conqueror = factionLabels[gameOver.conquerorFaction] || gameOver.conquerorFaction || 'Feinde';

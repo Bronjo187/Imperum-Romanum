@@ -56,7 +56,7 @@ import {
 } from '../map/territoryModule.js';
 import {
   canAttackFaction,
-  EASTERN_FACTIONS,
+  FRONTIER_FACTIONS,
   ITALIAN_RIVAL_FACTIONS,
   processDiplomacyDailyTick,
 } from './diplomacyModule.js';
@@ -189,7 +189,7 @@ const ROME_HOSTILE_FACTIONS = new Set([
   'etruscans',
   'samnites',
   'magna_graecia',
-  ...EASTERN_FACTIONS,
+  ...FRONTIER_FACTIONS,
 ]);
 
 /**
@@ -830,7 +830,7 @@ export class CampaignModule {
    * @param {boolean} [params.spawnPirate=true]
    * @param {boolean} [params.spawnBarbarian=true]
    * @param {boolean} [params.spawnCarthage=true]
-   * @param {boolean} [params.spawnEasternRealms] Startheere der Reiche im Osten (Vorgabe wie spawnCarthage)
+   * @param {boolean} [params.spawnFrontierRealms] Startheere der Reiche auf der erweiterten Karte (Vorgabe wie spawnCarthage)
    * @param {boolean} [params.spawnItalianRivals=true]
    */
   constructor({
@@ -843,7 +843,7 @@ export class CampaignModule {
     spawnPirate = true,
     spawnBarbarian = true,
     spawnCarthage = true,
-    spawnEasternRealms = spawnCarthage,
+    spawnFrontierRealms = spawnCarthage,
     spawnItalianRivals = true,
   }) {
     this._gameState = gameState;
@@ -914,7 +914,7 @@ export class CampaignModule {
     }
     if (spawnCarthage) this.spawnCarthageForces();
     if (spawnItalianRivals) this.spawnItalianRivalForces();
-    if (spawnEasternRealms) this.spawnEasternForces();
+    if (spawnFrontierRealms) this.spawnFrontierForces();
   }
 
   /**
@@ -1287,8 +1287,8 @@ export class CampaignModule {
     return this._spawnRealmForces(specs);
   }
 
-  /** Startheere der Reiche auf der erweiterten Karte (Makedonien, Poleis, Ptolemäer, Seleukiden). */
-  spawnEasternForces() {
+  /** Startheere der Reiche auf der erweiterten Karte (Osten und Westen). */
+  spawnFrontierForces() {
     if (typeof this._mapGrid?.getCity !== 'function') return [];
     return this._spawnRealmForces([
       { cityId: 'pella', faction: 'macedon', units: [{ name: 'Phalanx von Pella', landClass: 'cohors' }] },
@@ -1299,6 +1299,12 @@ export class CampaignModule {
       { cityId: 'cyrene', faction: 'egypt', units: [{ name: 'Kyrenische Schar', landClass: 'centuria' }] },
       { cityId: 'antioch', faction: 'seleucids', units: [{ name: 'Syrisches Feldheer', landClass: 'cohors' }] },
       { cityId: 'ephesus', faction: 'seleucids', units: [{ name: 'Ionisches Aufgebot', landClass: 'centuria' }] },
+      { cityId: 'gergovia', faction: 'gauls', units: [{ name: 'Arverner Heerbann', landClass: 'cohors' }] },
+      { cityId: 'tolosa', faction: 'gauls', units: [{ name: 'Krieger der Volker', landClass: 'centuria' }] },
+      { cityId: 'numantia', faction: 'celtiberians', units: [{ name: 'Aufgebot von Numantia', landClass: 'cohors' }] },
+      { cityId: 'tarraco', faction: 'iberians', units: [{ name: 'Iberische Schildträger', landClass: 'centuria' }] },
+      { cityId: 'corduba', faction: 'iberians', units: [{ name: 'Turdetanische Schar', landClass: 'centuria' }] },
+      { cityId: 'olisipo', faction: 'lusitanians', units: [{ name: 'Lusitanische Krieger', landClass: 'cohors' }] },
     ]);
   }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Einmaliges Werkzeug (nicht Teil des Spiels): backt Küste, Höhen und Flüsse der erweiterten Karte
-(Balkan, Kleinasien, Levante, Ägypten, Libyen) nach src/map/frontierData.js.
+(Spanien, Gallien, Maghreb, Balkan, Kleinasien, Levante, Ägypten, Libyen) nach src/map/frontierData.js.
 
 Aufruf:  python3 -I scripts/bake-ostkarte.py <arbeitsordner>
 
@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw
 
 WORK = sys.argv[1]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'map', 'frontierData.js')
-X0, Z0, COLS, ROWS = -60, -65, 270, 180   # wie MAP_BOUNDS
-CORE_COLS, CORE_ROWS = 120, 130           # bisherige Karte
+X0, Z0, COLS, ROWS = -196, -65, 406, 180   # wie MAP_BOUNDS
+CORE_COL_0, CORE_COLS, CORE_ROWS = 136, 120, 130   # Kernraum
 STEP = 0.5                                # Welt-Einheiten je Höhenpunkt
 UNIT_M = 16
 ZOOM = 6
@@ -69,13 +69,14 @@ def bake_coast():
         g = ft['geometry']
         for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
             ring = [p for p in poly[0]]
-            if max(p[0] for p in ring) < 3 or min(p[0] for p in ring) > 40 or max(p[1] for p in ring) < 27:
+            if max(p[0] for p in ring) < -11 or min(p[0] for p in ring) > 40 or max(p[1] for p in ring) < 27:
                 continue
             draw.polygon([px(p) for p in ring], fill=1)
             for hole in poly[1:]:
                 draw.polygon([px(p) for p in hole], fill=0)
     # Meerengen und Golfe breiter als in echt, damit Schiffe auf dem groben Raster durchkommen
     straits = [
+        [(-6.2, 35.93), (-5.6, 35.96), (-5.0, 36.02)],                                   # Gibraltar
         [(25.9, 40.0), (26.25, 40.07), (26.45, 40.22), (26.8, 40.48), (27.4, 40.65)],     # Dardanellen
         [(28.95, 40.85), (29.05, 41.05), (29.13, 41.35), (29.2, 41.6)],                  # Bosporus
         [(21.0, 38.25), (21.7, 38.3), (22.3, 38.27), (22.9, 38.1)],                      # Golf von Korinth
@@ -90,15 +91,23 @@ def bake_coast():
     sd = np.where(land, distance(~land), -distance(land)) / SS
     s = pad * SS + SS // 2
     cells = sd[s:s + ROWS * SS:SS, s:s + COLS * SS:SS].copy()
-    # Im bisherigen Kartenteil zählt nur das Land östlich der Adria; Italien und Karthago bleiben, wie sie sind
+    # Im Kernraum zählt nur das Land östlich der Adria und westlich der Alpen; Italien und Karthago bleiben, wie sie sind
     for r in range(CORE_ROWS):
-        for c in range(CORE_COLS):
+        for c in range(CORE_COL_0, CORE_COL_0 + CORE_COLS):
             lon = (X0 + c + 0.5) / 108 * 12.6 + 12.6
             lat = 41.7 - (Z0 + r + 0.5) / 116 * 11.4
             east = lon >= 13.4 + (45.0 - lat) * (19.0 - 13.4) / 5.0 and (lat >= 39.6 or lon >= 19.3) and lat < 47.2
-            hinterland = lat >= 47.2 or lon < 6.6 and lat > 43.2   # nördlich und westlich der Alpen
+            hinterland = lat >= 47.2 or lon < 6.6 and lat > 42.9   # nördlich und westlich der Alpen
             if not (east or hinterland):
                 cells[r, c] = -15
+    # Die gezeichnete Küste von Numidien liegt etwas nördlich der echten: im Westen allmählich angleichen
+    source = cells.copy()
+    for c in range(CORE_COL_0 - 24, CORE_COL_0):
+        t = (c - CORE_COL_0 + 24) / 24
+        shift = 2.6 * t * t * (3 - 2 * t)
+        for r in range(100, ROWS - 4):
+            at = r + shift * max(0, 1 - max(0, r - 125) / 20)
+            cells[r, c] = source[int(at), c] * (1 - at % 1) + source[int(at) + 1, c] * (at % 1)
     # Einzelne Felder ohne Nachbarn wären nur Bildrauschen
     land = cells >= 0
     for r in range(1, ROWS - 1):
@@ -164,6 +173,42 @@ RIVERS = [
                                     (18.75, 44.98), (19.5, 44.97), (19.85, 44.7), (20.45, 44.82)]),
     ('nile', None, 0.9, 0.75, [(31.25, 30.2), (31.2, 30.45), (31.12, 30.68), (30.85, 30.85), (30.6, 31.05), (30.38, 31.46)]),
     ('nile-damietta', None, 0.6, 0.7, [(31.16, 30.6), (31.28, 30.82), (31.42, 31.05), (31.75, 31.35), (31.85, 31.53)]),
+    # Gallien
+    ('rhone', None, 0.3, 0.75, [(6.05, 46.15), (5.85, 45.95), (5.68, 45.68), (5.35, 45.78), (4.95, 45.8), (4.83, 45.45), (4.85, 44.95), (4.72, 44.5),
+                                (4.8, 44.0), (4.62, 43.68), (4.78, 43.33)]),
+    ('saone', 'rhone', 0.14, 0.4, [(6.05, 47.9), (5.6, 47.4), (5.1, 46.95), (4.87, 46.6), (4.85, 46.15), (4.92, 45.8)]),
+    ('isere', 'rhone', 0.12, 0.3, [(6.05, 45.45), (5.75, 45.22), (5.5, 45.22), (5.2, 45.05), (4.86, 44.97)]),
+    ('durance', 'rhone', 0.12, 0.32, [(6.05, 44.5), (5.95, 44.2), (5.78, 43.8), (5.3, 43.72), (4.79, 43.95)]),
+    ('loire', None, 0.12, 0.75, [(4.15, 44.85), (3.95, 45.15), (4.22, 45.55), (4.05, 46.05), (3.95, 46.5), (3.2, 46.95), (2.88, 47.4), (2.5, 47.75), (1.9, 47.87),
+                                 (1.3, 47.58), (0.7, 47.4), (0.1, 47.23), (-0.6, 47.38), (-1.5, 47.22), (-2.2, 47.27)]),
+    ('allier', 'loire', 0.12, 0.32, [(3.85, 44.7), (3.45, 45.2), (3.3, 45.7), (3.4, 46.2), (3.2, 46.6), (3.1, 47.02)]),
+    ('garonne', None, 0.12, 0.75, [(0.7, 42.95), (0.75, 43.12), (1.2, 43.3), (1.42, 43.62), (1.25, 43.92), (0.9, 44.12), (0.5, 44.25), (0.0, 44.55), (-0.5, 44.85),
+                                   (-0.7, 45.15), (-1.08, 45.55)]),
+    ('tarn', 'garonne', 0.12, 0.28, [(3.3, 44.35), (2.7, 44.12), (2.15, 43.92), (1.5, 44.05), (0.98, 44.1)]),
+    ('dordogne', 'garonne', 0.12, 0.36, [(2.75, 45.5), (2.3, 45.15), (1.55, 44.87), (0.8, 44.85), (0.2, 44.87), (-0.3, 45.02), (-0.67, 45.1)]),
+    # Spanien und Portugal
+    ('ebro', None, 0.12, 0.6, [(-4.0, 42.98), (-3.4, 42.72), (-2.5, 42.45), (-1.75, 42.1), (-0.9, 41.65), (-0.15, 41.3), (0.35, 41.35), (0.55, 41.05), (0.55, 40.8),
+                               (0.9, 40.7)]),
+    ('segre', 'ebro', 0.12, 0.28, [(1.75, 42.33), (1.25, 42.1), (0.9, 41.85), (0.62, 41.6), (0.36, 41.34)]),
+    ('duero', None, 0.12, 0.6, [(-2.85, 41.98), (-2.35, 41.75), (-2.6, 41.5), (-3.3, 41.6), (-4.1, 41.63), (-4.8, 41.5), (-5.75, 41.5), (-6.35, 41.4), (-6.85, 41.05),
+                                (-7.6, 41.15), (-8.2, 41.05), (-8.72, 41.13)]),
+    ('pisuerga', 'duero', 0.12, 0.28, [(-4.45, 42.85), (-4.3, 42.3), (-4.55, 41.8), (-4.85, 41.5)]),
+    ('esla', 'duero', 0.12, 0.28, [(-5.15, 42.85), (-5.5, 42.35), (-5.7, 41.9), (-5.98, 41.47)]),
+    ('tajo', None, 0.12, 0.7, [(-1.95, 40.45), (-2.4, 40.65), (-2.95, 40.35), (-3.45, 40.05), (-4.0, 39.86), (-4.8, 39.85), (-5.6, 39.78), (-6.6, 39.7), (-7.5, 39.6),
+                               (-8.3, 39.45), (-8.75, 39.1), (-9.0, 38.8), (-9.3, 38.65)]),
+    ('jarama', 'tajo', 0.12, 0.24, [(-3.4, 41.0), (-3.55, 40.65), (-3.45, 40.3), (-3.6, 40.0)]),
+    ('guadiana', None, 0.12, 0.5, [(-2.95, 38.98), (-3.8, 39.1), (-4.7, 39.12), (-5.6, 39.0), (-6.35, 38.9), (-7.0, 38.85), (-7.35, 38.35), (-7.6, 37.8), (-7.45, 37.45),
+                                   (-7.4, 37.12)]),
+    ('guadalquivir', None, 0.12, 0.6, [(-2.95, 37.9), (-3.45, 38.05), (-4.0, 37.98), (-4.75, 37.88), (-5.4, 37.65), (-5.95, 37.4), (-6.1, 37.08), (-6.42, 36.76)]),
+    ('genil', 'guadalquivir', 0.12, 0.24, [(-3.35, 37.12), (-4.0, 37.18), (-4.65, 37.35), (-5.1, 37.55), (-5.4, 37.65)]),
+    ('jucar', None, 0.12, 0.34, [(-1.85, 40.2), (-2.15, 39.8), (-2.05, 39.3), (-1.5, 39.15), (-0.9, 39.15), (-0.2, 39.14)]),
+    ('segura', None, 0.12, 0.3, [(-2.6, 38.2), (-1.75, 38.3), (-1.15, 38.02), (-0.6, 38.12)]),
+    ('mino', None, 0.12, 0.4, [(-7.45, 43.2), (-7.75, 42.65), (-8.2, 42.18), (-8.92, 41.86)]),
+    # Maghreb
+    ('sebou', None, 0.12, 0.4, [(-4.55, 33.85), (-5.1, 34.15), (-6.0, 34.35), (-6.7, 34.27)]),
+    ('moulouya', None, 0.12, 0.36, [(-4.6, 32.75), (-3.7, 33.4), (-3.0, 34.2), (-2.3, 35.13)]),
+    ('chelif', None, 0.12, 0.34, [(2.85, 35.75), (2.6, 36.1), (1.7, 36.2), (0.6, 36.0), (0.08, 36.03)]),
+    # Osten
     ('halys', None, 0.14, 0.4, [(35.9, 39.3), (35.0, 38.8), (34.2, 38.95), (33.5, 39.5), (33.65, 40.2), (34.4, 40.6),
                                 (34.7, 41.0), (35.4, 41.2), (35.95, 41.73)]),
     ('sangarius', None, 0.12, 0.34, [(31.2, 39.2), (31.9, 39.5), (31.9, 40.0), (30.6, 40.05), (30.4, 40.6), (30.65, 41.12)]),

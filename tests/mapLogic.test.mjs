@@ -16,7 +16,7 @@ test('2D-Logik-Grid funktioniert rein in Node ohne 3D/Three.js-Abhängigkeit', (
   const grid = new MapGrid();
   const summary = grid.getLogicSummary();
 
-  assert.equal(summary.cols, 270);
+  assert.equal(summary.cols, 406);
   assert.equal(summary.rows, 180);
   assert.ok(summary.seaCells > 5000, 'Mittelmeer muss substantiellen Anteil haben');
   assert.ok(summary.landPassableCells > 2000, 'Italien & Sizilien müssen passierbares Land bieten');

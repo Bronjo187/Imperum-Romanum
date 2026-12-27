@@ -14,6 +14,10 @@ const FACTION_LABELS = Object.freeze({
   hellas: 'Griechische Poleis (Athen)',
   egypt: 'Ptolemäer (Alexandria)',
   seleucids: 'Seleukiden (Antiochia)',
+  gauls: 'Gallier (Gergovia)',
+  celtiberians: 'Keltiberer (Numantia)',
+  iberians: 'Iberer (Tarraco)',
+  lusitanians: 'Lusitaner (Olisipo)',
   rome: 'Rom',
 });
 

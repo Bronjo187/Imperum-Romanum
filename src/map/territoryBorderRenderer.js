@@ -17,6 +17,10 @@ export const FACTION_BORDER_STYLES = Object.freeze({
   hellas: Object.freeze({ color: '#3fa9a3', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   egypt: Object.freeze({ color: '#dcb53a', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   seleucids: Object.freeze({ color: '#cf6a48', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  gauls: Object.freeze({ color: '#93b03a', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  celtiberians: Object.freeze({ color: '#b5804a', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  iberians: Object.freeze({ color: '#6b7bcb', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  lusitanians: Object.freeze({ color: '#d0688f', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   barbarians: Object.freeze({ color: '#7a7267', opacity: 0.34, width: 0.16, yOffset: 0.085 }),
   default: Object.freeze({ color: '#94a3b8', opacity: 0.35, width: 0.16, yOffset: 0.085 }),
 });

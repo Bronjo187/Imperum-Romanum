@@ -30,6 +30,10 @@ const STATE_COLORS = {
   hellas: '#2f8f8a',
   egypt: '#d3a92c',
   seleucids: '#a8452c',
+  gauls: '#6f8a1e',
+  celtiberians: '#8a5a2e',
+  iberians: '#46549a',
+  lusitanians: '#a8436a',
   neutral: '#788496',
 };
 

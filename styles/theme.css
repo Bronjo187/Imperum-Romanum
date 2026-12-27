@@ -733,6 +733,11 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .right-drawer .dip-master:has(.dip-banner:nth-child(6)) .dip-capital-sub { display: none; }
 .right-drawer .dip-master:has(.dip-banner:nth-child(6)) .dip-status-badge { justify-self: start; margin: 0; }
 .right-drawer .dip-master:has(.dip-banner:nth-child(6)) .dip-rel-track { grid-column: 1 / -1; margin-top: 6px; }
+/* Ab neun Reichen: drei Reihen, dafür flacher */
+.right-drawer .dip-master:has(.dip-banner:nth-child(9)) { gap: 8px; margin-bottom: 14px; }
+.right-drawer .dip-master:has(.dip-banner:nth-child(9)) .dip-banner { padding: 6px 10px 8px; gap: 0 10px; }
+.right-drawer .dip-master:has(.dip-banner:nth-child(9)) .dip-banner:nth-child(n) strong { font-size: 14px; }
+.right-drawer .dip-master:has(.dip-banner:nth-child(9)) .dip-rel-track { margin-top: 4px; }
 
 /* ---------- Geschenk-Fenster ---------- */
 .geschenk-grund { position: fixed; inset: 0; z-index: 230; display: grid; place-items: center; background: rgba(16, 9, 4, 0.5); }

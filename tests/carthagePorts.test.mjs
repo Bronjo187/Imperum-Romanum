@@ -267,6 +267,8 @@ test('Schritt 6 (5): Nordafrika-Südrand ohne Wasserstreifen (echtes Dünenland 
   for (let col = 0; col < grid.cols; col++) {
     const northAfricaAbove = grid.isNorthAfrica[grid.index(col, lastRow - 5)] === 1;
     if (!northAfricaAbove) continue;
+    // Am Atlantik erreicht die echte Küste den Kartenrand
+    if (grid.coastDistance[grid.index(col, lastRow - 5)] < 5) continue;
 
     // Von row 125 bis zum südlichen Kartenrand darf kein Wasserstreifen dazwischen liegen
     for (let r = lastRow - 4; r <= lastRow; r++) {

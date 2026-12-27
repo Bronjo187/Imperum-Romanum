@@ -35,7 +35,7 @@ import {
 } from '../gameplay/researchModule.js';
 import {
   DIPLOMACY_CONFIG,
-  EASTERN_FACTIONS,
+  FRONTIER_FACTIONS,
   ensureDiplomacyState,
   getDiplomacyRelation,
   getWorldTension,
@@ -3029,19 +3029,23 @@ export class RightDrawer {
       { id: 'hellas', name: 'Griechische Poleis', capitalId: 'athens', capitalName: 'Athen', alwaysVisible: false },
       { id: 'egypt', name: 'Ptolemäer', capitalId: 'alexandria', capitalName: 'Alexandria', alwaysVisible: false },
       { id: 'seleucids', name: 'Seleukiden', capitalId: 'antioch', capitalName: 'Antiochia', alwaysVisible: false },
+      { id: 'gauls', name: 'Gallier', capitalId: 'gergovia', capitalName: 'Gergovia', alwaysVisible: false },
+      { id: 'celtiberians', name: 'Keltiberer', capitalId: 'numantia', capitalName: 'Numantia', alwaysVisible: false },
+      { id: 'iberians', name: 'Iberer', capitalId: 'tarraco', capitalName: 'Tarraco', alwaysVisible: false },
+      { id: 'lusitanians', name: 'Lusitaner', capitalId: 'olisipo', capitalName: 'Olisipo', alwaysVisible: false },
     ];
 
     const visibleRealms = realms.filter((r) => {
       if (this._gameState?.factions?.[r.id]?.dissolved) return false;
       if (r.alwaysVisible) return true;
-      const eastern = EASTERN_FACTIONS.includes(r.id);
-      if (this._gameState?.campaign?.italyUnified && !eastern) return true;
+      const remote = FRONTIER_FACTIONS.includes(r.id);
+      if (this._gameState?.campaign?.italyUnified && !remote) return true;
       const rel = getDiplomacyRelation(this._gameState, 'rome', r.id);
       if (rel && rel.status !== 'neutral') return true;
       if (!mapGrid || typeof mapGrid.getCity !== 'function' || !romeFog?.grid || !(romeFog.cols > 0)) return false;
       const isKnown = (c) => Boolean(c) && (romeFog.grid[c.row * romeFog.cols + c.col] || 0) > 0;
-      // Im Osten genügt es, irgendeine Stadt des Reichs entdeckt zu haben
-      return eastern
+      // Auf der erweiterten Karte genügt es, irgendeine Stadt des Reichs entdeckt zu haben
+      return remote
         ? mapGrid.getAllCities().some((c) => c.initialFaction === r.id && isKnown(c))
         : isKnown(mapGrid.getCity(r.capitalId));
     });

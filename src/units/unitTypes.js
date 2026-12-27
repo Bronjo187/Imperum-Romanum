@@ -1,6 +1,6 @@
 // @ts-check
 
-import { EASTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
+import { EASTERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
 
 /**
  * Datengetriebene Einheiten-Vorlagen (Vorbereitung für Schritt 3–5:
@@ -9,7 +9,7 @@ import { EASTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
 
 /**
  * @typedef {'land' | 'sea'} UnitDomain
- * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'italianArmy' | 'carthageArmy' | 'carthageFleet' | 'hellenicArmy'} UnitTypeKey
+ * @typedef {'legion' | 'fleet' | 'caravan' | 'pirate' | 'barbarian' | 'italianArmy' | 'carthageArmy' | 'carthageFleet' | 'hellenicArmy' | 'tribalArmy'} UnitTypeKey
  * @typedef {'liburna' | 'trireme' | 'quinquereme' | 'transport'} ShipClassKey
  * @typedef {'centuria' | 'cohors' | 'legio'} LandClassKey
  * @typedef {'idle' | 'moving' | 'patrolling' | 'intercepting' | 'forming'} UnitState
@@ -565,6 +565,17 @@ export const UNIT_TYPES = Object.freeze({
     transportCost: 1,
     defaultShipClass: null,
   }),
+  tribalArmy: Object.freeze({
+    type: 'tribalArmy',
+    label: 'Stammesheer',
+    domain: 'land',
+    speedTilesPerDay: 3.0,
+    visionRadius: 5,
+    maxHp: 100,
+    attack: 12,
+    transportCost: 1,
+    defaultShipClass: null,
+  }),
   carthageFleet: Object.freeze({
     type: 'carthageFleet',
     label: 'Punische Flotte',
@@ -586,6 +597,7 @@ export const UNIT_TYPES = Object.freeze({
 export function landArmyTypeOf(factionId) {
   if (factionId === 'rome') return 'legion';
   if (factionId === 'carthage') return 'carthageArmy';
+  if (WESTERN_FACTIONS.includes(factionId)) return 'tribalArmy';
   return EASTERN_FACTIONS.includes(factionId) ? 'hellenicArmy' : 'italianArmy';
 }
 

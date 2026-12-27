@@ -294,7 +294,7 @@ export class MapGrid {
     this.isNorthAfrica = new Uint8Array(total);
     /** @type {Uint8Array} 1 = Land-Tile auf der italienischen Halbinsel südlich des Alpenwalls, sonst 0 */
     this.isItalyPeninsula = new Uint8Array(total);
-    /** @type {Uint8Array} 1 = Land der erweiterten Karte (Balkan, Kleinasien, Ägypten …) */
+    /** @type {Uint8Array} 1 = Land der erweiterten Karte (Spanien, Gallien, Balkan, Kleinasien, Ägypten …) */
     this.isFrontier = new Uint8Array(total);
 
     this.stats = {
@@ -1770,7 +1770,7 @@ export class MapGrid {
         const idx = this.index(gx, gz);
         const { wx, wz } = this.gridToWorld(gx, gz);
         const frontierCoast = frontier.coast[idx];
-        const isCore = gx < MAP_BOUNDS.CORE_COLS && gz < MAP_BOUNDS.CORE_ROWS;
+        const isCore = gx >= MAP_BOUNDS.CORE_COL_0 && gx < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && gz < MAP_BOUNDS.CORE_ROWS;
         if (!isCore) {
           const kind = this._generateFrontierCell(idx, wx, wz, frontierCoast, frontier.meters(wx, wz));
           if (kind === 'sea') seaCells += 1;
