@@ -33,6 +33,7 @@ export class RiverRenderer {
   constructor({ scene, mapGrid, riverTerrain, surface }) {
     this._scene = scene;
     this._surface = surface;
+    this._grid = mapGrid;
     this._seaY = mapGrid.waterSurfaceY;
     this._profiles = riverTerrain.profiles;
     this._lakes = riverTerrain.lakes;
@@ -66,6 +67,17 @@ export class RiverRenderer {
     return opacity(best);
   }
 
+  /** Küstenabstand, weich zwischen den Feldmitten: 1 im Uferfeld, unter 0 im Meer. */
+  _coastAt(x, z) {
+    const g = this._grid;
+    const u = Math.max(0, Math.min(g.cols - 1.001, x + g.originX - 0.5));
+    const v = Math.max(0, Math.min(g.rows - 1.001, z + g.originZ - 0.5));
+    const [c, r] = [Math.floor(u), Math.floor(v)];
+    const at = (dc, dr) => g.coastDistance[g.index(c + dc, r + dr)];
+    const top = at(0, 0) + (at(1, 0) - at(0, 0)) * (u - c);
+    return top + (at(0, 1) + (at(1, 1) - at(0, 1)) * (u - c) - top) * (v - r);
+  }
+
   /** Im See übernimmt die Seefläche; der Fluss blendet erst ein Stück hinter dem Ufer aus. */
   _outsideLake(x, z) {
     let edge = Infinity;
@@ -97,12 +109,15 @@ export class RiverRenderer {
     }
 
     for (const { river, samples } of this._profiles.values()) {
+      const end = samples[samples.length - 1].along;
       const junction = river.endJunction?.head ? null : river.endJunction ?? river.startJunction;
       const parent = junction && this._profiles.get(junction.parentId)?.samples;
       const rows = samples.map((s) => {
         const half = reach(s.drawW);
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
-        const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
+        const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1) *
+          // und auf dem letzten Stück ab der Uferlinie verschwindet sein dunkleres Wasser
+          (end - s.along < 3 ? smoothstep((this._coastAt(s.x, s.z) + 0.3) / 0.8) : 1);
         const { tx, tz } = heads.get(s) ?? s;
         return LANES.map((u) => {
           // Schräg vom Kartenrand kommende Flüsse ragen nicht über die Kante

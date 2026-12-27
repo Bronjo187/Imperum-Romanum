@@ -252,6 +252,8 @@ export class LandRelief {
    * @returns {number}
    */
   height(x, z, y) {
+    // Schmales Land und einzelne Inselfelder sinken durch die Mittelung sonst unter Wasser
+    if (y < 0.36) y = Math.max(y, 0.36 * smooth(0, 0.7, this._coast(x, z)));
     if (y <= 0.12) return y;
     const old = this.foreland(x, z);
     if (old >= 1) return this._shoreCap(x, z, this._forelandHeight(x, z, y));
