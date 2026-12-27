@@ -738,7 +738,10 @@ export class MapRenderer3D {
         // Wo Wald steht, entscheidet das Landschaftsschema; dort ist auch der Boden dunkler
         const wood = this._landCover.wood(wx, wz);
         const wooded = wood > 0.62;
-        if (!wooded && (seededRand(gx, gz, 1201) > 0.022 || this._landCover.farm(wx, wz) > 0.5)) continue;
+        // Einzelbäume: dicht genug für eine lichte Baumweide, sonst nur vereinzelt
+        const pasture = this._landCover.pasture(wx, wz);
+        if (!wooded && (seededRand(gx, gz, 1201) > 0.022 + pasture * 0.2
+          || this._landCover.farm(wx, wz) > 0.5 || this._landCover.orchard(wx, wz) > 0.3)) continue;
         // Feuchtes Klima: Eichen und Tannen; trockenes: Oliven, Pinien und Zypressen
         const isNorth = this._landCover.dryness(wx, wz) < 0.26;
 
@@ -757,7 +760,8 @@ export class MapRenderer3D {
           // Höhenstufen wie im Boden-Shader: Tannen im Bergwald, darüber kahler Fels und Schnee
           const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx));
           if (climb > 3.1 + seededRand(gx, gz, 1381 + t) * 0.5) continue;
-          if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
+          if (!wooded && pasture > 0.2) kind = pick < 0.75 ? 'oak' : 'olive';
+          else if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
           else if (isNorth) kind = isPlain ? (pick < 0.82 ? 'oak' : 'fir') : pick < 0.8 ? 'fir' : 'oak';
           else if (isPlain) kind = pick < 0.4 ? 'olive' : pick < 0.7 ? 'pine' : pick < 0.85 ? 'cypress' : 'oak';
           else kind = pick < 0.34 ? 'oak' : pick < 0.62 ? 'pine' : pick < 0.82 ? 'cypress' : 'olive';
@@ -789,10 +793,39 @@ export class MapRenderer3D {
     }
 
     this._addAlpineForest(trees.fir);
+    this._plantOliveGroves(trees.olive);
 
     const material = this._getFloraMaterial();
     for (const kind of /** @type {const} */ (['fir', 'cypress', 'pine', 'olive', 'oak'])) {
       addFlora(this.scene, kind, material, trees[kind]);
+    }
+  }
+
+  /** Olivenhaine in Reihen, ausgerichtet wie die Äcker im Boden-Shader. */
+  _plantOliveGroves(olives) {
+    const grid = this._mapGrid;
+    const GAP = 0.52;
+    const [c, s] = [0.88, 0.47];
+    const reach = Math.ceil(Math.hypot(grid.worldWidth, grid.worldHeight) / GAP);
+    for (let i = -reach; i < reach; i++) {
+      for (let j = -reach; j < reach; j++) {
+        const u = i * GAP + (seededRand(i, j, 1409) - 0.5) * 0.06;
+        const v = j * GAP + (seededRand(i, j, 1411) - 0.5) * 0.06;
+        const x = c * u - s * v;
+        const z = s * u + c * v;
+        if (grid.edgeDistance(x, z) < 1 || this._landCover.orchard(x, z) < 0.5) continue;
+        // Lücken, wo ein Baum fehlt
+        if (seededRand(i, j, 1423) < 0.06 || !this._canPlaceFlora(x, z)) continue;
+        const light = 0.9 + seededRand(i, j, 1427) * 0.25;
+        olives.push({
+          x,
+          y: this._surfaceHeight(x, z) - 0.03,
+          z,
+          scale: 0.39 + seededRand(i, j, 1429) * 0.07,
+          rot: seededRand(i, j, 1433) * Math.PI * 2,
+          color: new THREE.Color(light, light, light * 0.96),
+        });
+      }
     }
   }
 
@@ -924,6 +957,15 @@ export class MapRenderer3D {
     const cBloom = new THREE.Color('#9a8f3c');
     const cFoothill = new THREE.Color('#3c6436');
     const cDryScrub = new THREE.Color('#7d7a45');
+    const cGarrigue = new THREE.Color('#7f8450');
+    // Buschgruppen: in manchen 7×7-Feldern ein Kern mit wenigen Ausläufern, dazwischen freies Land
+    const thicket = (gx, gz) => {
+      const [bx, bz] = [Math.floor(gx / 7), Math.floor(gz / 7)];
+      if (seededRand(bx, bz, 2473) > 0.62) return 0;
+      const cx = bx * 7 + 2 + seededRand(bx, bz, 2477) * 3;
+      const cz = bz * 7 + 2 + seededRand(bx, bz, 2503) * 3;
+      return Math.max(0, 1 - Math.hypot(gx - cx, gz - cz) / 3.2);
+    };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
       for (let gx = 1; gx < grid.cols - 1; gx++) {
@@ -952,8 +994,10 @@ export class MapRenderer3D {
           // Auwald in Gruppen, dazwischen freies Ufer
           kind = 'poplar';
         }
-        else if (coast >= 0.8 && coast < 2.4 && patch > 0.55 && seededRand(gx, gz, 2417) < 0.5) kind = 'macchia';
+        else if (coast >= 0.8 && coast < 2.4 && seededRand(gx, gz, 2417) < thicket(gx, gz) * 1.7) kind = 'macchia';
         else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
+        else if (this._landCover.dryness(wx, wz) > 0.4 && seededRand(gx, gz, 2437) < thicket(gx, gz) * 1.2 - 0.25
+          && Math.max(this._landCover.farm(wx, wz), this._landCover.orchard(wx, wz)) < 0.1) kind = 'garrigue';
         if (!kind) continue;
 
         const count = kind === 'poplar' ? 2 : 3;
@@ -961,7 +1005,8 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
-          const size = 0.75 + seededRand(gx, gz, 2447 + k * 13) * 0.5;
+          const spread = seededRand(gx, gz, 2447 + k * 13);
+          const size = kind === 'garrigue' ? 0.45 + spread * spread * 0.75 : 0.75 + spread * 0.5;
           const tall = kind === 'poplar';
           const light = 0.86 + seededRand(gx, gz, 2459 + k) * 0.3;
           plants.push({
@@ -973,7 +1018,7 @@ export class MapRenderer3D {
             rot: seededRand(gx, gz, 2467 + k) * Math.PI * 2,
             color: tall
               ? new THREE.Color(light, light, light)
-              : (kind === 'scrub' ? cDryScrub : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
+              : (kind === 'scrub' ? cDryScrub : kind === 'garrigue' ? cGarrigue : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
                   .clone()
                   .multiplyScalar(light),
           });

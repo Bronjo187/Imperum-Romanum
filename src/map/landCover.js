@@ -8,7 +8,8 @@
  *  2. Höhe    Tiefland -> Hügel -> Hochland, Täler satter, Rücken blasser
  *  3. Wasser  grüne Aue entlang von Flüssen und Seen, breiter an großen Flüssen
  *  4. Wald    an feuchten Hängen und im Hügelland, dunkler Waldboden unter den Bäumen
- *  5. Mensch  Äcker auf flachem, gutem Boden: um Städte, an Flüssen, in den Kornkammern
+ *  5. Mensch  Äcker auf flachem, gutem Boden: um Städte, an Flüssen, in den Kornkammern;
+ *             im Trockenen davor Olivenhaine, weiter draußen lichte Baumweiden
  *
  * Rauschen franst nur die Ränder aus, es setzt nie selbst eine Farbe.
  */
@@ -49,6 +50,11 @@ const GRANARIES = Object.freeze([
   [4.7, 44.2, 5], [22.4, 39.6, 5], [26.3, 44.2, 9], [20, 45.8, 8], [35.4, 37, 5], [9.6, 36.6, 6], [-5, 41.7, 7], [28, 38.4, 5],
 ]);
 
+/** Ölregionen der Antike `[Länge, Breite, Halbmesser]`: Apulien, Baetica, Attika, Ionien. */
+const OLIVE_LANDS = Object.freeze([
+  [17.2, 40.7, 6], [18.2, 40.2, 5], [-4.7, 37.7, 7], [23.8, 38, 4], [27.5, 38.2, 4],
+]);
+
 /** Farben je Zone: [feucht, mittel, trocken]. */
 const zone = (...hex) => hex.map((h) => new Color(h).toArray());
 const LOWLAND = zone('#829a50', '#a3a75c', '#c6b173');
@@ -56,6 +62,7 @@ const UPLAND = zone('#6b8645', '#8c914f', '#b09c62');
 const HIGHLAND = zone('#758b51', '#8f905c', '#a3936a');
 const MEADOW = zone('#507d40', '#608842', '#75904a');
 const WOOD = zone('#526f37', '#62713d', '#757445');
+const GROVE = zone('#98a157', '#b8a866', '#c9ad72');
 const TILLED = zone('#94a452', '#b0aa5a', '#c6b068');
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -103,6 +110,9 @@ export class LandCover {
     this.colors = new Float32Array(total * 3);
     /** Äcker, Wald, Trockenheit, Aue (0..1) */
     this.fields = new Float32Array(total * 4);
+    /** Olivenhaine und Baumweiden (0..1); nur für die Pflanzen, nicht im Shader */
+    this.orchards = new Float32Array(total);
+    this.pastures = new Float32Array(total);
     this._climate();
     this._paint(relief, this._waterDistance(rivers));
   }
@@ -204,7 +214,9 @@ export class LandCover {
     const sites = g.getAllCities().map((c) => [c.x, c.z]);
     const farms = new Float32Array(width * height);
     const towns = new Float32Array(width * height);
-    const granaries = GRANARIES.map(([lon, lat, r]) => [...geoToWorld(lon, lat), r]);
+    const toWorld = ([lon, lat, r]) => [...geoToWorld(lon, lat), r];
+    const granaries = GRANARIES.map(toWorld);
+    const oliveLands = OLIVE_LANDS.map(toWorld);
     for (let row = 0; row < height; row++) {
       for (let col = 0; col < width; col++) {
         const i = row * width + col;
@@ -237,6 +249,12 @@ export class LandCover {
         const valleyFarms = (1 - smooth(1.2, 2.8, water[i])) * (1 - smooth(6, 13, town));
         const soil = Math.max(near * 1.1, valleyFarms, granary * (1 - smooth(1.6, 4.2, water[i])) * 0.95);
         towns[i] = town;
+        // Olivenhaine: Gürtel um das Ackerland, nur im Trockenen, auch auf sanften Hängen
+        let oil = 0;
+        for (const [gx, gz, r] of oliveLands) oil = Math.max(oil, 1 - smooth(r * 0.75, r * 1.05, Math.hypot(x - gx, z - gz)));
+        const belt = smooth(0.06, 0.16, Math.max(oil, 1 - smooth(3.2, 5.4, town), valleyFarms * 0.9, granary * (1 - smooth(2.4, 5, water[i]))));
+        this.orchards[i] = desert ? 0 : belt * smooth(0.32, 0.45, this.dryness(x, z)) * (1 - smooth(90, 150, steep)) * (1 - smooth(600, 850, m))
+          * smooth(0.44, 0.5, noise(x * 0.3 + 91, z * 0.3 + 37) + oil * 0.1) * smooth(1.4 - 0.8 * oil, 2.2 - 1.1 * oil, coast) * smooth(1.7, 2.3, town);
         farms[i] = desert ? 0 : smooth(0.36, 0.52, soil * (0.25 + 0.75 * flat) * Math.sign(flat) + fray * 0.12) * smooth(0.8, 1.6, coast);
       }
     }
@@ -268,6 +286,7 @@ export class LandCover {
         const dry = clamp01(this.dryness(x, z) + 0.14 * ridge - 0.2 * valley + 0.07 * (1 - smooth(0.5, 3, coast)));
 
         const farm = farms[i];
+        const orchard = (this.orchards[i] *= 1 - smooth(0.05, 0.3, farm));
         const town = towns[i];
         // Wald: feuchte Hänge und Hügelland zuerst; Auen, Äcker und Trockenes bleiben offen
         const grove = noise(x / 5.5 + 41, z / 5.5 + 17) * 0.7 + noise(x / 2.1 + 5, z / 2.1 + 3) * 0.3;
@@ -275,8 +294,12 @@ export class LandCover {
         // In offenen Ebenen kleine Feldgehölze statt leerer Wiese
         const copse = 0.2 * smooth(0.7, 0.86, noise(x / 1.7 + 71, z / 1.7 + 29)) * (1 - upland);
         const suited = 0.03 + copse + 0.15 * upland + 0.2 * smooth(40, 150, steep) + 0.13 * (0.62 - dry) + logicForest - 0.16 * meadow
-          - 0.55 * farm - 0.4 * (1 - smooth(1.6, 3.4, town)) - 0.3 * highland * dry;
+          - 0.55 * Math.max(farm, orchard) - 0.4 * (1 - smooth(1.6, 3.4, town)) - 0.3 * highland * dry;
         const wood = desert ? 0 : smooth(0.5, 0.72, suited + grove * 0.75 + fray * 0.06) * smooth(0.7, 1.6, coast);
+
+        // Baumweide: weite, halbtrockene Ebenen; die echte Steppe bleibt baumlos
+        this.pastures[i] = desert ? 0 : smooth(0.24, 0.38, dry) * (1 - smooth(0.76, 0.86, dry)) * (1 - smooth(800, 1050, m)) * (1 - wood)
+          * (1 - Math.max(farm, orchard)) * (1 - meadow) * smooth(0.38, 0.52, noise(x * 0.2 + 23, z * 0.17 + 67)) * smooth(1.8, 2.8, coast);
 
         const o = i * 4;
         fields[o] = farm;
@@ -293,6 +316,7 @@ export class LandCover {
           v += (blend(UPLAND, dry, c) - v) * upland;
           v += (blend(HIGHLAND, dry, c) - v) * highland;
           v += (blend(TILLED, dry, c) - v) * farm * 0.8;
+          v += (blend(GROVE, dry, c) - v) * orchard * 0.85;
           v += (blend(MEADOW, dry, c) - v) * meadow * 0.92 * (1 - farm * 0.55);
           v += (blend(WOOD, dry, c) - v) * floor * 0.85;
           colors[i * 3 + c] = v * shade;
@@ -312,6 +336,18 @@ export class LandCover {
   wood(x, z) {
     const [u, v] = this._at(x, z);
     return bilinear(this.fields, this.width, 4, 1, u, v);
+  }
+
+  /** Olivenhain 0..1. */
+  orchard(x, z) {
+    const [u, v] = this._at(x, z);
+    return bilinear(this.orchards, this.width, 1, 0, u, v);
+  }
+
+  /** Baumweide 0..1. */
+  pasture(x, z) {
+    const [u, v] = this._at(x, z);
+    return bilinear(this.pastures, this.width, 1, 0, u, v);
   }
 
   /** Alles auf einmal für die Nahdetails. */

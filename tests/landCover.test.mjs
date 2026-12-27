@@ -54,3 +54,21 @@ test('Schema ist reproduzierbar', () => {
   const again = new LandCover(grid, relief, rivers);
   assert.deepEqual(again.fields, cover.fields);
 });
+
+test('Olivenhaine nur im Trockenen und neben den Äckern, Baumweiden nicht in der Steppe', () => {
+  let groves = 0;
+  let pastures = 0;
+  for (let z = -grid.originZ + 1; z < grid.worldHeight - grid.originZ - 1; z += 1.5) {
+    for (let x = -grid.originX + 1; x < grid.worldWidth - grid.originX - 1; x += 1.5) {
+      if (cover.orchard(x, z) > 0.5) {
+        groves++;
+        assert.ok(cover.dryness(x, z) > 0.25, `Olivenhain im Feuchten bei ${x}/${z}`);
+        assert.ok(cover.farm(x, z) < 0.5, `Olivenhain auf dem Acker bei ${x}/${z}`);
+      }
+      if (cover.pasture(x, z) > 0.5) pastures++;
+    }
+  }
+  assert.ok(groves > 20, `${groves} Olivenhaine`);
+  assert.ok(pastures > 100, `${pastures} Baumweiden`);
+  assert.ok(cover.pasture(...at(33.2, 38.8)) < 0.2);
+});
