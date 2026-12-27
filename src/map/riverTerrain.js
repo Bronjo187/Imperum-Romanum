@@ -116,7 +116,7 @@ export class RiverTerrain {
       for (const j of [startJunction, endJunction]) {
         if (j?.parentId !== river.id) continue;
         const at = samples.findIndex((s) => Math.hypot(s.x - j.x, s.z - j.z) < 0.01);
-        if (at >= 0) last = Math.min(last, at - 5);
+        if (at >= 0) last = Math.min(last, at - 12);
       }
     }
     for (let i = 0; i < last; i++) {
@@ -168,7 +168,7 @@ export class RiverTerrain {
         this._heightAt(p.x - tz * reach, p.z + tx * reach),
         this._heightAt(p.x + tz * reach, p.z - tx * reach)
       );
-      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, drawW: p.drawW ?? p.halfW, bankW, tx, tz, along });
+      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, drawW: p.drawW ?? p.halfW, bankW, tx, tz, along, inside: p.inside, plume: p.plume ?? 0, mouth: p.mouth ?? 0 });
     }
 
     if (river.startJunction) samples[0].y = Math.max(floor, this._parentY(river.startJunction));
@@ -196,12 +196,17 @@ export class RiverTerrain {
       const run = samples[i + 1].along - samples[i].along;
       samples[i].y = Math.min(samples[i].y, samples[i + 1].y + run * MAX_FALL);
     }
+    // Im Bett des Hauptflusses gilt dessen Wasserspiegel
+    for (const s of samples) {
+      if (s.inside) s.y = this._parentY({ parentId: (river.endJunction ?? river.startJunction).parentId, x: s.x, z: s.z, y: s.y });
+    }
     return samples;
   }
 
   _binSegments(samples) {
     for (let i = 0; i < samples.length - 1; i++) {
       const seg = { a: samples[i], b: samples[i + 1] };
+      if (seg.a.inside || seg.b.inside) continue;
       const w = Math.max(seg.a.halfW + seg.a.bankW, seg.b.halfW + seg.b.bankW);
       this._bin(this._bins, seg, w + BLEND);
       this._bin(this._valleyBins, seg, w + VALLEY);
