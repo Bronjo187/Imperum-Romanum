@@ -8,7 +8,7 @@ import { createFloraGeometry } from './floraModels.js';
 import { injectFoliage, useFoliage } from './foliageTexture.js';
 import { createFish, createFoamRing, createGrassBladeTuft, createGull } from './detailModels.js';
 import { createSchoolMesh } from './fishSchool.js';
-import { paintColorGlsl } from './terrainPainting.js';
+import { PAINT_GLSL } from './terrainPainting.js';
 import { applySurfaceShading } from './surfaceShading.js';
 
 /**
@@ -58,7 +58,7 @@ function noise(x, z, seed) {
   return top * (1 - tz) + bottom * tz;
 }
 
-/** Gras-Instanzen bekommen exakt dieselbe Farbwolke und Feldereinteilung wie der Boden darunter. */
+/** Gras-Instanzen bekommen exakt denselben Bewuchs und dieselbe Feldereinteilung wie der Boden darunter. */
 function paintLikeGround(shader) {
   shader.vertexShader = shader.vertexShader.replace(
     '#include <color_vertex>',
@@ -67,14 +67,11 @@ function paintLikeGround(shader) {
             vec3 o = instanceMatrix[3].xyz;
             vec2 p = o.xz;
             vec2 warp = vec2(paintNoise(p * 0.55), paintNoise(p * 0.55 + 17.3)) - 0.5;
-            float wide = paintNoise(p * 0.16 + warp * 0.9);
-            float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
-            float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
-            vec3 ground = paintTone(instanceColor, wide, dab, patchy, smoothstep(0.12, 0.35, o.y));
-            vec3 meadow = paintMeadow(ground, p, smoothstep(0.12, 0.35, o.y));
-            vec3 sown = paintFields(ground, meadow, p, warp, o.y, 1.0, 0.0);
+            vec4 cover = paintLand(p + warp * 0.35);
+            vec3 meadow = paintMeadow(instanceColor, p, cover, smoothstep(0.12, 0.35, o.y));
+            vec3 sown = paintFields(meadow, p, warp, cover, o.y, 1.0, 0.0);
             detailCrop = smoothstep(0.02, 0.08, distance(sown, meadow));
-            ground = paintNatural(sown);
+            vec3 ground = paintNatural(sown);
             // Jedes Büschel eine Spur trockener oder frischer, nie dunkler als der Boden
             float mood = paintNoise(p * 2.7 + 13.0);
             ground *= mix(vec3(1.0, 1.04, 1.02), vec3(1.18, 1.14, 1.02), mood) * (0.97 + 0.06 * paintHash(p));
@@ -112,8 +109,9 @@ export class DetailLod {
    * @param {import('./cityEnsembleRenderer.js').CityEnsembleRenderer} params.cities
    * @param {{ value: number }} params.time Simulationszeit (steht bei Pause)
    * @param {{ value: number }} params.tide
+   * @param {{ uLand: { value: any }, uLandMap: { value: any } }} params.landUniforms Landschaftsschema
    */
-  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide }) {
+  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide, landUniforms }) {
     this._grid = grid;
     this._height = surfaceHeight;
     this._groundColor = groundColor;
@@ -128,7 +126,7 @@ export class DetailLod {
       uRadius: { value: MAX_RADIUS },
       uTime: time,
       uTide: tide,
-      uTowns: { value: this._towns.map((t) => new THREE.Vector2(t.x, t.z)) },
+      ...landUniforms,
     };
     /** Blend-Faktor 0 (Übersicht) .. 1 (Nahzoom). */
     this.factor = 0;
@@ -209,13 +207,12 @@ export class DetailLod {
   _injectGrow(material, { wind = 0, paint = false, foam = false }) {
     const compile = material.onBeforeCompile;
     const baseKey = material.customProgramCacheKey();
-    const towns = this._towns.length;
     material.customProgramCacheKey = () => `${baseKey}|detail-${wind}-${paint}-${foam}`;
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       Object.assign(shader.uniforms, this._uniforms);
       let pars = GROW_PARS;
-      if (paint) pars += `\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`;
+      if (paint) pars += `\nfloat detailCrop = 0.0;\n${PAINT_GLSL}`;
       if (foam) pars += '\nuniform float uTide;';
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${pars}`)
@@ -305,7 +302,6 @@ export class DetailLod {
     for (const mesh of [...rocks, pebble]) this._injectWet(mesh.material);
     const far = this._distantGrass;
     if (far) {
-      const towns = this._towns.length;
       const base = far.onBeforeCompile;
       const key = far.customProgramCacheKey();
       far.customProgramCacheKey = () => `${key}|distant-grass`;
@@ -313,7 +309,7 @@ export class DetailLod {
         base.call(far, shader, renderer);
         Object.assign(shader.uniforms, this._uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\nuniform vec2 uTowns[${towns}];${paintColorGlsl(this._towns)}`)
+          .replace('#include <common>', `#include <common>\n${GROW_PARS}\nfloat detailCrop = 0.0;\n${PAINT_GLSL}`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - detailGrow(instanceMatrix[3].xyz);');
         paintLikeGround(shader);
         softGrassLight(shader);

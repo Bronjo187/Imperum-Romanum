@@ -1,8 +1,7 @@
 // @ts-check
 
-import { Vector2 } from '../../vendor/three/three.module.min.js';
 import { COAST_ROCK_GLSL } from './coastRock.js';
-import { ATLAS_X, EAST_X, MOUNTAIN_RANGES, WEST_X, atlasEdgeGlsl } from './italyGeography.js';
+import { ATLAS_X, MOUNTAIN_RANGES, atlasEdgeGlsl } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -275,13 +274,12 @@ const hash2 = (x, z) => {
 /**
  * Farbfunktionen des gemalten Bodens. Gelände (Fragment-Shader) und Nahzoom-Gras
  * (Vertex-Shader) teilen sie, damit jeder Halm die Farbe seines Untergrunds trägt.
- * Braucht `uniform vec2 uTowns[towns.length]`.
- * @param {Array<{ x: number }>} towns Kernraum zuerst, danach Osten, danach Westen
+ * Die Grundfarbe (Eckfarben) und `uLand` kommen aus dem Landschaftsschema (landCover.js);
+ * Rauschen ist hier nur feiner Bewuchs, nie eine eigene Farbfläche.
  */
-export function paintColorGlsl(towns) {
-  const core = towns.filter((t) => t.x > WEST_X && t.x <= EAST_X).length;
-  const east = core + towns.filter((t) => t.x > EAST_X).length;
-  return `
+export const PAINT_GLSL = `
+  uniform sampler2D uLand;
+  uniform vec4 uLandMap;
   float paintHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -294,33 +292,31 @@ export function paintColorGlsl(towns) {
     return mix(mix(paintHash(i), paintHash(i + vec2(1.0, 0.0)), f.x),
                mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0, 1.0)), f.x), f.y);
   }
-  vec3 paintTone(vec3 color, float wide, float dab, float patchy, float land) {
-    vec3 tone = mix(vec3(0.9, 1.0, 0.94), vec3(1.18, 1.08, 0.82), smoothstep(0.26, 0.74, wide));
-    tone *= mix(vec3(0.95, 0.96, 0.96), vec3(1.07, 1.05, 1.0), patchy);
-    return color * mix(vec3(1.0), tone * (0.94 + 0.12 * dab), land);
-  }
   // Weiches Rauschen in zwei Stufen, gedreht: keine Kästchen, keine Körnung
   float paintSoft(vec2 p) {
     p = mat2(0.8, 0.6, -0.6, 0.8) * p;
     return paintNoise(p) * 0.68 + paintNoise(p * 2.17 + 7.3) * 0.32;
   }
-  // Große, organisch ausfransende Flächen: sattes Gras, trockenes Gras und offene Erde
-  vec3 paintMeadow(vec3 color, vec2 p, float land) {
-    if (land <= 0.0) return color;
-    float green = smoothstep(1.02, 1.3, color.g / max(color.r, 0.001)) * land;
-    vec2 q = p + (vec2(paintNoise(p * 0.9 + 3.0), paintNoise(p * 0.9 + 29.0)) - 0.5) * 1.2;
-    float lush = smoothstep(0.46, 0.66, paintSoft(q * 0.42 + 11.0));
-    float dry = smoothstep(0.48, 0.66, paintSoft(q * 0.27 + 47.0));
-    float soil = smoothstep(0.63, 0.77, paintSoft(q * 0.55 + 83.0));
-    float tuft = paintNoise(mat2(0.8, 0.6, -0.6, 0.8) * q * 1.5 + 61.0);
-    vec3 c = color * mix(vec3(1.0), vec3(0.73, 0.85, 0.74), lush * green);
-    c = mix(c, vec3(color.g * 1.08, color.g * 0.84, color.b * 1.1), dry * green * 0.85);
-    c = mix(c, vec3(0.23, 0.155, 0.075), soil * (0.35 + 0.5 * dry) * green);
-    return c * mix(1.0, 0.86 + 0.28 * smoothstep(0.3, 0.7, tuft), land);
+  // Landschaftsschema an p: x = Äcker, y = Wald, z = Trockenheit, w = Aue
+  vec4 paintLand(vec2 p) {
+    return texture2D(uLand, (p + uLandMap.xy) * uLandMap.zw);
   }
-  // Bewachsene Äcker im flachen, grünen Tiefland: weiche Ränder, fleckiger Bewuchs, dezente Furchen.
-  // color entscheidet, wo Felder liegen; back ist die Wiese darunter; fine = 0 ohne Furchen.
-  vec3 paintFields(vec3 color, vec3 back, vec2 p, vec2 warp, float y, float up, float fine) {
+  // Bewuchs: feine Büschel, im Trockenen schaut Erde durch, im Wald liegt dunkles Laub
+  vec3 paintMeadow(vec3 color, vec2 p, vec4 cover, float land) {
+    if (land <= 0.0) return color;
+    float tuft = paintSoft(p * 2.3 + 61.0);
+    vec3 c = color * (0.94 + 0.12 * tuft);
+    float bare = smoothstep(0.56, 0.76, paintSoft(p * 1.7 + 83.0));
+    c = mix(c, vec3(0.36, 0.25, 0.12), bare * 0.3 * smoothstep(0.35, 0.95, cover.z) * (1.0 - cover.w) * (1.0 - cover.y));
+    c *= 1.0 - 0.14 * cover.y * smoothstep(0.45, 0.7, paintNoise(p * 3.1 + 17.0));
+    return mix(color, c, land);
+  }
+  // Äcker, wo das Schema sie vorsieht: Streifenfluren mit weichen Rändern und dezenten Furchen.
+  // back ist die Wiese darunter; fine = 0 ohne Furchen.
+  vec3 paintFields(vec3 back, vec2 p, vec2 warp, vec4 cover, float y, float up, float fine) {
+    // Schmale Schwelle: eine Parzelle ist da oder nicht, keine blassen Reste
+    float farmed = smoothstep(0.42, 0.54, cover.x) * smoothstep(0.945, 0.96, up) * smoothstep(0.3, 0.45, y);
+    if (farmed <= 0.0) return back;
     vec2 wobble = vec2(paintNoise(p * 1.3), paintNoise(p * 1.3 + 19.0)) - 0.5;
     vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * (p + warp * 0.7 + wobble * 0.3);
     vec2 cell = q * vec2(0.95, 1.5);
@@ -329,30 +325,21 @@ export function paintColorGlsl(towns) {
     cell.x = cell.x * (0.7 + 0.6 * paintHash(vec2(row, 9.0))) + paintHash(vec2(row, 4.0)) * 7.0;
     float pick = paintHash(floor(cell) + 3.7);
     vec2 inset = min(fract(cell), 1.0 - fract(cell));
-    float townDist = 1e3;
-    // Nur die Städte des eigenen Kartenteils prüfen
-    ivec2 part = p.x > ${EAST_X}.0 ? ivec2(${core}, ${east}) : p.x < ${WEST_X}.0 ? ivec2(${east}, ${towns.length}) : ivec2(0, ${core});
-    for (int i = part.x; i < part.y; i++) townDist = min(townDist, distance(p, uTowns[i]));
-    // Felderring um jede Stadt, dazu einzelne Äcker im Umland
-    float farmed = max(smoothstep(0.6, 0.66, paintNoise(p * 0.19 + 41.0)),
-      1.0 - smoothstep(2.8, 4.6, townDist + warp.x * 2.0));
-    float field = farmed * smoothstep(0.025, 0.11, min(inset.x, inset.y * 0.8))
-      * smoothstep(0.96, 0.99, up) * smoothstep(0.3, 0.45, y) * (1.0 - smoothstep(1.1, 1.4, y))
-      * smoothstep(1.1, 1.35, color.g / max(color.r, 0.001)) * step(0.16, pick);
+    float field = farmed * smoothstep(0.02, 0.09, min(inset.x, inset.y * 0.8)) * step(0.1, pick);
     if (field <= 0.0) return back;
-    vec3 crop = pick < 0.5 ? vec3(0.34, 0.29, 0.075) : pick < 0.72 ? vec3(0.085, 0.17, 0.035)
-      : pick < 0.86 ? vec3(0.2, 0.135, 0.06) : vec3(0.19, 0.25, 0.06);
-    // Ungleicher Wuchs: Wiese scheint fleckig durch
-    crop = mix(crop * (0.8 + 0.4 * paintSoft(p * 2.0 + 5.0)), back, 0.3 * smoothstep(0.48, 0.72, paintSoft(p * 1.1 + 31.0)));
+    // Getreide überwiegt; im Trockenen reifer und goldener, im Feuchten grüner
+    vec3 grain = mix(vec3(0.34, 0.36, 0.09), vec3(0.52, 0.39, 0.13), cover.z);
+    vec3 crop = pick < 0.52 ? grain : pick < 0.74 ? mix(vec3(0.13, 0.24, 0.05), vec3(0.2, 0.25, 0.08), cover.z)
+      : pick < 0.86 ? vec3(0.27, 0.18, 0.09) : mix(vec3(0.22, 0.32, 0.07), vec3(0.36, 0.34, 0.11), cover.z);
+    crop *= 0.9 + 0.2 * paintSoft(p * 2.0 + 5.0);
     float furrow = 1.0 + 0.13 * fine * sin((pick > 0.6 ? q.x : q.y) * 30.0);
     return mix(back, crop * furrow, field * 0.9);
   }
-  // Sonnige Töne: frisches Gelbgrün, leicht satter als die Grundfarben
+  // Sonnige Töne, leicht wärmer als die Grundfarben
   vec3 paintNatural(vec3 color) {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    return mix(color, vec3(luma), 0.03) * vec3(1.04, 1.0, 0.88);
+    return mix(color, vec3(luma), 0.06) * vec3(1.04, 1.0, 0.92);
   }`;
-}
 
 /**
  * Ergänzt das Gelände-Material um Farbwolken, Hang- und Höhentönung.
@@ -360,24 +347,22 @@ export function paintColorGlsl(towns) {
  * und muss daher DANACH aufgerufen werden.
  *
  * @param {import('../../vendor/three/three.module.min.js').Material} material
- * @param {Array<{ x: number, z: number }>} towns Städte, um die sich die Felder sammeln
+ * @param {{ uLand: { value: any }, uLandMap: { value: any } }} landUniforms Landschaftsschema
  */
-export function applyPaintedGround(material, towns) {
+export function applyPaintedGround(material, landUniforms) {
   const [ea, eb] = MOUNTAIN_RANGES.find((r) => r.id === 'etna').points;
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
-  const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v29`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v31`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
-    shader.uniforms.uTowns = uTowns;
+    Object.assign(shader.uniforms, landUniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <clipping_planes_pars_fragment>',
         `#include <clipping_planes_pars_fragment>
-        uniform vec2 uTowns[${towns.length}];
-        ${paintColorGlsl(towns)}
+        ${PAINT_GLSL}
         ${COAST_ROCK_GLSL}
         float paintRidge(vec2 p) {
           float a = 1.0 - abs(paintNoise(p) * 2.0 - 1.0);
@@ -419,9 +404,10 @@ export function applyPaintedGround(material, towns) {
           vec2 warp = vec2(paintNoise(p * 0.55), paintNoise(p * 0.55 + 17.3)) - 0.5;
           float wide = paintNoise(p * 0.16 + warp * 0.9);
           float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
-          float patchy = smoothstep(0.44, 0.58, paintNoise(p * 0.33 + warp * 1.6 + 31.7));
           float land = smoothstep(0.12, 0.35, vSurfPos.y);
-          diffuseColor.rgb = paintTone(diffuseColor.rgb, wide, dab, patchy, land);
+          // Nordafrika behält seine warmen Töne
+          float desert = ${DESERT_GLSL('vSurfPos')};
+          vec4 cover = paintLand(p + warp * 0.35) * (1.0 - desert);
           // Hänge: warmer, blasser Stein mit weicher Schichtung
           float up = inverseTransformDirection(normal, viewMatrix).y;
           float slope = smoothstep(0.82, 0.55, up + warp.x * 0.12) * smoothstep(0.7, 1.4, vSurfPos.y);
@@ -432,13 +418,21 @@ export function applyPaintedGround(material, towns) {
           diffuseColor.rgb = mix(diffuseColor.rgb, stone, slope * 0.4 * (1.0 - snow));
 
           float furrowFine = 1.0 - smoothstep(0.025, 0.06, length(fwidth(p)));
-          diffuseColor.rgb = paintFields(diffuseColor.rgb, paintMeadow(diffuseColor.rgb, p, land), p, warp,
+          vec3 ground = paintMeadow(diffuseColor.rgb, p, cover, land * (1.0 - desert));
+          // Ganz nah: kurze Halme und Erdkrümel, verschwinden, bevor sie flimmern
+          if (desert < 1.0) {
+            float close = 1.0 - smoothstep(0.012, 0.035, length(fwidth(p)));
+            if (close > 0.0) {
+              vec2 blade = mat2(0.86, 0.5, -0.5, 0.86) * p + warp * 0.6;
+              float grain = paintNoise(blade * vec2(26.0, 9.0)) * 0.6 + paintNoise(p * 14.0 + 7.0) * 0.4;
+              ground *= 1.0 + (grain - 0.5) * 0.24 * close * land * (1.0 - desert);
+            }
+          }
+          diffuseColor.rgb = paintFields(ground, p, warp, cover,
             vSurfPos.y, up, furrowFine);
 
           // Sonnige Töne: frisches Gelbgrün
           vec3 natural = paintNatural(diffuseColor.rgb);
-          // Nordafrika (im Südwesten der Karte) behält seine warmen Töne
-          float desert = ${DESERT_GLSL('vSurfPos')};
           diffuseColor.rgb = mix(diffuseColor.rgb, natural, land * (1.0 - desert));
 
           if (desert > 0.0) {
@@ -494,12 +488,13 @@ export function applyPaintedGround(material, towns) {
               mix(vec3(0.115, 0.108, 0.1), vec3(0.3, 0.275, 0.245), smoothstep(0.1, 0.9, h0)), alps);
             rock *= mix(1.0, 0.9 + 0.2 * strata, alps) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
-              float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
+              float ragged = (paintSoft(p * 0.75) - 0.5) * 0.8 + (paintNoise(p * 2.6) - 0.5) * 0.55;
               float level = climb + ragged;
               float steep = 1.0 - wn.y;
               vec3 wood = mix(vec3(0.042, 0.088, 0.022), vec3(0.11, 0.17, 0.04), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
-              vec3 alm = mix(vec3(0.19, 0.27, 0.055), vec3(0.34, 0.31, 0.1), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
-              vec3 slopes = mix(wood, alm, smoothstep(0.52, 0.66, paintSoft(p * 0.62 + 57.0)));
+              // Matten: frisch im feuchten Norden, strohig im Süden; Bergwald nur, wo auch Bäume stehen
+              vec3 alm = mix(vec3(0.2, 0.27, 0.07), vec3(0.37, 0.31, 0.14), cover.z) * (0.92 + 0.16 * paintSoft(p * 1.9 + 21.0));
+              vec3 slopes = mix(alm, mix(wood, diffuseColor.rgb, 0.4), cover.y);
               vec3 land = mix(diffuseColor.rgb, slopes, smoothstep(1.9, 2.9, level));
               land = mix(land, alm, smoothstep(3.0, 3.9, level));
               // Fels bricht zuerst an steilen Stellen durch, darüber überall
