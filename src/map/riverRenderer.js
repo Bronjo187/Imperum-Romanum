@@ -6,7 +6,16 @@ import { LAKE_GROW, lakeDistance } from './waterCourses.js';
 
 /** Überstand des Wasserbands in die Böschung; die Uferlinie entsteht durch den Schnitt mit dem Gelände. */
 const OVERLAP = 0.09;
-const LANES = [-1, -0.55, 0, 0.55, 1];
+const LANES = [-1, -0.7, -0.35, 0, 0.35, 0.7, 1];
+
+const QUAD = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]];
+const QUAD_FLIPPED = [[0, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 0]];
+
+const FULL = 0.86;
+/** Halbe Breite des Wasserbands samt Überstand. */
+const reach = (w) => (w > 0.004 ? w + OVERLAP * smoothstep(w / 0.1) : 0);
+/** Zum Ufer hin klar auslaufend statt mit harter Kante (u = Querposition, 1 = Rand). */
+const opacity = (u) => FULL * (1 - smoothstep((u - 0.4) / 0.6));
 
 /**
  * Wasserflächen aller Flüsse als 1 Mesh (+1 Draw-Call). Bett und Ufer liegen im Terrain-Mesh
@@ -42,13 +51,29 @@ export class RiverRenderer {
     return this._mesh;
   }
 
-  /** Blendet Zuflüsse und Delta-Arme innerhalb des Elternflusses aus (kein doppeltes Wasser). */
-  _junctionAlpha(sample, junction) {
-    const parent = junction && this._profiles.get(junction.parentId);
-    if (!parent) return 1;
+  /** Deckkraft, die der Hauptfluss an (x, z) schon hat. */
+  _coverage(samples, x, z) {
+    let best = Infinity;
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const w = a.drawW + (b.drawW - a.drawW) * t;
+      best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t) / (reach(w) || 1e-6));
+    }
+    return opacity(best);
+  }
+
+  /** Im See übernimmt die Seefläche; der Fluss blendet erst ein Stück hinter dem Ufer aus. */
+  _outsideLake(x, z) {
     let edge = Infinity;
-    for (const s of parent.samples) edge = Math.min(edge, Math.hypot(sample.x - s.x, sample.z - s.z) - s.drawW);
-    return smoothstep((edge + 0.3) / 0.35);
+    for (const { ring, box } of this._lakes) {
+      if (x < box[0] - 1 || x > box[2] + 1 || z < box[1] - 1 || z > box[3] + 1) continue;
+      edge = Math.min(edge, lakeDistance(ring, x, z) - LAKE_GROW);
+    }
+    return smoothstep((edge + 0.3) / 0.3);
   }
 
   _build() {
@@ -57,26 +82,48 @@ export class RiverRenderer {
     const flow = [];
     const cDeep = new THREE.Color('#2585a0');
     const cShallow = new THREE.Color('#5fb8b4');
+    /** Helleres Wasser des Zuflusses, das sich erst stromab vermischt */
+    const cSilt = new THREE.Color('#7cc3b4');
+
+    // Geht ein Zufluss an der Quelle in den Hauptfluss über, teilen beide die Querrichtung: keine Naht
+    const heads = new Map();
+    for (const { river, samples } of this._profiles.values()) {
+      if (!river.endJunction?.head) continue;
+      const a = samples[samples.length - 1];
+      const b = this._profiles.get(river.endJunction.parentId).samples[0];
+      const len = Math.hypot(a.tx + b.tx, a.tz + b.tz) || 1;
+      const turn = { tx: (a.tx + b.tx) / len, tz: (a.tz + b.tz) / len };
+      heads.set(a, turn).set(b, turn);
+    }
 
     for (const { river, samples } of this._profiles.values()) {
+      const junction = river.endJunction?.head ? null : river.endJunction ?? river.startJunction;
+      const parent = junction && this._profiles.get(junction.parentId)?.samples;
       const rows = samples.map((s) => {
-        const half = s.drawW > 0.004 ? s.drawW + OVERLAP * smoothstep(s.drawW / 0.1) : 0;
+        const half = reach(s.drawW);
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
-        // Im See übernimmt die Seefläche, erst ein Stück hinter dem Ufer (sonst bleibt eine Lücke)
-        const lake = s.lake && this._lakes.some((l) => lakeDistance(l.ring, s.x, s.z) < LAKE_GROW - 0.12) ? 0 : 1;
-        const fade = lake * sea * this._junctionAlpha(s, river.startJunction) * this._junctionAlpha(s, river.endJunction);
+        const { tx, tz } = heads.get(s) ?? s;
         return LANES.map((u) => {
-          const x = s.x - s.tz * half * u;
-          const z = s.z + s.tx * half * u;
+          const x = s.x - tz * half * u;
+          const z = s.z + tx * half * u;
           // Nichts schwebt: Wo der Boden unter dem Wasserspiegel wegfällt, liegt das Wasser auf ihm
           const ground = this._surface.heightAt(x, z);
           const drop = Math.abs(u) === 1 ? 0.004 : 0.24;
+          // Zusammen decken beide Flüsse genau so stark wie einer: keine Naht und kein doppeltes Wasser
+          const own = opacity(Math.abs(u));
+          const mix = s.mouth * (1 - s.plume);
+          let alpha = own;
+          if (parent) {
+            const there = this._coverage(parent, x, z);
+            const both = FULL * (1 - (1 - own / FULL) * (1 - there / FULL));
+            alpha = Math.max(1 - (1 - both) / (1 - there), own * 0.55 * mix);
+          }
           return {
             pos: [x, ground < s.y - drop ? ground + (drop > 0.1 ? 0.03 : 0.004) : s.y, z],
-            col: cDeep.clone().lerp(cShallow, Math.abs(u)),
-            alpha: (0.86 - 0.22 * Math.abs(u)) * fade,
-            flow: [s.along, u],
+            col: cDeep.clone().lerp(cShallow, Math.abs(u)).lerp(cSilt, 0.4 * mix),
+            alpha: alpha * sea * this._outsideLake(x, z),
+            flow: [s.along, u, mix],
           };
         });
       });
@@ -96,23 +143,28 @@ export class RiverRenderer {
       }
     }
     // Seen als flache Kacheln bis knapp ins Ufer; die Uferlinie entsteht wie bei den Flüssen am Gelände
-    const STEP = 0.2;
+    const STEP = 0.1;
     for (const { ring, box, level } of this._lakes) {
       for (let x = box[0] - LAKE_GROW - STEP; x < box[2] + LAKE_GROW + STEP; x += STEP) {
         for (let z = box[1] - LAKE_GROW - STEP; z < box[3] + LAKE_GROW + STEP; z += STEP) {
           if (lakeDistance(ring, x + STEP / 2, z + STEP / 2) - LAKE_GROW > STEP * 0.8) continue;
-          for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
+          // Diagonale entlang der Uferlinie, sonst wirkt der Rand geriffelt
+          const at = (u, v) => lakeDistance(ring, x + u * STEP, z + v * STEP);
+          const flip = Math.abs(at(0, 0) - at(1, 1)) > Math.abs(at(0, 1) - at(1, 0));
+          for (const [u, v] of flip ? QUAD_FLIPPED : QUAD) {
             const px = x + u * STEP;
             const pz = z + v * STEP;
             const edge = lakeDistance(ring, px, pz) - LAKE_GROW;
             const depth = smoothstep(-edge / 0.35);
             const col = cShallow.clone().lerp(cDeep, depth);
             // Außerhalb des Ufers taucht die Fläche unter tieferes Gelände, statt darüber zu schweben
-            const ground = edge > -0.05 ? this._surface.heightAt(px, pz) : level;
-            const spill = edge > 0.06 || ground < level - 0.03;
+            const ground = this._surface.heightAt(px, pz);
+            const spill = edge > 0.2 || (edge > 0.06 && ground < level - 0.03);
             positions.push(px, spill ? Math.min(ground, level) - 0.02 : level, pz);
-            colors.push(col.r, col.g, col.b, 0.7 + 0.22 * depth);
-            flow.push(px * 0.5, 0.5);
+            // Seichtes Wasser läuft klar aus; Mulden abseits des Sees bleiben trocken
+            const shallow = smoothstep((level - ground + 0.005) / 0.055) * (1 - smoothstep((edge + 0.02) / 0.1));
+            colors.push(col.r, col.g, col.b, (0.74 + 0.18 * depth) * shallow);
+            flow.push(px * 0.5, 0.5, 0);
           }
         }
       }
@@ -122,7 +174,7 @@ export class RiverRenderer {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
-    geo.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2));
+    geo.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
     // Durchgehend nach oben gerichtete Normalen: ruhiger Wasserspiegel wie beim Meer
     const normals = new Float32Array(positions.length);
     for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
@@ -154,19 +206,19 @@ export class RiverRenderer {
     const material = this.material;
     if (!material) return;
     const fogCompile = material.onBeforeCompile;
-    material.customProgramCacheKey = () => 'chronicle-river-flow-v3';
+    material.customProgramCacheKey = () => 'chronicle-river-flow-v4';
     material.onBeforeCompile = (shader, renderer) => {
       fogCompile.call(material, shader, renderer);
       shader.uniforms.uTime = time;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aFlow;\nvarying vec2 vFlow;')
+        .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nvarying vec3 vFlow;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;');
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
           uniform float uTime;
-          varying vec2 vFlow;
+          varying vec3 vFlow;
           float flowNoise(vec2 p) {
             vec2 i = floor(p);
             vec2 f = fract(p);
@@ -182,14 +234,17 @@ export class RiverRenderer {
           // Lange, stromab wandernde Strömungslinien (x = Lauflänge, y = Querposition)
           float bend = sin(vFlow.x * 1.3 - uTime * 0.4) * 0.14;
           float lane = (vFlow.y + bend) * 4.2;
-          float streak = smoothstep(0.58, 0.86, flowNoise(vec2(vFlow.x * 1.5 - uTime * 1.5, lane)))
-                       + 0.6 * smoothstep(0.62, 0.9, flowNoise(vec2(vFlow.x * 2.6 - uTime * 2.1, lane * 1.7 + 9.0)));
+          // In der Mitte fließt es schneller: Alle Muster wölben sich pfeilförmig stromab
+          float run = vFlow.x + 0.3 * vFlow.y * vFlow.y;
+          float streak = smoothstep(0.58, 0.86, flowNoise(vec2(run * 1.5 - uTime * 1.5, lane)))
+                       + 0.6 * smoothstep(0.62, 0.9, flowNoise(vec2(run * 2.6 - uTime * 2.1, lane * 1.7 + 9.0)));
           float calm = 1.0 - smoothstep(0.08, 0.3, fwidth(vFlow.x));
           // Feine Kräuselwellen: helle und dunkle Querrippen, die schneller als die Schlieren treiben
-          float ripple = flowNoise(vec2(vFlow.x * 7.0 - uTime * 3.2, vFlow.y * 3.0 + bend * 6.0)) - 0.5;
+          float ripple = flowNoise(vec2(run * 7.0 - uTime * 3.2, vFlow.y * 2.0 + bend * 3.0)) - 0.5;
           ripple *= 1.0 - smoothstep(0.02, 0.09, fwidth(vFlow.x));
           diffuseColor.rgb *= 1.0 + ripple * 0.3;
-          diffuseColor.rgb += vec3(0.11, 0.14, 0.13) * streak * calm * (1.0 - vFlow.y * vFlow.y);`
+          diffuseColor.rgb += vec3(0.11, 0.14, 0.13) * streak * calm * (1.0 - vFlow.y * vFlow.y) * (1.0 + 0.8 * vFlow.z);
+          diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + 0.5 * vFlow.z * streak * calm));`
         );
     };
     material.needsUpdate = true;

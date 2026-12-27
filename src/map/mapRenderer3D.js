@@ -10,7 +10,7 @@ import { CityEffects } from './cityEffects.js';
 import { applyWind } from './windCloth.js';
 import { createRubbleGeometry, createScorchGeometry } from './ruins.js';
 import { RiverRenderer } from './riverRenderer.js';
-import { RiverTerrain, TerrainSurface } from './riverTerrain.js';
+import { RiverTerrain, shoreNoise, smoothstep, TerrainSurface } from './riverTerrain.js';
 import { TerritoryBorderRenderer } from './territoryBorderRenderer.js';
 import { createPbrSet, createCloudTexture } from './pbrTextureFactory.js';
 import { applySurfaceShading } from './surfaceShading.js';
@@ -73,6 +73,10 @@ function seededRand(a, b, seed = 1) {
   n = Math.imul(n, 1274126177) >>> 0;
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
+
+/** Kantenlängen, ab denen das Gelände an der Wasserlinie bzw. in Bett und Böschung geteilt wird. */
+const SHORE_EDGE = 0.17;
+const BANK_EDGE = 0.55;
 
 /**
  * Civ-6-inspirierter Low-Poly-3D-Diorama-Renderer.
@@ -707,10 +711,47 @@ export class MapRenderer3D {
       const jitter = (seededRand(Math.round(p[0] * 20), Math.round(p[2] * 20), 83) - 0.5) * 0.08;
       const edge = q.edge + jitter;
       color.setRGB(p[3], p[4], p[5]);
-      color.lerp(cSand, amount * Math.max(0, Math.min(0.85, 1 - (edge - q.bankW * 0.5) / 0.3)));
-      color.lerp(cWet, amount * Math.max(0, Math.min(1, 1 - (edge - 0.02) / 0.1)));
-      color.lerp(cBed, amount * Math.max(0, Math.min(1, (-edge - 0.02) / 0.1)));
+      // Mal breite Sandbank, mal Wiese bis ans Wasser
+      const sandy = smoothstep((shoreNoise(p[0] * 0.9 + 31, p[2] * 0.9 + 17) - 0.25) / 0.5);
+      const reach = 0.12 + sandy * (q.bankW * 0.5 + 0.2);
+      color.lerp(cSand, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep(edge / reach)));
+      color.lerp(cWet, amount * 0.8 * (1 - smoothstep((edge + 0.02) / 0.11)));
+      color.lerp(cBed, amount * smoothstep((-edge - 0.01) / 0.12));
       return [p[0], rivers.shape(p[0], p[2], p[1]), p[2], color.r, color.g, color.b];
+    };
+
+    const mid = (p, q) => p.map((v, n) => (v + q[n]) / 2);
+    /**
+     * Fein geteilt wird nur an der Wasserlinie, gröber in Bett und Böschung. Die Regel hängt allein
+     * an der Kante, damit beide Nachbarn gleich entscheiden und keine Spalten klaffen.
+     */
+    const splits = (p, q) => {
+      const len = Math.hypot(p[0] - q[0], p[2] - q[2]);
+      if (len < SHORE_EDGE) return false;
+      const hit = rivers.query((p[0] + q[0]) / 2, (p[2] + q[2]) / 2);
+      if (!hit) return false;
+      return Math.abs(hit.edge) < len / 2 + 0.04 || (len > (hit.lake ? BANK_EDGE / 2 : BANK_EDGE) && hit.edge < hit.bankW + 0.22);
+    };
+    const divide = (a, b, c) => {
+      const cut = [splits(a, b), splits(b, c), splits(c, a)];
+      const n = cut.filter(Boolean).length;
+      if (n === 0) {
+        for (const p of [carve(a), carve(b), carve(c)]) {
+          positions.push(p[0], p[1], p[2]);
+          colors.push(p[3], p[4], p[5]);
+        }
+      } else if (n === 3) {
+        const [ab, bc, ca] = [mid(a, b), mid(b, c), mid(c, a)];
+        divide(a, ab, ca);
+        divide(ab, b, bc);
+        divide(ca, bc, c);
+        divide(ab, bc, ca);
+      } else if (cut[0] && !cut[2]) {
+        // Ecken so gedreht, dass die erste geteilte Kante a-b ist
+        const ab = mid(a, b);
+        divide(a, ab, c);
+        divide(ab, b, c);
+      } else divide(b, c, a);
     };
 
     for (let i = 0; i < src.length; i += 9) {
@@ -726,22 +767,8 @@ export class MapRenderer3D {
         continue;
       }
 
-      // Geteilt wird nur, wo Bett oder Böschung liegen. Die Regel hängt allein an der Kantenmitte,
-      // damit beide Nachbarn gleich entscheiden und keine Spalten klaffen.
       const corner = [0, 3, 6].map((k) => [0, 1, 2].map((c) => src[i + k + c]).concat([0, 1, 2].map((c) => srcColors[i + k + c])));
-      const mid = (p, q) => p.map((v, n) => (v + q[n]) / 2);
-      const mids = [mid(corner[0], corner[1]), mid(corner[1], corner[2]), mid(corner[2], corner[0])];
-      const split = mids.map((p) => {
-        const q = rivers.query(p[0], p[2]);
-        return !!q && q.edge < q.bankW + 0.22;
-      });
-      const [A, B, C] = corner.map(carve);
-      const [AB, BC, CA] = [[A, B], [B, C], [C, A]].map(([P, Q], n) => (split[n] ? carve(mids[n]) : mid(P, Q)));
-      const out = split.some(Boolean) ? [A, AB, CA, AB, B, BC, CA, BC, C, AB, BC, CA] : [A, B, C];
-      for (const p of out) {
-        positions.push(p[0], p[1], p[2]);
-        colors.push(p[3], p[4], p[5]);
-      }
+      divide(corner[0], corner[1], corner[2]);
     }
 
     // Am Passweg bleibt der Boden, wie er ist; nur unter Brücken darf das Bett durch
