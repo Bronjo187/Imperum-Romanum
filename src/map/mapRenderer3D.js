@@ -3,7 +3,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
-import { LandRelief, smooth } from './landRelief.js';
+import { LandRelief, smooth, warmShift } from './landRelief.js';
 import { createPassRoads } from './passRoads.js';
 import { CityEnsembleRenderer, CITY_CLEAR_RADIUS } from './cityEnsembleRenderer.js';
 import { CityEffects } from './cityEffects.js';
@@ -606,13 +606,23 @@ export class MapRenderer3D {
       let found = seen.get(key);
       if (!found) {
         const y = land.height(x, z, positions[i + 1]);
-        const { e, local } = land.meters(x, z);
-        const amount = smooth(250, 800, e) * land.weight(x, z);
-        // Apennin: Höhe über dem Umland zeigt Kamm und Seitentäler auch in der Farbe
-        const chain = land.apennine(x, z);
-        const near = (land.apennine(x - 0.6, z) + land.apennine(x + 0.6, z)
-          + land.apennine(x, z - 0.6) + land.apennine(x, z + 0.6)) / 4;
-        seen.set(key, (found = [y, amount, local, chain * land.weight(x, z), chain - near]));
+        const old = land.foreland(x, z);
+        const { m, local } = land.terrain(x, z);
+        const dry = isDesertAt(x, z) ? 0 : 1;
+        // Außerhalb des Alpenvorlands färbt die Höhenkarte; hohe Lagen übernimmt der Boden-Shader
+        found = [y, smooth(250, 800, m) * dry * (1 - old), local, 0, 0];
+        if (old > 0) {
+          const weight = land.weight(x, z);
+          const far = land.meters(x, z);
+          const chain = land.apennine(x, z);
+          const near = (land.apennine(x - 0.6, z) + land.apennine(x + 0.6, z)
+            + land.apennine(x, z - 0.6) + land.apennine(x, z + 0.6)) / 4;
+          found[1] += smooth(250, 800, far.e) * weight * old;
+          found[2] += (far.local - local) * old;
+          found[3] = chain * weight * old;
+          found[4] = chain - near;
+        }
+        seen.set(key, found);
       }
       positions[i + 1] = found[0];
       const [, amount, local, chain, crestness] = found;
@@ -843,7 +853,10 @@ export class MapRenderer3D {
           // Meist die Leitart des Hains, gelegentlich ein Gast
           const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
           let kind;
-          if (tid === TERRAIN_ID.HILLS && this._surfaceHeight(tx, tz) >= 2.3) kind = 'fir';
+          // Höhenstufen wie im Boden-Shader: Tannen im Bergwald, darüber kahler Fels und Schnee
+          const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx));
+          if (climb > 3.1 + seededRand(gx, gz, 1381 + t) * 0.5) continue;
+          if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
           else if (isNorth) kind = isPlain ? (pick < 0.6 ? 'oak' : 'cypress') : pick < 0.8 ? 'fir' : 'oak';
           else if (isPlain) kind = pick < 0.4 ? 'olive' : pick < 0.7 ? 'pine' : pick < 0.85 ? 'cypress' : 'oak';
           else kind = pick < 0.34 ? 'oak' : pick < 0.62 ? 'pine' : pick < 0.82 ? 'cypress' : 'olive';
@@ -1846,7 +1859,7 @@ export class MapRenderer3D {
 
       for (let i = 0; i < pois.length; i++) {
         const poi = pois[i];
-        const y = grid.getTerrainHeight(poi.x, poi.z);
+        const y = this._surfaceHeight(poi.x, poi.z);
         dummy.position.set(poi.x, y + 1.15, poi.z);
         dummy.rotation.set(0, Math.PI / 4, 0);
         dummy.scale.set(1, 1.35, 1);

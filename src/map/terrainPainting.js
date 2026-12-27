@@ -2,7 +2,7 @@
 
 import { Vector2 } from '../../vendor/three/three.module.min.js';
 import { COAST_ROCK_GLSL } from './coastRock.js';
-import { EAST_X } from './italyGeography.js';
+import { EAST_X, MOUNTAIN_RANGES } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -358,10 +358,12 @@ export function paintColorGlsl(towns) {
  * @param {Array<{ x: number, z: number }>} towns Städte, um die sich die Felder sammeln
  */
 export function applyPaintedGround(material, towns) {
+  const [ea, eb] = MOUNTAIN_RANGES.find((r) => r.id === 'etna').points;
+  const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const uTowns = { value: towns.map((t) => new Vector2(t.x, t.z)) };
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v27`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v28`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.uTowns = uTowns;
@@ -468,14 +470,18 @@ export function applyPaintedGround(material, towns) {
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), wetSand);
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
-          // Alpenbogen: im Norden, im Westen weiter nach Süden; der Apennin zählt nicht dazu
+          // Alpenbogen: im Norden, im Westen weiter nach Süden
           float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x));
           vec2 rockSlope = vec2(0.0);
-          float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - alps);
-          float mount = smoothstep(1.5, 2.3, vSurfPos.y) * alps;
+          // Alle Gebirge tragen die Höhenstufen der Alpen; im wärmeren Süden liegen sie höher.
+          // Wüste und Ätna (Basalt) behalten ihren eigenen Fels.
+          float stages = (1.0 - desert) * smoothstep(2.6, 3.8, distance(p, ${etna}));
+          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, smoothstep(48.0, 66.0, p.x));
+          float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - stages);
+          float mount = smoothstep(1.5, 2.3, climb) * stages;
           if (high + mount > 0.0) {
             // Höhe fließt mit ein, damit an Steilwänden keine senkrechten Schlieren entstehen
-            // Im Apennin ohne Höhenanteil, sonst entstehen Ringe wie Höhenlinien
+            // Außerhalb der Alpen ohne Höhenanteil, sonst entstehen Ringe wie Höhenlinien
             float h0 = paintRidge(p * 1.3 + warp * 1.6 + vec2(0.7, -0.45) * vSurfPos.y * alps);
             vec3 wn = inverseTransformDirection(normal, viewMatrix);
             // Alpen hellgrau, übrige Gipfel warmbraun
@@ -484,7 +490,7 @@ export function applyPaintedGround(material, towns) {
             rock *= mix(1.0, 0.9 + 0.2 * strata, alps) * (0.9 + 0.2 * paintNoise(p * 3.0));
             if (mount > 0.0) {
               float ragged = (paintSoft(p * 0.75) - 0.5) * 1.7 + (paintNoise(p * 2.6) - 0.5) * 0.55;
-              float level = vSurfPos.y + ragged;
+              float level = climb + ragged;
               float steep = 1.0 - wn.y;
               vec3 wood = mix(vec3(0.042, 0.088, 0.022), vec3(0.11, 0.17, 0.04), smoothstep(0.25, 0.75, paintSoft(p * 2.3 + 9.0)));
               vec3 alm = mix(vec3(0.19, 0.27, 0.055), vec3(0.34, 0.31, 0.1), smoothstep(0.35, 0.65, paintSoft(p * 0.9 + 21.0)));
@@ -512,7 +518,7 @@ export function applyPaintedGround(material, towns) {
               }
               land = mix(land, rock * (1.0 + gully * 0.18 + fine * 0.22), bare);
               // Schnee liegt zuerst in Rinnen und auf flachen Stellen, ganz oben flächig
-              float line = vSurfPos.y + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.25 - gully * 0.15 - steep * 0.85;
+              float line = climb + ragged * 0.6 + grain * 0.5 + (0.55 - h0) * 0.25 - gully * 0.15 - steep * 0.85;
               float cap = smoothstep(3.75, 4.5, line);
               // Schnee deckt die Rinnen weich zu
               rockSlope *= 1.0 - cap * 0.95;

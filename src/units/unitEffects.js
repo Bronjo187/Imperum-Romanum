@@ -32,11 +32,11 @@ const FAR_DUST = 45;
 export class UnitEffects {
   /**
    * @param {import('../../vendor/three/three.module.min.js').Object3D} parent
-   * @param {import('../map/mapGrid.js').MapGrid} grid für die Bodenhöhe der Staubwolken
+   * @param {(x: number, z: number) => number} surfaceHeight Bodenhöhe der Staubwolken
    * @param {Record<string, { value: any }> | null} [fog] Nebel-Uniforms des FogRenderer
    */
-  constructor(parent, grid, fog = null) {
-    this._grid = grid;
+  constructor(parent, surfaceHeight, fog = null) {
+    this._surfaceHeight = surfaceHeight;
     this._field = new ParticleField(parent, { capacity: 4000, looping: false, name: 'UnitEffects', fog });
     this._ribbon = new WakeRibbon(parent, fog);
     this._time = 0;
@@ -113,7 +113,7 @@ export class UnitEffects {
       const x = visual.worldX + sin * back + cos * out;
       const z = visual.worldZ + cos * back - sin * out;
       this._field.add(
-        x, this._grid.getTerrainHeight(x, z) + 0.15 * scale, z, -sin * 0.08, 0.14 * scale, -cos * 0.08, 0.9 + this._random() * 0.4, this._time,
+        x, this._surfaceHeight(x, z) + 0.15 * scale, z, -sin * 0.08, 0.14 * scale, -cos * 0.08, 0.9 + this._random() * 0.4, this._time,
         0.12 * scale, 0.3 * scale, '#d9c399', 0.46, FAR_DUST
       );
     }

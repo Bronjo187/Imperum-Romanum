@@ -17,6 +17,12 @@ import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 /** Nördlich davon liegt nur der Alpenbogen (Ätna und Sardinien bleiben, wie sie sind). */
 export const ALPINE_MAX_Z = -18;
 
+/** Maßstab der Alpen, Vorbild für jedes Gebirge der Karte: Karteneinheiten je Meter über dem Fuß. */
+export const FOOT_M = 300;
+export const UNITS_PER_M = 0.0022;
+/** Grate und Täler betonen: Abweichung von der näheren Umgebung (Meter -> Karteneinheiten). */
+export const ridgeRelief = (local, m) => Math.max(-1.1, Math.min(1.1, local * 0.0042)) * smooth(400, 1100, m);
+
 /** Halbe Breite des ebenen Talbodens um den Weg. */
 const FLOOR_HALF = 0.32;
 /** Höhe der Passmitte und Auf und Ab des Weges davor und danach. */
@@ -58,7 +64,7 @@ const PEAKS = [
 ].map(([lon, lat, boost]) => [...geoToWorld(lon, lat), boost]);
 
 /** Höhenfaktor: Gipfelgruppen und Sättel statt überall gleich hoch. */
-function peakFactor(x, z) {
+export function peakFactor(x, z) {
   let f = 0.78 + noise(x * 0.23 + 4, z * 0.23) * 0.42 + (noise(x * 0.55, z * 0.55 + 8) - 0.5) * 0.18;
   for (const [px, pz, boost] of PEAKS) f += boost * Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / 1.4);
   return f;
@@ -228,7 +234,7 @@ export class AlpineRelief {
     const m = alpsMeters(x, z);
     // Grate und Täler betonen: Abweichung von der näheren Umgebung verstärken
     const around = (alpsMeters(x - 0.6, z) + alpsMeters(x + 0.6, z) + alpsMeters(x, z - 0.6) + alpsMeters(x, z + 0.6)) / 4;
-    const body = 1 + Math.max(0, m - 300) * 0.0022 * peakFactor(x, z) + Math.max(-1.1, Math.min(1.1, (m - around) * 0.0042)) * smooth(400, 1100, m);
+    const body = 1 + Math.max(0, m - FOOT_M) * UNITS_PER_M * peakFactor(x, z) + ridgeRelief(m - around, m);
     // Gesperrtes Land bleibt auch dort hügelig, wo die echte Karte flach ist
     const hill = 0.2 + noise(x * 0.8 + 3, z * 0.8) * 0.45;
     const rise = Math.max(hill, body - this._walkHeight(x, z));

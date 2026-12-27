@@ -185,7 +185,7 @@ export class UnitRenderer {
     /** @type {THREE.BufferGeometry[]} */
     this._ownedGeometries = [];
     this._sharedGeos = this._createSharedGeometries();
-    this._effects = new UnitEffects(this._rootGroup, mapGrid, fogRenderer?.uniforms);
+    this._effects = new UnitEffects(this._rootGroup, this._surfaceHeight, fogRenderer?.uniforms);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
     this._stacks = new UnitStacks(this._rootGroup, unitsModule, collectMapLabels);
     this._initBadgeTooltip();
