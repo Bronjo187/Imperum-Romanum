@@ -396,7 +396,7 @@ export function applyPaintedGround(material, landUniforms) {
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v37`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v38`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, landUniforms);
@@ -498,8 +498,8 @@ export function applyPaintedGround(material, landUniforms) {
           }
 
           // Sandsaum je Pixel nach Höhe über dem Wasser: unregelmäßig statt entlang der Dreiecke
-          float shore = vSurfPos.y + (paintNoise(p * 1.4 + 3.3) - 0.5) * 0.16 + (paintNoise(p * 4.6) - 0.5) * 0.07 + (paintNoise(p * 13.0) - 0.5) * 0.03;
-          float beach = (1.0 - smoothstep(0.215, 0.255, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
+          float shore = vSurfPos.y + (paintSoft(p * 1.1 + 3.3) - 0.5) * 0.15 + (paintNoise(p * 4.6) - 0.5) * 0.022 + (paintNoise(p * 13.0) - 0.5) * 0.012;
+          float beach = (1.0 - smoothstep(0.205, 0.265, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
           // Auf der Schattenseite wärmer, sonst macht das Himmelslicht den Sand milchig grau
           float beachSun = dot(inverseTransformDirection(normal, viewMatrix), vec3(-0.754, 0.559, -0.34));
           vec3 sandTone = mix(vec3(0.74, 0.51, 0.22), vec3(0.88, 0.65, 0.31), smoothstep(0.3, 0.7, wide));
