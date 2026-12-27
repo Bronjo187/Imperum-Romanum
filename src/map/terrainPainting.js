@@ -21,15 +21,17 @@ function valueNoise(x, z) {
   return top * (1 - tz) + bottom * tz;
 }
 
-/** Nordafrika liegt geschlossen im Südwesten der Karte; dort wird alles weich gerundet. */
-export const isDesertAt = (x, z) => x < -8 && z > 43.5;
+/** Gleiche Fläche wie `isDesertAt` (italyGeography.js), mit weichem Übergang für die Shader. */
+export const DESERT_GLSL = (p) =>
+  `max(step(${p}.x, -8.0) * smoothstep(43.5, 45.5, ${p}.z), smoothstep(81.5, 86.5, ${p}.z))`;
 
 const smooth = (a, b, v) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-const vertexKey = (p, i) => `${p[i].toFixed(3)},${p[i + 2].toFixed(3)}`;
+/** Zahl statt Text: bei einer halben Million Ecken spürbar schneller. */
+const vertexKey = (p, i) => Math.round(p[i] * 1000) * 1e6 + Math.round(p[i + 2] * 1000);
 
 /** Gemittelte Flächennormale je gemeinsamem Eckpunkt. */
 function cornerNormals(positions) {
@@ -140,22 +142,22 @@ function forEachSubTriangle(N, point, emit) {
  *
  * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
  * @param {ArrayLike<number>} colors eine Farbe je Ecke (je Facette gleich)
- * @param {{ halfWidth: number, halfHeight: number, waterSurfaceY: number }} map
+ * @param {{ originX: number, originZ: number, worldWidth: number, worldHeight: number, waterSurfaceY: number }} map
  * @returns {(x: number, y: number, z: number, out: number[]) => number[]}
  */
 export function createSoftColors(positions, colors, map) {
   const RES = 3;
-  const width = Math.ceil(map.halfWidth * 2 * RES);
-  const height = Math.ceil(map.halfHeight * 2 * RES);
+  const width = Math.ceil(map.worldWidth * RES);
+  const height = Math.ceil(map.worldHeight * RES);
   // Je Schicht (Meer, Land): r, g, b, Deckung
   const layers = [new Float32Array(width * height * 4), new Float32Array(width * height * 4)];
   for (let i = 0; i < positions.length; i += 9) {
-    const ax = (positions[i] + map.halfWidth) * RES - 0.5;
-    const az = (positions[i + 2] + map.halfHeight) * RES - 0.5;
-    const bx = (positions[i + 3] + map.halfWidth) * RES - 0.5;
-    const bz = (positions[i + 5] + map.halfHeight) * RES - 0.5;
-    const cx = (positions[i + 6] + map.halfWidth) * RES - 0.5;
-    const cz = (positions[i + 8] + map.halfHeight) * RES - 0.5;
+    const ax = (positions[i] + map.originX) * RES - 0.5;
+    const az = (positions[i + 2] + map.originZ) * RES - 0.5;
+    const bx = (positions[i + 3] + map.originX) * RES - 0.5;
+    const bz = (positions[i + 5] + map.originZ) * RES - 0.5;
+    const cx = (positions[i + 6] + map.originX) * RES - 0.5;
+    const cz = (positions[i + 8] + map.originZ) * RES - 0.5;
     const det = (ax - cx) * (bz - cz) - (bx - cx) * (az - cz);
     if (Math.abs(det) < 1e-9) continue;
     const land = (positions[i + 1] + positions[i + 4] + positions[i + 7]) / 3 > map.waterSurfaceY;
@@ -218,8 +220,8 @@ export function createSoftColors(positions, colors, map) {
   return (x, y, z, out) => {
     const wx = x + (valueNoise(x * 0.9, z * 0.9) - 0.5) * 1.1 + (valueNoise(x * 2.6, z * 2.6) - 0.5) * 0.3;
     const wz = z + (valueNoise(x * 0.9 + 19, z * 0.9 + 7) - 0.5) * 1.1 + (valueNoise(x * 2.6 + 5, z * 2.6 + 13) - 0.5) * 0.3;
-    const fx = (wx + map.halfWidth) * RES - 0.5;
-    const fz = (wz + map.halfHeight) * RES - 0.5;
+    const fx = (wx + map.originX) * RES - 0.5;
+    const fz = (wz + map.originZ) * RES - 0.5;
     read(layers[0], fx, fz, sea);
     read(layers[1], fx, fz, ground);
     let t = smooth(map.waterSurfaceY - 0.3, map.waterSurfaceY - 0.05, y);
@@ -425,7 +427,7 @@ export function applyPaintedGround(material, towns) {
           // Sonnige Töne: frisches Gelbgrün
           vec3 natural = paintNatural(diffuseColor.rgb);
           // Nordafrika (im Südwesten der Karte) behält seine warmen Töne
-          float desert = step(vSurfPos.x, -8.0) * smoothstep(43.5, 45.5, vSurfPos.z);
+          float desert = ${DESERT_GLSL('vSurfPos')};
           diffuseColor.rgb = mix(diffuseColor.rgb, natural, land * (1.0 - desert));
 
           if (desert > 0.0) {

@@ -28,13 +28,15 @@ import { GroundTextures } from './groundTextures.js';
 import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, coveLocalToWorld, createPirateCove, isInCove } from './pirateCove.js';
-import { ViewCuller } from './viewCulling.js';
+import { createTerrainTiles } from './terrainTiles.js';
+import { TILE, ViewCuller } from './viewCulling.js';
 import { isAqueductResearched } from '../gameplay/researchModule.js';
 import { ShadowCache } from './shadowCache.js';
 import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
-import { applyPaintedGround, createSoftColors, isDesertAt, refineTerrain, softenNormals } from './terrainPainting.js';
+import { isDesertAt } from './italyGeography.js';
+import { applyPaintedGround, createSoftColors, refineTerrain, softenNormals } from './terrainPainting.js';
 
 /** Weiches, deterministisches Wertrauschen in [0, 1] für die Form der Waldflächen. */
 function valueNoise(x, z, seed) {
@@ -118,7 +120,7 @@ export class MapRenderer3D {
     this.scene.background = new THREE.Color('#1d120b');
     this.scene.fog = new THREE.FogExp2('#5a4634', 0.0012);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 620);
 
     this._raycaster = new THREE.Raycaster();
     this._pickPoint = new THREE.Vector3();
@@ -132,7 +134,7 @@ export class MapRenderer3D {
     this._seaTide = { value: 0 };
 
     /** @type {THREE.Mesh | null} */
-    this._terrainMesh = null;
+    this._terrainMaterial = null;
     /** @type {THREE.Mesh | null} */
     this._waterMesh = null;
     /** @type {THREE.Group | null} */
@@ -166,7 +168,13 @@ export class MapRenderer3D {
     this._buildDioramaSkirts();
     this._buildWaterMesh();
     this._buildRivers();
-        this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
+    /** @type {import('../fog/fogRenderer.js').FogRenderer | null} */
+    this._fog = null;
+    this._fogRevision = -1;
+    /** @type {Map<string, boolean>} */
+    this._knownTiles = new Map();
+    this._isKeyShown = (key) => (key.startsWith('t') ? this._isTileKnown(key) : this._cityEnsembles.isKeyShown(key));
+    this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
     this._cityEnsembles = new CityEnsembleRenderer({
       culler: this._culler,
       scene: this.scene,
@@ -232,6 +240,17 @@ export class MapRenderer3D {
   }
 
   /** Alle festen InstancedMeshes (Pflanzen, Steine, Gipfel) beim Kachel-Culling anmelden. */
+  /** Nebel-Kachel („t<x>,<z>“) schon entdeckt? Je Nebelstand einmal gerechnet. */
+  _isTileKnown(key) {
+    let known = this._knownTiles.get(key);
+    if (known === undefined) {
+      const [x, z] = key.slice(1).split(',').map(Number);
+      known = !this._fog || this._fog.isAreaKnown(x * TILE, z * TILE, (x + 1) * TILE, (z + 1) * TILE);
+      this._knownTiles.set(key, known);
+    }
+    return known;
+  }
+
   _registerCulling() {
     for (const child of this.scene.children) {
       const mesh = /** @type {THREE.InstancedMesh} */ (child);
@@ -254,13 +273,18 @@ export class MapRenderer3D {
     const horizontal = Math.cos(elevation) * 110;
     sun.position.set(-0.91 * horizontal, Math.sin(elevation) * 110, -0.41 * horizontal);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
+    // Die große Karte braucht mehr Schattenpunkte; schwache Grafikchips (z. B. Raspberry Pi) bleiben bei 2048
+    const shadowSize = this._renderer.capabilities.maxTextureSize >= 16384 ? 4096 : 2048;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.bias = -0.00035;
     sun.shadow.normalBias = 0.022;
-    this._fitShadowFrustum(sun);
-    this.scene.add(sun);
     this._sunDirection = sun.position.clone().normalize();
+    // Die Kartenmitte liegt nicht im Nullpunkt: Sonne und Ziel wandern gemeinsam, die Richtung bleibt
+    const { centerX, centerZ } = this._mapGrid;
+    sun.target.position.set(centerX, 0, centerZ);
+    sun.position.addScaledVector(this._sunDirection, 130).add(sun.target.position);
+    this._fitShadowFrustum(sun);
+    this.scene.add(sun, sun.target);
 
     // Kühles Gegenlicht aus Südosten, damit Schattenseiten luftig statt schwarz wirken
     const rim = new THREE.DirectionalLight('#b4d4f8', 0.34);
@@ -279,7 +303,7 @@ export class MapRenderer3D {
     const box = new THREE.Box3();
     const corner = new THREE.Vector3();
     for (let i = 0; i < 8; i++) {
-      corner.set(i & 1 ? halfX : -halfX, i & 2 ? 8 : -3.1, i & 4 ? halfZ : -halfZ);
+      corner.set(this._mapGrid.centerX + (i & 1 ? halfX : -halfX), i & 2 ? 8 : -3.1, this._mapGrid.centerZ + (i & 4 ? halfZ : -halfZ));
       box.expandByPoint(corner.applyMatrix4(toLight));
     }
     const cam = sun.shadow.camera;
@@ -306,7 +330,7 @@ export class MapRenderer3D {
     const segX = cols;
     const segZ = rows;
     const plane = new THREE.PlaneGeometry(grid.worldWidth, grid.worldHeight, segX, segZ);
-    plane.rotateX(-Math.PI / 2);
+    plane.rotateX(-Math.PI / 2).translate(grid.centerX, 0, grid.centerZ);
 
     const pos = plane.attributes.position;
     const vCount = pos.count;
@@ -523,12 +547,9 @@ export class MapRenderer3D {
     });
     this._fogMaterialTargets.push({ material: terrainMat, mode: 'terrain' });
 
-    const mesh = new THREE.Mesh(geometry, terrainMat);
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
-    mesh.name = 'MediterraneanTerrain';
-    this._terrainMesh = mesh;
-    this.scene.add(mesh);
+    this._terrainMaterial = terrainMat;
+    this.scene.add(createTerrainTiles(geometry, terrainMat, grid));
+    geometry.dispose();
   }
 
   /** Echtes Gebirge (Daten), darauf die Flusstäler; alles nur Darstellung. */
@@ -548,8 +569,8 @@ export class MapRenderer3D {
   /** Wie MapGrid.getTerrainHeight, aber ohne die Flussbetten der 2D-Karte. */
   _reliefHeight(x, z) {
     const g = this._mapGrid;
-    const u = Math.max(0, Math.min(g.cols - 0.001, x + g.halfWidth));
-    const v = Math.max(0, Math.min(g.rows - 0.001, z + g.halfHeight));
+    const u = Math.max(0, Math.min(g.cols - 0.001, x + g.originX));
+    const v = Math.max(0, Math.min(g.rows - 0.001, z + g.originZ));
     const c = Math.floor(u);
     const r = Math.floor(v);
     const h = (i, j) => g.getVertexElevation(i, j, g.reliefElevation);
@@ -577,7 +598,7 @@ export class MapRenderer3D {
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i];
       const z = positions[i + 2];
-      const key = `${Math.round(x * 100)},${Math.round(z * 100)}`;
+      const key = Math.round(x * 100) * 100000 + Math.round(z * 100);
       let found = seen.get(key);
       if (!found) {
         const y = land.height(x, z, positions[i + 1]);
@@ -631,7 +652,7 @@ export class MapRenderer3D {
     const map = this._mapGrid;
     // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
     const positions = refineTerrain(base, map.waterSurfaceY, (x, z) =>
-      Math.max(0, Math.min(1, Math.min(map.halfWidth - Math.abs(x), map.halfHeight - Math.abs(z)) - 1))
+      Math.max(0, Math.min(1, map.edgeDistance(x, z) - 1))
     );
     const sample = createSoftColors(base, baseColors, map);
     const colors = new Float32Array(positions.length);
@@ -772,8 +793,17 @@ export class MapRenderer3D {
     const grid = this._mapGrid;
     /** @type {Record<'fir' | 'cypress' | 'pine' | 'olive' | 'oak', Array<{ x: number, y: number, z: number, scale: number, rot: number, color: THREE.Color }>>} */
     const trees = { fir: [], cypress: [], pine: [], olive: [], oak: [] };
-    /** @type {Array<{ x: number, z: number, r: number }>} */
-    const placed = [];
+    /** @type {Map<number, Array<{ x: number, z: number, r: number }>>} je 1×1-Feld, damit nur Nachbarn geprüft werden */
+    const placed = new Map();
+    const spot = (x, z) => Math.floor(x) * 4096 + Math.floor(z);
+    const crowded = (x, z, r) => {
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          if (placed.get(spot(x + i, z + j))?.some((o) => Math.hypot(o.x - x, o.z - z) < (o.r + r) * 0.62)) return true;
+        }
+      }
+      return false;
+    };
     const radius = { fir: 0.3, cypress: 0.17, pine: 0.4, olive: 0.26, oak: 0.34 };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
@@ -818,8 +848,10 @@ export class MapRenderer3D {
           const nearCity = Math.min(1, 0.3 + ((this._cityDistance(tx, tz) - CITY_CLEAR_RADIUS) / 1.8) * 0.7);
           const scale = (0.4 + seededRand(gx, gz, 1277 + t) * 0.36) * nearCity * (kind === 'fir' ? 0.9 : 1);
           const r = radius[kind] * scale;
-          if (placed.some((o) => Math.hypot(o.x - tx, o.z - tz) < (o.r + r) * 0.62)) continue;
-          placed.push({ x: tx, z: tz, r });
+          if (crowded(tx, tz, r)) continue;
+          const key = spot(tx, tz);
+          if (!placed.has(key)) placed.set(key, []);
+          placed.get(key).push({ x: tx, z: tz, r });
 
           const color = new THREE.Color();
           const light = 0.86 + seededRand(gx, gz, 1267 + t) * 0.3;
@@ -943,8 +975,8 @@ export class MapRenderer3D {
   /** Verbindliche Prüfung für jede Vegetations-Instanz an ihrer endgültigen Position. */
   _canPlaceFlora(x, z) {
     const grid = this._mapGrid;
-    const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
-    const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    const col = Math.floor((x + grid.originX) / grid.cellSize);
+    const row = Math.floor((z + grid.originZ) / grid.cellSize);
     return (
       TERRAIN_META[grid.reliefTerrain[grid.index(col, row)]]?.landPassable &&
       this._relief.roadDistance(x, z) > 0.4 &&
@@ -1959,8 +1991,7 @@ export class MapRenderer3D {
       if (
         t >= 0 &&
         t < distance &&
-        Math.abs(origin.x + direction.x * t) <= this._mapGrid.worldWidth / 2 - 0.02 &&
-        Math.abs(origin.z + direction.z * t) <= this._mapGrid.worldHeight / 2 - 0.02
+        this._mapGrid.edgeDistance(origin.x + direction.x * t, origin.z + direction.z * t) >= 0.02
       ) {
         distance = t;
       }
@@ -2026,7 +2057,7 @@ export class MapRenderer3D {
    * @param {import('../fog/fogRenderer.js').FogRenderer} fogRenderer
    */
   attachFogRenderer(fogRenderer) {
-
+    this._fog = fogRenderer;
     for (let i = 0; i < this._fogMaterialTargets.length; i++) {
       const target = this._fogMaterialTargets[i];
       fogRenderer.applyToMaterial(target.material, target.mode);
@@ -2048,12 +2079,12 @@ export class MapRenderer3D {
   _shadeLandscape() {
     const clouds = this._clouds;
     const detail = this._details.detailUniform;
-    applySurfaceShading(this._terrainMesh.material, { clouds });
-    applyPaintedGround(this._terrainMesh.material, this._mapGrid.getAllCities());
-    applyRockDetail(this._terrainMesh.material, detail);
+    applySurfaceShading(this._terrainMaterial, { clouds });
+    applyPaintedGround(this._terrainMaterial, this._mapGrid.getAllCities());
+    applyRockDetail(this._terrainMaterial, detail);
     const ground = new GroundTextures();
-    ground.apply(this._terrainMesh.material);
-    this._cityEnsembles.groundPaint.apply(this._terrainMesh.material);
+    ground.apply(this._terrainMaterial);
+    this._cityEnsembles.groundPaint.apply(this._terrainMaterial);
     this._details.finishShaders(clouds);
     this._floraLod.finishShaders(this._seaTime);
     applySurfaceShading(this._skirtMaterial, { clouds });
@@ -2067,14 +2098,14 @@ export class MapRenderer3D {
   _patchAtmosphere() {
     const plants = [this._getFloraMaterial(), ...this._floraLod.fogTargets.map((t) => t.material)];
     for (const material of plants) this._leafGlow.patch(material);
-    for (const material of [this._terrainMesh.material, this._riverRenderer?.material, ...plants]) this._haze.patch(material);
+    for (const material of [this._terrainMaterial, this._riverRenderer?.material, ...plants]) this._haze.patch(material);
     for (const { material, mode } of this._details.fogTargets) if (mode === 'prop') this._haze.patch(material);
   }
 
   /** Umgebungslicht zuletzt anhängen (verkettet alle übrigen Shader-Injektionen). */
   _patchBounceLight() {
     const bounce = this._bounce;
-    bounce.patch(this._terrainMesh.material, 'ground');
+    bounce.patch(this._terrainMaterial, 'ground');
     const city = this._cityEnsembles.materials;
     for (const material of [city.stone, city.marble, city.roof, city.model]) bounce.patch(material, 'prop');
     bounce.patch(this._getFloraMaterial(), 'prop');
@@ -2157,7 +2188,13 @@ export class MapRenderer3D {
 
   render() {
     this._scaleMapLabels();
-    this._culler.update(this.camera, this._cityEnsembles.isKeyShown);
+    // Pflanzen unter dem Pergament sind unsichtbar: gar nicht erst zeichnen
+    if (this._fog && this._fog.revision !== this._fogRevision) {
+      this._fogRevision = this._fog.revision;
+      this._knownTiles.clear();
+      this._culler.refresh();
+    }
+    this._culler.update(this.camera, this._isKeyShown);
     this._shadows.update(this.camera, this._details.shadowKey);
     this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);

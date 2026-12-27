@@ -7,14 +7,21 @@
  *
  * Koordinatenkonvention:
  * - Geografische Eingabe: [lon, lat] in Grad Ost / Nord
- * - Weltkoordinaten: X = West(-60) .. Ost(+60), Z = Nord(-65) .. Süd(+65)
+ * - Weltkoordinaten: X = West(-60) .. Ost(+210), Z = Nord(-65) .. Süd(+115); der Nullpunkt liegt bei Italien
+ *   und nicht in der Kartenmitte, damit die Karte nach Osten und Süden wachsen konnte
  */
 
 export const MAP_BOUNDS = Object.freeze({
-  WORLD_WIDTH: 120,
-  WORLD_HEIGHT: 130,
-  GRID_COLS: 120,
-  GRID_ROWS: 130,
+  WORLD_WIDTH: 270,
+  WORLD_HEIGHT: 180,
+  GRID_COLS: 270,
+  GRID_ROWS: 180,
+  /** Abstand vom Weltnullpunkt zum West- und Nordrand. */
+  ORIGIN_X: 60,
+  ORIGIN_Z: 65,
+  /** Kernraum (Italien bis Karthago): hier gilt die handgebaute Karte, nur hier entstehen Piraten- und Barbarenlager. */
+  CORE_COLS: 120,
+  CORE_ROWS: 130,
   CELL_SIZE: 1.0,
   WATER_SURFACE_Y: 0.12,
   LON_CENTER: 12.6,
@@ -42,6 +49,9 @@ export function geoToWorld(lon, lat) {
 function polyGeo(geoPoints) {
   return geoPoints.map(([lon, lat]) => geoToWorld(lon, lat));
 }
+
+/** Wüste: Hinterland von Karthago sowie der ganze Süden der Karte (Libyen, Ägypten, Sinai). */
+export const isDesertAt = (x, z) => (x < -8 && z > 43.5) || z > 83.5;
 
 /**
  * Landmassen-Polygone im Vertical Slice (Italienischer Stiefel + Nordrand, Sizilien, Sardinien, Korsika).
@@ -634,6 +644,24 @@ export const MOUNTAIN_PASSES = Object.freeze([
  * Benannte Regionen & Wahrzeichen für Karten-Inspektion und spätere Provinzen/Städte.
  */
 export const NAMED_REGIONS = Object.freeze([
+  { id: 'illyria', name: 'Illyrien', subtitle: 'Bergland östlich der Adria', pos: geoToWorld(17.9, 43.8), radius: 17 },
+  { id: 'danube', name: 'Donauraum', subtitle: 'Thraker und Daker', pos: geoToWorld(24.5, 44.5), radius: 26 },
+  { id: 'macedonia', name: 'Makedonien', subtitle: 'Bergland nördlich des Olymp', pos: geoToWorld(22.2, 41.0), radius: 14 },
+  { id: 'thrace', name: 'Thrakien', subtitle: 'Landbrücke nach Asien', pos: geoToWorld(26.3, 41.8), radius: 13 },
+  { id: 'hellas', name: 'Griechenland', subtitle: 'Hellas und Thessalien', pos: geoToWorld(22.3, 39.0), radius: 11 },
+  { id: 'peloponnese', name: 'Peloponnes', subtitle: 'Sparta und Korinth', pos: geoToWorld(22.2, 37.4), radius: 9 },
+  { id: 'aegean', name: 'Ägäisches Meer', subtitle: 'Inselmeer zwischen Hellas und Asien', pos: geoToWorld(25.2, 38.4), radius: 14 },
+  { id: 'crete', name: 'Kreta', subtitle: 'Insel am Südrand der Ägäis', pos: geoToWorld(24.9, 35.2), radius: 11 },
+  { id: 'asia-minor', name: 'Kleinasien', subtitle: 'Hochland von Anatolien', pos: geoToWorld(31.5, 39.0), radius: 34 },
+  { id: 'cyprus', name: 'Zypern', subtitle: 'Kupferinsel', pos: geoToWorld(33.2, 35.0), radius: 10 },
+  { id: 'levant', name: 'Levante', subtitle: 'Phönizische Küste', pos: geoToWorld(35.6, 33.4), radius: 14 },
+  { id: 'nile-delta', name: 'Nildelta', subtitle: 'Kornkammer Ägyptens', pos: geoToWorld(31.0, 31.0), radius: 12 },
+  { id: 'egypt', name: 'Ägypten', subtitle: 'Wüste westlich des Nils', pos: geoToWorld(28.0, 30.8), radius: 18 },
+  { id: 'cyrenaica', name: 'Kyrenaika', subtitle: 'Grünes Küstenland und Wüste', pos: geoToWorld(22.0, 32.2), radius: 15 },
+  { id: 'tripolitania', name: 'Tripolitanien', subtitle: 'Küste der Syrten', pos: geoToWorld(13.5, 32.2), radius: 22 },
+  { id: 'black-sea', name: 'Schwarzes Meer', subtitle: 'Pontos Euxeinos', pos: geoToWorld(31.5, 43.0), radius: 34 },
+  { id: 'ionian', name: 'Ionisches Meer', subtitle: 'Zwischen Süditalien und Hellas', pos: geoToWorld(18.9, 37.8), radius: 14 },
+  { id: 'levantine-sea', name: 'Östliches Mittelmeer', subtitle: 'Seeweg nach Ägypten', pos: geoToWorld(28.5, 33.6), radius: 34 },
   { id: 'alps', name: 'Alpenwall', subtitle: 'Nordgrenze mit drei Pässen', pos: geoToWorld(10.2, 46.5), radius: 18 },
   { id: 'po-valley', name: 'Po-Ebene', subtitle: 'Fruchtbares Tiefland', pos: geoToWorld(10.6, 45.15), radius: 14 },
   { id: 'tuscany', name: 'Toskana & Etrurien', subtitle: 'Hügelland & Zypressenhaine', pos: geoToWorld(11.1, 43.4), radius: 10 },
@@ -936,6 +964,7 @@ export const PORT_DEFINITIONS = Object.freeze({
  */
 export const CAMERA_PRESETS = Object.freeze({
   overview: Object.freeze({ label: 'Gesamtansicht', x: 4, z: 23, distance: 145, yaw: 0.05, pitch: 0.95 }),
+  mediterranean: Object.freeze({ label: 'Ganzer Mittelmeerraum', x: 75, z: 38, distance: 240, yaw: 0, pitch: 1.05 }),
   alps: Object.freeze({ label: 'Alpen & Po-Ebene', x: -6, z: -38, distance: 58, yaw: -0.18, pitch: 0.68 }),
   apennines: Object.freeze({ label: 'Rom & Apennin', x: 6, z: -4, distance: 50, yaw: 0.3, pitch: 0.66 }),
   sicily: Object.freeze({ label: 'Sizilien & Messina', x: 18, z: 38, distance: 46, yaw: -0.24, pitch: 0.65 }),

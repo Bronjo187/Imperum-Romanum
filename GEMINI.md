@@ -47,6 +47,7 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
 ### 3.1 Strikte Trennung: 2D-Logik vs. 3D-Rendering
 - **2D-Logik-Schicht** (muss vollständig ohne Browser/DOM/Three.js in Node.js lauffähig und testbar bleiben):
   - Karte & Geodaten: `src/map/mapGrid.js` (`isPassable`, `getTerrainHeight`, `gridToWorld`, `worldToGrid`), `src/map/italyGeography.js`, `src/map/terrainTypes.js`
+  - Kartengröße 270×180: Der Weltnullpunkt liegt bei Italien, nicht in der Mitte (`originX`/`originZ`, `centerX`/`centerZ`, `edgeDistance`). Kernraum (Spalte < 120, Zeile < 130) = handgebautes Italien; Balkan, Kleinasien, Levante, Ägypten, Libyen kommen aus `src/map/frontierData.js` (`scripts/bake-ostkarte.py`), Kennung `isFrontier`, noch ohne Städte.
   - Wegfindung & Einheiten: `src/units/pathfinding.js`, `src/units/unitsModule.js`, `src/units/unitTypes.js`, `src/units/patrolZone.js`
   - Kriegsnebel: `src/fog/fogOfWar.js` (flaches `Uint8Array` pro Fraktion unter `gameState.factions[factionId].fogOfWar`)
   - Spielzustand & Fraktionen: `src/state/gameState.js`, `src/gameplay/campaignModule.js`, `src/gameplay/politicsModule.js`
@@ -100,7 +101,8 @@ Romanum-Imperum/
 │   ├── time/                   # timeConfig.js, pauseStack.js, timeSystem.js
 │   ├── state/                  # gameState.js
 │   ├── map/                    # italyGeography.js, terrainTypes.js, mapGrid.js, mapModule.js,
-│   │                           # mapRenderer3D.js, riverRenderer.js, tableRenderer.js, cameraController3D.js
+│   │                           # mapRenderer3D.js, riverRenderer.js, tableRenderer.js, cameraController3D.js,
+│   │                           # frontierData.js (Ostkarte), terrainTiles.js (Geländekacheln)
 │   ├── fog/                    # fogOfWar.js, fogRenderer.js
 │   ├── units/                  # unitTypes.js, pathfinding.js, patrolZone.js, unitsModule.js,
 │   │                           # unitRenderer.js, patrolRenderer.js, unitInput.js

@@ -375,11 +375,11 @@ export class TerrainSurface {
   }
 
   _col(x) {
-    return Math.max(0, Math.min(this._grid.cols - 1, Math.floor((x + this._grid.halfWidth) / this._grid.cellSize)));
+    return Math.max(0, Math.min(this._grid.cols - 1, Math.floor((x + this._grid.originX) / this._grid.cellSize)));
   }
 
   _row(z) {
-    return Math.max(0, Math.min(this._grid.rows - 1, Math.floor((z + this._grid.halfHeight) / this._grid.cellSize)));
+    return Math.max(0, Math.min(this._grid.rows - 1, Math.floor((z + this._grid.originZ) / this._grid.cellSize)));
   }
 
   /**
@@ -390,7 +390,7 @@ export class TerrainSurface {
    * @returns {number} Abstand entlang des Strahls, Infinity ohne Treffer
    */
   raycast(o, d) {
-    const { cols, rows, cellSize, halfWidth, halfHeight } = this._grid;
+    const { cols, rows, cellSize, originX, originZ } = this._grid;
     // Strahl auf den Quader um das Gelände zuschneiden
     let enter = 0;
     let exit = Infinity;
@@ -404,9 +404,9 @@ export class TerrainSurface {
       enter = Math.max(enter, Math.min(a, b));
       exit = Math.min(exit, Math.max(a, b));
     };
-    clip(o.x, d.x, -halfWidth - 0.01, halfWidth + 0.01);
+    clip(o.x, d.x, -originX - 0.01, cols * cellSize - originX + 0.01);
     clip(o.y, d.y, this._minY - 0.01, this._maxY + 0.01);
-    clip(o.z, d.z, -halfHeight - 0.01, halfHeight + 0.01);
+    clip(o.z, d.z, -originZ - 0.01, rows * cellSize - originZ + 0.01);
     if (enter > exit) return Infinity;
 
     let col = this._col(o.x + d.x * enter);
@@ -415,8 +415,8 @@ export class TerrainSurface {
     const stepR = d.z > 0 ? 1 : -1;
     const deltaC = d.x === 0 ? Infinity : cellSize / Math.abs(d.x);
     const deltaR = d.z === 0 ? Infinity : cellSize / Math.abs(d.z);
-    let nextC = d.x === 0 ? Infinity : ((col + (stepC > 0 ? 1 : 0)) * cellSize - halfWidth - o.x) / d.x;
-    let nextR = d.z === 0 ? Infinity : ((row + (stepR > 0 ? 1 : 0)) * cellSize - halfHeight - o.z) / d.z;
+    let nextC = d.x === 0 ? Infinity : ((col + (stepC > 0 ? 1 : 0)) * cellSize - originX - o.x) / d.x;
+    let nextR = d.z === 0 ? Infinity : ((row + (stepR > 0 ? 1 : 0)) * cellSize - originZ - o.z) / d.z;
 
     let best = Infinity;
     while (col >= 0 && col < cols && row >= 0 && row < rows) {

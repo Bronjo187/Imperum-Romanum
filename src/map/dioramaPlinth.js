@@ -178,9 +178,10 @@ function createPlaqueGeometry(halfW, halfH) {
  * @returns {THREE.Group} Rahmen (4 Draw-Calls)
  */
 export function createDioramaFrame({ grid, walnut, brass }) {
-  const halfW = grid.halfWidth;
-  const halfH = grid.halfHeight;
+  const halfW = grid.worldWidth / 2;
+  const halfH = grid.worldHeight / 2;
   const group = new THREE.Group();
+  group.position.set(grid.centerX, 0, grid.centerZ);
   group.name = 'DioramaFrame';
   const add = (geometry, material) => {
     const mesh = new THREE.Mesh(geometry, material);
@@ -245,7 +246,7 @@ const seeded = (a, b) => {
  * @returns {THREE.Mesh}
  */
 export function createDioramaWall(grid) {
-  const { cols, rows, halfWidth: halfW, halfHeight: halfH, waterSurfaceY: waterY } = grid;
+  const { cols, rows, originX, originZ, waterSurfaceY: waterY } = grid;
   const positions = [];
   const colors = [];
 
@@ -261,8 +262,8 @@ export function createDioramaWall(grid) {
 
   /** Spalte aus 3 Bändern an einem Kantenvertex: [oben, …, unten] mit zugehörigen Farben. */
   const column = (vx, vz, along) => {
-    const x = -halfW + vx * grid.cellSize;
-    const z = -halfH + vz * grid.cellSize;
+    const x = -originX + vx * grid.cellSize;
+    const z = -originZ + vz * grid.cellSize;
     const raw = grid.getVertexElevation(vx, vz);
     const cell = grid.index(Math.min(cols - 1, vx), Math.min(rows - 1, vz));
     const sea = raw <= waterY;

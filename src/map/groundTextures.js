@@ -1,6 +1,7 @@
 // @ts-check
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { DESERT_GLSL } from './terrainPainting.js';
 
 /**
  * Felsrelief aus Blender (tools/blender/build_ground_textures.py) für Hänge und Hochlagen.
@@ -22,7 +23,7 @@ const BODY = `
       smoothstep(2.6, 3.4, vSurfPos.y));
     rocky *= smoothstep(0.1, 0.3, vSurfPos.y) * (1.0 - smoothstep(0.45, 0.65, diffuseColor.b) * 0.75);
     // Nur Nordafrika: an den runden Schrägen der übrigen Berge verzieht sich das Bild zu Ringen
-    rocky *= step(vSurfPos.x, -8.0) * step(43.5, vSurfPos.z);
+    rocky *= ${DESERT_GLSL('vSurfPos')};
     if (rocky > 0.0) {
       vec2 p = vSurfPos.xz;
       // An Steilwänden die zweite Koordinate aus der Höhe, sonst werden die Platten gestreckt

@@ -40,8 +40,8 @@ export function planCountryside(r, city, { seed, culture, shape, avoid }) {
   const others = [...r._cities, ...r._camps].filter((o) => o !== city);
 
   const free = ([x, z]) => {
-    const col = Math.floor((x + grid.halfWidth) / grid.cellSize);
-    const row = Math.floor((z + grid.halfHeight) / grid.cellSize);
+    const col = Math.floor((x + grid.originX) / grid.cellSize);
+    const row = Math.floor((z + grid.originZ) / grid.cellSize);
     const angle = Math.atan2(z - city.z, x - city.x);
     return (
       TERRAIN_META[grid.reliefTerrain[grid.index(col, row)]]?.landPassable &&

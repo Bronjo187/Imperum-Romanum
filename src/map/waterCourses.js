@@ -7,6 +7,7 @@
 
 import { geoToWorld } from './italyGeography.js';
 import { PASS_ROADS } from './passRoutes.js';
+import { FRONTIER_RIVERS } from './frontierData.js';
 import { LAKES, RIVER_COURSES } from './waterData.js';
 
 /** Seen sind oft nur ein paar Kilometer breit; so viel wird rundum verbreitert, damit man sie sieht. */
@@ -22,8 +23,14 @@ const LAKE_PLACE = {
   bolsena: { scale: 0.7, dx: -0.3, dz: 0.1 },
   bracciano: { scale: 1, dx: 0.1, dz: 0.3 },
 };
-/** Nur diese Flüsse sind kräftig: [Breite an der Quelle, an der Mündung]. */
-const MAJOR = { po: [0.08, 0.86], tiber: [0.06, 0.6], adige: [0.05, 0.46], arno: [0.05, 0.46] };
+/** Nur diese Flüsse sind kräftig: [Breite an der Quelle, an der Mündung]; die östlichen stehen in frontierData.js. */
+const MAJOR = {
+  ...Object.fromEntries(FRONTIER_RIVERS.map((r) => [r.id, r.w])),
+  po: [0.08, 0.86],
+  tiber: [0.06, 0.6],
+  adige: [0.05, 0.46],
+  arno: [0.05, 0.46],
+};
 /** Alle anderen beginnen als Rinnsal und bleiben schmal. */
 const MINOR_SOURCE = 0.11;
 const MINOR_MOUTH = 0.24;
@@ -106,7 +113,7 @@ export function lakeShapes() {
  */
 export function riverCourses(grid) {
   const towns = grid.getAllCities();
-  const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.halfWidth + 0.5, r - grid.halfHeight + 0.5]);
+  const roads = PASS_ROADS.flat().map(([c, r]) => [c - grid.originX + 0.5, r - grid.originZ + 0.5]);
   const coast = (x, z) => grid.getCellAtWorld(x, z)?.coastDistance ?? -9;
 
   /** Städte und Passwege bleiben trocken. */
@@ -194,7 +201,7 @@ export function riverCourses(grid) {
   const garda = lakeShapes().find((l) => l.id === 'garda').ring;
   const outlet = garda.reduce((a, b) => (b[1] > a[1] ? b : a));
 
-  RIVER_COURSES.forEach((river, seed) => {
+  [...RIVER_COURSES, ...FRONTIER_RIVERS].forEach((river, seed) => {
     if (SKIPPED.has(river.id)) return;
     let points = river.pts.map(([lon, lat]) => geoToWorld(lon, lat));
     if (river.id === 'mincio') points = [[outlet[0], outlet[1] - 0.2], ...points];

@@ -119,6 +119,11 @@ export class ViewCuller {
     for (const key of this._cells.keys()) if (key.startsWith(prefix)) this._cells.delete(key);
   }
 
+  /** `allowed` hat sich geändert: beim nächsten Bild neu prüfen. */
+  refresh() {
+    this._dirty = true;
+  }
+
   /** Puffer beim nächsten Bild neu füllen (Sichtbarkeit eines Besitzers geändert). */
   invalidate() {
     this._dirty = true;

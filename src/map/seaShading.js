@@ -117,12 +117,12 @@ export function createSeaDepthTexture(positions, grid, rivers) {
 
   // Gelände von oben in das Höhenraster zeichnen
   for (let i = 0; i < p.length; i += 9) {
-    const ax = (p[i] + grid.halfWidth) * RES - 0.5;
-    const az = (p[i + 2] + grid.halfHeight) * RES - 0.5;
-    const bx = (p[i + 3] + grid.halfWidth) * RES - 0.5;
-    const bz = (p[i + 5] + grid.halfHeight) * RES - 0.5;
-    const cx = (p[i + 6] + grid.halfWidth) * RES - 0.5;
-    const cz = (p[i + 8] + grid.halfHeight) * RES - 0.5;
+    const ax = (p[i] + grid.originX) * RES - 0.5;
+    const az = (p[i + 2] + grid.originZ) * RES - 0.5;
+    const bx = (p[i + 3] + grid.originX) * RES - 0.5;
+    const bz = (p[i + 5] + grid.originZ) * RES - 0.5;
+    const cx = (p[i + 6] + grid.originX) * RES - 0.5;
+    const cz = (p[i + 8] + grid.originZ) * RES - 0.5;
     const det = (ax - cx) * (bz - cz) - (bx - cx) * (az - cz);
     if (Math.abs(det) < 1e-9) continue;
     const x1 = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx)));
@@ -143,7 +143,7 @@ export function createSeaDepthTexture(positions, grid, rivers) {
   for (let z = 0, i = 0; z < height; z++) {
     for (let x = 0; x < width; x++, i++) {
       land[i] = floor[i] > level ? 1 : 0;
-      const q = rivers.query((x + 0.5) / RES - grid.halfWidth, (z + 0.5) / RES - grid.halfHeight);
+      const q = rivers.query((x + 0.5) / RES - grid.originX, (z + 0.5) / RES - grid.originZ);
       if (q && q.edge < q.bankW + 0.25 && q.strength > 0.5) river[i] = 1;
     }
   }
@@ -287,8 +287,8 @@ function createNoiseTexture() {
 
 /** Ebene, glatte Wasserfläche; minimal eingerückt, damit sie nicht durch die Querschnittswand flimmert. */
 export function createSeaMesh(grid) {
-  const geo = new THREE.PlaneGeometry(grid.worldWidth - 0.04, grid.worldHeight - 0.04, 48, 52);
-  geo.rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(grid.worldWidth - 0.04, grid.worldHeight - 0.04, Math.round(grid.worldWidth / 2.5), Math.round(grid.worldHeight / 2.5));
+  geo.rotateX(-Math.PI / 2).translate(grid.centerX, 0, grid.centerZ);
   const material = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     transparent: true,
@@ -305,7 +305,7 @@ export function createSeaMesh(grid) {
 const PARS = `
   uniform sampler2D uSeaDepth, uSeaNoise, uSeaRipple, uSeaWaves, uSeaCurl, uSeaLace;
   uniform float uSeaHd;
-  uniform vec2 uSeaSize;
+  uniform vec2 uSeaSize, uSeaOrigin;
   uniform float uSeaLevel, uTime, uTide;
   uniform vec3 uShallow, uShelf, uOpen, uAbyss, uSand, uSky, uFoam, uSeagrass, uBedRock;
   varying vec3 vSeaPos;
@@ -349,7 +349,7 @@ const PARS = `
 
 const COLOR = `
   vec2 seaXZ = vSeaPos.xz;
-  vec3 seaData = texture2D(uSeaDepth, seaXZ / uSeaSize + 0.5).rgb;
+  vec3 seaData = texture2D(uSeaDepth, (seaXZ + uSeaOrigin) / uSeaSize).rgb;
   float seaPx = max(length(dFdx(seaXZ)), length(dFdy(seaXZ)));
   float seaDepth = max(0.0, uSeaLevel + uTide - seaData.r);
 
@@ -566,6 +566,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uSeaLace: { value: null },
     uSeaHd: { value: 0 },
     uSeaSize: { value: new THREE.Vector2(grid.worldWidth, grid.worldHeight) },
+    uSeaOrigin: { value: new THREE.Vector2(grid.originX, grid.originZ) },
     uSeaLevel: { value: grid.waterSurfaceY },
     uTime: time,
     uTide: tide,
@@ -590,11 +591,11 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTide;\nuniform vec2 uSeaSize;\nvarying vec3 vSeaPos;')
+      .replace('#include <common>', '#include <common>\nuniform float uTide;\nuniform vec2 uSeaSize, uSeaOrigin;\nvarying vec3 vSeaPos;')
       .replace(
         '#include <project_vertex>',
         `// Am Kartenrand ohne Tidenhub, damit die Fläche bündig auf der Querschnittswand liegt
-        vec2 rim = uSeaSize * 0.5 - abs(position.xz);
+        vec2 rim = min(position.xz + uSeaOrigin, uSeaSize - uSeaOrigin - position.xz);
         transformed.y -= uTide * (1.0 - smoothstep(0.0, 2.6, min(rim.x, rim.y)));
         vSeaPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
         #include <project_vertex>`

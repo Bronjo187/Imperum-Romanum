@@ -17,7 +17,16 @@ import {
   PORT_DEFINITIONS,
   RIVER_DEFINITIONS,
   geoToWorld,
+  isDesertAt,
 } from './italyGeography.js';
+import {
+  FRONTIER_COAST_BASE64,
+  FRONTIER_COLS,
+  FRONTIER_RELIEF_BASE64,
+  FRONTIER_ROWS,
+  FRONTIER_STEP,
+  FRONTIER_UNIT_M,
+} from './frontierData.js';
 import { PASS_ROADS, roadTiles } from './passRoutes.js';
 import {
   getCoastDirMeta,
@@ -227,6 +236,29 @@ function distanceToPolygonEdge(px, pz, polygon) {
   return minD;
 }
 
+/** Nillauf und Delta (Weltkoordinaten) für den grünen Streifen in der Wüste. */
+const NILE_COURSE = [[31.25, 29.9], [31.2, 30.45], [30.85, 30.75], [30.38, 31.46]].map(([lon, lat]) => geoToWorld(lon, lat));
+const NILE_DELTA = [[31.2, 30.1], [30.2, 31.6], [32.1, 31.6]].map(([lon, lat]) => geoToWorld(lon, lat));
+
+/** @type {{ coast: Float32Array, meters: (x: number, z: number) => number } | null} */
+let frontierCache = null;
+
+/** Entpackt Küste und Höhen der erweiterten Karte (einmal je Sitzung). */
+function frontierFields() {
+  if (frontierCache) return frontierCache;
+  const coast = Float32Array.from(atob(FRONTIER_COAST_BASE64), (c) => (c.charCodeAt(0) - 128) / 8);
+  const relief = Uint8Array.from(atob(FRONTIER_RELIEF_BASE64), (c) => c.charCodeAt(0));
+  const meters = (x, z) => {
+    // Mittel der vier Höhenpunkte im Feld
+    const c = Math.max(0, Math.min(FRONTIER_COLS - 2, Math.round((x + MAP_BOUNDS.ORIGIN_X) / FRONTIER_STEP) - 1));
+    const r = Math.max(0, Math.min(FRONTIER_ROWS - 2, Math.round((z + MAP_BOUNDS.ORIGIN_Z) / FRONTIER_STEP) - 1));
+    const i = r * FRONTIER_COLS + c;
+    return ((relief[i] + relief[i + 1] + relief[i + FRONTIER_COLS] + relief[i + FRONTIER_COLS + 1]) / 4) * FRONTIER_UNIT_M;
+  };
+  frontierCache = { coast, meters };
+  return frontierCache;
+}
+
 /**
  * Reine 2D-Kartenlogik (Source of Truth für Gelände, Blockaden, Engpässe, Pathfinding).
  * Komplett unabhängig von Three.js oder DOM.
@@ -244,8 +276,10 @@ export class MapGrid {
     this.waterSurfaceY = MAP_BOUNDS.WATER_SURFACE_Y;
     this.worldWidth = MAP_BOUNDS.WORLD_WIDTH;
     this.worldHeight = MAP_BOUNDS.WORLD_HEIGHT;
-    this.halfWidth = this.worldWidth * 0.5;
-    this.halfHeight = this.worldHeight * 0.5;
+    this.originX = MAP_BOUNDS.ORIGIN_X;
+    this.originZ = MAP_BOUNDS.ORIGIN_Z;
+    this.centerX = this.worldWidth * 0.5 - this.originX;
+    this.centerZ = this.worldHeight * 0.5 - this.originZ;
 
     const total = this.cols * this.rows;
     /** @type {Uint8Array} Geländetyp pro Zelle (TERRAIN_ID) */
@@ -260,6 +294,8 @@ export class MapGrid {
     this.isNorthAfrica = new Uint8Array(total);
     /** @type {Uint8Array} 1 = Land-Tile auf der italienischen Halbinsel südlich des Alpenwalls, sonst 0 */
     this.isItalyPeninsula = new Uint8Array(total);
+    /** @type {Uint8Array} 1 = Land der erweiterten Karte (Balkan, Kleinasien, Ägypten …), noch ohne Städte */
+    this.isFrontier = new Uint8Array(total);
 
     this.stats = {
       totalCells: total,
@@ -347,9 +383,19 @@ export class MapGrid {
    * @param {number} z
    */
   worldToGrid(x, z) {
-    const col = Math.floor((x + this.halfWidth) / this.cellSize);
-    const row = Math.floor((z + this.halfHeight) / this.cellSize);
+    const col = Math.floor((x + this.originX) / this.cellSize);
+    const row = Math.floor((z + this.originZ) / this.cellSize);
     return { col, row, gx: col, gz: row };
+  }
+
+  /** Abstand eines Weltpunkts zum nächsten Kartenrand (außerhalb negativ). */
+  edgeDistance(x, z) {
+    return Math.min(
+      x + this.originX,
+      this.worldWidth - this.originX - x,
+      z + this.originZ,
+      this.worldHeight - this.originZ - z
+    );
   }
 
   /**
@@ -359,8 +405,8 @@ export class MapGrid {
    * @param {number} row
    */
   gridToWorld(col, row) {
-    const x = -this.halfWidth + (col + 0.5) * this.cellSize;
-    const z = -this.halfHeight + (row + 0.5) * this.cellSize;
+    const x = -this.originX + (col + 0.5) * this.cellSize;
+    const z = -this.originZ + (row + 0.5) * this.cellSize;
     return { x, z, wx: x, wz: z };
   }
 
@@ -430,11 +476,11 @@ export class MapGrid {
       return this.waterSurfaceY;
     }
 
-    const clampedX = Math.max(-this.halfWidth, Math.min(this.halfWidth, x));
-    const clampedZ = Math.max(-this.halfHeight, Math.min(this.halfHeight, z));
+    const clampedX = Math.max(-this.originX, Math.min(this.worldWidth - this.originX, x));
+    const clampedZ = Math.max(-this.originZ, Math.min(this.worldHeight - this.originZ, z));
 
-    const u = (clampedX + this.halfWidth) / this.cellSize;
-    const v = (clampedZ + this.halfHeight) / this.cellSize;
+    const u = (clampedX + this.originX) / this.cellSize;
+    const v = (clampedZ + this.originZ) / this.cellSize;
 
     const ix0 = Math.max(0, Math.min(this.cols - 1, Math.floor(u)));
     const iz0 = Math.max(0, Math.min(this.rows - 1, Math.floor(v)));
@@ -1280,7 +1326,7 @@ export class MapGrid {
         }
         const nx = tip.x + dx * 0.55;
         const nz = tip.z + dz * 0.55;
-        if (Math.abs(nx) > this.halfWidth - 0.5 || Math.abs(nz) > this.halfHeight - 0.5) break;
+        if (this.edgeDistance(nx, nz) < 0.5) break;
         tip = { x: nx, z: nz };
         out.push(tip);
       }
@@ -1652,8 +1698,62 @@ export class MapGrid {
     });
   }
 
+  /**
+   * Ein Feld der erweiterten Karte aus echten Küsten- und Höhendaten. Alles Land ist begehbar;
+   * Gebirge zählt als Hügelland (langsamer), damit keine Region eingeschlossen ist.
+   * @param {number} idx
+   * @param {number} wx
+   * @param {number} wz
+   * @param {number} coast Küstenabstand, positiv an Land
+   * @param {number} meters mittlere Höhe in Metern
+   * @returns {'sea' | 'land'}
+   */
+  _generateFrontierCell(idx, wx, wz, coast, meters) {
+    const moisture = fbm2D(wx * 0.075 + 41.2, wz * 0.075 + 9.8, 3);
+    this.coastDistance[idx] = coast;
+    this.moisture[idx] = moisture;
+    if (coast < 0) {
+      this.terrain[idx] = coast > -4.6 ? TERRAIN_ID.COASTAL_SEA : TERRAIN_ID.DEEP_SEA;
+      this.elevation[idx] = -Math.min(2.6, 0.28 - coast * 0.24);
+      return 'sea';
+    }
+    this.isFrontier[idx] = 1;
+    const ramp = Math.min(1, coast / 2.4);
+    const noise = fbm2D(wx * 0.12 + 53.7, wz * 0.12 + 19.3, 3);
+
+    if (isDesertAt(wx, wz)) {
+      this.isNorthAfrica[idx] = 1;
+      const ripple = Math.sin(wx * 0.42 + wz * 0.26 + noise * 3.4) * 0.5 + 0.5;
+      const river = nearestPolylineInfo(wx, wz, NILE_COURSE).dist;
+      const inDelta = pointInPolygon(wx, wz, NILE_DELTA);
+      if (inDelta || river < 1.7) {
+        this.terrain[idx] = TERRAIN_ID.OASIS;
+        this.elevation[idx] = 0.42 + ramp * 0.2;
+      } else if (noise > 0.52 && coast > 2.4) {
+        this.terrain[idx] = TERRAIN_ID.DUNES;
+        this.elevation[idx] = Math.min(1.9, 0.8 + (noise - 0.52) * 2.2 + ripple * 0.32);
+      } else {
+        this.terrain[idx] = TERRAIN_ID.DESERT_PLAINS;
+        this.elevation[idx] = Math.min(1.5, 0.44 + ramp * 0.36 + noise * 0.3 + meters * 0.0004);
+      }
+      return 'land';
+    }
+
+    const base = 0.42 + ramp * 0.5 + (noise - 0.4) * 0.5;
+    if (meters > 520 && coast > 0.9) {
+      this.terrain[idx] = TERRAIN_ID.HILLS;
+      this.elevation[idx] = Math.min(2.6, Math.max(1.28, base + meters * 0.0008));
+    } else {
+      const wooded = noise > 0.52 && moisture > 0.44 && coast > 1.2;
+      this.terrain[idx] = wooded ? TERRAIN_ID.FOREST : TERRAIN_ID.PLAINS;
+      this.elevation[idx] = Math.max(0.42, Math.min(1.5, base + meters * 0.0006));
+    }
+    return 'land';
+  }
+
   _generate() {
     const polygonEntries = Object.entries(LAND_POLYGONS);
+    const frontier = frontierFields();
     const alpsRange = MOUNTAIN_RANGES.find((r) => r.id === 'alps') || null;
     const alpsEndPoint = alpsRange ? alpsRange.points[alpsRange.points.length - 1] : null;
 
@@ -1668,6 +1768,15 @@ export class MapGrid {
       for (let gx = 0; gx < this.cols; gx++) {
         const idx = this.index(gx, gz);
         const { wx, wz } = this.gridToWorld(gx, gz);
+        const frontierCoast = frontier.coast[idx];
+        const isCore = gx < MAP_BOUNDS.CORE_COLS && gz < MAP_BOUNDS.CORE_ROWS;
+        if (!isCore) {
+          const kind = this._generateFrontierCell(idx, wx, wz, frontierCoast, frontier.meters(wx, wz));
+          if (kind === 'sea') seaCells += 1;
+          else landPassableCells += 1;
+          if (this.isNorthAfrica[idx]) northAfricaLandCells += 1;
+          continue;
+        }
 
         // Organische Küsten-Mikroverformung (klein genug, damit Italien, Sizilien & Golf von Tunis scharf bleiben)
         const warpX = (fbm2D(wx * 0.09 + 11.3, wz * 0.09 + 5.7, 2) - 0.5) * 2.1;
@@ -1696,7 +1805,14 @@ export class MapGrid {
         }
 
         const signedCoastDist = isLand ? minEdgeDist : -minEdgeDist;
-        this.coastDistance[idx] = signedCoastDist;
+        if (!isLand && frontierCoast > signedCoastDist) {
+          // Kernraum östlich der Adria und hinter den Alpen: dort beginnt schon die erweiterte Karte
+          const kind = this._generateFrontierCell(idx, wx, wz, frontierCoast, frontier.meters(wx, wz));
+          if (kind === 'sea') seaCells += 1;
+          else landPassableCells += 1;
+          continue;
+        }
+        this.coastDistance[idx] = Math.max(signedCoastDist, frontierCoast);
         this.isNorthAfrica[idx] = inNorthAfrica ? 1 : 0;
         this.isItalyPeninsula[idx] = 0;
 

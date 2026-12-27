@@ -84,6 +84,7 @@ export class ValleyHaze extends ShaderToggle {
       uHazeMap: { value: /** @type {THREE.DataTexture | null} */ (null) },
       uHazeNoise: { value: /** @type {THREE.DataTexture | null} */ (null) },
       uHazeScale: { value: new THREE.Vector2(1 / mapGrid.worldWidth, 1 / mapGrid.worldHeight) },
+      uHazeOrigin: { value: new THREE.Vector2(mapGrid.originX, mapGrid.originZ) },
       uHazeSun: { value: sunDirection },
       uHazeTime: time,
     };
@@ -99,8 +100,8 @@ export class ValleyHaze extends ShaderToggle {
     const grid = this._grid;
     const w = Math.round(grid.worldWidth * DENSITY);
     const h = Math.round(grid.worldHeight * DENSITY);
-    const worldX = (u) => (u + 0.5) / DENSITY - grid.worldWidth / 2;
-    const worldZ = (v) => (v + 0.5) / DENSITY - grid.worldHeight / 2;
+    const worldX = (u) => (u + 0.5) / DENSITY - grid.originX;
+    const worldZ = (v) => (v + 0.5) / DENSITY - grid.originZ;
     const heights = new Float32Array(w * h);
     for (let v = 0; v < h; v++) {
       for (let u = 0; u < w; u++) {
@@ -170,14 +171,14 @@ export class ValleyHaze extends ShaderToggle {
         `#include <common>
         varying vec3 vHazePos;
         uniform sampler2D uHazeMap, uHazeNoise;
-        uniform vec2 uHazeScale;
+        uniform vec2 uHazeScale, uHazeOrigin;
         uniform vec3 uHazeSun;
         uniform float uHazeTime;`
       )
       .replace(
         '#include <opaque_fragment>',
         `{
-          vec2 haze = texture2D(uHazeMap, vHazePos.xz * uHazeScale + 0.5).rg;
+          vec2 haze = texture2D(uHazeMap, (vHazePos.xz + uHazeOrigin) * uHazeScale).rg;
           if (haze.g > 0.004) {
             float drift = texture2D(uHazeNoise, vHazePos.xz / 17.0 + vec2(0.006, 0.0023) * uHazeTime).r;
             float depth = haze.r * ${TOP_MAX.toFixed(1)} - 0.2 + (drift - 0.5) * 0.14 - vHazePos.y;

@@ -47,7 +47,7 @@ export class UIManager {
    * @param {import('../fog/fogRenderer.js').FogRenderer} [params.fogRenderer]
    * @param {import('../units/unitInput.js').UnitInput} [params.unitInput]
    * @param {() => void} params.onResetCamera
-   * @param {(preset: 'overview' | 'alps' | 'apennines' | 'sicily') => void} [params.onFocusPreset]
+   * @param {(preset: 'overview' | 'mediterranean' | 'alps' | 'apennines' | 'sicily') => void} [params.onFocusPreset]
    * @param {(visible: boolean) => void} [params.onToggleLogicOverlay]
    */
   constructor({
@@ -1107,7 +1107,7 @@ export class UIManager {
     const presetButtons = document.querySelectorAll('[data-cam-preset]');
     for (const btn of presetButtons) {
       btn.addEventListener('click', () => {
-        const preset = /** @type {'overview' | 'alps' | 'apennines' | 'sicily'} */ (
+        const preset = /** @type {'overview' | 'mediterranean' | 'alps' | 'apennines' | 'sicily'} */ (
           btn.getAttribute('data-cam-preset')
         );
         if (this._onFocusPreset && preset) {

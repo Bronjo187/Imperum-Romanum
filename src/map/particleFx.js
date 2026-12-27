@@ -20,7 +20,7 @@ const VERTEX = `
   attribute vec4 aLook; // glow, far, Art (0 Wolke, 1 Flackerschein, 2 flach auf dem Wasser), Fall
   #ifdef SHROUD
     uniform sampler2D uFogTex;
-    uniform vec2 uFogHalfSize;
+    uniform vec2 uFogOrigin;
     uniform vec2 uFogWorldSize;
     uniform float uFogEnabled;
   #endif
@@ -58,7 +58,7 @@ const VERTEX = `
     alpha *= smoothstep(size * 5.0, size * 14.0, eye);
     #ifdef SHROUD
       // Nur bei freier Sicht: Sonst leuchten alte Spuren im abgedunkelten Gebiet als helle Linie auf
-      float sight = texture2D(uFogTex, clamp((center.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998)).g;
+      float sight = texture2D(uFogTex, clamp((center.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998)).g;
       alpha *= mix(1.0, smoothstep(0.45, 0.85, sight), uFogEnabled);
     #endif
     if (age < 0.0 || t > 1.0 || alpha <= 0.002) {

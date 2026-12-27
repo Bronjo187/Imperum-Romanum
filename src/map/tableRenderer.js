@@ -10,7 +10,7 @@ const TABLE_Y = -3.42;
 /** Überstand des Rahmens über das Kartenrechteck. */
 const FRAME_OVERHANG = 3.8;
 
-/** @param {{ halfWidth: number, halfHeight: number }} grid */
+/** @param {{ worldWidth: number, worldHeight: number, centerX: number, centerZ: number }} grid */
 export function createTable(grid) {
   const group = new THREE.Group();
   group.name = 'Kartentisch';
@@ -18,15 +18,15 @@ export function createTable(grid) {
   holz.colorSpace = THREE.SRGBColorSpace;
   holz.wrapS = holz.wrapT = THREE.MirroredRepeatWrapping;
   holz.anisotropy = 16;
-  holz.repeat.set(2.6, 3.8);
+  holz.repeat.set(4.3, 5.9);
   const platte = new THREE.Mesh(
-    new THREE.PlaneGeometry(720, 640).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(1200, 1000).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ map: holz, color: '#ffe9d4', roughness: 0.7, envMapIntensity: 0.4, fog: false })
   );
   platte.position.y = TABLE_Y;
 
   // Weicher Schlagschatten: analytisch im Shader, Sonne steht links oben
-  const halb = new THREE.Vector2(grid.halfWidth + FRAME_OVERHANG, grid.halfHeight + FRAME_OVERHANG);
+  const halb = new THREE.Vector2(grid.worldWidth / 2 + FRAME_OVERHANG, grid.worldHeight / 2 + FRAME_OVERHANG);
   const schatten = new THREE.Mesh(
     new THREE.PlaneGeometry(halb.x * 2 + 80, halb.y * 2 + 80).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
@@ -45,6 +45,7 @@ export function createTable(grid) {
   );
   schatten.position.y = TABLE_Y + 0.03;
   schatten.renderOrder = 1;
+  group.position.set(grid.centerX, 0, grid.centerZ);
   group.add(platte, schatten);
   return group;
 }

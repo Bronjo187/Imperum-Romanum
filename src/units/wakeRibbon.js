@@ -38,7 +38,7 @@ const VERTEX = `
   varying vec3 vLook; // Deckkraft, Schlieren, Querlage zur Spur
   #ifdef SHROUD
     uniform sampler2D uFogTex;
-    uniform vec2 uFogHalfSize;
+    uniform vec2 uFogOrigin;
     uniform vec2 uFogWorldSize;
     uniform float uFogEnabled;
   #endif
@@ -49,7 +49,7 @@ const VERTEX = `
     at.xz += along * position.x * aShape.z + side * position.y * aShape.w;
     float alpha = aAlpha * (1.0 - smoothstep(54.0, 75.0, distance(cameraPosition, at)));
     #ifdef SHROUD
-      float sight = texture2D(uFogTex, clamp((at.xz + uFogHalfSize) / uFogWorldSize, 0.002, 0.998)).g;
+      float sight = texture2D(uFogTex, clamp((at.xz + uFogOrigin) / uFogWorldSize, 0.002, 0.998)).g;
       alpha *= mix(1.0, smoothstep(0.45, 0.85, sight), uFogEnabled);
     #endif
     vUv = position.xy;
