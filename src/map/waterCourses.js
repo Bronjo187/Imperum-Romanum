@@ -282,7 +282,20 @@ export function riverCourses(grid) {
     return { point: best, dist };
   };
 
+  /** Kommt der Fluss von außerhalb der Karte, beginnt er genau am Kartenrand. */
+  const clip = (line) => {
+    const i = line.findIndex((p) => grid.edgeDistance(p[0], p[1]) > 0);
+    if (i < 1) return line;
+    const [a, b] = [line[i - 1], line[i]];
+    const [da, db] = [a, b].map((p) => grid.edgeDistance(p[0], p[1]));
+    const t = da / (da - db);
+    return [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...line.slice(i)];
+  };
+
   const add = (id, w0, w1, line, parentId, fork) => {
+    const length = line.length;
+    line = clip(line);
+    const fromEdge = line.length < length || grid.edgeDistance(line[0][0], line[0][1]) < 0.05;
     let startJunction = null;
     let endJunction = null;
     let merge = Infinity;
@@ -328,8 +341,8 @@ export function riverCourses(grid) {
     const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
     const splinePoints = line.map(([x, z], i) => {
       const p = along[i] / (total || 1);
-      // Ein Abfluss aus einem See beginnt in voller Breite, sonst klafft zwischen beiden eine Lücke
-      const taper = startJunction || fromLake ? 1 : Math.min(1, along[i] / 1.4);
+      // Abflüsse aus Seen und Flüsse vom Kartenrand beginnen in voller Breite, sonst klafft eine Lücke
+      const taper = startJunction || fromLake || fromEdge ? 1 : Math.min(1, along[i] / 1.4);
       let flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
       // Trichter: Die Mündung öffnet sich zum Hauptfluss hin
       if (merge < Infinity) flare = 1 + 0.45 * Math.max(0, 1 - Math.abs(along[merge] - 0.5 - along[i]) / 1.1);
@@ -373,7 +386,7 @@ export function riverCourses(grid) {
     });
     line = line.slice(cut);
     const [w0, w1] = MAJOR[river.id] ?? [MINOR_SOURCE, Math.min(MINOR_MOUTH, river.w[1])];
-    add(river.id, w0, w1, line, river.parent, null);
+    add(river.id, w0, w1, line, river.parent, river.fork ?? null);
   });
   DELTA.forEach(([id, pts], n) => {
     add(id, 0.36, 0.3, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');

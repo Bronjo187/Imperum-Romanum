@@ -150,19 +150,21 @@ def simplify(pts, eps):
     return simplify(pts[:at + 1], eps)[:-1] + simplify(pts[at:], eps)
 
 
-# Wegpunkte von Hand [lon, lat], Quelle zuerst; Breite an Quelle und Mündung
+# Wegpunkte von Hand [lon, lat], Quelle zuerst; Breite an Quelle und Mündung. Beginnt ein Fluss jenseits
+# des Kartenrands, kommt er dort in voller Breite herein. FORKS: Mündungsarm -> Fluss, von dem er abzweigt
 RIVERS = [
-    ('danube', None, 0.6, 0.95, [(18.0, 47.76), (18.75, 47.82), (19.05, 47.5), (18.95, 46.9), (18.85, 46.2), (18.95, 45.6),
+    ('danube', None, 0.6, 0.95, [(16.9, 48.3), (17.35, 47.95), (18.0, 47.76), (18.75, 47.82), (19.05, 47.5), (18.95, 46.9), (18.85, 46.2), (18.95, 45.6),
                                  (19.4, 45.2), (20.45, 44.83), (21.35, 44.8), (22.4, 44.65), (22.7, 44.2), (23.3, 43.85),
                                  (24.9, 43.72), (26.0, 43.88), (27.2, 44.15), (28.0, 44.45), (28.0, 45.25), (28.8, 45.25), (29.7, 45.17)]),
-    ('nile', None, 0.7, 0.8, [(31.2, 30.45), (31.12, 30.62), (30.85, 30.75), (30.6, 31.05), (30.38, 31.46)]),
-    ('nile-damietta', None, 0.6, 0.7, [(31.2, 30.5), (31.25, 30.8), (31.4, 31.05), (31.75, 31.35), (31.85, 31.53)]),
+    ('nile', None, 0.9, 0.75, [(31.25, 30.2), (31.2, 30.45), (31.12, 30.68), (30.85, 30.85), (30.6, 31.05), (30.38, 31.46)]),
+    ('nile-damietta', None, 0.6, 0.7, [(31.16, 30.6), (31.28, 30.82), (31.42, 31.05), (31.75, 31.35), (31.85, 31.53)]),
     ('halys', None, 0.14, 0.4, [(35.9, 39.3), (35.0, 38.8), (34.2, 38.95), (33.5, 39.5), (33.65, 40.2), (34.4, 40.6),
                                 (34.7, 41.0), (35.4, 41.2), (35.95, 41.73)]),
     ('sangarius', None, 0.12, 0.34, [(31.2, 39.2), (31.9, 39.5), (31.9, 40.0), (30.6, 40.05), (30.4, 40.6), (30.65, 41.12)]),
     ('hebrus', None, 0.12, 0.36, [(24.0, 42.2), (24.75, 42.15), (25.6, 42.05), (26.35, 41.75), (26.55, 41.3), (26.05, 40.73)]),
     ('axius', None, 0.12, 0.34, [(21.3, 42.0), (21.8, 41.7), (22.3, 41.3), (22.55, 41.0), (22.7, 40.52)]),
 ]
+FORKS = {'nile-damietta': 'nile'}
 
 coast = bake_coast()
 cols, rows, heights = bake_heights()
@@ -178,7 +180,7 @@ with open(OUT, 'w') as f:
             f"export const FRONTIER_RELIEF_BASE64 = '{b64(heights)}';\n"
             '/** Flüsse als [lon, lat] von der Quelle zur Mündung. Nur Darstellung. */\n'
             'export const FRONTIER_RIVERS = [\n'
-            + ''.join(f'  {json.dumps(dict(id=i, parent=p, w=[a, b], pts=pts), separators=(",", ":"))},\n' for i, p, a, b, pts in RIVERS)
+            + ''.join(f'  {json.dumps(dict(id=i, parent=p, fork=FORKS.get(i), w=[a, b], pts=pts), separators=(",", ":"))},\n' for i, p, a, b, pts in RIVERS)
             + '];\n')
 rgb = np.zeros((ROWS, COLS, 3), np.uint8)
 rgb[coast >= 128] = (90, 130, 60)

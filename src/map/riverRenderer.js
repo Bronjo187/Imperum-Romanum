@@ -105,8 +105,8 @@ export class RiverRenderer {
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1);
         const { tx, tz } = heads.get(s) ?? s;
         return LANES.map((u) => {
-          const x = s.x - tz * half * u;
-          const z = s.z + tx * half * u;
+          // Schräg vom Kartenrand kommende Flüsse ragen nicht über die Kante
+          const [x, z] = this._surface.clampToMap(s.x - tz * half * u, s.z + tx * half * u);
           // Nichts schwebt: Wo der Boden unter dem Wasserspiegel wegfällt, liegt das Wasser auf ihm
           const ground = this._surface.heightAt(x, z);
           const drop = Math.abs(u) === 1 ? 0.004 : 0.24;

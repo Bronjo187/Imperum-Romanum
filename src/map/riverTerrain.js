@@ -458,6 +458,15 @@ export class TerrainSurface {
     return Math.max(0, Math.min(this._grid.rows - 1, Math.floor((z + this._grid.originZ) / this._grid.cellSize)));
   }
 
+  /** Nächster Punkt innerhalb der Karte. */
+  clampToMap(x, z) {
+    const g = this._grid;
+    return [
+      Math.max(-g.originX, Math.min(g.worldWidth - g.originX, x)),
+      Math.max(-g.originZ, Math.min(g.worldHeight - g.originZ, z)),
+    ];
+  }
+
   /**
    * Erster Treffer eines Strahls auf dem Gelände (nur Vorderseiten, wie der Mesh-Raycast).
    * Läuft die Kacheln entlang des Strahls ab und prüft nur deren Dreiecke statt aller.
