@@ -95,6 +95,94 @@ function roundRing(ring) {
   return out;
 }
 
+/** Nächster Punkt auf einer Punktfolge samt Lauflänge, Richtung und Breite. */
+function project(points, x, z) {
+  let best = null;
+  let along = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1e-6;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (len * len)));
+    const dist = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+    if (!best || dist < best.dist) best = { dist, along: along + len * t };
+    along += len;
+  }
+  return { ...best, total: along };
+}
+
+/** Punkt bei Lauflänge `at`, um `offset(halbe Breite)` quer versetzt. */
+function pointAt(points, at, offset) {
+  let along = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1e-6;
+    if (along + len >= at || i === points.length - 2) {
+      const t = Math.max(0, Math.min(1, (at - along) / len));
+      // Richtung über die Nachbarn gemittelt, damit der versetzte Lauf nicht knickt
+      const p = points[Math.max(0, i - 1)];
+      const q = points[Math.min(points.length - 1, i + 2)];
+      const run = Math.hypot(q.x - p.x, q.z - p.z) || 1e-6;
+      const tx = (q.x - p.x) / run;
+      const tz = (q.z - p.z) / run;
+      const off = offset(a.halfW + (b.halfW - a.halfW) * t);
+      return { x: a.x + (b.x - a.x) * t - tz * off, z: a.z + (b.z - a.z) * t + tx * off, tx, tz };
+    }
+    along += len;
+  }
+  return null;
+}
+
+/** So weit vor der Mündung beginnt ein Zufluss, in die Strömung des Hauptflusses einzubiegen. */
+const TURN = 2;
+/** So weit unterhalb trifft er ihn, und so lang bleibt sein Wasser dort als Fahne sichtbar. */
+const DRIFT = 1.1;
+const PLUME = 2.6;
+
+/**
+ * Lässt einen Zufluss (oder rückwärts gelesen einen Abzweig) schräg in Fließrichtung einmünden,
+ * statt quer auf den Hauptfluss zu stoßen.
+ * @param {number[][]} line endet am Hauptfluss
+ * @param {Array<{ x: number, z: number, halfW: number }>} parent in Leserichtung der Linie
+ * @returns {{ line: number[][], merge: number }} `merge`: ab diesem Punkt liegt der Lauf im Hauptfluss
+ */
+function sweepInto(line, parent, halfW, plume) {
+  const end = line[line.length - 1];
+  const hit = project(parent, end[0], end[1]);
+  let back = line.length - 1;
+  for (let run = 0; back > 1 && run < TURN; back--) {
+    run += Math.hypot(line[back][0] - line[back - 1][0], line[back][1] - line[back - 1][1]);
+  }
+  const [qx, qz] = line[back];
+  const from = line[back - 1];
+  const len = Math.hypot(qx - from[0], qz - from[1]) || 1;
+  const foot = pointAt(parent, project(parent, qx, qz).along, () => 0);
+  const side = Math.sign((qx - foot.x) * -foot.tz + (qz - foot.z) * foot.tx) || 1;
+  const offset = (w) => side * Math.max(w * 0.3, w - halfW * 1.15);
+  const at = Math.min(hit.total - 0.3, hit.along + DRIFT);
+  const to = pointAt(parent, at, offset);
+  const reach = Math.hypot(to.x - qx, to.z - qz);
+  const c1 = [qx + ((qx - from[0]) / len) * reach * 0.4, qz + ((qz - from[1]) / len) * reach * 0.4];
+  const c2 = [to.x - to.tx * reach * 0.45, to.z - to.tz * reach * 0.45];
+  const out = line.slice(0, back);
+  const steps = Math.max(6, Math.ceil(reach / 0.12));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const k = 1 - t;
+    out.push([[qx, c1[0], c2[0], to.x], [qz, c1[1], c2[1], to.z]].map((v) =>
+      k * k * k * v[0] + 3 * k * k * t * v[1] + 3 * k * t * t * v[2] + t * t * t * v[3]));
+  }
+  const merge = out.length - 1;
+  for (let d = 0.12; d <= plume && at + d < hit.total - 0.1; d += 0.12) {
+    const p = pointAt(parent, at + d, offset);
+    out.push([p.x, p.z]);
+  }
+  return { line: out, merge };
+}
+
 export function lakeShapes() {
   return LAKES.map((lake) => {
     let ring = lake.pts.map(([lon, lat]) => geoToWorld(lon, lat));
@@ -162,9 +250,15 @@ export function riverCourses(grid) {
   const add = (id, w0, w1, line, parentId, fork) => {
     let startJunction = null;
     let endJunction = null;
+    let merge = Infinity;
+    let leave = -1;
     if (fork) {
-      const { point } = nearest(done.get(fork).splinePoints, line[0]);
+      const parent = done.get(fork).splinePoints;
+      const { point } = nearest(parent, line[0]);
       line[0] = [point.x, point.z];
+      const swept = sweepInto([...line].reverse(), [...parent].reverse(), w0 * 0.45, 0.6);
+      line = swept.line.reverse();
+      leave = line.length - 1 - swept.merge;
       startJunction = { x: point.x, z: point.z, y: 0, parentId: fork };
     }
     if (parentId) {
@@ -172,8 +266,12 @@ export function riverCourses(grid) {
       // Beim ersten Kontakt münden, sonst an die nächste Stelle anschließen
       const hit = line.findIndex((p) => nearest(parent, p).dist < 0.3);
       if (hit > 0) line.length = hit + 1;
-      const { point } = nearest(parent, line[line.length - 1]);
+      let { point } = nearest(parent, line[line.length - 1]);
       line[line.length - 1] = [point.x, point.z];
+      if (parent.indexOf(point) > 0) {
+        ({ line, merge } = sweepInto(line, parent, w1 * 0.45, PLUME));
+        ({ point } = nearest(parent, line[merge]));
+      }
       endJunction = { x: point.x, z: point.z, y: 0, parentId };
     } else {
       // Mündung an die Spielküste anpassen: kürzen oder geradeaus verlängern
@@ -197,8 +295,22 @@ export function riverCourses(grid) {
       const p = along[i] / (total || 1);
       // Ein Abfluss aus einem See beginnt in voller Breite, sonst klafft zwischen beiden eine Lücke
       const taper = startJunction || fromLake ? 1 : Math.min(1, along[i] / 1.4);
-      const flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
-      return { x, z, progress: p, halfW: (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare };
+      let flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
+      // Trichter: Die Mündung öffnet sich zum Hauptfluss hin
+      if (merge < Infinity) flare = 1 + 0.45 * Math.max(0, 1 - Math.abs(along[merge] - 0.5 - along[i]) / 1.1);
+      const rest = total - along[Math.min(merge, line.length - 1)] || 1;
+      return {
+        x,
+        z,
+        progress: p,
+        halfW: (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare,
+        /** Lauf im Bett des Hauptflusses, dort gräbt er kein eigenes */
+        inside: i > merge || i < leave,
+        /** 0 bis zur Einmündung, dann bis 1 am Ende der Fahne */
+        plume: i > merge ? (along[i] - along[merge]) / rest : 0,
+        /** Nähe zur Einmündung: 0 weit oben, 1 ab der Mündung */
+        mouth: merge < Infinity ? Math.max(0, 1 - Math.max(0, along[merge] - along[i]) / 1.6) : 0,
+      };
     });
     done.set(id, { id, kind: parentId ? 'tributary' : fork ? 'delta' : 'main', splinePoints, startJunction, endJunction });
   };
