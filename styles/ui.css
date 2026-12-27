@@ -1644,32 +1644,30 @@
    9. PAUSE-BANNER, PATROUILLEN-BANNER & TOASTS
    ========================================================================== */
 
-/*
- * Römische Bronze-Plakette, bündig unter der schmalen oberen Rahmenlinie.
- * Schichtaufbau (alle mit derselben unten abgeschrägten clip-path-Form):
- *   .pause-plaque          → äußere Goldlinie (#c9a24b)
- *   .pause-plaque::before  → Bronze-Zwischenfläche (1px eingerückt)
- *   .pause-plaque::after   → feine innere Goldlinie (3px eingerückt, 30 % Gold)
- *   .pause-plaque-body     → Bronze-Inhaltsfläche (4px eingerückt)
- * Oben keine Linie: die Plakette hängt nahtlos an der Goldlinie des Rahmen-SVG.
- * Der Tiefenschatten liegt als drop-shadow auf dem ungeclippten Container.
- */
+/* Holztafel wie die übrigen Leisten; der goldene Knopf entspricht dem Play-Knopf in der Topbar. */
 .pause-banner {
-  --plaque-chamfer: 16px;
-  --plaque-bronze: linear-gradient(180deg, #4a3222 0%, #2b1b11 100%);
   position: fixed;
   /* Eigene Zeile unter Topbar + DEV-Streifen: nie von den Flügel-Leisten verdeckt, in jedem Format gleich */
   top: calc(var(--topbar-height) + 44px);
   left: 50%;
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: max-content;
   max-width: calc(100vw - 2 * var(--frame-thickness) - 8px);
-  transform: translateX(-50%) translateY(-8px);
-  z-index: 39;
-  filter: drop-shadow(0 6px 10px rgba(8, 4, 2, 0.6));
+  padding: 6px 16px 6px 8px;
+  border: 1px solid #8f7046;
+  border-radius: 2px;
+  background: var(--leiste);
+  box-shadow: 0 4px 12px rgba(8, 4, 2, 0.45);
+  color: var(--tinte);
+  white-space: nowrap;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transform: translateX(-50%) translateY(-8px);
+  transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.14s ease;
 }
 
 .pause-banner.is-visible {
@@ -1678,112 +1676,64 @@
   pointer-events: auto;
 }
 
-.pause-plaque {
-  position: relative;
-  padding: 4px;
-  background: #c9a24b;
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    calc(100% - var(--plaque-chamfer)) 100%,
-    var(--plaque-chamfer) 100%
-  );
-}
-
-.pause-plaque::before,
-.pause-plaque::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-}
-
-.pause-plaque::before {
-  inset: 1px;
-  background: var(--plaque-bronze);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    calc(100% - var(--plaque-chamfer) + 0.5px) 100%,
-    calc(var(--plaque-chamfer) - 0.5px) 100%
-  );
-}
-
-.pause-plaque::after {
-  inset: 3px;
-  background: rgba(201, 162, 75, 0.3);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    calc(100% - var(--plaque-chamfer) + 1.5px) 100%,
-    calc(var(--plaque-chamfer) - 1.5px) 100%
-  );
-}
-
-.pause-plaque-body {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 9px 24px;
-  background: var(--plaque-bronze);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    calc(100% - var(--plaque-chamfer) + 2px) 100%,
-    calc(var(--plaque-chamfer) - 2px) 100%
-  );
-  transition: filter 0.14s ease;
-}
-
-.pause-banner:hover .pause-plaque-body {
-  filter: brightness(1.12);
-}
-
-.pause-plaque-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  white-space: nowrap;
-}
-
-/* Feine antike Gold-Raute links und rechts neben dem Titel */
-.pause-plaque-ornament {
-  width: 5px;
-  height: 5px;
-  background: #c9a24b;
-  transform: rotate(45deg);
+.pause-knob {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #c79a4b;
+  color: #2a190d;
+  transition: background-color 0.14s ease;
 }
 
-.pause-plaque-label {
+.pause-knob svg {
+  width: 18px;
+  height: 18px;
+}
+
+.pause-title {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: 0.18em;
-  /* Gesperrte Laufweite rechts ausgleichen, damit der Titel optisch zentriert zwischen den Rauten sitzt */
-  margin-right: -0.18em;
-  text-transform: uppercase;
-  color: #e6c370;
-  white-space: nowrap;
 }
 
-.pause-plaque-sep {
-  width: 1px;
-  height: 16px;
-  background: rgba(201, 162, 75, 0.55);
-  flex-shrink: 0;
+.pause-hint {
+  font-size: 14px;
+  color: var(--tinte-hell);
 }
 
-.pause-plaque-hint {
-  font-size: 12px;
-  color: #cbb898;
-  white-space: nowrap;
-  transition: color 0.14s ease;
+.pause-hint kbd {
+  font-family: inherit;
+  font-size: 13px;
+  margin-right: 2px;
+  background: rgba(236, 206, 152, 0.11);
+  border-color: rgba(236, 206, 152, 0.36);
+  color: var(--tinte);
 }
 
-.pause-banner:hover .pause-plaque-hint {
-  color: #eadcc3;
+.pause-banner:not(.is-waiting):hover {
+  border-color: #c79a4b;
+}
+
+.pause-banner:not(.is-waiting):hover .pause-knob {
+  background: #dcb566;
+}
+
+/* Ein Fenster hält die Zeit an: nichts zum Klicken */
+.pause-banner.is-waiting {
+  cursor: default;
+}
+
+.pause-banner.is-waiting .pause-knob {
+  background: rgba(236, 206, 152, 0.14);
+  color: var(--tinte-hell);
+}
+
+.pause-banner:not(.is-waiting) .pause-icon-wait,
+.pause-banner.is-waiting .pause-icon-play {
+  display: none;
 }
 
 .patrol-mode-banner {
@@ -5736,11 +5686,6 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   .patrol-mode-banner {
     top: calc(var(--topbar-height) + 128px);
   }
-
-  .pause-plaque-body {
-    padding: 8px 16px;
-    gap: 10px;
-  }
 }
 
 /* Offenes Seitenfenster (392px + Rand): Plakette mittig in die freie Restfläche rücken */
@@ -5750,34 +5695,21 @@ body.has-research-panel .hud-top-bar { z-index: 215; }
   }
 }
 
-/* Genug Platz zwischen den Flügel-Leisten: Plakette hängt bündig am oberen Rahmen */
+/* Genug Platz zwischen den Flügel-Leisten: Tafel sitzt dort knapp unter dem oberen Rahmen */
 @media (min-width: 1280px) {
   .pause-banner {
-    top: var(--frame-thickness);
-  }
-
-  .pause-plaque {
-    padding: 0 4px 4px;
-  }
-
-  .pause-plaque::before {
-    inset: 0 1px 1px;
-  }
-
-  .pause-plaque::after {
-    inset: 0 3px 3px;
+    top: calc(var(--frame-thickness) + 6px);
   }
 }
 
 /* Mittlere Breiten: Lücke reicht nur für den Titel, sonst würde er von den Flügeln verdeckt */
 @media (min-width: 1280px) and (max-width: 1599px) {
-  .pause-plaque-body {
-    padding: 8px 16px;
+  .pause-hint {
+    display: none;
   }
 
-  .pause-plaque-sep,
-  .pause-plaque-hint {
-    display: none;
+  .pause-banner {
+    padding-right: 14px;
   }
 }
 

@@ -17,7 +17,6 @@ export class PauseBanner {
     this._timeSystem = timeSystem;
     this._eventBus = eventBus;
 
-    this._titleEl = /** @type {HTMLElement} */ (container.querySelector('[data-pause-title]'));
     this._hintEl = /** @type {HTMLElement} */ (container.querySelector('[data-pause-hint]'));
 
     this._eventBus.on('time:pauseChanged', (pauseSnap) => {
@@ -50,14 +49,17 @@ export class PauseBanner {
       return;
     }
 
-    this._titleEl.textContent = 'PAUSIERT';
+    // Bei offenem Fenster setzt weder Klick noch Leertaste fort: Pause-Balken statt Play-Pfeil
+    const waiting = pauseSnap.pauseSource === 'MODAL' || pauseSnap.pauseSource === 'BOTH';
+    this._container.classList.toggle('is-waiting', waiting);
+    this._container.title = waiting ? '' : 'Klicken zum Fortsetzen';
 
-    if (pauseSnap.pauseSource === 'BOTH') {
-      this._hintEl.textContent = 'Fenster schließen & Leertaste';
-    } else if (pauseSnap.pauseSource === 'MODAL') {
-      this._hintEl.textContent = 'Entscheidung ausstehend';
+    if (waiting) {
+      this._hintEl.textContent = pauseSnap.pauseSource === 'BOTH' ? 'Erst Fenster schließen' : 'Entscheidung ausstehend';
     } else {
-      this._hintEl.textContent = 'Leertaste zum Fortsetzen';
+      const key = document.createElement('kbd');
+      key.textContent = 'Leertaste';
+      this._hintEl.replaceChildren(key, ' zum Fortsetzen');
     }
   }
 }
