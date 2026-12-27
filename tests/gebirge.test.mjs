@@ -86,3 +86,9 @@ test('Küste: Kerben von einem Feld bleiben mit dem Meer verbunden', () => {
     }
   }
 });
+
+test('Golf bei Athen: die Ein-Feld-Kerbe ist Land und begehbar', () => {
+  const i = grid.index(280, 98);
+  assert.ok(grid.coastDistance[i] > 0);
+  assert.ok(grid.isLandPassable(84.5, 33.5));
+});
