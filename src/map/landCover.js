@@ -62,7 +62,7 @@ const UPLAND = zone('#6b8645', '#8c914f', '#b09c62');
 const HIGHLAND = zone('#758b51', '#8f905c', '#a3936a');
 const MEADOW = zone('#507d40', '#608842', '#75904a');
 const WOOD = zone('#526f37', '#62713d', '#757445');
-const GROVE = zone('#98a157', '#b8a866', '#c9ad72');
+const GROVE = zone('#a89f60', '#c2a66c', '#ceac78');
 const TILLED = zone('#94a452', '#b0aa5a', '#c6b068');
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -253,8 +253,8 @@ export class LandCover {
         let oil = 0;
         for (const [gx, gz, r] of oliveLands) oil = Math.max(oil, 1 - smooth(r * 0.75, r * 1.05, Math.hypot(x - gx, z - gz)));
         const belt = smooth(0.06, 0.16, Math.max(oil, 1 - smooth(3.2, 5.4, town), valleyFarms * 0.9, granary * (1 - smooth(2.4, 5, water[i]))));
-        this.orchards[i] = desert ? 0 : belt * smooth(0.32, 0.45, this.dryness(x, z)) * (1 - smooth(90, 150, steep)) * (1 - smooth(600, 850, m))
-          * smooth(0.44, 0.5, noise(x * 0.3 + 91, z * 0.3 + 37) + oil * 0.1) * smooth(1.4 - 0.8 * oil, 2.2 - 1.1 * oil, coast) * smooth(1.7, 2.3, town);
+        this.orchards[i] = desert ? 0 : belt * smooth(0.32, 0.45, this.dryness(x, z)) * (1 - smooth(90 + 110 * oil, 150 + 170 * oil, steep)) * (1 - smooth(600, 850, m))
+          * smooth(0.44, 0.5, noise(x * 0.3 + 91, z * 0.3 + 37) + oil * 0.1) * smooth(1.4 - oil, 2.2 - 1.4 * oil, coast) * smooth(1.7, 2.3, town);
         farms[i] = desert ? 0 : smooth(0.36, 0.52, soil * (0.25 + 0.75 * flat) * Math.sign(flat) + fray * 0.12) * smooth(0.8, 1.6, coast);
       }
     }
@@ -316,7 +316,7 @@ export class LandCover {
           v += (blend(UPLAND, dry, c) - v) * upland;
           v += (blend(HIGHLAND, dry, c) - v) * highland;
           v += (blend(TILLED, dry, c) - v) * farm * 0.8;
-          v += (blend(GROVE, dry, c) - v) * orchard * 0.85;
+          v += (blend(GROVE, dry, c) - v) * orchard;
           v += (blend(MEADOW, dry, c) - v) * meadow * 0.92 * (1 - farm * 0.55);
           v += (blend(WOOD, dry, c) - v) * floor * 0.85;
           colors[i * 3 + c] = v * shade;
