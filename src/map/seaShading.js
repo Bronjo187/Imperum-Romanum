@@ -401,13 +401,13 @@ const COLOR = `
 
   // Farbverlauf nach Uferabstand, weich verbogen: helles Türkis -> Blaugrün -> tiefes Blau
   float seaOff = max(0.0, seaData.g);
-  float seaDist = max(0.0, seaOff + (seaPatch.g - 0.5) * 0.9 + seaBend.r * 0.35);
-  vec3 seaCol = mix(uShallow, uShelf, smoothstep(0.8, 2.4, seaDist));
-  seaCol = mix(seaCol, uOpen, smoothstep(1.4, 4.2, seaDist));
-  seaCol = mix(seaCol, uAbyss, smoothstep(3.2, 12.0, seaDist + (seaPatch.r - 0.5) * 3.0) * 0.95);
+  float seaDist = max(0.0, seaOff + ((seaPatch.g - 0.5) * 1.5 + seaBend.r * 0.7) * smoothstep(0.1, 1.6, seaOff));
+  vec3 seaCol = mix(uShallow, uShelf, smoothstep(0.25, 1.05, seaDist));
+  seaCol = mix(seaCol, uOpen, smoothstep(0.7, 2.5, seaDist));
+  seaCol = mix(seaCol, uAbyss, smoothstep(2.4, 9.5, seaDist + (seaPatch.r - 0.5) * 3.0) * 0.95);
 
-  // Klares Flachwasser: man sieht Sand, Steine und Seegras (leicht von den Wellen gebrochen)
-  float seaClear = 1.0 - smoothstep(0.9, 2.5, seaDist);
+  // Klares Flachwasser, nur ein schmaler Saum: man sieht Sand, Steine und Seegras (leicht von den Wellen gebrochen)
+  float seaClear = 1.0 - smoothstep(0.3, 1.25, seaDist);
   seaClear *= 1.0 - smoothstep(0.05, 0.5, seaData.b) * 0.7;
   if (seaClear > 0.001) {
     vec2 g = seaXZ + seaSlope * 0.3 + (seaNoise0(seaXZ * 2.1).rg - 0.5) * 0.2;
@@ -416,14 +416,14 @@ const COLOR = `
     float sharp = 1.0 - smoothstep(0.022, 0.055, seaPx);
     float rocky = coastRockiness(seaXZ);
     vec3 bed = uSand * (0.9 + 0.2 * seaNoise0(turn * g * 1.7 + 3.0).b);
-    bed = mix(bed, uBedRock * 1.5, rocky * 0.55);
+    bed = mix(bed, uBedRock * 1.5, rocky * 0.35);
     // Dunkle Seegrasflecken: nur in manchen Buchten, mit weichem, faserigem Rand
     float meadow = seaNoise0(turn * g * 1.3 + 7.3).r * 0.62 + seaNoise0(g * 3.6 + 2.0).g * 0.38;
     meadow += (seaNoise0(turn * g * 11.0 + 5.0).b - 0.5) * 0.2 * sharp;
     float grass = smoothstep(0.47, 0.62, meadow) * smoothstep(0.26, 0.5, seaNoise0(g * 0.5 + 41.0).g)
                 * smoothstep(0.16, 0.5, seaOff);
     float tuft = smoothstep(0.3, 0.75, seaNoise0(turn * (g + seaSlope * 0.2) * 9.0).a) * sharp;
-    bed = mix(bed, uSeagrass * (0.75 + 0.9 * tuft), grass * 0.92);
+    bed = mix(bed, uSeagrass * (0.75 + 0.9 * tuft), grass * 0.42);
     // Einzelne runde Steine in lockeren Haufen: beleuchtete Seite hell, Schlagschatten dunkel
     float cluster = max(smoothstep(0.52, 0.7, seaNoise0(g * 0.9 + 19.0).a), rocky);
     if (cluster * sharp > 0.001) {
@@ -432,11 +432,11 @@ const COLOR = `
       float sh = seaNoise0(sq + vec2(0.3, -0.34)).b * 0.76 + seaNoise0(g * 19.0 + vec2(0.63, -0.72)).r * 0.24;
       float stone = smoothstep(0.65, 0.72, st) * cluster * sharp;
       float shade = smoothstep(0.62, 0.74, sh) * cluster * sharp * (1.0 - stone);
-      bed *= 1.0 - shade * 0.5;
-      bed = mix(bed, uBedRock * clamp(1.15 + (st - sh) * 5.0, 0.55, 2.0), stone);
+      bed *= 1.0 - shade * 0.25;
+      bed = mix(bed, uBedRock * clamp(1.15 + (st - sh) * 5.0, 0.55, 2.0), stone * 0.5);
     }
     // Je weiter draußen, desto mehr verschluckt das türkise Wasser den Grund
-    vec3 seen = mix(bed, uShallow * (0.92 + 0.1 * seaPatch.r), 0.08 + 0.74 * smoothstep(0.25, 2.0, seaDist));
+    vec3 seen = mix(bed, uShallow * (0.92 + 0.1 * seaPatch.r), 0.2 + 0.72 * smoothstep(0.04, 0.7, seaDist));
     seaCol = mix(seaCol, seen, seaClear);
   }
   // Weiche Windfelder, ohne Streifen
@@ -508,19 +508,20 @@ const LIGHT = `
     // Dünner Wasserfilm mit Restschaum zwischen Linie und Strand
     float film = smoothstep(-0.14, 0.02, dd) * (1.0 - smoothstep(0.0, edgeAt + 0.02, dd));
     float strong = 0.6 + 0.4 * smoothstep(0.3, 0.68, seaNoise0(seaXZ * 0.85 - uTime * 0.05).b);
-    foam = edge * strong * (0.88 - 0.25 * runUp) + film * 0.16;
+    foam = edge * strong * (0.62 - 0.2 * runUp) + film * 0.12;
     float wob2 = wob + (seaNoise0(seaXZ * 1.15 + 27.0).a - 0.5) * 0.3;
-    for (int k = 0; k < 2; k++) {
-      float phase = fract(uTime * 0.12 + seed * 1.4 + float(k) * 0.5);
-      float at = mix(0.95, 0.12, phase);
+    {
+      // Nur eine zarte Welle vor der Uferlinie, sonst sieht die Küste wie eine Höhenkarte aus
+      float phase = fract(uTime * 0.12 + seed * 1.4);
+      float at = mix(0.6, 0.12, phase);
       float wk = 0.006 + 0.01 * phase + seaPx * 0.6;
       float d = shoreD + wob2 - at;
       float crest = 1.0 - smoothstep(wk * 0.3, wk * 1.8, abs(d));
       float tail = smoothstep(0.0, wk, d) * (1.0 - smoothstep(wk, 0.11, d));
       // Jede Welle läuft weich aus und setzt woanders neu an, statt als Höhenlinie die Küste nachzuziehen
-      float reachAlong = smoothstep(0.32, 0.66, seaNoise0(seaXZ * 1.05 + float(k) * 17.0 + 63.0).r);
+      float reachAlong = smoothstep(0.32, 0.66, seaNoise0(seaXZ * 1.05 + 63.0).r);
       float life = sin(3.14159 * phase) * strong * (0.12 + 0.88 * reachAlong) * (1.0 - smoothstep(0.05, 0.14, seaPx));
-      foam += (crest * 0.82 + tail * 0.14) * life;
+      foam += (crest * 0.42 + tail * 0.1) * life;
     }
     float open_ = 1.0 - smoothstep(0.05, 0.5, seaData.b);
     foam = clamp(foam * open_ * clamp(0.055 / max(seaPx, 1e-4), 0.22, 1.0), 0.0, 0.9);
@@ -570,11 +571,11 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     uSeaLevel: { value: grid.waterSurfaceY },
     uTime: time,
     uTide: tide,
-    uShallow: color('#45d6c6'),
-    uShelf: color('#149cab'),
+    uShallow: color('#4fc4bb'),
+    uShelf: color('#2494a3'),
     uOpen: color('#106b9e'),
     uAbyss: color('#0d477f'),
-    uSand: color('#c6c08c'),
+    uSand: color('#cdbf8e'),
     uSeagrass: color('#0f2a14'),
     uBedRock: color('#6a5a40'),
     uSky: color('#b6dbe8'),
@@ -586,7 +587,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
   });
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v8`;
+  material.customProgramCacheKey = () => `${baseKey}|sea-v10`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);

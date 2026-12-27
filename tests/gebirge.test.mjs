@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MapGrid } from '../src/map/mapGrid.js';
-import { LandRelief } from '../src/map/landRelief.js';
+import { dryness, LandRelief } from '../src/map/landRelief.js';
+import { isDesertAt } from '../src/map/italyGeography.js';
 import { AlpineRelief } from '../src/map/alpineRelief.js';
 
 const grid = new MapGrid();
@@ -41,4 +42,20 @@ test('Gebirge: keine Stufe am Wüstenrand', () => {
     const step = Math.abs(land.height(x, 83.45, 0.8) - land.height(x, 83.55, 0.8));
     assert.ok(step < 0.25, `x=${x}: ${step}`);
   }
+});
+
+test('Küste: hinter dem Strand flach, keine Bergwand am Wasser', () => {
+  let checked = 0;
+  for (let row = 2; row < grid.rows - 2; row++) {
+    for (let col = 2; col < grid.cols - 2; col++) {
+      const x = col + 0.5 - grid.originX;
+      const z = row + 0.5 - grid.originZ;
+      const coast = grid.coastDistance[row * grid.cols + col];
+      if (coast < 0.3 || coast > 1 || isDesertAt(x, z) || land.etna(x, z) > 0) continue;
+      checked++;
+      // Auch wenn die 2D-Karte hier schon einen Berg (2,5) meldet
+      if (dryness(x, z) < 0.5) assert.ok(land.height(x, z, 2.5) < 0.9, `Bergwand am Wasser bei ${x}/${z}`);
+    }
+  }
+  assert.ok(checked > 200);
 });

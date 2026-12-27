@@ -356,7 +356,7 @@ export function applyPaintedGround(material, landUniforms) {
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v34`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v36`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, landUniforms);
@@ -466,13 +466,13 @@ export function applyPaintedGround(material, landUniforms) {
           float crag = coastRockiness(p) * (1.0 - smoothstep(0.3, 0.46, shore)) * smoothstep(-0.12, 0.04, vSurfPos.y);
           if (crag > 0.0) {
             float slab = paintRidge(p * 2.1 + warp * 2.0);
-            vec3 shoreRock = mix(vec3(0.16, 0.12, 0.08), vec3(0.46, 0.37, 0.25), smoothstep(0.15, 0.85, slab));
-            diffuseColor.rgb = mix(diffuseColor.rgb, shoreRock, crag * 0.92);
+            vec3 shoreRock = mix(vec3(0.3, 0.22, 0.12), vec3(0.58, 0.45, 0.27), smoothstep(0.15, 0.85, slab));
+            diffuseColor.rgb = mix(diffuseColor.rgb, shoreRock, crag * 0.6);
           }
           // Nasser, dunkler Saum am Wasser
           float soak = vSurfPos.y + (paintNoise(p * 1.9 + 41.0) - 0.5) * 0.06;
           float wetSand = (1.0 - smoothstep(0.14, 0.2, soak)) * smoothstep(-0.12, 0.04, vSurfPos.y);
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), wetSand);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.83, 0.74), wetSand);
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
           // Alpenbogen: im Norden, im Westen weiter nach Süden

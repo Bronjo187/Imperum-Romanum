@@ -214,7 +214,7 @@ export class LandRelief {
     if (isDesertAt(x, z)) return 0;
     let w = smooth(0.6, 3.2, g.edgeDistance(x, z));
     if (w <= 0) return 0;
-    w *= smooth(0.15, 1.7, this._coast(x, z));
+    w *= smooth(0.2, 2.6, this._coast(x, z));
     for (const [cx, cz] of this._flat) {
       const d = (x - cx) ** 2 + (z - cz) ** 2;
       if (d < 16) w *= 0.12 + 0.88 * smooth(1.5, 4, Math.sqrt(d));
@@ -254,15 +254,27 @@ export class LandRelief {
   height(x, z, y) {
     if (y <= 0.12) return y;
     const old = this.foreland(x, z);
-    if (old >= 1) return this._forelandHeight(x, z, y);
+    if (old >= 1) return this._shoreCap(x, z, this._forelandHeight(x, z, y));
     const own = this._mountainHeight(x, z, y);
-    return old > 0 ? own + (this._forelandHeight(x, z, y) - own) * old : own;
+    return this._shoreCap(x, z, old > 0 ? own + (this._forelandHeight(x, z, y) - own) * old : own);
+  }
+
+  /** Hinter dem Strand erst ein flacher Uferstreifen, dann begrenzter Anstieg; Ätna und Wüste ausgenommen. */
+  _shoreCap(x, z, h) {
+    const coast = this._coast(x, z);
+    if (coast > 6 || h < 0.3) return h;
+    const cap = 0.36 + 0.2 * Math.max(0, coast) + 0.75 * Math.max(0, coast - 0.9);
+    // Weiches Minimum, damit keine Kante entsteht
+    const mix = Math.max(0, 0.5 - Math.abs(h - cap));
+    const soft = Math.min(h, cap) - mix * mix * 0.5;
+    const free = Math.max(smooth(0.6, 1, dryness(x, z)), smooth(0, 0.35, this.etna(x, z)));
+    return h + (Math.max(0.3, soft) - h) * (1 - free);
   }
 
   /** Gebirge aus der Höhenkarte im Maßstab der Alpen. */
   _mountainHeight(x, z, y) {
     const coast = this._coast(x, z);
-    const w = smooth(0.6, 3.2, this._grid.edgeDistance(x, z)) * smooth(0.1, 2.2, coast);
+    const w = smooth(0.6, 3.2, this._grid.edgeDistance(x, z)) * smooth(0.2, 3.4, coast);
     if (w <= 0) return y;
     const { m, local } = this.terrain(x, z);
     const dry = dryness(x, z);
