@@ -953,11 +953,11 @@ export class MapRenderer3D {
   _buildRegionalFlora() {
     const grid = this._mapGrid;
     const plants = [];
-    const cMacchia = new THREE.Color('#586f33');
-    const cBloom = new THREE.Color('#9a8f3c');
+    const cMacchia = new THREE.Color('#748a4c');
+    const cBloom = new THREE.Color('#8b9450');
     const cFoothill = new THREE.Color('#3c6436');
     const cDryScrub = new THREE.Color('#7d7a45');
-    const cGarrigue = new THREE.Color('#7f8450');
+    const cGarrigue = new THREE.Color('#8b9a68');
     // Buschgruppen: in manchen 7×7-Feldern ein Kern mit wenigen Ausläufern, dazwischen freies Land
     const thicket = (gx, gz) => {
       const [bx, bz] = [Math.floor(gx / 7), Math.floor(gz / 7)];
@@ -965,6 +965,16 @@ export class MapRenderer3D {
       const cx = bx * 7 + 2 + seededRand(bx, bz, 2477) * 3;
       const cz = bz * 7 + 2 + seededRand(bx, bz, 2503) * 3;
       return Math.max(0, 1 - Math.hypot(gx - cx, gz - cz) / 3.2);
+    };
+
+    // Kleine Insel: ringsum nirgends Binnenland, die Küstenregeln griffen dort nie
+    const onIslet = (gx, gz) => {
+      for (let j = Math.max(0, gz - 3); j <= Math.min(grid.rows - 1, gz + 3); j++) {
+        for (let i = Math.max(0, gx - 3); i <= Math.min(grid.cols - 1, gx + 3); i++) {
+          if (grid.coastDistance[grid.index(i, j)] > 1.3) return false;
+        }
+      }
+      return true;
     };
 
     for (let gz = 1; gz < grid.rows - 1; gz++) {
@@ -994,7 +1004,8 @@ export class MapRenderer3D {
           // Auwald in Gruppen, dazwischen freies Ufer
           kind = 'poplar';
         }
-        else if (coast >= 0.8 && coast < 2.4 && seededRand(gx, gz, 2417) < thicket(gx, gz) * 1.7) kind = 'macchia';
+        else if (coast >= 0.55 && coast < 2.4 && this._landCover.orchard(wx, wz) < 0.15 && seededRand(gx, gz, 2417) < Math.max(thicket(gx, gz) * 1.7, patch > 0.74 ? 0.7 : 0)) kind = 'macchia';
+        else if (coast > 0.1 && coast < 1.3 && seededRand(gx, gz, 2521) < 0.6 && onIslet(gx, gz)) kind = 'islet';
         else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
         else if (this._landCover.dryness(wx, wz) > 0.4 && seededRand(gx, gz, 2437) < thicket(gx, gz) * 1.2 - 0.25
           && Math.max(this._landCover.farm(wx, wz), this._landCover.orchard(wx, wz)) < 0.1) kind = 'garrigue';
@@ -1005,8 +1016,10 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
+          // Auf Inseln nur oben auf dem Grün, nicht am Strand
+          if (kind === 'islet' && this._surfaceHeight(x, z) < grid.waterSurfaceY + 0.24) continue;
           const spread = seededRand(gx, gz, 2447 + k * 13);
-          const size = kind === 'garrigue' ? 0.45 + spread * spread * 0.75 : 0.75 + spread * 0.5;
+          const size = kind === 'garrigue' || kind === 'islet' ? 0.45 + spread * spread * 0.75 : 0.75 + spread * 0.5;
           const tall = kind === 'poplar';
           const light = 0.86 + seededRand(gx, gz, 2459 + k) * 0.3;
           plants.push({
@@ -1018,7 +1031,7 @@ export class MapRenderer3D {
             rot: seededRand(gx, gz, 2467 + k) * Math.PI * 2,
             color: tall
               ? new THREE.Color(light, light, light)
-              : (kind === 'scrub' ? cDryScrub : kind === 'garrigue' ? cGarrigue : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
+              : (kind === 'scrub' ? cDryScrub : kind === 'garrigue' || kind === 'islet' ? cGarrigue : kind === 'foothill' ? cFoothill : k === 1 ? cBloom : cMacchia)
                   .clone()
                   .multiplyScalar(light),
           });
