@@ -411,7 +411,7 @@ export function applyPaintedGround(material, landUniforms) {
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v39`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v42`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, landUniforms);
@@ -514,12 +514,16 @@ export function applyPaintedGround(material, landUniforms) {
 
           // Sandsaum je Pixel nach Höhe über dem Wasser: unregelmäßig statt entlang der Dreiecke.
           // Reicht unter Wasser, sonst scheint am steilen Ufer blauer Grund durch
-          float shore = vSurfPos.y + (paintSoft(p * 1.1 + 3.3) - 0.5) * 0.15 + (paintNoise(p * 4.6) - 0.5) * 0.022 + (paintNoise(p * 13.0) - 0.5) * 0.012;
-          float beach = (1.0 - smoothstep(0.205, 0.265, shore)) * smoothstep(-0.5, -0.22, vSurfPos.y);
+          float shore = vSurfPos.y + (paintSoft(p * 1.1 + 3.3) - 0.5) * 0.15 + (paintNoise(p * 4.6) - 0.5) * 0.022 + (paintNoise(p * 13.0) - 0.5) * 0.012
+            + (paintSoft(p * 0.42 + 77.0) - 0.5) * 0.07;
+          float beach = (1.0 - smoothstep(0.2, 0.275, shore)) * smoothstep(-0.5, -0.22, vSurfPos.y);
           // Auf der Schattenseite wärmer, sonst macht das Himmelslicht den Sand milchig grau
           float beachSun = dot(inverseTransformDirection(normal, viewMatrix), vec3(-0.754, 0.559, -0.34));
           vec3 sandTone = mix(vec3(0.74, 0.51, 0.22), vec3(0.88, 0.65, 0.31), smoothstep(0.3, 0.7, wide));
           diffuseColor.rgb = mix(diffuseColor.rgb, sandTone * (0.94 + 0.12 * dab) * mix(vec3(0.94, 0.8, 0.6), vec3(1.0), smoothstep(0.25, 0.55, beachSun)), beach);
+          // Zwischen Sand und Wiese ein Saum aus trockenem Gras mit offenen Sandflecken
+          float fringe = (1.0 - smoothstep(0.24, 0.32, shore + (paintNoise(p * 7.0 + 9.0) - 0.5) * 0.09)) * smoothstep(-0.5, -0.22, vSurfPos.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.39, 0.15), fringe * (1.0 - beach) * 0.55 * (1.0 - desert));
           // Felsige Abschnitte: warmgraue Platten statt Sand, bis knapp über den Strand
           float crag = coastRockiness(p) * (1.0 - smoothstep(0.3, 0.46, shore)) * smoothstep(-0.5, -0.22, vSurfPos.y);
           if (crag > 0.0) {
