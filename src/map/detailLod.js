@@ -200,6 +200,10 @@ export class DetailLod {
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
     };
     meshes.foam.renderOrder = 2;
+    // Felsen markieren ihre Pixel: die halbdurchsichtige Gebietsgrenze legt sich nicht darüber
+    for (const name of [...ROCKS, 'pebble']) {
+      Object.assign(meshes[name].material, { stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp });
+    }
     // Der Schatten der Felsen schrumpft mit ihnen
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this._injectGrow(depth, {});

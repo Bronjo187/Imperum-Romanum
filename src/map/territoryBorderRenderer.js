@@ -86,6 +86,10 @@ export class TerritoryBorderRenderer {
         transparent: true,
         opacity: style.opacity,
         depthWrite: false,
+        // Nicht über Uferfelsen zeichnen (sie setzen den Stencil auf 1)
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.NotEqualStencilFunc,
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -118,6 +122,16 @@ export class TerritoryBorderRenderer {
       fogOfWar.isTileExplored('rome', seg.x1 - 1, seg.y1) ||
       fogOfWar.isTileExplored('rome', seg.x1, seg.y1)
     );
+  }
+
+  /** Grenzt das Segment auf einer Seite ans Meer? */
+  _isCoastSegment(seg) {
+    const g = this._mapGrid;
+    if (!g.coastDistance) return false;
+    const sea = (x, y) => x >= 0 && y >= 0 && x < g.cols && y < g.rows && g.coastDistance[y * g.cols + x] < 0;
+    return seg.y1 === seg.y2
+      ? sea(seg.x1, seg.y1 - 1) || sea(seg.x1, seg.y1)
+      : sea(seg.x1 - 1, seg.y1) || sea(seg.x1, seg.y1);
   }
 
   /**
@@ -168,9 +182,10 @@ export class TerritoryBorderRenderer {
 
       const tx = dx / len;
       const tz = dz / len;
-      // Senkrechter Normalenvektor in der XZ-Ebene
-      const nx = -tz * halfW;
-      const nz = tx * halfW;
+      // Senkrechter Normalenvektor in der XZ-Ebene; an der Küste nur eine feine Linie, sonst wirkt der Strand milchig
+      const half = this._isCoastSegment(seg) ? halfW * 0.3 : halfW;
+      const nx = -tz * half;
+      const nz = tx * half;
 
       // Leicht überlappende Enden schließen 90°-Ecken ohne Lücken
       const ax = pA.x - tx * cornerExtend;

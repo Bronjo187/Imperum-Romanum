@@ -97,6 +97,8 @@ export class MapRenderer3D {
     this._renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      // Gebietsgrenzen werden hinter Uferfelsen ausgespart
+      stencil: true,
       powerPreference: 'high-performance',
     });
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
