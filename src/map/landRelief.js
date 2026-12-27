@@ -293,7 +293,8 @@ export class LandRelief {
     const side = sum / total;
     // Um diese Linie bleibt etwas Spiel für Buchten und Landzungen
     const low = g.waterSurfaceY - 0.1 + 0.42 * side;
-    const high = g.waterSurfaceY + 0.1 + (side < 0 ? 0.42 : 0.9) * side;
+    // Am Ufer erst flach, dahinter steiler: so läuft der Strand auch um Ecken durch
+    const high = g.waterSurfaceY + 0.08 + 0.3 * side + 0.64 * Math.max(0, side) ** 3;
     return Math.max(low, Math.min(high, y));
   }
 
