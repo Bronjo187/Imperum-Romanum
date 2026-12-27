@@ -130,7 +130,22 @@ export function refineTerrain(positions, waterY, weight, nearShore = () => false
  */
 export function refineShoreline(positions, level) {
   const point = (x, y, z) => [x, y, z, level(x, z, y)];
-  const mid = (p, q) => point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2);
+  const between = (p, q, t) => point(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t);
+  // Erst halbieren, im letzten Durchgang genau auf die Wasserlinie legen: glatt statt gezackt
+  const cut = (p, q, pass) => {
+    if (pass > 1) return between(p, q, 0.5);
+    // Feste Reihenfolge der Enden, damit beide Nachbarn denselben Punkt finden
+    if (p[0] > q[0] || (p[0] === q[0] && p[2] > q[2])) [p, q] = [q, p];
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 6; i++) {
+      const t = (lo + hi) / 2;
+      if (between(p, q, t)[3] * p[3] > 0) lo = t;
+      else hi = t;
+    }
+    // Nicht ganz an die Enden, sonst entstehen Splitter
+    return between(p, q, Math.max(0.12, Math.min(0.88, (lo + hi) / 2)));
+  };
   // Zwei feste Durchgänge: Schneidet die Wasserlinie ein Dreieck, trifft sie genau zwei Kanten
   const divide = (a, b, c, pass, out) => {
     if (pass === 0 || !(a[3] * b[3] < 0 || b[3] * c[3] < 0 || c[3] * a[3] < 0)) {
@@ -140,12 +155,12 @@ export function refineShoreline(positions, level) {
     const ab = a[3] * b[3] < 0;
     const bc = b[3] * c[3] < 0;
     if (ab && bc) {
-      const [m, n] = [mid(a, b), mid(b, c)];
+      const [m, n] = [cut(a, b, pass), cut(b, c, pass)];
       divide(m, b, n, pass - 1, out);
       divide(a, m, n, pass - 1, out);
       divide(a, n, c, pass - 1, out);
     } else if (ab && !(c[3] * a[3] < 0)) {
-      const m = mid(a, b);
+      const m = cut(a, b, pass);
       divide(a, m, c, pass - 1, out);
       divide(m, b, c, pass - 1, out);
     } else divide(b, c, a, pass, out);
