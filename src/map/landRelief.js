@@ -279,7 +279,7 @@ export class LandRelief {
     const v = z + g.originZ;
     const c = Math.max(0, Math.min(g.cols - 1, Math.floor(u)));
     const r = Math.max(0, Math.min(g.rows - 1, Math.floor(v)));
-    const middle = 1 - smooth(0.15, 0.62, Math.hypot(u - c - 0.5, v - r - 0.5) + (noise(x * 2.1, z * 2.1) - 0.5) * 0.16);
+    const middle = 1 - smooth(0.05, 0.72, Math.hypot(u - c - 0.5, v - r - 0.5) + (noise(x * 2.1, z * 2.1) - 0.5) * 0.1);
     if (g.coastDistance[r * g.cols + c] > 0) return Math.max(y, 0.36 * middle);
     return Math.min(y, 0.6 - 0.62 * middle);
   }

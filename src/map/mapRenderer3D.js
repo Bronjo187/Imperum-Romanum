@@ -1030,6 +1030,8 @@ export class MapRenderer3D {
           const x = wx + (seededRand(gx, gz, 2431 + k * 7) - 0.5) * 0.85;
           const z = wz + (seededRand(gx, gz, 2441 + k * 11) - 0.5) * 0.85;
           if (!this._canPlaceFlora(x, z)) continue;
+          // Pappeln säumen Flüsse, nicht den Meeresstrand
+          if (kind === 'poplar' && grid.coastDistance[idx] < 1.2) continue;
           // Auf Inseln nur oben auf dem Grün, nicht am Strand
           if (kind === 'islet' && this._surfaceHeight(x, z) < grid.waterSurfaceY + 0.17) continue;
           const spread = seededRand(gx, gz, 2447 + k * 13);
