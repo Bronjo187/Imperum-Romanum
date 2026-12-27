@@ -76,3 +76,13 @@ test('Küste: Landfelder bleiben trocken, Meeresfelder nass', () => {
   }
   assert.ok(checked > 1000);
 });
+
+test('Küste: Kerben von einem Feld bleiben mit dem Meer verbunden', () => {
+  // Die Kerbe südlich des Bosporus endete als Loch im Sand
+  for (const [x, z] of [[138.5, 12], [138, 12.5], [139, 12.5]]) {
+    const wet = land.height(x, z, 0.4) < grid.waterSurfaceY;
+    if (grid.coastDistance[grid.index(Math.floor(x + grid.originX), Math.floor(z + grid.originZ))] <= 0) {
+      assert.ok(wet, `Durchgang trocken bei ${x}/${z}`);
+    }
+  }
+});
