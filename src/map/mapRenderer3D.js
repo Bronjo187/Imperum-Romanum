@@ -37,7 +37,7 @@ import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
 import { isDesertAt } from './italyGeography.js';
 import { LandCover } from './landCover.js';
-import { applyPaintedGround, createSoftColors, refineTerrain, softenNormals } from './terrainPainting.js';
+import { applyPaintedGround, createSoftColors, refineShoreline, refineTerrain, softenNormals } from './terrainPainting.js';
 
 /** Kompakte Fraktions-Farben für Stadt-Banner & Ortsnamen-Labels */
 const CITY_FACTION_PALETTE = Object.freeze({
@@ -557,9 +557,12 @@ export class MapRenderer3D {
   _shapeTerrain(base, baseColors) {
     const map = this._mapGrid;
     // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
-    const positions = refineTerrain(base, map.waterSurfaceY, (x, z) =>
-      Math.max(0, Math.min(1, map.edgeDistance(x, z) - 1))
-    );
+    const land = this._landRelief;
+    const refined = refineTerrain(base, map.waterSurfaceY, (x, z) =>
+      Math.max(0, Math.min(1, map.edgeDistance(x, z) - 1)),
+    (x, z) => land.coast(x, z) > -1.2);
+    const positions = refineShoreline(refined, (x, z, y) =>
+      (Math.abs(land.coast(x, z)) < 1.2 ? land.height(x, z, y) - map.waterSurfaceY : NaN));
     const sample = createSoftColors(base, baseColors, map);
     const colors = new Float32Array(positions.length);
     const cove = map.getPoi('pirateCove');

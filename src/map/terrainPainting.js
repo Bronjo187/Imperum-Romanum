@@ -75,14 +75,16 @@ function cornerNormals(positions) {
  * @param {ArrayLike<number>} positions nicht-indizierte Dreiecke
  * @param {number} waterY
  * @param {(x: number, z: number) => number} weight 0..1, z. B. 0 am Kartenrand
+ * @param {(x: number, z: number) => boolean} [nearShore] hier auch tiefen Boden verfeinern
  * @returns {number[]}
  */
-export function refineTerrain(positions, waterY, weight) {
+export function refineTerrain(positions, waterY, weight, nearShore = () => false) {
   const N = 3;
   const normals = cornerNormals(positions);
   const out = [];
   for (let i = 0; i < positions.length; i += 9) {
-    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= -0.25) {
+    if (Math.max(positions[i + 1], positions[i + 4], positions[i + 7]) <= -0.25
+      && ![0, 3, 6].some((k) => nearShore(positions[i + k], positions[i + k + 2]))) {
       for (let k = 0; k < 9; k++) out.push(positions[i + k]);
       continue;
     }
@@ -114,6 +116,44 @@ export function refineTerrain(positions, waterY, weight) {
       ];
     };
     forEachSubTriangle(N, point, (p) => out.push(p[0], p[1], p[2]));
+  }
+  return out;
+}
+
+/**
+ * Teilt nur die Dreiecke an der Wasserlinie feiner, damit Ufer rund statt eckig verlaufen. Ob eine
+ * Kante geteilt wird, hängt allein an ihren Enden: beide Nachbarn entscheiden gleich, keine Risse.
+ *
+ * @param {number[]} positions nicht-indizierte Dreiecke
+ * @param {(x: number, z: number, y: number) => number} level Höhe über dem Wasser, NaN fern der Küste
+ * @returns {number[]}
+ */
+export function refineShoreline(positions, level) {
+  const point = (x, y, z) => [x, y, z, level(x, z, y)];
+  const mid = (p, q) => point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2);
+  // Zwei feste Durchgänge: Schneidet die Wasserlinie ein Dreieck, trifft sie genau zwei Kanten
+  const divide = (a, b, c, pass, out) => {
+    if (pass === 0 || !(a[3] * b[3] < 0 || b[3] * c[3] < 0 || c[3] * a[3] < 0)) {
+      for (const p of [a, b, c]) out.push(p[0], p[1], p[2]);
+      return;
+    }
+    const ab = a[3] * b[3] < 0;
+    const bc = b[3] * c[3] < 0;
+    if (ab && bc) {
+      const [m, n] = [mid(a, b), mid(b, c)];
+      divide(m, b, n, pass - 1, out);
+      divide(a, m, n, pass - 1, out);
+      divide(a, n, c, pass - 1, out);
+    } else if (ab && !(c[3] * a[3] < 0)) {
+      const m = mid(a, b);
+      divide(a, m, c, pass - 1, out);
+      divide(m, b, c, pass - 1, out);
+    } else divide(b, c, a, pass, out);
+  };
+  const out = [];
+  for (let i = 0; i < positions.length; i += 9) {
+    const [a, b, c] = [0, 3, 6].map((k) => point(positions[i + k], positions[i + k + 1], positions[i + k + 2]));
+    divide(a, b, c, 2, out);
   }
   return out;
 }

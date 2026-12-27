@@ -523,7 +523,12 @@ const LIGHT = `
       // Jede Welle läuft weich aus und setzt woanders neu an, statt als Höhenlinie die Küste nachzuziehen
       float reachAlong = smoothstep(0.32, 0.66, seaNoise0(seaXZ * 1.05 + 63.0).r);
       float life = sin(3.14159 * phase) * strong * (0.12 + 0.88 * reachAlong) * (1.0 - smoothstep(0.05, 0.14, seaPx));
-      foam += (crest * 0.32 + tail * 0.1) * life;
+      // In Engstellen liefen die Wellen beider Ufer ineinander: dort bleibt nur die Uferlinie
+      vec2 q = (seaXZ + uSeaOrigin) / uSeaSize;
+      vec2 o = 0.8 / uSeaSize;
+      float room = max(max(texture2D(uSeaDepth, q + vec2(o.x, 0.0)).g, texture2D(uSeaDepth, q - vec2(o.x, 0.0)).g),
+                       max(texture2D(uSeaDepth, q + vec2(0.0, o.y)).g, texture2D(uSeaDepth, q - vec2(0.0, o.y)).g));
+      foam += (crest * 0.32 + tail * 0.1) * life * smoothstep(0.65, 1.0, room);
     }
     float open_ = 1.0 - smoothstep(0.05, 0.5, seaData.b);
     foam = clamp(foam * open_ * clamp(0.055 / max(seaPx, 1e-4), 0.22, 1.0), 0.0, 0.9);
@@ -589,7 +594,7 @@ export function injectSeaShader(material, { depth, grid, time, tide }) {
     for (const name in HD_TEXTURES) uniforms[name].value?.dispose();
   });
 
-  material.customProgramCacheKey = () => `${baseKey}|sea-v14`;
+  material.customProgramCacheKey = () => `${baseKey}|sea-v15`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);

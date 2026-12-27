@@ -31,7 +31,7 @@ test('Gebirge: Städte stehen auf ebenem Grund', () => {
     assert.ok(Number.isFinite(y) && y > 0.12, `${city.id}: ${y}`);
     for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) {
       // An der Küste fällt der Boden zum Wasser ab
-      if (land._coast(city.x + dx, city.z + dz) < 1.2 || land.foreland(city.x, city.z) > 0) continue;
+      if (land.coast(city.x + dx, city.z + dz) < 1.2 || land.foreland(city.x, city.z) > 0) continue;
       assert.ok(Math.abs(height(city.x + dx, city.z + dz) - y) < 0.35, `${city.id} steht schief`);
     }
   }
