@@ -863,6 +863,7 @@ export class MapRenderer3D {
       time: this._seaTime,
       tide: this._seaTide,
       landUniforms: this._landUniforms,
+      landCover: this._landCover,
     });
     const grassMaterial = this._details.adoptDistantGrass(this._getFloraMaterial());
     for (const child of this.scene.children) {
@@ -947,7 +948,10 @@ export class MapRenderer3D {
           if (coast >= 1.6 && patch > 0.45 && seededRand(gx, gz, 2427) < (tid === TERRAIN_ID.DUNES ? 0.1 : 0.3)) {
             kind = 'scrub';
           }
-        } else if (riverside && seededRand(gx, gz, 2411) < 0.38) kind = 'poplar';
+        } else if (riverside && seededRand(gx, gz, 2411) < (seededRand(Math.floor(gx / 4), Math.floor(gz / 4), 2413) > 0.56 ? 0.72 : 0.07)) {
+          // Auwald in Gruppen, dazwischen freies Ufer
+          kind = 'poplar';
+        }
         else if (coast >= 0.8 && coast < 2.4 && patch > 0.55 && seededRand(gx, gz, 2417) < 0.5) kind = 'macchia';
         else if (foothill && seededRand(gx, gz, 2423) < 0.32) kind = 'foothill';
         if (!kind) continue;

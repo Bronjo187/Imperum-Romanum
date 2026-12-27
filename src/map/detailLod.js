@@ -6,7 +6,7 @@ import { TERRAIN_ID } from './terrainTypes.js';
 import { isInCove } from './pirateCove.js';
 import { createFloraGeometry } from './floraModels.js';
 import { injectFoliage, useFoliage } from './foliageTexture.js';
-import { createFish, createFoamRing, createGrassBladeTuft, createGull } from './detailModels.js';
+import { createFish, createBlossoms, createFoamRing, createGrassBladeTuft, createGull } from './detailModels.js';
 import { createSchoolMesh } from './fishSchool.js';
 import { PAINT_GLSL } from './terrainPainting.js';
 import { applySurfaceShading } from './surfaceShading.js';
@@ -31,7 +31,7 @@ const CHUNK_BUDGET_MS = 2;
 const VIEW_PAD = 1.5;
 
 /** Obergrenze je Ebene (Instanzen im Umkreis). */
-const CAPACITY = Object.freeze({ grass: 26000, shrub: 2600, rock0: 900, rock1: 900, rock2: 900, pebble: 3200, foam: 700 });
+const CAPACITY = Object.freeze({ grass: 26000, shrub: 5000, flower: 2200, rock0: 900, rock1: 900, rock2: 900, pebble: 4200, foam: 700 });
 /** Drei Felsgruppen-Formen, damit nicht überall derselbe Stein liegt. */
 const ROCKS = /** @type {const} */ (['rock0', 'rock1', 'rock2']);
 
@@ -74,7 +74,10 @@ function paintLikeGround(shader) {
             vec3 ground = paintNatural(sown);
             // Jedes Büschel eine Spur trockener oder frischer, nie dunkler als der Boden
             float mood = paintNoise(p * 2.7 + 13.0);
-            ground *= mix(vec3(1.0, 1.04, 1.02), vec3(1.18, 1.14, 1.02), mood) * (0.97 + 0.06 * paintHash(p));
+            // Im Trockenen helles Stroh, in der Aue frisches Grün
+            vec3 fresh = mix(vec3(0.9, 1.06, 0.92), vec3(1.14, 1.18, 0.98), mood);
+            vec3 straw = mix(vec3(1.06, 1.04, 0.98), vec3(1.42, 1.32, 1.16), mood);
+            ground *= mix(fresh, straw, smoothstep(0.35, 0.8, cover.z) * (1.0 - cover.w)) * (0.94 + 0.12 * paintHash(p));
             vColor.rgb = ground * color.rgb;
           }`
   );
@@ -110,13 +113,15 @@ export class DetailLod {
    * @param {{ value: number }} params.time Simulationszeit (steht bei Pause)
    * @param {{ value: number }} params.tide
    * @param {{ uLand: { value: any }, uLandMap: { value: any } }} params.landUniforms Landschaftsschema
+   * @param {import('./landCover.js').LandCover} params.landCover bestimmt, was wo wächst
    */
-  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide, landUniforms }) {
+  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide, landUniforms, landCover }) {
     this._grid = grid;
     this._height = surfaceHeight;
     this._groundColor = groundColor;
     this._rivers = rivers;
     this._cities = cities;
+    this._cover = landCover;
     this._towns = grid.getAllCities();
     this._uniforms = {
       uFocus: { value: new THREE.Vector2() },
@@ -138,6 +143,7 @@ export class DetailLod {
     this._scratch = {
       dummy: new THREE.Object3D(),
       color: new THREE.Color(),
+      cover: { farm: 0, wood: 0, dry: 0, meadow: 0 },
       up: new THREE.Vector3(0, 1, 0),
       normal: new THREE.Vector3(),
       slope: new THREE.Quaternion(),
@@ -189,6 +195,7 @@ export class DetailLod {
           layer(name, createFloraGeometry('rock', 101 + v * 37), standard({ roughness: 0.86 }), { castShadow: true }),
         ])
       ),
+      flower: layer('flower', createBlossoms(), standard({ side: THREE.DoubleSide })),
       pebble: layer('pebble', createFloraGeometry('stone', 175), standard({ roughness: 0.84 })),
       foam: layer('foam', createFoamRing(), foam, { mode: 'water' }),
     };
@@ -285,7 +292,7 @@ export class DetailLod {
    * @param {{ uCloudMap: { value: any }, uCloudOffset: { value: any } }} clouds
    */
   finishShaders(clouds) {
-    const { grass, shrub, pebble, foam } = this._layers;
+    const { grass, shrub, flower, pebble, foam } = this._layers;
     const rocks = ROCKS.map((name) => this._layers[name]);
     this._injectGrow(grass.material, { wind: 0.16, paint: true });
     const compile = grass.material.onBeforeCompile;
@@ -295,10 +302,11 @@ export class DetailLod {
     };
     this._injectGrow(shrub.material, { wind: 0.035 });
     injectFoliage(shrub.material, null);
+    this._injectGrow(flower.material, { wind: 0.16 });
     for (const rock of rocks) this._injectGrow(rock.material, {});
     this._injectGrow(pebble.material, {});
     this._injectGrow(foam.material, { foam: true });
-    for (const mesh of [grass, shrub, ...rocks, pebble]) applySurfaceShading(mesh.material, { clouds });
+    for (const mesh of [grass, shrub, flower, ...rocks, pebble]) applySurfaceShading(mesh.material, { clouds });
     for (const mesh of [...rocks, pebble]) this._injectWet(mesh.material);
     const far = this._distantGrass;
     if (far) {
@@ -493,7 +501,7 @@ export class DetailLod {
     const grid = this._grid;
     const lists = {};
     for (const name in CAPACITY) lists[name] = { matrix: [], color: [], count: 0 };
-    const { dummy, color, up, normal, slope } = this._scratch;
+    const { dummy, color, cover, up, normal, slope } = this._scratch;
     // `tilt` legt die Instanz an den Hang an, damit nichts darüber schwebt
     const add = (name, x, y, z, sx, sy, rot, tint, tilt = false, sz = sx, lean = 0) => {
       dummy.position.set(x, y, z);
@@ -535,12 +543,29 @@ export class DetailLod {
         const river = this._rivers.query(x, z);
         const edge = river ? river.edge : 9;
         const reed = edge > 0.01 && edge < 0.14 && hash(a, b, 11) < 0.55;
-        // Dichte, weich begrenzte Wiesenflecken; dazwischen bleibt der Boden ruhig
-        const meadow = smooth(0.46, 0.66, noise(x * 0.9, z * 0.9, 13) * 0.68 + noise(x * 2.4, z * 2.4, 14) * 0.32);
+        // Das Landschaftsschema sagt, was wächst: satte Wiese in der Aue, Horste im Trockenen,
+        // Unterwuchs im Wald, auf dem Acker nur Raine
+        this._cover.at(x, z, cover);
+        const patch = noise(x * 0.9, z * 0.9, 13) * 0.68 + noise(x * 2.4, z * 2.4, 14) * 0.32;
+        const tussock = noise(x * 3.4, z * 3.4, 15);
+        const open = 1 - smooth(0.4, 0.7, cover.farm);
+        const arid = smooth(0.4, 0.85, cover.dry) * (1 - cover.meadow);
+        const lush = smooth(0.42 - 0.16 * cover.meadow, 0.64, patch);
+        const meadow = (lush + (smooth(0.5, 0.72, tussock) * 0.8 - lush) * arid) * (0.25 + 0.75 * open) * (1 - 0.2 * cover.wood);
         const wantsGrass = reed || (edge > 0.14 && meadow > 0.03 && hash(a, b, 17) < meadow * 1.4);
-        const macchia = coast >= 0.7 && coast < 2.6 ? 0.05 : 0.008;
-        const wantsShrub = edge > 0.2 && hash(a, b, 19) < macchia;
-        if (!wantsGrass && !wantsShrub) continue;
+        // Büsche in Gruppen: Waldsaum, Macchia an der Küste, Garrigue auf trockenem Boden
+        const thicket = smooth(0.56, 0.72, noise(x * 0.8 + 31, z * 0.8, 16) * 0.6 + noise(x * 2, z * 2, 18) * 0.4);
+        const fringe = smooth(0.04, 0.3, cover.wood) * (1 - smooth(0.6, 0.95, cover.wood));
+        const brush = open * (0.0008 + 0.35 * thicket * (0.04 + 0.12 * arid + (coast >= 0.7 && coast < 2.6 ? 0.16 : 0)) + fringe * 0.1 + 0.03 * cover.wood);
+        const wantsShrub = edge > 0.2 && hash(a, b, 19) < brush;
+        // Blüten: Mohn am Ackerrain, Weiß und Gelb in feuchten Wiesen
+        const rain = smooth(0.05, 0.25, cover.farm);
+        const fallow = 1 - smooth(0.36, 0.44, cover.farm);
+        const bloom = smooth(0.6, 0.74, noise(x * 1.3, z * 1.3 + 50, 21)) * (1 - cover.wood) * fallow * (0.05 + 0.1 * cover.meadow + 0.2 * rain) * (1 - 0.6 * arid * (1 - rain));
+        const wantsFlower = !reed && edge > 0.16 && hash(a, b, 25) < bloom;
+        // Kalkschotter auf kahlem, trockenem Grund
+        const stony = edge > 0.3 && hash(a, b, 27) < arid * open * (0.006 + 0.07 * smooth(0.6, 0.78, noise(x * 1.1 + 9, z * 1.1, 28)));
+        if (!wantsGrass && !wantsShrub && !wantsFlower && !stony) continue;
         const y = this._height(x, z);
         if (y < level + 0.07 || y > 2.7) continue;
         if (Math.abs(this._height(x + 0.2, z) - y) > 0.2 || Math.abs(this._height(x, z + 0.2) - y) > 0.2) continue;
@@ -548,11 +573,33 @@ export class DetailLod {
         const rot = hash(a, b, 23) * Math.PI * 2;
         this._groundColor(x, z, color);
         // Sandstrand bleibt kahl bis auf einzelne Büschel
-        if (color.r > color.g * 1.12 && !reed && hash(a, b, 29) < 0.85) continue;
+        if (color.r > color.g * (1.12 + 0.2 * arid) && !reed && hash(a, b, 29) < 0.85) continue;
         if (wantsShrub) {
-          const size = 0.26 + hash(a, b, 31) * 0.34;
-          color.setHSL(0.19 + hash(a, b, 37) * 0.07, 0.3, 0.27 + hash(a, b, 41) * 0.1, THREE.SRGBColorSpace);
+          const size = 0.36 + hash(a, b, 31) ** 2 * 0.6;
+          // Feucht dunkelgrün, trocken graugrün bis oliv
+          color.setHSL(0.24 - 0.07 * arid + hash(a, b, 37) * 0.05, 0.36 - 0.12 * arid, 0.33 + 0.1 * arid + hash(a, b, 41) * 0.12, THREE.SRGBColorSpace);
           add('shrub', x, y - 0.012, z, size, size * (0.8 + hash(a, b, 43) * 0.5), rot, color);
+          // Zum großen Busch gehören kleinere daneben
+          const mates = 1 + Math.floor(hash(a, b, 201) * 4);
+          for (let k = 0; k < mates; k++) {
+            const angle = rot + k * 2.1 + hash(a, b, 203 + k);
+            const reach = 0.13 + hash(a, b, 211 + k) * 0.2;
+            const px = x + Math.cos(angle) * reach;
+            const pz = z + Math.sin(angle) * reach;
+            const py = this._height(px, pz);
+            if (Math.abs(py - y) > 0.15 || !this._isFree(px, pz) || (this._rivers.query(px, pz)?.edge ?? 9) < 0.14) continue;
+            const part = size * (0.4 + hash(a, b, 219 + k) * 0.45);
+            add('shrub', px, py - 0.012, pz, part, part * (0.75 + hash(a, b, 227 + k) * 0.4), angle, color);
+          }
+        } else if (stony) {
+          const part = 0.4 + hash(a, b, 33) ** 2 * 1.1;
+          color.set('#c9bd9d').multiplyScalar(0.82 + hash(a, b, 35) * 0.3);
+          add('pebble', x, y - 0.016 * part, z, part, part * 0.8, rot, color, true);
+        } else if (wantsFlower) {
+          const tint = hash(a, b, 39);
+          color.set(rain > 0.3 && tint < 0.75 ? '#b84a35' : tint < 0.5 ? '#ddd8c2' : tint < 0.85 ? '#d0b45a' : '#a08bb0');
+          const size = 0.8 + hash(a, b, 45) * 0.5;
+          add('flower', x, y - 0.006, z, size, size, rot, color);
         } else {
           // Zum Fleckenrand hin kürzer: so läuft die Wiese weich aus
           const size = (0.75 + hash(a, b, 47) * 0.45) * (reed ? 0.8 : 0.6 + meadow * 0.55);

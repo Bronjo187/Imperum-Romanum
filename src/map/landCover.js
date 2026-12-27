@@ -55,7 +55,7 @@ const LOWLAND = zone('#829a50', '#a3a75c', '#c6b173');
 const UPLAND = zone('#6b8645', '#8c914f', '#b09c62');
 const HIGHLAND = zone('#758b51', '#8f905c', '#a3936a');
 const MEADOW = zone('#507d40', '#608842', '#75904a');
-const WOOD = zone('#4a6631', '#596836', '#6c6b3d');
+const WOOD = zone('#526f37', '#62713d', '#757445');
 const TILLED = zone('#94a452', '#b0aa5a', '#c6b068');
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -312,6 +312,16 @@ export class LandCover {
   wood(x, z) {
     const [u, v] = this._at(x, z);
     return bilinear(this.fields, this.width, 4, 1, u, v);
+  }
+
+  /** Alles auf einmal für die Nahdetails. */
+  at(x, z, out) {
+    const [u, v] = this._at(x, z);
+    out.farm = bilinear(this.fields, this.width, 4, 0, u, v);
+    out.wood = bilinear(this.fields, this.width, 4, 1, u, v);
+    out.dry = bilinear(this.fields, this.width, 4, 2, u, v);
+    out.meadow = bilinear(this.fields, this.width, 4, 3, u, v);
+    return out;
   }
 
   /** Ackerland 0..1. */

@@ -39,7 +39,7 @@ export function createGrassBladeTuft(seed = 7) {
     p.push(v[0], v[1], v[2]);
     n.push(0, 1, 0);
     // Wurzel in Bodenfarbe, Spitzen etwas heller; kein dunkler Halbschatten, sonst wirken die Halme hart
-    const shade = 1 + 0.18 * t * t;
+    const shade = 1 + 0.34 * t * t;
     c.push(shade, shade, shade * (1 - 0.08 * t));
   };
   const BLADES = 24;
@@ -70,6 +70,35 @@ export function createGrassBladeTuft(seed = 7) {
     push(a1, t1), push(b1, t1), push(a2, t2);
     push(a2, t2), push(b1, t1), push(b2, t2);
     push(a2, t2), push(b2, t2), push(at(1), 1);
+  }
+  return toGeometry(p, n, c);
+}
+
+/** Kleiner Blütentuff: flache Vierblatt-Blüten auf verschiedener Höhe, die Farbe kommt je Instanz. */
+export function createBlossoms(seed = 11) {
+  const random = rng(seed);
+  const p = [];
+  const n = [];
+  const c = [];
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4 + random();
+    const d = Math.sqrt((i + 0.5) / 11) * 0.1;
+    const [x, y, z] = [Math.cos(a) * d, 0.03 + random() * 0.03, Math.sin(a) * d];
+    const r = 0.006 + random() * 0.004;
+    const turn = random() * Math.PI;
+    // Zwei gekreuzte, leicht geneigte Rauten
+    for (const k of [0, 1]) {
+      const b = turn + (k * Math.PI) / 2;
+      const [ux, uz] = [Math.cos(b) * r, Math.sin(b) * r];
+      const [vx, vz] = [-uz * 0.55, ux * 0.55];
+      const shade = 0.9 + random() * 0.2;
+      p.push(x - ux, y, z - uz, x + vx, y + r * 0.3, z + vz, x + ux, y, z + uz);
+      p.push(x - ux, y, z - uz, x + ux, y, z + uz, x - vx, y + r * 0.3, z - vz);
+      for (let v = 0; v < 6; v++) {
+        n.push(0, 1, 0);
+        c.push(shade, shade, shade);
+      }
+    }
   }
   return toGeometry(p, n, c);
 }

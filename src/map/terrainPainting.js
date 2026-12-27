@@ -325,14 +325,16 @@ export const PAINT_GLSL = `
     cell.x = cell.x * (0.7 + 0.6 * paintHash(vec2(row, 9.0))) + paintHash(vec2(row, 4.0)) * 7.0;
     float pick = paintHash(floor(cell) + 3.7);
     vec2 inset = min(fract(cell), 1.0 - fract(cell));
-    float field = farmed * smoothstep(0.02, 0.09, min(inset.x, inset.y * 0.8)) * step(0.1, pick);
+    float field = farmed * smoothstep(0.03, mix(0.09, 0.055, fine), min(inset.x, inset.y * 0.8)) * step(0.1, pick);
     if (field <= 0.0) return back;
     // Getreide überwiegt; im Trockenen reifer und goldener, im Feuchten grüner
     vec3 grain = mix(vec3(0.34, 0.36, 0.09), vec3(0.52, 0.39, 0.13), cover.z);
     vec3 crop = pick < 0.52 ? grain : pick < 0.74 ? mix(vec3(0.13, 0.24, 0.05), vec3(0.2, 0.25, 0.08), cover.z)
       : pick < 0.86 ? vec3(0.27, 0.18, 0.09) : mix(vec3(0.22, 0.32, 0.07), vec3(0.36, 0.34, 0.11), cover.z);
     crop *= 0.9 + 0.2 * paintSoft(p * 2.0 + 5.0);
-    float furrow = 1.0 + 0.13 * fine * sin((pick > 0.6 ? q.x : q.y) * 30.0);
+    // Saatreihen: aus der Nähe klare Zeilen mit dunkler Erde dazwischen
+    float line = sin((pick > 0.6 ? q.x : q.y) * 44.0);
+    float furrow = 1.0 + fine * (0.2 * smoothstep(-0.5, 0.5, line) - 0.12);
     return mix(back, crop * furrow, field * 0.9);
   }
   // Sonnige Töne, leicht wärmer als die Grundfarben
@@ -354,7 +356,7 @@ export function applyPaintedGround(material, landUniforms) {
   const etna = `vec2(${((ea[0] + eb[0]) / 2).toFixed(2)}, ${((ea[1] + eb[1]) / 2).toFixed(2)})`;
   const compile = material.onBeforeCompile;
   const baseKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${baseKey}|painted-v31`;
+  material.customProgramCacheKey = () => `${baseKey}|painted-v34`;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     Object.assign(shader.uniforms, landUniforms);
@@ -421,11 +423,15 @@ export function applyPaintedGround(material, landUniforms) {
           vec3 ground = paintMeadow(diffuseColor.rgb, p, cover, land * (1.0 - desert));
           // Ganz nah: kurze Halme und Erdkrümel, verschwinden, bevor sie flimmern
           if (desert < 1.0) {
-            float close = 1.0 - smoothstep(0.012, 0.035, length(fwidth(p)));
+            float close = 1.0 - smoothstep(0.014, 0.045, length(fwidth(p)));
             if (close > 0.0) {
-              vec2 blade = mat2(0.86, 0.5, -0.5, 0.86) * p + warp * 0.6;
-              float grain = paintNoise(blade * vec2(26.0, 9.0)) * 0.6 + paintNoise(p * 14.0 + 7.0) * 0.4;
-              ground *= 1.0 + (grain - 0.5) * 0.24 * close * land * (1.0 - desert);
+              float soft = close * land * (1.0 - desert);
+              // Grasnarbe in Polstern, dazwischen feine Halme; im Trockenen offene Krume
+              float clump = smoothstep(0.32, 0.68, paintSoft(p * 6.5 + warp * 2.0));
+              float grain = paintNoise(p * 31.0 + 7.0);
+              ground *= 1.0 + ((clump - 0.5) * 0.17 + (grain - 0.5) * 0.16) * soft;
+              float arid = smoothstep(0.35, 0.85, cover.z) * (1.0 - cover.w) * (1.0 - cover.y);
+              ground = mix(ground, vec3(0.42, 0.31, 0.17) * (0.8 + 0.4 * grain), (1.0 - clump) * 0.34 * arid * soft);
             }
           }
           diffuseColor.rgb = paintFields(ground, p, warp, cover,

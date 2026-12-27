@@ -121,7 +121,7 @@ export class ValleyHaze extends ShaderToggle {
         const i = v * w + u;
         // Nur wo die Umgebung wirklich bergig ist; der Apennin (östlich Korsikas) nur leicht
         const inAlps = smooth(0.75, 1.7, mean[i]) * alps;
-        const inHills = smooth(0.5, 1.1, mean[i]) * (1 - alps) * smooth(-26, -22, x) * (1 - smooth(26, 32, z)) * 0.6;
+        const inHills = smooth(0.5, 1.1, mean[i]) * (1 - alps) * smooth(-26, -22, x) * (1 - smooth(26, 32, z)) * 0.3;
         let s = inAlps + inHills;
         if (s <= 0) continue;
         for (const city of cities) s *= 0.15 + 0.85 * smooth(0.8, 2.2, Math.hypot(x - city.x, z - city.z));
