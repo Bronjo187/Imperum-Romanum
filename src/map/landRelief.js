@@ -214,7 +214,7 @@ export class LandRelief {
     if (isDesertAt(x, z)) return 0;
     let w = smooth(0.6, 3.2, g.edgeDistance(x, z));
     if (w <= 0) return 0;
-    w *= smooth(0.15, 1.7, this._coast(x, z));
+    w *= smooth(0.2, 2.6, this._coast(x, z));
     for (const [cx, cz] of this._flat) {
       const d = (x - cx) ** 2 + (z - cz) ** 2;
       if (d < 16) w *= 0.12 + 0.88 * smooth(1.5, 4, Math.sqrt(d));
@@ -252,17 +252,54 @@ export class LandRelief {
    * @returns {number}
    */
   height(x, z, y) {
+    if (y < 0.8) y = this._shoreline(x, z, y);
     if (y <= 0.12) return y;
     const old = this.foreland(x, z);
-    if (old >= 1) return this._forelandHeight(x, z, y);
+    if (old >= 1) return this._shoreCap(x, z, this._forelandHeight(x, z, y));
     const own = this._mountainHeight(x, z, y);
-    return old > 0 ? own + (this._forelandHeight(x, z, y) - own) * old : own;
+    return this._shoreCap(x, z, old > 0 ? own + (this._forelandHeight(x, z, y) - own) * old : own);
+  }
+
+  /**
+   * Uferlinie: aus geraden Feldkanten werden kleine Buchten und Landzungen. Die Feldmitten halten
+   * sich an die 2D-Karte: Land bleibt trocken (auch einzelne Inselfelder), Meer bleibt Meer.
+   */
+  _shoreline(x, z, y) {
+    const coast = this._coast(x, z);
+    if (coast < -1.5 || coast > 1.5) return y;
+    const g = this._grid;
+    let keep = smooth(-0.9, -0.2, coast) * (1 - smooth(0.7, 1.3, coast)) * smooth(1, 2, g.edgeDistance(x, z));
+    // Städte und Häfen behalten ihr Ufer
+    for (const [cx, cz] of this._flat) {
+      const d = (x - cx) ** 2 + (z - cz) ** 2;
+      if (d < 9) keep *= smooth(1.8, 3, Math.sqrt(d));
+    }
+    y += keep * ((noise(x * 0.45 + 5.3, z * 0.45 + 2.9) - 0.5) * 0.7 + (noise(x * 1.1 + 40.7, z * 1.1 + 13.1) - 0.5) * 0.4);
+    const u = x + g.originX;
+    const v = z + g.originZ;
+    const c = Math.max(0, Math.min(g.cols - 1, Math.floor(u)));
+    const r = Math.max(0, Math.min(g.rows - 1, Math.floor(v)));
+    const middle = 1 - smooth(0.05, 0.72, Math.hypot(u - c - 0.5, v - r - 0.5) + (noise(x * 2.1, z * 2.1) - 0.5) * 0.1);
+    if (g.coastDistance[r * g.cols + c] > 0) return Math.max(y, 0.36 * middle);
+    return Math.min(y, 0.6 - 0.62 * middle);
+  }
+
+  /** Hinter dem Strand erst ein flacher Uferstreifen, dann begrenzter Anstieg; Ätna und Wüste ausgenommen. */
+  _shoreCap(x, z, h) {
+    const coast = this._coast(x, z);
+    if (coast > 6 || h < 0.3) return h;
+    const cap = 0.36 + 0.2 * Math.max(0, coast) + 0.75 * Math.max(0, coast - 0.9) + 0.35 * Math.max(0, coast - 1.7);
+    // Weiches Minimum, damit keine Kante entsteht
+    const mix = Math.max(0, 0.5 - Math.abs(h - cap));
+    const soft = Math.min(h, cap) - mix * mix * 0.5;
+    const free = Math.max(smooth(0.6, 1, dryness(x, z)), smooth(0, 0.35, this.etna(x, z)));
+    return h + (Math.max(0.3, soft) - h) * (1 - free);
   }
 
   /** Gebirge aus der Höhenkarte im Maßstab der Alpen. */
   _mountainHeight(x, z, y) {
     const coast = this._coast(x, z);
-    const w = smooth(0.6, 3.2, this._grid.edgeDistance(x, z)) * smooth(0.1, 2.2, coast);
+    const w = smooth(0.6, 3.2, this._grid.edgeDistance(x, z)) * smooth(0.2, 3.4, coast);
     if (w <= 0) return y;
     const { m, local } = this.terrain(x, z);
     const dry = dryness(x, z);
