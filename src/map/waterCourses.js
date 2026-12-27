@@ -83,6 +83,18 @@ export function lakeDistance(ring, x, z) {
   return inside ? -best : best;
 }
 
+/** Rundet die Ecken des grob gezeichneten Uferpolygons ab. */
+function roundRing(ring) {
+  let out = ring;
+  for (let pass = 0; pass < 2; pass++) {
+    out = out.flatMap((a, i) => {
+      const b = out[(i + 1) % out.length];
+      return [0.25, 0.75].map((t) => /** @type {[number, number]} */ ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]));
+    });
+  }
+  return out;
+}
+
 export function lakeShapes() {
   return LAKES.map((lake) => {
     let ring = lake.pts.map(([lon, lat]) => geoToWorld(lon, lat));
@@ -94,6 +106,7 @@ export function lakeShapes() {
         mid[1] + (z - mid[1]) * place.scale + place.dz,
       ]));
     }
+    ring = roundRing(ring);
     const xs = ring.map((p) => p[0]);
     const zs = ring.map((p) => p[1]);
     return { id: lake.id, ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
@@ -223,6 +236,7 @@ export function riverCourses(grid) {
     const parent = done.get(endJunction.parentId).splinePoints;
     const at = parent.indexOf(nearest(parent, [endJunction.x, endJunction.z]).point);
     if (at > 4) continue;
+    endJunction.head = at === 0;
     const width = splinePoints[splinePoints.length - 1].halfW;
     // Nur das gezeichnete Wasser: Tal und Ufer (und damit die Passwege daneben) bleiben, wie sie sind
     for (let i = at; i < parent.length; i++) parent[i].drawW = Math.max(parent[i].halfW, width);

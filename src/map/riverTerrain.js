@@ -5,6 +5,8 @@ import { LAKE_GROW, lakeDistance, lakeShapes, riverCourses } from './waterCourse
 /** Übergangsbreite von der Uferböschung ins umliegende Gelände. */
 const BLEND = 0.9;
 const LIP = 0.07;
+/** Wassertiefe an der Uferkante: So läuft das Wasser aus, bevor es das Gelände schneidet. */
+const SILL = 0.05;
 const BIN = 1;
 /** So weit formt ein Fluss sein Tal ins Gebirge. */
 const VALLEY = 3;
@@ -16,6 +18,21 @@ const SOURCE_TRIM = 0.3;
 export function smoothstep(t) {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
   return c * c * (3 - 2 * c);
+}
+
+/** Weiches Rauschen 0..1: Buchten, Sandbänke und bewachsene Ufer im Wechsel. */
+export function shoreNoise(x, z) {
+  const hash = (a, b) => {
+    const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const u = smoothstep(x - xi);
+  const v = smoothstep(z - zi);
+  const top = hash(xi, zi) + (hash(xi + 1, zi) - hash(xi, zi)) * u;
+  const low = hash(xi, zi + 1) + (hash(xi + 1, zi + 1) - hash(xi, zi + 1)) * u;
+  return top + (low - top) * v;
 }
 
 /**
@@ -252,6 +269,8 @@ export class RiverTerrain {
     const river = this._queryRiver(x, z);
     const found = this._lake(x, z, 0.3 + BLEND);
     if (!found || (river && river.edge < found.edge)) return river;
+    // Kleine Buchten: Das Ufer rückt nur nach innen, begehbare Felder bleiben trocken
+    found.edge += shoreNoise(x * 2.6, z * 2.6) * 0.07;
     return { edge: found.edge, dist: 0, halfW: 1, bankW: 0.3, y: found.lake.level, strength: 1, lake: true };
   }
 
@@ -384,9 +403,9 @@ export class RiverTerrain {
     if (q.edge < 0) {
       // Seen bleiben flach, damit Truppen darin nicht versinken
       const t = q.lake ? smoothstep(1 + q.edge / 0.2) : q.dist / q.halfW;
-      h = q.y - 0.02 - 0.15 * (1 - t * t);
+      h = q.y - SILL - 0.12 * (1 - t * t);
     } else if (q.edge < q.bankW) {
-      h = q.y - 0.02 + (LIP + 0.02) * (q.edge / q.bankW);
+      h = q.y - SILL + (LIP + SILL) * (q.edge / q.bankW);
     } else {
       h = q.y + LIP + (base - q.y - LIP) * smoothstep((q.edge - q.bankW) / BLEND);
     }
