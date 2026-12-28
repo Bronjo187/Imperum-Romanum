@@ -1,5 +1,12 @@
 // @ts-check
 
+import { FACTION_LABELS } from './diplomacyModal.js';
+import {
+  DIPLOMACY_CONFIG,
+  getDiplomacyRelation,
+  hasValidCasusBelli,
+  isDiplomaticFaction,
+} from '../gameplay/diplomacyModule.js';
 import { buildAttackTargetCommands, computeCityInfoCardData } from './conquestUiLogic.js';
 import { CAMPAIGN_CONFIG } from '../gameplay/campaignModule.js';
 import { ensureCuriaPolitics } from '../gameplay/politicsModule.js';
@@ -96,6 +103,11 @@ export class ConquestOverlay {
 
     this._cityCardEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     this._cityCardEl.addEventListener('click', (e) => {
+      const dip = /** @type {HTMLElement} */ (e.target).closest('[data-city-dip]');
+      if (dip) {
+        this._runDiplomacyAction(dip.getAttribute('data-city-dip'), dip.getAttribute('data-faction'));
+        return;
+      }
       const btn = /** @type {HTMLElement} */ (e.target).closest('[data-rebuild-city]');
       if (!btn) return;
       const res = this._dispatcher.dispatch({
@@ -145,9 +157,7 @@ export class ConquestOverlay {
       }
       if (id && this._pinnedCityId === id) {
         const city = this._mapGrid.getCity(id);
-        if (!city || (city.faction !== 'rome' && !city.razed)) {
-          this._pinnedCityId = null;
-        }
+        if (!city) this._pinnedCityId = null;
       }
       this._lastCardSignature = '';
     };
@@ -224,14 +234,19 @@ export class ConquestOverlay {
 
     let okCount = 0;
     let lastReason = null;
+    const marchingIds = [];
     for (let i = 0; i < commands.length; i++) {
       const res = this._dispatcher.dispatch(commands[i]);
       if (res && res.ok) {
         okCount++;
+        marchingIds.push(commands[i].unitId);
       } else if (res && res.reason) {
         lastReason = res.reason;
       }
     }
+
+    // Überfahrten gemeinsam befohlener Legionen reisen als Verband
+    this._unitsModule.formConvoy(marchingIds);
 
     if (okCount === 0) {
       if (city && this._unitRenderer) {
@@ -290,6 +305,12 @@ export class ConquestOverlay {
       this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
       return;
     }
+    if (city && !city.razed && city.faction !== 'rome' && this._pinnedCityId === activeCityId) {
+      this._renderForeignCard(city);
+      this._cityCardEl.hidden = false;
+      this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
+      return;
+    }
     if (!city || city.faction !== 'rome' || city.razed) {
       if (this._pinnedCityId === activeCityId) this._pinnedCityId = null;
       this._cityCardEl.hidden = true;
@@ -310,6 +331,108 @@ export class ConquestOverlay {
     this._renderCityCard(data);
     this._cityCardEl.hidden = false;
     this._positionElementAboveCity(this._cityCardEl, city, 2.5, 16);
+  }
+
+  /** Fremde Stadt: Besitzer, Beziehung und diplomatische Möglichkeiten. */
+  _renderForeignCard(city) {
+    const faction = city.faction;
+    const state = this._gameState;
+    const owner =
+      FACTION_LABELS[faction] ||
+      { barbarians: 'Barbaren', pirates: 'Piraten', neutral: 'Niemand (herrenlos)' }[faction] ||
+      faction;
+    const rel = isDiplomaticFaction(faction) ? getDiplomacyRelation(state, 'rome', faction) : null;
+    const tick = state.getTimeSnapshot().ticks.base;
+    const treasury = Math.floor(ensureCuriaPolitics(state.factions.rome)?.treasury ?? 0);
+    const row = (label, value) =>
+      `<div class="city-card-row"><span>${label}</span><strong class="city-val-muted">${value}</strong></div>`;
+    const button = (action, label, enabled = true) =>
+      `<button type="button" class="city-card-btn" data-city-dip="${action}" data-faction="${faction}" ${enabled ? '' : 'disabled'}>${label}</button>`;
+
+    let body = row('Besitzer', owner);
+    let actions = '';
+    if (!rel) {
+      body += row('Beziehung', faction === 'neutral' ? 'Keine' : 'Immer feindlich');
+    } else {
+      const status = rel.status || 'neutral';
+      const hasCb = hasValidCasusBelli(state, 'rome', faction, tick);
+      const labels = { neutral: 'Frieden', war: 'Krieg', truce: 'Waffenruhe', alliance: 'Bündnis', client: 'Klientelstaat' };
+      body += row('Status', labels[status] || status);
+      body += row('Beziehung', `${rel.relation > 0 ? '+' : ''}${Math.round(rel.relation)}`);
+      if (status === 'war') {
+        const score = Math.round(rel.warScore || 0);
+        body += row('Kriegsstand', `${score > 0 ? '+' : ''}${score}`);
+        actions =
+          button('white_peace', 'Weißer Frieden') +
+          button('tribute', 'Tribut fordern', score >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE) +
+          button('subjugate', 'Unterwerfen', score >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE);
+      } else {
+        actions = button('gift', 'Geschenk senden');
+        if (status === 'neutral') {
+          actions +=
+            button(
+              'provoke',
+              `Grenzstreit (${DIPLOMACY_CONFIG.PROVOKE_COST_GOLD} Gold)`,
+              treasury >= DIPLOMACY_CONFIG.PROVOKE_COST_GOLD && !(rel.provokeCooldownUntilBaseTick > tick)
+            ) +
+            button(
+              'fabricate',
+              hasCb ? 'Kriegsgrund bereit' : `Kriegsgrund (${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold)`,
+              !hasCb && !(rel.fabricatingUntilBaseTick > tick) && treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD
+            ) +
+            button('war', hasCb ? 'Krieg erklären' : 'Krieg erklären (ohne Grund)');
+        } else if (status === 'alliance' || status === 'client') {
+          actions += button('break', 'Vertrag auflösen');
+        }
+      }
+      actions += button('open', 'Zur Diplomatie');
+    }
+
+    const html = `
+      <div class="city-card-head">
+        <span class="city-card-name">${city.name}</span>
+        <span class="city-card-badge is-occupied">Fremd</span>
+      </div>
+      <div class="city-card-grid">${body}</div>
+      ${actions}
+    `;
+    this._cityCardEl.classList.add('is-clickable');
+    const signature = `foreign|${city.id}|${html}`;
+    if (signature === this._lastCardSignature) return;
+    this._lastCardSignature = signature;
+    this._cityCardEl.innerHTML = html;
+  }
+
+  /**
+   * @param {string | null} action
+   * @param {string | null} factionId
+   */
+  _runDiplomacyAction(action, factionId) {
+    if (!action || !factionId) return;
+    if (action === 'open' || action === 'gift') {
+      this.clearPinnedCity();
+      this._eventBus.emit('ui:openDiplomacy', { factionId, gift: action === 'gift' });
+      return;
+    }
+    const types = {
+      provoke: 'PROVOKE_BORDER_INCIDENT',
+      fabricate: 'FABRICATE_CASUS_BELLI',
+      war: 'DECLARE_WAR',
+      break: 'BREAK_PACT',
+      white_peace: 'OFFER_PEACE',
+      tribute: 'OFFER_PEACE',
+      subjugate: 'OFFER_PEACE',
+    };
+    const res = this._dispatcher.dispatch({
+      type: types[action],
+      faction: 'rome',
+      targetFaction: factionId,
+      ...(types[action] === 'OFFER_PEACE' ? { terms: action } : {}),
+    });
+    if (!res.ok) {
+      this._eventBus.emit('ui:feedback', { tone: 'error', message: 'Das ist derzeit nicht möglich.' });
+    }
+    this._lastCardSignature = '';
   }
 
   /** Fenster an der Ruine: Kosten und Knopf zum Wiederaufbau. */
@@ -441,11 +564,17 @@ export class ConquestOverlay {
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
     const x = Math.max(marginPx + 80, Math.min(vw - marginPx - 80, proj.x));
-    const y = Math.max(marginPx + 64, Math.min(vh - marginPx - 24, proj.y));
+    // Hohe Karten nahe am oberen Rand klappen unter die Stadt, statt abgeschnitten zu werden
+    const height = el.offsetHeight || 0;
+    const topSafe = 72;
+    const below = proj.y - height < topSafe;
+    const y = below
+      ? Math.max(topSafe, Math.min(vh - marginPx - height, proj.y + 24))
+      : Math.max(marginPx + 64, Math.min(vh - marginPx - 24, proj.y));
 
     el.style.opacity = '1';
     el.style.pointerEvents = '';
-    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
+    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, ${below ? '0' : '-100%'})`;
   }
 
   /** @param {number[]} unitIds */

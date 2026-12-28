@@ -292,17 +292,32 @@ export class UnitInput {
   }
 
   /**
+   * Leitschiff einer Patrouille: nur wenn ausschließlich eigene Flottillen ausgewählt
+   * sind; bei einem Verband bestimmt die größte Flotte die Zonengröße.
+   */
+  _getPatrolLead() {
+    let lead = null;
+    let best = -1;
+    for (const id of this._selectedUnitIds) {
+      const unit = this._unitsModule.getUnitById(id);
+      if (!this._isOwnFleet(unit)) return null;
+      const budget = computePatrolTileBudget(unit.shipClass || 'trireme', unit.shipCount || 1);
+      if (budget > best) {
+        best = budget;
+        lead = unit;
+      }
+    }
+    return lead;
+  }
+
+  /**
    * Aktiviert oder beendet den interaktiven Patrouillen-Platzierungsmodus (nur bei genau 1 eigener Flottille).
    * @param {boolean} active
    */
   setPatrolPlacementMode(active) {
     const next = Boolean(active);
     if (next) {
-      if (this._selectedUnitIds.length !== 1) return false;
-      const unit = this._unitsModule.getUnitById(this._selectedUnitIds[0]);
-      if (!this._isOwnFleet(unit)) {
-        return false;
-      }
+      if (!this._getPatrolLead()) return false;
     }
 
     if (this._patrolPlacementMode === next) return next;
@@ -391,11 +406,8 @@ export class UnitInput {
     this._lastPreviewCol = col;
     this._lastPreviewRow = row;
 
-    const unit =
-      this._selectedUnitIds.length === 1
-        ? this._unitsModule.getUnitById(this._selectedUnitIds[0])
-        : null;
-    if (!this._isOwnFleet(unit)) {
+    const unit = this._getPatrolLead();
+    if (!unit) {
       this._patrolRenderer.clearPreview();
       return;
     }
@@ -618,14 +630,14 @@ export class UnitInput {
    * @param {number} clientY
    */
   _handlePatrolConfirmClick(clientX, clientY) {
-    const primaryId = this.selectedUnitId;
+    const primaryId = this._getPatrolLead()?.id ?? null;
     if (primaryId === null) {
       this.setPatrolPlacementMode(false);
       return;
     }
 
     const pickedUnitId = this._pickSelectableUnitAtScreen(clientX, clientY);
-    if (pickedUnitId !== null && pickedUnitId !== primaryId) {
+    if (pickedUnitId !== null && !this._selectedUnitIds.includes(pickedUnitId)) {
       this.selectUnit(pickedUnitId);
       return;
     }
@@ -640,6 +652,7 @@ export class UnitInput {
       type: 'SET_PATROL_ZONE',
       faction: 'rome',
       unitId: primaryId,
+      followerIds: this._selectedUnitIds.filter((id) => id !== primaryId),
       centerCol: cell.gx,
       centerRow: cell.gz,
     });
@@ -709,7 +722,8 @@ export class UnitInput {
       const devRevealAll = Boolean(this._fogRenderer && this._fogRenderer.isDevFogDisabled);
       const ownCity =
         pickOwnCityAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll) ||
-        pickRuinAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll);
+        pickRuinAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll) ||
+        pickConquestTargetAtCell(cell.gx, cell.gz, this._mapGrid, this._fogOfWar, devRevealAll);
       if (ownCity) {
         if (!additive) {
           this.selectUnits([]);
@@ -991,12 +1005,9 @@ export class UnitInput {
     }
 
     if (e.code === 'KeyP' && !e.repeat) {
-      if (this._selectedUnitIds.length === 1) {
-        const unit = this._unitsModule.getUnitById(this._selectedUnitIds[0]);
-        if (this._isOwnFleet(unit)) {
-          e.preventDefault();
-          this.togglePatrolPlacementMode();
-        }
+      if (this._getPatrolLead()) {
+        e.preventDefault();
+        this.togglePatrolPlacementMode();
       }
       return;
     }

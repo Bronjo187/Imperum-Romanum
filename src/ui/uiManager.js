@@ -589,6 +589,8 @@ export class UIManager {
         this._pushEventToast('Classis Tyrrhena versenkt Piraten! (+4 Volk, +3 Senat)', 'gold');
       } else if (type === 'barbarian') {
         this._pushEventToast('Barbaren-Trupp im Norden besiegt! (+10 Senat)', 'gold');
+      } else if (type === 'caravan' && name?.startsWith('Goldfähre')) {
+        this._pushEventToast(`${name} versenkt! Ladung verloren`, 'danger');
       } else if (type === 'caravan') {
         this._pushEventToast('Karawane von Piraten versenkt! (-10 Volk)', 'danger');
       } else if (type === 'fleet') {
@@ -601,6 +603,18 @@ export class UIManager {
       } else if (type === 'carthageArmy' || type === 'carthageFleet') {
         this._pushEventToast(`${name || 'Karthagische Einheit'} besiegt! (+45 Gold, +8 Militaristen)`, 'gold');
       }
+    });
+
+    this._eventBus.on('campaign:factionEliminated', ({ name }) => {
+      this._pushEventToast(`${name} ist vollständig erobert und existiert nicht mehr.`, 'gold');
+    });
+    this._eventBus.on('campaign:goldDelivered', ({ gold }) => {
+      this._pushEventToast(`Goldfähre eingelaufen: +${gold} Gold`, 'gold');
+    });
+    // Stadtkarte: Sprung in die Diplomatie beim gewählten Reich
+    this._eventBus.on('ui:openDiplomacy', ({ factionId, gift }) => {
+      this.openTopPanel('diplomacy');
+      this.rightDrawer?.showRealm(factionId, gift);
     });
 
     this._bindRerenderSafeClicks([unitHudEl, rightDrawerEl]);

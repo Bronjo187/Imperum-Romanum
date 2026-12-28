@@ -1126,6 +1126,13 @@ export class RightDrawer {
     this._render(true);
   }
 
+  /** Wählt ein Reich im Diplomatie-Reiter, optional mit offenem Geschenk-Fenster. */
+  showRealm(factionId, gift = false) {
+    this._selectedRealmId = factionId;
+    this._render(true);
+    if (gift) this._giftModal.open(factionId);
+  }
+
   close() {
     if (this._activeTab === null) return;
     this._clearPendingDisband(false);

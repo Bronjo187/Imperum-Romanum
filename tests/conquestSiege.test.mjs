@@ -317,7 +317,10 @@ test('Eroberung (4): ATTACK_TARGET mode="occupy" — Einnahme von Utica, täglic
   stepDays(1);
 
   const effectiveTax = Math.round(utica.taxIncomePerDay * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT);
-  const expectedNetGold = rome.baseGoldPerDay + effectiveTax - utica.upkeepGoldPerDay - dailyUpkeep;
+  // Utica hat einen Seehafen: die Steuer wartet auf die Goldfähre statt direkt gebucht zu werden
+  const inTransit = unitsModule.getAllUnits().reduce((sum, u) => sum + (u.cargoGold || 0), 0);
+  assert.ok(utica.pendingTradeGold + inTransit >= effectiveTax);
+  const expectedNetGold = rome.baseGoldPerDay - utica.upkeepGoldPerDay - dailyUpkeep;
   assert.equal(
     rome.politics.treasury,
     treasuryBeforeDay + expectedNetGold,

@@ -105,6 +105,8 @@ import { EASTERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.
  * @property {number} embarkedTransports
  * @property {number} embarkReadyAtTick
  * @property {boolean} [aiRepairing] KI-Flotte fährt bzw. liegt zur Reparatur im Hafen
+ * @property {number} [convoyId] Verband gemeinsam losgeschickter Schiffe/Fähren (0 = keiner)
+ * @property {number} [convoySpeed] Tempo des langsamsten Verbandsmitglieds auf See
  * @property {boolean} embarkingAtPort
  * @property {CombatState} combatState
  * @property {number | null} interceptTargetId

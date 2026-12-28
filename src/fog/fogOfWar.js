@@ -22,6 +22,8 @@ export const ROME_CITY_VISION_RADIUS = 9;
 
 /** Breite (Felder) des von Anfang an bekannten Meeresstreifens vor Italiens Küste. */
 export const ITALY_COAST_SEA_RADIUS = 4;
+/** Saum um das eigene Reich, der ebenfalls ohne Nebel ist */
+export const REALM_FOG_MARGIN = 2;
 /** Breite (Felder), über die der Streifen optisch ins Pergament ausläuft (nur Darstellung). */
 export const ITALY_COAST_FADE_WIDTH = 4;
 
@@ -240,6 +242,9 @@ export class FogOfWarModule {
     this._eventBus.on('units:spawned', ({ faction }) => {
       this.markFogDirty(faction);
     });
+    this._eventBus.on('territory:updated', () => {
+      this.markFogDirty('rome');
+    });
     this._eventBus.on('units:removed', ({ faction }) => {
       this.markFogDirty(faction);
     });
@@ -388,6 +393,26 @@ export class FogOfWarModule {
   }
 
   /**
+   * Reichsfelder samt schmalem Saum (Gebirge, Küstengewässer), je Grenzstand gecacht.
+   * @returns {Uint8Array | null}
+   */
+  _getRealmMask(factionId, cols, rows) {
+    const territory = this._gameState.map?.territory;
+    if (!territory?.ownerGrid) return null;
+    if (this._realmMaskSource === territory) return this._realmMask;
+    const code = territory.factionIds.indexOf(factionId) + 1;
+    const mask = new Uint8Array(cols * rows);
+    for (let i = 0; code > 0 && i < mask.length; i++) {
+      if (territory.ownerGrid[i] === code) {
+        this._stampVisionCircle(mask, cols, rows, i % cols, Math.floor(i / cols), REALM_FOG_MARGIN);
+      }
+    }
+    this._realmMaskSource = territory;
+    this._realmMask = mask;
+    return mask;
+  }
+
+  /**
    * Berechnet die Sichtbarkeit für factionId deterministisch neu (zero-GC):
    * 1. Alle Felder mit Wert 2 (VISIBLE) fallen auf 1 (EXPLORED) zurück; 0 bleibt 0, 1 bleibt 1.
    * 2. Alle aktiven Sichtquellen (eigene Städte + eigene Einheiten) setzen ihren Radius auf 2 (VISIBLE).
@@ -418,6 +443,16 @@ export class FogOfWarModule {
     for (let i = 0; i < statics.length; i++) {
       const src = statics[i];
       this._stampVisionCircle(grid, cols, rows, src.col, src.row, src.visionRadius);
+    }
+
+    // 2a2) Das gesamte eigene Reichsgebiet liegt offen
+    if (factionId === 'rome') {
+      const realm = this._getRealmMask(factionId, cols, rows);
+      if (realm) {
+        for (let i = 0; i < len; i++) {
+          if (realm[i]) grid[i] = FOG_VISIBLE;
+        }
+      }
     }
 
     // 2b) Alle eigenen Einheiten der Fraktion
