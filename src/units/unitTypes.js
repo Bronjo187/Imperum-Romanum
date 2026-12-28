@@ -1,6 +1,6 @@
 // @ts-check
 
-import { EASTERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
+import { EASTERN_FACTIONS, NORTHERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
 
 /**
  * Datengetriebene Einheiten-Vorlagen (Vorbereitung für Schritt 3–5:
@@ -599,7 +599,7 @@ export const UNIT_TYPES = Object.freeze({
 export function landArmyTypeOf(factionId) {
   if (factionId === 'rome') return 'legion';
   if (factionId === 'carthage') return 'carthageArmy';
-  if (WESTERN_FACTIONS.includes(factionId)) return 'tribalArmy';
+  if (WESTERN_FACTIONS.includes(factionId) || NORTHERN_FACTIONS.includes(factionId)) return 'tribalArmy';
   return EASTERN_FACTIONS.includes(factionId) ? 'hellenicArmy' : 'italianArmy';
 }
 

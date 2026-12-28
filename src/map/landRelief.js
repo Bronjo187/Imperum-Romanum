@@ -49,10 +49,10 @@ export function ridgeNoise(x, z) {
 }
 
 /** 0 in Italien, 1 auf der erweiterten Karte: Dort stehen die Berge in voller Höhe (wie OUTER_GLSL im Boden-Shader). */
-const outer = (x) => Math.max(smooth(48, 66, x), 1 - smooth(-78, -60, x));
+const outer = (x, z) => Math.max(smooth(48, 66, x), 1 - smooth(-78, -60, x), smooth(62, 70, -z));
 
 /** Um so viel höher als in den Alpen liegen Wald-, Fels- und Schneegrenze (wie im Boden-Shader). */
-export const warmShift = (x) => 0.55 + 0.5 * outer(x);
+export const warmShift = (x, z) => 0.55 + 0.5 * outer(x, z);
 
 /** Weicher Wüstenrand (0..1) zu isDesertAt, damit das Gelände dort keine Stufe bekommt. */
 export const dryness = (x, z) => (x < ATLAS_X
@@ -128,7 +128,7 @@ export class LandRelief {
 
   /** Höhe über dem Fuß im Maßstab der Alpen; Italien gedämpfter, damit es gut bespielbar bleibt. */
   _lift(m, x, z) {
-    const green = 0.6 + 0.4 * outer(x);
+    const green = 0.6 + 0.4 * outer(x, z);
     const scale = green + (0.5 - green) * dryness(x, z);
     // Sanfter Einstieg statt Kante am Fuß
     const over = Math.max(0, m - 80);
@@ -173,7 +173,7 @@ export class LandRelief {
 
   _sample(field, x, z) {
     const east = (x - MAP_BOUNDS.CORE_X_0) / RELIEF_STEP - 0.5;
-    const south = (z + this._grid.originZ) / RELIEF_STEP - 0.5;
+    const south = (z - MAP_BOUNDS.CORE_Z_0) / RELIEF_STEP - 0.5;
     const u = Math.max(0, Math.min(RELIEF_COLS - 1.001, east));
     const v = Math.max(0, Math.min(RELIEF_ROWS - 1.001, south));
     const c = Math.floor(u);

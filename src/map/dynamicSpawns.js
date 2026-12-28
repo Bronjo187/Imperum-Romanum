@@ -204,7 +204,7 @@ export function findPirateCoveCandidates(mapGrid, options = {}) {
   const candidates = [];
 
   // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
-  for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
+  for (let row = MAP_BOUNDS.CORE_ROW_0 + margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROW_0 + MAP_BOUNDS.CORE_ROWS) - margin; row++) {
     for (let col = MAP_BOUNDS.CORE_COL_0 + margin; col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'sea')) continue;
       if (nearFrontier(mapGrid, col, row)) continue;
@@ -310,7 +310,7 @@ export function findBarbarianCampCandidates(mapGrid, options = {}) {
   const southVisibleFallback = [];
 
   // Nur im Kernraum (Italien bis Karthago), nicht auf der erweiterten Karte
-  for (let row = margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROWS) - margin; row++) {
+  for (let row = MAP_BOUNDS.CORE_ROW_0 + margin; row < Math.min(rows, MAP_BOUNDS.CORE_ROW_0 + MAP_BOUNDS.CORE_ROWS) - margin; row++) {
     for (let col = MAP_BOUNDS.CORE_COL_0 + margin; col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS - margin; col++) {
       if (!mapGrid.isPassable(col, row, 'land')) continue;
       const idx = row * cols + col;

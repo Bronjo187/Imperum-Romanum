@@ -63,7 +63,7 @@ test('Lager entstehen weiter nur im Kernraum', () => {
     for (const id of ['pirateCove', 'barbarianCamp']) {
       const poi = g.getPoi(id);
       if (!poi) continue;
-      assert.ok(poi.col >= MAP_BOUNDS.CORE_COL_0 && poi.col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && poi.row < MAP_BOUNDS.CORE_ROWS, `${id} bei Saat ${seed}`);
+      assert.ok(poi.col >= MAP_BOUNDS.CORE_COL_0 && poi.col < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && poi.row >= MAP_BOUNDS.CORE_ROW_0 && poi.row < MAP_BOUNDS.CORE_ROW_0 + MAP_BOUNDS.CORE_ROWS, `${id} bei Saat ${seed}`);
       assert.equal(g.isFrontier[g.index(poi.col, poi.row)], 0);
     }
   }

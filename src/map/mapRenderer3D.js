@@ -54,6 +54,10 @@ const CITY_FACTION_PALETTE = Object.freeze({
   celtiberians: Object.freeze({ banner: '#8a5a2e', border: '#cf9a62' }),
   iberians: Object.freeze({ banner: '#46549a', border: '#8f9ee6' }),
   lusitanians: Object.freeze({ banner: '#a8436a', border: '#ea8fb0' }),
+  britons: Object.freeze({ banner: '#3d6e9e', border: '#7fb0dd' }),
+  belgae: Object.freeze({ banner: '#5f7a34', border: '#a8c46c' }),
+  germans: Object.freeze({ banner: '#6b5340', border: '#b4967b' }),
+  suiones: Object.freeze({ banner: '#4d5a72', border: '#a9bddc' }),
   barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
   neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
 });
@@ -639,7 +643,9 @@ export class MapRenderer3D {
       return Math.abs(hit.edge) < len / 2 + 0.04 || (len > (hit.lake ? BANK_EDGE / 2 : BANK_EDGE) && hit.edge < hit.bankW + 0.22);
     };
     const divide = (a, b, c) => {
-      const cut = [splits(a, b), splits(b, c), splits(c, a)];
+      // Flache Splitter (drei Punkte auf einer Linie) würden sich beim Teilen endlos wiederholen
+      const flat = Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) < 1e-4;
+      const cut = flat ? [false, false, false] : [splits(a, b), splits(b, c), splits(c, a)];
       const n = cut.filter(Boolean).length;
       if (n === 0) {
         for (const p of [carve(a), carve(b), carve(c)]) {
@@ -786,7 +792,7 @@ export class MapRenderer3D {
           const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
           let kind;
           // Höhenstufen wie im Boden-Shader: Tannen im Bergwald, darüber kahler Fels und Schnee
-          const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx));
+          const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx, wz));
           if (climb > 3.1 + seededRand(gx, gz, 1381 + t) * 0.5) continue;
           if (!wooded && pasture > 0.2) kind = pick < 0.75 ? 'oak' : 'olive';
           else if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';

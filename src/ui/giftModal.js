@@ -18,6 +18,10 @@ const RECIPIENTS = Object.freeze({
   celtiberians: 'die Keltiberer',
   iberians: 'die Iberer',
   lusitanians: 'die Lusitaner',
+  britons: 'die Britannier',
+  belgae: 'die Belger',
+  germans: 'die Germanen',
+  suiones: 'die Suionen',
 });
 
 /** @param {number} n */

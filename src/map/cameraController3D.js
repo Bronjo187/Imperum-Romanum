@@ -5,7 +5,7 @@ import { CAMERA_PRESETS, MAP_BOUNDS } from './italyGeography.js';
 export const CAMERA_LIMITS = Object.freeze({
   MIN_X: -190,
   MAX_X: 198,
-  MIN_Z: -54,
+  MIN_Z: -174,
   MAX_Z: 108,
   MIN_DISTANCE: 2.3,
   /** Unterhalb dieses Abstands folgt der Blickpunkt weich der Geländehöhe. */

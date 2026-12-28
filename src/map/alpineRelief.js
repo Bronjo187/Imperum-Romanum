@@ -90,7 +90,7 @@ export class AlpineRelief {
     // Unpassierbares Gebirge und Passwege gibt es nur im Kernraum; westlich ein Streifen offenes Land dazu
     this._x0 = MAP_BOUNDS.CORE_X_0 - WEST_MARGIN;
     this._cols = Math.ceil((MAP_BOUNDS.CORE_COLS + WEST_MARGIN) / STEP);
-    this._rows = Math.ceil((-ALPINE_MAX_Z + grid.originZ) / STEP) + 8;
+    this._rows = Math.ceil((ALPINE_MAX_Z - MAP_BOUNDS.CORE_Z_0) / STEP) + 8;
     this._edge = this._distanceToOpenLand();
     /** @type {Array<Array<[number, number]>>} Passwege in Weltkoordinaten */
     this.roads = PASS_ROADS.map((road) =>
@@ -108,15 +108,17 @@ export class AlpineRelief {
   /** Höhen des begehbaren Landes weich ins Gebirge hinein fortgesetzt (Ausgangsfläche der Berge). */
   _spreadWalkableHeights() {
     const g = this._grid;
-    const rows = Math.min(g.rows, 60);
+    const top = MAP_BOUNDS.CORE_ROW_0;
+    const rows = Math.min(g.rows - top, 60);
     const h = new Float32Array(g.cols * rows);
     const fixed = new Uint8Array(g.cols * rows);
     for (let i = 0; i < h.length; i++) {
-      const t = g.reliefTerrain[i];
+      const k = i + top * g.cols;
+      const t = g.reliefTerrain[k];
       const land = TERRAIN_META[t].landPassable;
       fixed[i] = t === TERRAIN_ID.MOUNTAIN ? 0 : 1;
-      const w = g.gridToWorld(i % g.cols, Math.floor(i / g.cols));
-      h[i] = land ? this._land.height(w.x, w.z, g.reliefElevation[i]) : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
+      const w = g.gridToWorld(i % g.cols, top + Math.floor(i / g.cols));
+      h[i] = land ? this._land.height(w.x, w.z, g.reliefElevation[k]) : t === TERRAIN_ID.MOUNTAIN ? 1.6 : 0.2;
     }
     for (let pass = 0; pass < 60; pass++) {
       for (let r = 1; r < rows - 1; r++) {
@@ -133,7 +135,7 @@ export class AlpineRelief {
   _walkHeight(x, z) {
     const g = this._grid;
     const u = Math.max(0, Math.min(g.cols - 1.001, x + g.originX - 0.5));
-    const v = Math.max(0, Math.min(this._walkRows - 1.001, z + g.originZ - 0.5));
+    const v = Math.max(0, Math.min(this._walkRows - 1.001, z - MAP_BOUNDS.CORE_Z_0 - 0.5));
     const c = Math.floor(u);
     const r = Math.floor(v);
     const i = r * g.cols + c;
@@ -150,7 +152,7 @@ export class AlpineRelief {
     const h = this._rows;
     const d = new Float32Array(w * h);
     for (let j = 0; j < h; j++) {
-      const r = Math.min(g.rows - 1, Math.floor((j + 0.5) * STEP));
+      const r = Math.min(g.rows - 1, MAP_BOUNDS.CORE_ROW_0 + Math.floor((j + 0.5) * STEP));
       for (let i = 0; i < w; i++) {
         d[j * w + i] = g.reliefTerrain[r * g.cols + Math.floor((i + 0.5) * STEP + this._x0 + g.originX)] === TERRAIN_ID.MOUNTAIN ? 99 : 0;
       }
@@ -183,7 +185,7 @@ export class AlpineRelief {
   /** Bilinear aus einem der vorberechneten Felder. */
   _sample(field, x, z) {
     const u = Math.max(0, Math.min(this._cols - 1.001, (x - this._x0) / STEP - 0.5));
-    const v = Math.max(0, Math.min(this._rows - 1.001, (z + this._grid.originZ) / STEP - 0.5));
+    const v = Math.max(0, Math.min(this._rows - 1.001, (z - MAP_BOUNDS.CORE_Z_0) / STEP - 0.5));
     const c = Math.floor(u);
     const r = Math.floor(v);
     const i = r * this._cols + c;
@@ -210,16 +212,16 @@ export class AlpineRelief {
       const floor = from + (to - from) * t + Math.sin(Math.PI * t) * Math.max(0, SUMMIT - (from + to) / 2)
         + (noise(length * 0.42 + sx, 4.2) - 0.5) * ROLL * inner;
       const ci = Math.floor((x - this._x0) / STEP);
-      const cj = Math.floor((z + g.originZ) / STEP);
+      const cj = Math.floor((z - MAP_BOUNDS.CORE_Z_0) / STEP);
       for (let j = Math.max(0, cj - reach); j <= Math.min(this._rows - 1, cj + reach); j++) {
         for (let i = Math.max(0, ci - reach); i <= Math.min(this._cols - 1, ci + reach); i++) {
-          const dist = Math.hypot((i + 0.5) * STEP + this._x0 - x, (j + 0.5) * STEP - g.originZ - z);
+          const dist = Math.hypot((i + 0.5) * STEP + this._x0 - x, (j + 0.5) * STEP + MAP_BOUNDS.CORE_Z_0 - z);
           const k = j * this._cols + i;
           if (dist < this._road[k]) {
             this._road[k] = dist;
             this._floor[k] = floor;
             this._inner[k] = inner;
-            this._south[k] = clamp01(((j + 0.5) * STEP - g.originZ - z) / (dist || 1) * 1.6);
+            this._south[k] = clamp01(((j + 0.5) * STEP + MAP_BOUNDS.CORE_Z_0 - z) / (dist || 1) * 1.6);
           }
         }
       }
