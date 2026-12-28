@@ -706,6 +706,49 @@ export class UnitsModule {
     return this._nextConvoyId;
   }
 
+  /**
+   * Schließt weitere Flottillen der Patrouille von `leadId` an: gleiche Zone,
+   * gemeinsames Tempo.
+   * @param {number} leadId
+   * @param {number[]} followerIds
+   */
+  joinPatrol(leadId, followerIds) {
+    const lead = this._unitsById.get(leadId);
+    const zone = lead?.patrolZone;
+    if (!zone || !this._mapGrid) return 0;
+    const target = zone.waypoints[zone.waypointIndex];
+    const members = [lead];
+    for (const id of followerIds) {
+      const unit = this._unitsById.get(id);
+      if (!unit || unit === lead || !unit.alive || unit.domain !== 'sea' || unit.faction !== lead.faction) continue;
+      if (this._isUnitForming(unit)) continue;
+      const route = findPathAStar(
+        this._mapGrid,
+        unit.currentTile.col,
+        unit.currentTile.row,
+        target.col,
+        target.row,
+        'sea'
+      );
+      if (!route.ok) continue;
+      unit.patrolZone = { ...zone };
+      unit.interceptTargetId = null;
+      unit.targetId = null;
+      unit.path = route.path;
+      unit.pathIndex = 0;
+      unit.state = 'patrolling';
+      members.push(unit);
+    }
+    if (members.length < 2) return 0;
+    this._nextConvoyId = (this._nextConvoyId || 0) + 1;
+    const speed = Math.min(...members.map((u) => this._getWaterSpeed(u)));
+    for (const unit of members) {
+      unit.convoyId = this._nextConvoyId;
+      unit.convoySpeed = speed;
+    }
+    return members.length;
+  }
+
   /** Tempo einer Einheit auf See (eingeschiffte Legionen fahren im Fährentempo). */
   _getWaterSpeed(unit) {
     if (unit.domain === 'land') return SHIP_CLASSES.transport.speedTilesPerDay;
@@ -722,7 +765,10 @@ export class UnitsModule {
     for (let i = 0; i < this._units.length; i++) {
       const unit = this._units[i];
       if (!unit.convoyId) continue;
-      if (!unit.alive || unit.state !== 'moving' || unit.pathIndex >= unit.path.length) {
+      const patrolling = unit.state === 'patrolling';
+      // Patrouillen-Verbände bleiben auch während Abfangmanövern bestehen
+      if (unit.alive && unit.patrolZone && !patrolling) continue;
+      if (!unit.alive || (!patrolling && (unit.state !== 'moving' || unit.pathIndex >= unit.path.length))) {
         unit.convoyId = 0;
         continue;
       }
@@ -730,7 +776,11 @@ export class UnitsModule {
       const remaining = remainingPathDistance(unit);
       const convoy = convoys.get(unit.convoyId);
       if (!convoy) {
-        convoys.set(unit.convoyId, { speed, remaining });
+        convoys.set(unit.convoyId, {
+          speed,
+          remaining,
+          waypointIndex: unit.patrolZone ? unit.patrolZone.waypointIndex : 0,
+        });
       } else {
         convoy.speed = Math.min(convoy.speed, speed);
         convoy.remaining = Math.max(convoy.remaining, remaining);
@@ -1270,6 +1320,12 @@ export class UnitsModule {
       const pathLen = path.length;
       if (pathLen === 0 || unit.pathIndex >= pathLen) {
         if (isPatrolling) {
+          const group = unit.convoyId ? this._convoys.get(unit.convoyId) : null;
+          // Im Verband geht es erst weiter, wenn alle den Wegpunkt erreicht haben
+          if (group) {
+            if (group.remaining > 1e-9) continue;
+            unit.patrolZone.waypointIndex = group.waypointIndex;
+          }
           this._advancePatrolLeg(unit);
         } else if (isMoving) {
           unit.path.length = 0;
@@ -1426,7 +1482,7 @@ export class UnitsModule {
       // 5) Abschluss: 'moving' -> 'idle', 'patrolling' -> nächste Etappe, 'intercepting' -> Pfad leeren (CampaignModule übernimmt)
       if (reachedEnd) {
         if (isPatrolling) {
-          this._advancePatrolLeg(unit);
+          if (!unit.convoyId) this._advancePatrolLeg(unit);
         } else if (isIntercepting) {
           unit.path.length = 0;
           unit.pathIndex = 0;
