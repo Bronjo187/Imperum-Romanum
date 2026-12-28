@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import { DIPLOMACY_CONFIG, computeGiftRelationDelta, getDiplomacyRelation } from '../gameplay/diplomacyModule.js';
 
 /** Schrittweite der Regler. */
@@ -18,10 +19,7 @@ const RECIPIENTS = Object.freeze({
   celtiberians: 'die Keltiberer',
   iberians: 'die Iberer',
   lusitanians: 'die Lusitaner',
-  britons: 'die Britannier',
-  belgae: 'die Belger',
-  germans: 'die Germanen',
-  suiones: 'die Suionen',
+  ...northern((r) => r.article),
 });
 
 /** @param {number} n */

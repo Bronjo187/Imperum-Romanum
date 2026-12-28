@@ -1,7 +1,33 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import { DEFAULT_PRNG_SEED } from '../core/prng.js';
 import { createDefaultDiplomacyState } from '../gameplay/diplomacyModule.js';
+
+/** Städte und Häfen der Völker Nordeuropas zu Spielbeginn. */
+const NORTHERN_HOLDINGS = Object.freeze({
+  britons: { cities: ['camulodunum', 'venta'], ports: ['camulodunumPort', 'ventaPort'] },
+  brigantes: { cities: ['isurium'], ports: [] },
+  silures: { cities: ['isca'], ports: [] },
+  caledonians: { cities: ['devana'], ports: ['devanaPort'] },
+  iverni: { cities: ['iernis'], ports: [] },
+  belgae: { cities: ['durocortorum', 'atuatuca'], ports: [] },
+  veneti: { cities: ['darioritum'], ports: ['darioritumPort'] },
+  frisii: { cities: ['flevum'], ports: ['flevumPort'] },
+  chauci: { cities: ['treva'], ports: ['trevaPort'] },
+  germans: { cities: ['mattium'], ports: [] },
+  cherusci: { cities: ['cheruskia'], ports: [] },
+  suebi: { cities: ['semnonia'], ports: [] },
+  cimbri: { cities: ['borremose'], ports: [] },
+  suiones: { cities: ['skara', 'visby'], ports: ['visbyPort'] },
+  gutones: { cities: ['gothiscandza'], ports: [] },
+  lugii: { cities: ['calisia'], ports: [] },
+  boii: { cities: ['boiohaemum'], ports: [] },
+  aestii: { cities: ['sambia'], ports: ['sambiaPort'] },
+  venedi: { cities: ['venedia'], ports: [] },
+  bastarnae: { cities: ['clepidava'], ports: [] },
+  sarmatians: { cities: ['gelonus'], ports: [] },
+});
 
 /**
  * Zentraler Spielzustand (Single Source of Truth).
@@ -394,58 +420,18 @@ export class GameState {
         baseGoldPerDay: 4,
         senateMode: 'autocracy',
       }),
-      britons: createFactionState({
-        id: 'britons',
-        name: 'Britannier',
+      ...northern((r) => createFactionState({
+        id: r.id,
+        name: r.name,
         isAI: true,
         armyUnlocked: true,
-        cities: ['camulodunum', 'venta', 'isurium'],
-        ports: ['camulodunumPort', 'ventaPort'],
-        transports: { total: 0, inUse: 0 },
-        treasury: 130,
-        grain: 110,
-        baseGoldPerDay: 4,
-        senateMode: 'autocracy',
-      }),
-      belgae: createFactionState({
-        id: 'belgae',
-        name: 'Belger',
-        isAI: true,
-        armyUnlocked: true,
-        cities: ['durocortorum', 'atuatuca'],
-        ports: [],
+        ...NORTHERN_HOLDINGS[r.id],
         transports: { total: 0, inUse: 0 },
         treasury: 120,
         grain: 110,
         baseGoldPerDay: 4,
         senateMode: 'autocracy',
-      }),
-      germans: createFactionState({
-        id: 'germans',
-        name: 'Germanen',
-        isAI: true,
-        armyUnlocked: true,
-        cities: ['mattium', 'treva'],
-        ports: ['trevaPort'],
-        transports: { total: 0, inUse: 0 },
-        treasury: 120,
-        grain: 110,
-        baseGoldPerDay: 4,
-        senateMode: 'autocracy',
-      }),
-      suiones: createFactionState({
-        id: 'suiones',
-        name: 'Suionen',
-        isAI: true,
-        armyUnlocked: true,
-        cities: ['skara', 'visby'],
-        ports: ['visbyPort'],
-        transports: { total: 0, inUse: 0 },
-        treasury: 110,
-        grain: 110,
-        baseGoldPerDay: 4,
-        senateMode: 'autocracy',
-      }),
+      })),
     };
 
     /** Einheiten-Slice (arbeitet rein auf gameDeltaTime & Ticks; Auswahl-ID für UI/Renderer) */

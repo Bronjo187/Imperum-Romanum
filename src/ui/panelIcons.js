@@ -2,6 +2,8 @@
 
 /** Handgezeichnete Inline-SVGs (nur `currentColor`) für Gebäude-Medaillons und Reichs-Wappen. */
 
+import { NORTHERN_EMBLEMS, northern } from '../data/northernRealms.js';
+
 /** @param {string} body */
 const medallion = (body) =>
   `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -113,26 +115,7 @@ export const REALM_META = Object.freeze({
     // Stierkopf
     emblem: emblem('<path d="M9 11c0 5 3 7 7 7h8c4 0 7-2 7-7M14 18l2 11 4 4 4-4 2-11M17.500 23h.01M22.500 23h.01"/>'),
   },
-  britons: {
-    color: '#7fb0dd',
-    culture: 'Stämme der Insel',
-    emblem: emblem('<circle cx="12" cy="28" r="6"/><circle cx="28" cy="28" r="6"/><path d="M12 28h16M20 28V12M14 14h12"/>'),
-  },
-  belgae: {
-    color: '#a8c46c',
-    culture: 'Stämme am Rhein',
-    emblem: emblem('<path d="M20 8l11 5v9c0 7-5 11-11 13-6-2-11-6-11-13v-9zM20 8v27"/>'),
-  },
-  germans: {
-    color: '#b4967b',
-    culture: 'Stämme der Wälder',
-    emblem: emblem('<path d="M20 34V8M20 16l-8-6M20 16l8-6M20 24l-10-7M20 24l10-7"/>'),
-  },
-  suiones: {
-    color: '#a9bddc',
-    culture: 'Seefahrer des Nordens',
-    emblem: emblem('<path d="M8 27h24l-5 7H13zM20 27V9M20 11c7 2 9 8 9 12H20"/>'),
-  },
+  ...northern((r) => ({ color: r.light, culture: r.culture, emblem: emblem(NORTHERN_EMBLEMS[r.emblem]) })),
 });
 
 export const DILECTUS_SEAL_SVG =
