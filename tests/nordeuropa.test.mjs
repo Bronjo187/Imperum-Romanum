@@ -22,7 +22,7 @@ test('Nordeuropa ist echtes Land und Meer', () => {
 test('Alle Häfen des Nordens sind von Ostia aus erreichbar, Germanien von Rom aus zu Fuß', () => {
   const ostia = grid.getPoi('ostiaPort');
   const north = grid.getAllCities().filter((c) => c.z < NORTH_Z);
-  assert.equal(north.length, 15);
+  assert.equal(north.length, 29);
   for (const c of north.filter((city) => city.portId)) {
     const port = grid.getPort(c.portId);
     assert.ok(findPathAStar(grid, ostia.col, ostia.row, port.col, port.row, 'sea').path?.length > 100, port.name);

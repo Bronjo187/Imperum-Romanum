@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { buildCenturia } from './centuriaModel.js';
 import { buildManipel } from './manipelModel.js';
@@ -34,10 +35,7 @@ const STATE_COLORS = {
   celtiberians: '#8a5a2e',
   iberians: '#46549a',
   lusitanians: '#a8436a',
-  britons: '#3d6e9e',
-  belgae: '#5f7a34',
-  germans: '#6b5340',
-  suiones: '#4d5a72',
+  ...northern((r) => r.color),
   neutral: '#788496',
 };
 

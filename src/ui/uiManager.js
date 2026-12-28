@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import { PauseBanner } from './pauseBanner.js';
 import { TimeControlsBar } from './timeControlsBar.js';
 import { UnitHud } from './unitHud.js';
@@ -1884,10 +1885,7 @@ export class UIManager {
       celtiberians: 'Keltiberer',
       iberians: 'Iberer',
       lusitanians: 'Lusitaner',
-      britons: 'Britannier',
-      belgae: 'Belger',
-      germans: 'Germanen',
-      suiones: 'Suionen',
+      ...northern((r) => r.name),
     };
 
     let html = '';
@@ -1924,10 +1922,7 @@ export class UIManager {
       celtiberians: 'die Keltiberer',
       iberians: 'die Iberer',
       lusitanians: 'die Lusitaner',
-      britons: 'die Britannier',
-      belgae: 'die Belger',
-      germans: 'die Germanen',
-      suiones: 'die Suionen',
+      ...northern((r) => r.article),
       barbarians: 'Barbaren',
     };
     const conqueror = factionLabels[gameOver.conquerorFaction] || gameOver.conquerorFaction || 'Feinde';

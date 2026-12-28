@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
@@ -54,10 +55,7 @@ const CITY_FACTION_PALETTE = Object.freeze({
   celtiberians: Object.freeze({ banner: '#8a5a2e', border: '#cf9a62' }),
   iberians: Object.freeze({ banner: '#46549a', border: '#8f9ee6' }),
   lusitanians: Object.freeze({ banner: '#a8436a', border: '#ea8fb0' }),
-  britons: Object.freeze({ banner: '#3d6e9e', border: '#7fb0dd' }),
-  belgae: Object.freeze({ banner: '#5f7a34', border: '#a8c46c' }),
-  germans: Object.freeze({ banner: '#6b5340', border: '#b4967b' }),
-  suiones: Object.freeze({ banner: '#4d5a72', border: '#a9bddc' }),
+  ...northern((r) => Object.freeze({ banner: r.color, border: r.light })),
   barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
   neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
 });

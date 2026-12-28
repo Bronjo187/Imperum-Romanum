@@ -15,12 +15,12 @@ const isCore = (s) => s.z >= NORTH_Z && s.x > WEST_X && s.x <= EAST_X;
 /** Zwei Blätter: Kernraum fein, Osten und Westen gröber. Jeder Bildpunkt prüft nur die Städte seines Kartenteils. */
 const SHEETS = Object.freeze([
   { tile: 1024, columns: 4, rows: 2, core: true },
-  { tile: 512, columns: 8, rows: 6, core: false },
+  { tile: 512, columns: 8, rows: 8, core: false },
 ]);
 
 /** Verteilt die Städte auf die beiden Blätter. */
 export class GroundPaint {
-  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 48 außerhalb: Osten, Westen, Nordeuropa */
+  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 64 außerhalb: Osten, Westen, Nordeuropa */
   constructor(sites) {
     const halves = [sites.filter(isCore), sites.filter((s) => !isCore(s))];
     this._sheets = halves.map((list, i) => new PaintSheet(list, SHEETS[i], i)).filter((s) => s.count > 0);
