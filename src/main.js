@@ -32,6 +32,7 @@ import { createLoadingScreen } from './ui/loadingScreen.js';
  * mit strikter Trennung von realDeltaTime und gameDeltaTime.
  */
 async function bootstrap(loading) {
+  await loading.waitForImage();
   await loading.step(1, 'Weltkarte wird gezeichnet …');
 
   const eventBus = new EventBus();

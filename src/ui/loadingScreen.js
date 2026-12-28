@@ -41,6 +41,16 @@ export function createLoadingScreen() {
   return {
     nextPaint,
 
+    /** Wartet kurz auf das Hintergrundbild, bevor die Rechenarbeit den Browser blockiert. */
+    async waitForImage(maxMs = 3000) {
+      const image = root?.querySelector('img');
+      if (!image) return;
+      await Promise.race([
+        image.decode().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, maxMs)),
+      ]);
+    },
+
     /**
      * Zeigt Stand und Text an und gibt dem Browser Zeit zum Zeichnen.
      * @param {number} percent
