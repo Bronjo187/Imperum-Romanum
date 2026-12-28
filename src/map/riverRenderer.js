@@ -88,6 +88,58 @@ export class RiverRenderer {
     return smoothstep((edge + 0.3) / 0.3);
   }
 
+  /**
+   * Schwemmfahne an jeder Mündung: trübes, helles Flusswasser fächert ins Meer auf und verliert sich.
+   * Liegt im selben Mesh wie die Flüsse (kein weiterer Draw-Call).
+   */
+  _addPlumes(positions, colors, flow) {
+    const silt = new THREE.Color('#a9b98a');
+    const clear = new THREE.Color('#4aa9a8');
+    const atSea = (s) => this._surface.heightAt(s.x, s.z) <= this._seaY + 0.002;
+    const [ROWS, COLS] = [16, 12];
+    for (const { river, samples } of this._profiles.values()) {
+      if (river.endJunction) continue;
+      let shore = samples.length;
+      while (shore > 0 && atSea(samples[shore - 1])) shore--;
+      if (shore < 4 || shore >= samples.length) continue;
+      const mouth = samples[shore];
+      const back = samples[Math.max(0, shore - 6)];
+      const len = Math.hypot(mouth.x - back.x, mouth.z - back.z) || 1;
+      const [tx, tz] = [(mouth.x - back.x) / len, (mouth.z - back.z) / len];
+      const width = Math.max(0.1, mouth.drawW);
+      const reachOut = 2 + width * 5;
+      const point = (i, k) => {
+        const t = i / ROWS;
+        const u = (k / COLS) * 2 - 1;
+        // Beginnt knapp vor der Uferlinie und wird nach draußen breit, mit ausgefranstem Rand
+        const d = -0.3 + t * (reachOut + 0.3);
+        const ragged = 1 + 0.1 * Math.sin(i * 1.9 + u * 4.3 + mouth.x * 7);
+        const half = (width * 0.9 + t * (0.8 + width * 2.4)) * ragged;
+        const [x, z] = this._surface.clampToMap(mouth.x + tx * d - tz * half * u, mouth.z + tz * d + tx * half * u);
+        const sea = this._surface.heightAt(x, z) <= this._seaY + 0.002;
+        const col = silt.clone().lerp(clear, smoothstep(t * 1.2 + Math.abs(u) * 0.3));
+        return {
+          pos: [x, this._seaY + 0.008, z],
+          col,
+          alpha: sea ? 0.8 * smoothstep(t / 0.14) * (1 - t * t) * (1 - u * u) : 0,
+          // Querlage 1: ohne Strömungsschlieren, die hier wie Schaumflecken wirken
+          flow: [mouth.along + d, 1, 0],
+        };
+      };
+      for (let i = 0; i < ROWS; i++) {
+        for (let k = 0; k < COLS; k++) {
+          const [a, b, c, d] = [point(i, k), point(i, k + 1), point(i + 1, k), point(i + 1, k + 1)];
+          if (a.alpha + b.alpha + c.alpha + d.alpha < 0.01) continue;
+          for (const v of [a, b, d, a, d, c]) {
+            positions.push(...v.pos);
+            colors.push(v.col.r, v.col.g, v.col.b, v.alpha);
+            flow.push(...v.flow);
+          }
+        }
+      }
+    }
+  }
+
   _build() {
     const positions = [];
     const colors = [];
@@ -157,6 +209,7 @@ export class RiverRenderer {
         }
       }
     }
+    this._addPlumes(positions, colors, flow);
     // Seen als flache Kacheln bis knapp ins Ufer; die Uferlinie entsteht wie bei den Flüssen am Gelände
     const STEP = 0.1;
     for (const { ring, box, level } of this._lakes) {
