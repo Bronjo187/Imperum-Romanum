@@ -97,6 +97,7 @@ export class RiverRenderer {
     const clear = new THREE.Color('#4aa9a8');
     const atSea = (s) => this._surface.heightAt(s.x, s.z) <= this._seaY + 0.002;
     const [ROWS, COLS] = [16, 12];
+    const mouths = [];
     for (const { river, samples } of this._profiles.values()) {
       if (river.endJunction) continue;
       let shore = samples.length;
@@ -107,21 +108,25 @@ export class RiverRenderer {
       const len = Math.hypot(mouth.x - back.x, mouth.z - back.z) || 1;
       const [tx, tz] = [(mouth.x - back.x) / len, (mouth.z - back.z) / len];
       const width = Math.max(0.1, mouth.drawW);
-      const reachOut = 2 + width * 5;
+      // Liegen Mündungen dicht beieinander (Delta), teilen sie sich die Deckkraft, sonst entsteht ein Schleier
+      const near = mouths.filter((m) => Math.hypot(m.x - mouth.x, m.z - mouth.z) < 3).length;
+      mouths.push(mouth);
+      const share = 1 / (1 + near * 0.8);
+      const reachOut = 1.3 + width * 3;
       const point = (i, k) => {
         const t = i / ROWS;
         const u = (k / COLS) * 2 - 1;
         // Beginnt knapp vor der Uferlinie und wird nach draußen breit, mit ausgefranstem Rand
         const d = -0.3 + t * (reachOut + 0.3);
         const ragged = 1 + 0.1 * Math.sin(i * 1.9 + u * 4.3 + mouth.x * 7);
-        const half = (width * 0.9 + t * (0.8 + width * 2.4)) * ragged;
+        const half = (width * 0.9 + t * (0.45 + width * 1.5)) * ragged;
         const [x, z] = this._surface.clampToMap(mouth.x + tx * d - tz * half * u, mouth.z + tz * d + tx * half * u);
         const sea = this._surface.heightAt(x, z) <= this._seaY + 0.002;
         const col = silt.clone().lerp(clear, smoothstep(t * 1.2 + Math.abs(u) * 0.3));
         return {
           pos: [x, this._seaY + 0.008, z],
           col,
-          alpha: sea ? 0.8 * smoothstep(t / 0.14) * (1 - t * t) * (1 - u * u) : 0,
+          alpha: sea ? 0.7 * share * smoothstep(t / 0.14) * (1 - smoothstep(t)) * (1 - u * u) ** 2 : 0,
           // Querlage 1: ohne Strömungsschlieren, die hier wie Schaumflecken wirken
           flow: [mouth.along + d, 1, 0],
         };
