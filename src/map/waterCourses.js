@@ -401,14 +401,20 @@ export function riverCourses(grid) {
       const rest = total - along[Math.min(merge, line.length - 1)] || 1;
       let halfW = (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare;
       // Mal schmaler, mal breiter; zum Meer hin höchstens 0,3 Einheiten je Seite zusätzlich
-      halfW *= 1 + 0.2 * wobble(line.length + 0.5, along[i] / 1.3);
+      halfW *= 1 + 0.34 * wobble(line.length + 0.5, along[i] / 1.3) + 0.14 * wobble(line.length + 9.5, along[i] / 0.5);
       if (shore >= 0) {
         const near = Math.max(0, Math.min(1, 1 - (along[shore] - along[i]) / 3.2));
-        halfW += Math.min(0.3, halfW * 1.5) * near * near;
+        halfW += Math.min(0.45, halfW * 2.2) * near * near;
       }
+      // Krümmung -1..1 (Vorzeichen: Innenseite der Kurve), dort liegen die Kiesbänke
+      const [a, b] = [line[Math.max(0, i - 3)], line[Math.min(line.length - 1, i + 3)]];
+      const [ux, uz, vx, vz] = [x - a[0], z - a[1], b[0] - x, b[1] - z];
+      const run = Math.hypot(ux, uz) + Math.hypot(vx, vz) || 1;
+      const bend = Math.max(-1, Math.min(1, (Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz) / run) * 3.6));
       return {
         x,
         z,
+        bend,
         progress: p,
         halfW,
         /** Lauf im Bett des Hauptflusses, dort gräbt er kein eigenes */

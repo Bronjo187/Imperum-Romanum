@@ -598,6 +598,7 @@ export class MapRenderer3D {
     const cBed = new THREE.Color('#6f9c93');
     const cWet = new THREE.Color('#a8996f');
     const cSand = new THREE.Color('#cdb988');
+    const cGravel = new THREE.Color('#c6bb9b');
     const cReed = new THREE.Color('#4f6b32');
     const color = new THREE.Color();
     /** Bett, Böschung und Ufersaum an einem Punkt [x, y, z, r, g, b] */
@@ -616,6 +617,10 @@ export class MapRenderer3D {
       // Wo keine Sandbank liegt, wächst dunkles Ufergrün bis ans Wasser
       color.lerp(cReed, amount * 0.65 * (1 - sandy) * (1 - smoothstep((edge - 0.02) / 0.3)));
       color.lerp(cWet, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep((edge + 0.02) / 0.11)));
+      // Helle Kiesbank in der Innenkurve, körnig
+      const bar = smoothstep(((q.bar ?? 0) - 0.1) / 0.4);
+      const grain = 0.8 + shoreNoise(p[0] * 9, p[2] * 9) * 0.2;
+      color.lerp(cGravel, Math.min(1, amount * bar * grain * 1.2) * (1 - smoothstep((edge - 0.2) / 0.18)));
       color.lerp(cBed, amount * smoothstep((-edge - 0.01) / 0.12));
       return [p[0], rivers.shape(p[0], p[2], p[1]), p[2], color.r, color.g, color.b];
     };

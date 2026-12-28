@@ -117,7 +117,7 @@ export class RiverRenderer {
         // Sobald der Fluss Meereshöhe erreicht, übernimmt die Meeresfläche
         const sea = river.endJunction ? 1 : smoothstep((s.y - this._seaY - 0.012) / 0.1) *
           // und auf dem letzten Stück ab der Uferlinie verschwindet sein dunkleres Wasser
-          (end - s.along < 3 ? smoothstep((this._coastAt(s.x, s.z) + 0.3) / 0.8) : 1);
+          (end - s.along < 3 ? smoothstep((this._coastAt(s.x, s.z) + 0.7) / 1.2) : 1);
         const { tx, tz } = heads.get(s) ?? s;
         return LANES.map((u) => {
           // Schräg vom Kartenrand kommende Flüsse ragen nicht über die Kante

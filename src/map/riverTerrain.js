@@ -168,7 +168,7 @@ export class RiverTerrain {
         this._heightAt(p.x - tz * reach, p.z + tx * reach),
         this._heightAt(p.x + tz * reach, p.z - tx * reach)
       );
-      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, drawW: p.drawW ?? p.halfW, bankW, tx, tz, along, inside: p.inside, plume: p.plume ?? 0, mouth: p.mouth ?? 0 });
+      samples.push({ x: p.x, z: p.z, y: Math.max(floor, low - 0.05), halfW: p.halfW, drawW: p.drawW ?? p.halfW, bankW, tx, tz, along, inside: p.inside, bend: p.bend ?? 0, plume: p.plume ?? 0, mouth: p.mouth ?? 0 });
     }
 
     if (river.startJunction) samples[0].y = Math.max(floor, this._parentY(river.startJunction));
@@ -306,7 +306,11 @@ export class RiverTerrain {
     const halfW = a.halfW + (b.halfW - a.halfW) * at;
     // Ausgefranste Uferlinie: kleine Buchten und Vorsprünge statt paralleler Kanten
     edge += (shoreNoise(x * 1.9 + 5, z * 1.9) - 0.5) * Math.min(0.15, halfW * 0.7);
-    return { edge, dist: edge + halfW, halfW, y: a.y + (b.y - a.y) * at, bankW, strength: smoothstep(halfW / 0.09) };
+    // Kiesbank in der Innenkurve: dort weicht das Wasser zurück
+    const side = Math.sign((z - a.z) * (b.x - a.x) - (x - a.x) * (b.z - a.z));
+    const bar = Math.max(0, (a.bend + (b.bend - a.bend) * at) * side);
+    edge += bar * Math.min(0.13, halfW * 0.9);
+    return { bar, edge, dist: Math.max(0, edge + halfW), halfW, y: a.y + (b.y - a.y) * at, bankW, strength: smoothstep(halfW / 0.09) };
   }
 
   /** Anteil des Flusstals an der Oberfläche; läuft unter dem Meeresspiegel aus. */
