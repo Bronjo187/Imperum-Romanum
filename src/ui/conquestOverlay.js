@@ -224,14 +224,19 @@ export class ConquestOverlay {
 
     let okCount = 0;
     let lastReason = null;
+    const marchingIds = [];
     for (let i = 0; i < commands.length; i++) {
       const res = this._dispatcher.dispatch(commands[i]);
       if (res && res.ok) {
         okCount++;
+        marchingIds.push(commands[i].unitId);
       } else if (res && res.reason) {
         lastReason = res.reason;
       }
     }
+
+    // Überfahrten gemeinsam befohlener Legionen reisen als Verband
+    this._unitsModule.formConvoy(marchingIds);
 
     if (okCount === 0) {
       if (city && this._unitRenderer) {

@@ -121,6 +121,9 @@ export function dispatchGroupMoveOrder({
     }
   }
 
+  // Gemeinsam losgeschickte Schiffe/Fähren reisen als Verband
+  unitsModule.formConvoy(movedIds);
+
   return {
     ok: movedIds.length > 0,
     total: totalEligible,

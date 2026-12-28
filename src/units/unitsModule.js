@@ -25,6 +25,23 @@ export { applyShipClassStats, computePatrolTileBudget, computePatrolZone, isTile
 export const EMBARK_TICKS_PORT = 2;
 export const EMBARK_TICKS_BEACH = 12;
 
+/** Vorsprung (in Tiles), ab dem ein Verbandsmitglied auf die Nachzügler wartet */
+export const CONVOY_SLACK_TILES = 1.5;
+
+/** Restliche Wegstrecke entlang des gecachten Pfads in Tiles. */
+function remainingPathDistance(unit) {
+  let total = 0;
+  let px = unit.currPos.x;
+  let py = unit.currPos.y;
+  for (let i = unit.pathIndex; i < unit.path.length; i++) {
+    const wp = unit.path[i];
+    total += Math.hypot(wp.col - px, wp.row - py);
+    px = wp.col;
+    py = wp.row;
+  }
+  return total;
+}
+
 /** @type {UnitsModule | null} */
 let activeUnitsModule = null;
 
@@ -46,7 +63,8 @@ export function estimateEtaDays(unit, gameState = null) {
     return 0;
   }
   const speedMult = gameState ? getUnitHeroBonuses(gameState, unit).speedMult : 1.0;
-  const effectiveSpeed = unit.speedTilesPerDay * speedMult;
+  let effectiveSpeed = unit.speedTilesPerDay * speedMult;
+  if (unit.convoyId) effectiveSpeed = Math.min(effectiveSpeed, unit.convoySpeed);
   if (effectiveSpeed <= 0) return Infinity;
 
   let totalDist = 0;
@@ -658,6 +676,69 @@ export class UnitsModule {
   }
 
   /**
+   * Fasst gemeinsam losgeschickte Einheiten, deren Weg über Wasser führt (Schiffe und
+   * Legionen auf Fähren), zu einem Verband zusammen. Ein neuer Einzelbefehl löst die
+   * Einheit wieder heraus.
+   *
+   * @param {number[]} unitIds
+   * @returns {number} Verbands-ID oder 0, wenn kein Verband entstanden ist
+   */
+  formConvoy(unitIds) {
+    const mapGrid = this._mapGrid;
+    if (!mapGrid) return 0;
+    const members = unitIds
+      .map((id) => this._unitsById.get(id))
+      .filter(
+        (u) =>
+          u &&
+          u.alive &&
+          u.state === 'moving' &&
+          (u.domain === 'sea' || u.isEmbarked || u.path.some((wp) => mapGrid.isPassable(wp.col, wp.row, 'sea')))
+      );
+    if (members.length < 2) return 0;
+
+    this._nextConvoyId = (this._nextConvoyId || 0) + 1;
+    const speed = Math.min(...members.map((u) => this._getWaterSpeed(u)));
+    for (const unit of members) {
+      unit.convoyId = this._nextConvoyId;
+      unit.convoySpeed = speed;
+    }
+    return this._nextConvoyId;
+  }
+
+  /** Tempo einer Einheit auf See (eingeschiffte Legionen fahren im Fährentempo). */
+  _getWaterSpeed(unit) {
+    if (unit.domain === 'land') return SHIP_CLASSES.transport.speedTilesPerDay;
+    return unit.speedTilesPerDay * getUnitHeroBonuses(this._gameState, unit).speedMult;
+  }
+
+  /**
+   * Bestimmt je Verband vor der Bewegung das Tempo des langsamsten Mitglieds und die
+   * längste Reststrecke (Nachzügler). Angekommene oder gefallene Einheiten scheiden aus.
+   */
+  _updateConvoys() {
+    const convoys = this._convoys || (this._convoys = new Map());
+    convoys.clear();
+    for (let i = 0; i < this._units.length; i++) {
+      const unit = this._units[i];
+      if (!unit.convoyId) continue;
+      if (!unit.alive || unit.state !== 'moving' || unit.pathIndex >= unit.path.length) {
+        unit.convoyId = 0;
+        continue;
+      }
+      const speed = this._getWaterSpeed(unit);
+      const remaining = remainingPathDistance(unit);
+      const convoy = convoys.get(unit.convoyId);
+      if (!convoy) {
+        convoys.set(unit.convoyId, { speed, remaining });
+      } else {
+        convoy.speed = Math.min(convoy.speed, speed);
+        convoy.remaining = Math.max(convoy.remaining, remaining);
+      }
+    }
+  }
+
+  /**
    * Berechnet EINMALIG einen A*-Pfad, cacht ihn in unit.path und startet die Bewegung.
    * Bei Ablehnung ('impassable' | 'unreachable') bleibt die aktuelle Bewegung unverändert.
    *
@@ -685,6 +766,7 @@ export class UnitsModule {
 
     if (result.path.length === 0) {
       this._cancelPendingEmbark(unit);
+      unit.convoyId = 0;
       unit.patrolZone = null;
       unit.interceptTargetId = null;
       unit.targetId = null;
@@ -696,6 +778,7 @@ export class UnitsModule {
     }
 
     this._cancelPendingEmbark(unit);
+    unit.convoyId = 0;
     unit.patrolZone = null;
     unit.interceptTargetId = null;
     unit.targetId = null;
@@ -749,6 +832,7 @@ export class UnitsModule {
       return result;
     }
 
+    unit.convoyId = 0;
     unit.patrolZone = null;
     unit.interceptTargetId = target.id;
     unit.targetId = null;
@@ -814,6 +898,7 @@ export class UnitsModule {
     }
 
     this._cancelPendingEmbark(unit);
+    unit.convoyId = 0;
     unit.patrolZone = null;
     unit.interceptTargetId = null;
     unit.targetId = target.id;
@@ -978,6 +1063,7 @@ export class UnitsModule {
     }
 
     zone.waypointIndex = firstWpIndex;
+    unit.convoyId = 0;
     unit.patrolZone = zone;
     unit.interceptTargetId = null;
     unit.path = pathRes.path;
@@ -1004,6 +1090,7 @@ export class UnitsModule {
     unit.path.length = 0;
     unit.pathIndex = 0;
     unit.state = 'idle';
+    unit.convoyId = 0;
     unit.patrolZone = null;
     unit.patrolRoute = null;
     unit.interceptTargetId = null;
@@ -1159,6 +1246,7 @@ export class UnitsModule {
     const ticksPerDay = TIME_CONFIG.BASE_TICKS_PER_DAY;
     const mapGrid = this._mapGrid;
     const transportSpeed = SHIP_CLASSES.transport.speedTilesPerDay;
+    this._updateConvoys();
 
     for (let i = 0; i < count; i++) {
       const unit = units[i];
@@ -1216,6 +1304,13 @@ export class UnitsModule {
         }
       }
 
+      // Verband: wer deutlich näher am Ziel ist als der Nachzügler, wartet auf ihn
+      const convoy = unit.convoyId ? this._convoys.get(unit.convoyId) : null;
+      if (convoy) {
+        unit.convoySpeed = convoy.speed;
+        if (remainingPathDistance(unit) < convoy.remaining - CONVOY_SLACK_TILES) continue;
+      }
+
       const heroSpeedMult = unit.isEmbarked ? 1 : getUnitHeroBonuses(this._gameState, unit).speedMult;
       const researchSpeedMult =
         !unit.isEmbarked && unit.domain === 'land'
@@ -1224,6 +1319,10 @@ export class UnitsModule {
       let speedPerDay = unit.isEmbarked
         ? transportSpeed
         : unit.speedTilesPerDay * heroSpeedMult * researchSpeedMult;
+      // Verbandstempo gilt auf See; Fußmärsche zur Küste bleiben unberührt
+      if (convoy && (unit.domain === 'sea' || unit.isEmbarked)) {
+        speedPerDay = Math.min(speedPerDay, convoy.speed);
+      }
       let remaining = speedPerDay / ticksPerDay;
       let abortedByShortage = false;
       let waitingForEmbark = false;
