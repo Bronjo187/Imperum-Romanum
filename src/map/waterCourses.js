@@ -32,8 +32,8 @@ const MAJOR = {
   arno: [0.05, 0.46],
 };
 /** Alle anderen beginnen als Rinnsal und bleiben schmal. */
-const MINOR_SOURCE = 0.11;
-const MINOR_MOUTH = 0.24;
+const MINOR_SOURCE = 0.08;
+const MINOR_MOUTH = 0.32;
 /** Kleine Arme, die das Bild nur unruhig machen. */
 const SKIPPED = new Set(['sesia', 'taro', 'secchia', 'panaro', 'trebbia', 'chiana',
   'biferno', 'tavignano', 'flumendosa']);
@@ -77,6 +77,38 @@ function course(points, seed) {
   }
   out.push(points[points.length - 1]);
   return out;
+}
+
+/** Glättet den Lauf, die beiden Enden bleiben stehen. */
+function relax(line, passes) {
+  const out = line.slice();
+  for (let pass = 0; pass < passes; pass++) {
+    for (let i = 1; i < out.length - 1; i++) {
+      out[i] = [0, 1].map((k) => (out[i - 1][k] + out[i][k] * 2 + out[i + 1][k]) / 4);
+    }
+  }
+  return out;
+}
+
+/** Rauschen -1..1 entlang eines Laufs, weich zwischen den Stützstellen. */
+const wobble = (seed, at) => {
+  const i = Math.floor(at);
+  const f = at - i;
+  return (hash(seed, i) + (hash(seed, i + 1) - hash(seed, i)) * f * f * (3 - 2 * f)) * 2 - 1;
+};
+
+/** Unregelmäßige Schleifen; an Quelle und Mündung läuft die Auslenkung aus. */
+function meander(line, seed) {
+  let total = 0;
+  const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
+  return line.map(([x, z], i) => {
+    const a = line[Math.max(0, i - 2)];
+    const b = line[Math.min(line.length - 1, i + 2)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const fade = Math.min(1, along[i] / 2.5, (total - along[i]) / 2.5);
+    const off = fade * (wobble(seed + 0.5, along[i] / 1.7) * 0.34 + wobble(seed + 7.5, along[i] / 0.75) * 0.1);
+    return /** @type {[number, number]} */ ([x - ((b[1] - a[1]) / len) * off, z + ((b[0] - a[0]) / len) * off]);
+  });
 }
 
 /** Ersetzt den Lauf im Umkreis einer Ecke durch einen Bogen, der an beiden Enden anschließt. */
@@ -277,16 +309,8 @@ export function riverCourses(grid) {
     }
     return [x, z];
   };
-  /** Ausweichen und danach glätten, damit keine eckigen Haken entstehen. */
-  const dodge = (line) => {
-    const out = line.map(push);
-    for (let pass = 0; pass < 4; pass++) {
-      for (let i = 1; i < out.length - 1; i++) {
-        out[i] = [0, 1].map((k) => (out[i - 1][k] + out[i][k] * 2 + out[i + 1][k]) / 4);
-      }
-    }
-    return out;
-  };
+  /** Ecken runden, schlängeln, ausweichen und noch einmal glätten, damit keine Haken entstehen. */
+  const dodge = (line, seed) => relax(meander(relax(line.map(push), 22), seed).map(push), 5);
 
   const done = new Map();
   const nearest = (points, [x, z]) => {
@@ -358,21 +382,35 @@ export function riverCourses(grid) {
       if (shore > 0) line.length = Math.min(shore, bay + 4);
     }
     const fromLake = lakeShapes().some((l) => lakeDistance(l.ring, line[0][0], line[0][1]) < LAKE_GROW);
+    // Echte Quellen beginnen schmaler; was von außerhalb oder aus einem See kommt, ist schon breit
+    if (!fork && !fromEdge && !fromLake) w0 *= 0.65;
     let total = 0;
     const along = line.map((p, i) => (total += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
+    // Uferlinie am Ende des Laufs: dorthin öffnet sich die Mündung wie ein Trichter
+    let shore = -1;
+    if (!parentId) {
+      for (let i = line.length - 1; i >= 0 && coast(line[i][0], line[i][1]) <= 0; i--) shore = i;
+    }
     const splinePoints = line.map(([x, z], i) => {
       const p = along[i] / (total || 1);
       // Abflüsse aus Seen und Flüsse vom Kartenrand beginnen in voller Breite, sonst klafft eine Lücke
       const taper = startJunction || fromLake || fromEdge ? 1 : Math.min(1, along[i] / 1.4);
-      let flare = parentId || p < 0.8 ? 1 : 1 + ((p - 0.8) / 0.2) * 0.45;
+      let flare = 1;
       // Trichter: Die Mündung öffnet sich zum Hauptfluss hin
       if (merge < Infinity) flare = 1 + 0.45 * Math.max(0, 1 - Math.abs(along[merge] - 0.5 - along[i]) / 1.1);
       const rest = total - along[Math.min(merge, line.length - 1)] || 1;
+      let halfW = (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare;
+      // Mal schmaler, mal breiter; zum Meer hin höchstens 0,3 Einheiten je Seite zusätzlich
+      halfW *= 1 + 0.2 * wobble(line.length + 0.5, along[i] / 1.3);
+      if (shore >= 0) {
+        const near = Math.max(0, Math.min(1, 1 - (along[shore] - along[i]) / 3.2));
+        halfW += Math.min(0.3, halfW * 1.5) * near * near;
+      }
       return {
         x,
         z,
         progress: p,
-        halfW: (w0 + (w1 - w0) * p ** 1.15) * 0.45 * taper * flare,
+        halfW,
         /** Lauf im Bett des Hauptflusses, dort gräbt er kein eigenes */
         inside: i > merge || i < leave,
         /** 0 bis zur Einmündung, dann bis 1 am Ende der Fahne */
@@ -392,7 +430,7 @@ export function riverCourses(grid) {
     if (SKIPPED.has(river.id)) return;
     let points = river.pts.map(([lon, lat]) => geoToWorld(lon, lat));
     if (river.id === 'mincio') points = [[outlet[0], outlet[1] - 0.2], ...points];
-    let line = dodge(course(points, seed));
+    let line = dodge(course(points, seed), seed);
     if (river.id === 'tiber') {
       const [, joinZ] = geoToWorld(TIBER_JOIN[0], TIBER_JOIN[1]);
       const lower = grid.getRiverById('tiber').splinePoints.filter((p) => p.z > joinZ);
@@ -406,8 +444,9 @@ export function riverCourses(grid) {
       if (i < line.length * 0.45 && roads.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 0.55)) cut = i + 2;
     });
     line = line.slice(cut);
-    const [w0, w1] = MAJOR[river.id] ?? [MINOR_SOURCE, Math.min(MINOR_MOUTH, river.w[1])];
-    add(river.id, w0, w1, line, river.parent, river.fork ?? null);
+    const [w0, w1] = MAJOR[river.id] ?? [MINOR_SOURCE, Math.min(MINOR_MOUTH, river.w[1] * 1.3)];
+    // Flüsse wachsen stromab sichtbar: oben schmaler, unten etwas breiter
+    add(river.id, w0, w1 * 1.08, line, river.parent, river.fork ?? null);
   });
   DELTA.forEach(([id, pts], n) => {
     add(id, 0.36, 0.3, course(pts.map(([lon, lat]) => geoToWorld(lon, lat)), 90 + n), null, 'po');

@@ -304,6 +304,8 @@ export class RiverTerrain {
     const bankW = a.bankW + (b.bankW - a.bankW) * at;
     if (edge >= bankW + BLEND) return null;
     const halfW = a.halfW + (b.halfW - a.halfW) * at;
+    // Ausgefranste Uferlinie: kleine Buchten und Vorsprünge statt paralleler Kanten
+    edge += (shoreNoise(x * 1.9 + 5, z * 1.9) - 0.5) * Math.min(0.15, halfW * 0.7);
     return { edge, dist: edge + halfW, halfW, y: a.y + (b.y - a.y) * at, bankW, strength: smoothstep(halfW / 0.09) };
   }
 

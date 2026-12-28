@@ -598,6 +598,7 @@ export class MapRenderer3D {
     const cBed = new THREE.Color('#6f9c93');
     const cWet = new THREE.Color('#a8996f');
     const cSand = new THREE.Color('#cdb988');
+    const cReed = new THREE.Color('#4f6b32');
     const color = new THREE.Color();
     /** Bett, Böschung und Ufersaum an einem Punkt [x, y, z, r, g, b] */
     const carve = (p) => {
@@ -611,8 +612,10 @@ export class MapRenderer3D {
       // Mal breite Sandbank, mal Wiese bis ans Wasser
       const sandy = smoothstep((shoreNoise(p[0] * 0.9 + 31, p[2] * 0.9 + 17) - 0.25) / 0.5);
       const reach = 0.12 + sandy * (q.bankW * 0.5 + 0.2);
-      color.lerp(cSand, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep(edge / reach)));
-      color.lerp(cWet, amount * 0.8 * (1 - smoothstep((edge + 0.02) / 0.11)));
+      color.lerp(cSand, amount * 0.82 * sandy * sandy * (1 - smoothstep(edge / reach)));
+      // Wo keine Sandbank liegt, wächst dunkles Ufergrün bis ans Wasser
+      color.lerp(cReed, amount * 0.65 * (1 - sandy) * (1 - smoothstep((edge - 0.02) / 0.3)));
+      color.lerp(cWet, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep((edge + 0.02) / 0.11)));
       color.lerp(cBed, amount * smoothstep((-edge - 0.01) / 0.12));
       return [p[0], rivers.shape(p[0], p[2], p[1]), p[2], color.r, color.g, color.b];
     };
