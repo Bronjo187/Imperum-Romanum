@@ -1,0 +1,7 @@
+# Nur für die Suche (ripgrep): erzeugte bzw. riesige Dateien ausblenden
+vendor/
+assets/models/
+assets/karte/
+src/map/*Data.js
+.claude/skills/unslop/references/refs/
+.agents/
