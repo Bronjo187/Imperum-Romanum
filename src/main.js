@@ -202,7 +202,6 @@ function bootstrap() {
     apply: {
       bounce: (enabled) => {
         mapModule.renderer3D.setBounceLight(enabled);
-        unitRenderer.setContactShadows(enabled);
       },
       rays: (enabled) => mapModule.renderer3D.setGodRays(enabled),
       haze: (enabled) => mapModule.renderer3D.setValleyHaze(enabled),

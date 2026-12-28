@@ -104,6 +104,11 @@ function visualLandClass(unit) {
   return unit.maxHp <= LAND_WEIGHT_STATS[3].maxHp ? 'cohors' : 'legio';
 }
 
+/** @param {any} object */
+function disableCastShadow(object) {
+  object.castShadow = false;
+}
+
 export class UnitRenderer {
   /**
    * @param {object} params
@@ -1399,8 +1404,8 @@ export class UnitRenderer {
     this._flames.restart();
     this._flames.time.value = this._simAnimTime;
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
-    const contact = this._contactShadows.enabled ? this._contactShadows : null;
-    contact?.begin();
+    const contact = this._contactShadows;
+    contact.begin();
     this._stacks.layout(
       units,
       alpha,
@@ -1627,7 +1632,7 @@ export class UnitRenderer {
         this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09, visual, 0.18);
       }
 
-      if (contact) {
+      {
         if (onWater) {
           const size = shipScale;
           contact.add(px, pz, 1.9 * size, 4.4 * size, visual.yaw, grid.waterSurfaceY + waterOffset);
@@ -1702,8 +1707,11 @@ export class UnitRenderer {
     this._updateBadgeTooltip();
 
     this._effects.end();
-    contact?.end();
+    contact.end();
     this._flames.commit();
+    // Einheiten werfen keinen Schatten in die Sonnen-Schattenkarte: sonst würde bei jeder
+    // Bewegung die ganze Karte samt Gelände neu gezeichnet. Sie haben ihren Kontaktschatten.
+    this._rootGroup.traverse(disableCastShadow);
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
@@ -1991,11 +1999,6 @@ export class UnitRenderer {
   /**
    * Gibt alle GPU-Geometrien, Texturen und Materialien sauber frei.
    */
-  /** @param {boolean} enabled Weiche Schatten unter Truppen und Schiffen. */
-  setContactShadows(enabled) {
-    this._contactShadows.setEnabled(enabled);
-  }
-
   dispose() {
     for (const unitId of [...this._unitVisuals.keys()]) {
       this._removeUnitVisual(unitId);
