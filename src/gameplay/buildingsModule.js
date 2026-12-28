@@ -323,7 +323,7 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
   const armyConsumption = computeMilitaryGrainUpkeep(state, factionId);
   const researchBonuses = getResearchBonuses(state, factionId);
   const researchMaxGrainBonus = researchBonuses.maxGrainBonus;
-  const researchGrainBonus = researchBonuses.aqueductGrainBonus || 0;
+  const researchGrainBonus = researchBonuses.grainDailyBonus || 0;
   const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus + researchMaxGrainBonus;
   const netPerDay =
     baseProduction +

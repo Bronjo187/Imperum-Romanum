@@ -253,6 +253,12 @@ export function getEffectiveAttack(unit, faction = null) {
     ) {
       atk *= researchBonuses.heavyShipAttackMult;
     }
+    if (
+      unit.domain === 'sea' &&
+      (unit.shipClass === 'liburna' || unit.shipClass === 'trireme' || unit.shipClass === 'quinquereme')
+    ) {
+      atk *= researchBonuses.warshipAttackMult;
+    }
   }
 
   // Defensive Gefechtsfähigkeit während laufender Formierung: -15 % Angriffsmalus
@@ -2496,7 +2502,7 @@ export class CampaignModule {
         : CAMPAIGN_CONFIG.DAILY_ROME_BASE_GOLD_INCOME;
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
-    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').aqueductGoldBonus || 0;
+    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').goldDailyBonus || 0;
     if (politics) {
       const dipDaily = processDiplomacyDailyTick(
         this._gameState,
@@ -3456,6 +3462,10 @@ export class CampaignModule {
       }
       recordCombatVictory(this._gameState, unit.domain === 'sea' ? 'sea' : 'land', 'rome');
       const victor = this._findRomanVictorNear(unit);
+      // Corvus-Meilenstein: nur karthagische Schiffe, die im Gefecht mit Rom sinken
+      if (unit.domain === 'sea' && victor && rome.stats) {
+        rome.stats.carthageShipsDefeated = (rome.stats.carthageShipsDefeated || 0) + (unit.shipCount || 1);
+      }
       const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
         enemyMaxHp: unit.maxHp,
         victorUnit: victor,
