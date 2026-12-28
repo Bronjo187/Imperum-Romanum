@@ -34,6 +34,10 @@ const STATE_COLORS = {
   celtiberians: '#8a5a2e',
   iberians: '#46549a',
   lusitanians: '#a8436a',
+  britons: '#3d6e9e',
+  belgae: '#5f7a34',
+  germans: '#6b5340',
+  suiones: '#4d5a72',
   neutral: '#788496',
 };
 

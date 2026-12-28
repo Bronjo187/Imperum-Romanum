@@ -18,6 +18,10 @@ export const FACTION_LABELS = Object.freeze({
   celtiberians: 'Keltiberer (Numantia)',
   iberians: 'Iberer (Tarraco)',
   lusitanians: 'Lusitaner (Olisipo)',
+  britons: 'Britannier (Camulodunum)',
+  belgae: 'Belger (Durocortorum)',
+  germans: 'Germanen (Mattium)',
+  suiones: 'Suionen (Skara)',
   rome: 'Rom',
 });
 

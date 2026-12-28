@@ -22,7 +22,7 @@ import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
 import * as models from './cityBlenderLayout.js';
 import { radiusAt, wallShape } from './cityShape.js';
 import { planCountryside, plotCount } from './cityCountryside.js';
-import { EAST_X, WEST_X } from './italyGeography.js';
+import { EAST_X, NORTH_Z, WEST_X } from './italyGeography.js';
 import { GroundPaint, paintRoad } from './cityGroundPaint.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
@@ -130,6 +130,7 @@ function cultureOf(city) {
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
   if (city.id === 'bovianum') return 'samnite';
+  if (city.z < NORTH_Z) return 'samnite';
   if (city.x < WEST_X) return WESTERN_CULTURE[city.id] || 'samnite';
   if (city.x > EAST_X) return EASTERN_CULTURE[city.id] || 'greek';
   return 'etruscan';

@@ -30,12 +30,17 @@ export const DIPLOMACY_FACTIONS = Object.freeze([
   'celtiberians',
   'iberians',
   'lusitanians',
+  'britons',
+  'belgae',
+  'germans',
+  'suiones',
 ]);
 
 /** Reiche der erweiterten Karte: Osten (Balkan, Ägypten, Asien) und Westen (Gallien, Spanien). */
 export const EASTERN_FACTIONS = Object.freeze(['macedon', 'hellas', 'egypt', 'seleucids']);
 export const WESTERN_FACTIONS = Object.freeze(['gauls', 'celtiberians', 'iberians', 'lusitanians']);
-export const FRONTIER_FACTIONS = Object.freeze([...EASTERN_FACTIONS, ...WESTERN_FACTIONS]);
+export const NORTHERN_FACTIONS = Object.freeze(['britons', 'belgae', 'germans', 'suiones']);
+export const FRONTIER_FACTIONS = Object.freeze([...EASTERN_FACTIONS, ...WESTERN_FACTIONS, ...NORTHERN_FACTIONS]);
 
 export const ALWAYS_HOSTILE_FACTIONS = new Set(['pirates', 'barbarians']);
 

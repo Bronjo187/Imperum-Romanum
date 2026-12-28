@@ -16,12 +16,13 @@ from scipy import ndimage
 WORK = sys.argv[1]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 OUT = os.path.join(ROOT, 'assets', 'karte', 'hoehenkarte.json')
-X0, Z0, COLS, ROWS = -196, -65, 406, 180   # wie MAP_BOUNDS
+X0, Z0, COLS, ROWS = -196, -185, 406, 300   # wie MAP_BOUNDS
 ZOOM = 8
 SS = 24                                   # Messpunkte je Feldkante
 TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 # Startpunkte der Meere: Atlantik, Alborán, Balearen, Tyrrhenis, Adria, Ägäis, Marmara, Schwarzes Meer, Levante
-SEAS = [(-10, 40), (-3, 36), (2.5, 41), (12, 40), (15, 43), (25, 38.5), (28, 40.8), (33, 43), (32, 33)]
+SEAS = [(-10, 40), (-3, 36), (2.5, 41), (12, 40), (15, 43), (25, 38.5), (28, 40.8), (33, 43), (32, 33),
+        (3, 56), (19, 56), (-9, 55.8)]
 
 
 def tile(key):

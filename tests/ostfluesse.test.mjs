@@ -6,8 +6,8 @@ import { riverCourses } from '../src/map/waterCourses.js';
 const grid = new MapGrid();
 const rivers = new Map(riverCourses(grid).map((r) => [r.id, r]));
 
-test('Donau und Nil kommen in voller Breite vom Kartenrand', () => {
-  for (const id of ['danube', 'nile']) {
+test('Der Nil kommt in voller Breite vom Kartenrand', () => {
+  for (const id of ['nile']) {
     const [first, ...rest] = rivers.get(id).splinePoints;
     assert.ok(Math.abs(grid.edgeDistance(first.x, first.z)) < 0.01, `${id} beginnt am Rand`);
     assert.ok(first.halfW > 0.2, `${id} beginnt breit`);
@@ -22,7 +22,7 @@ test('Der Damiette-Arm zweigt vom Nil ab', () => {
 });
 
 test('Quellen im Inland beginnen weiter als Rinnsal', () => {
-  for (const id of ['halys', 'sangarius', 'hebrus', 'axius', 'tiber']) assert.ok(rivers.get(id).splinePoints[0].halfW < 0.01, id);
+  for (const id of ['danube', 'halys', 'sangarius', 'hebrus', 'axius', 'tiber']) assert.ok(rivers.get(id).splinePoints[0].halfW < 0.01, id);
 });
 
 test('Im Westen münden die Nebenflüsse in ihre Ströme, die Ströme ins Meer', () => {

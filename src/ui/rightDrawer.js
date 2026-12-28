@@ -3040,6 +3040,10 @@ export class RightDrawer {
       { id: 'celtiberians', name: 'Keltiberer', capitalId: 'numantia', capitalName: 'Numantia', alwaysVisible: false },
       { id: 'iberians', name: 'Iberer', capitalId: 'tarraco', capitalName: 'Tarraco', alwaysVisible: false },
       { id: 'lusitanians', name: 'Lusitaner', capitalId: 'olisipo', capitalName: 'Olisipo', alwaysVisible: false },
+      { id: 'britons', name: 'Britannier', capitalId: 'camulodunum', capitalName: 'Camulodunum', alwaysVisible: false },
+      { id: 'belgae', name: 'Belger', capitalId: 'durocortorum', capitalName: 'Durocortorum', alwaysVisible: false },
+      { id: 'germans', name: 'Germanen', capitalId: 'mattium', capitalName: 'Mattium', alwaysVisible: false },
+      { id: 'suiones', name: 'Suionen', capitalId: 'skara', capitalName: 'Skara', alwaysVisible: false },
     ];
 
     const visibleRealms = realms.filter((r) => {

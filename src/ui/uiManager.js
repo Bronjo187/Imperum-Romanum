@@ -1884,6 +1884,10 @@ export class UIManager {
       celtiberians: 'Keltiberer',
       iberians: 'Iberer',
       lusitanians: 'Lusitaner',
+      britons: 'Britannier',
+      belgae: 'Belger',
+      germans: 'Germanen',
+      suiones: 'Suionen',
     };
 
     let html = '';
@@ -1920,6 +1924,10 @@ export class UIManager {
       celtiberians: 'die Keltiberer',
       iberians: 'die Iberer',
       lusitanians: 'die Lusitaner',
+      britons: 'die Britannier',
+      belgae: 'die Belger',
+      germans: 'die Germanen',
+      suiones: 'die Suionen',
       barbarians: 'Barbaren',
     };
     const conqueror = factionLabels[gameOver.conquerorFaction] || gameOver.conquerorFaction || 'Feinde';

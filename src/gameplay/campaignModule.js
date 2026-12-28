@@ -1390,7 +1390,7 @@ export class CampaignModule {
     return this._spawnRealmForces(specs);
   }
 
-  /** Startheere der Reiche auf der erweiterten Karte (Osten und Westen). */
+  /** Startheere der Reiche auf der erweiterten Karte (Osten, Westen, Norden). */
   spawnFrontierForces() {
     if (typeof this._mapGrid?.getCity !== 'function') return [];
     return this._spawnRealmForces([
@@ -1408,6 +1408,14 @@ export class CampaignModule {
       { cityId: 'tarraco', faction: 'iberians', units: [{ name: 'Iberische Schildträger', landClass: 'centuria' }] },
       { cityId: 'corduba', faction: 'iberians', units: [{ name: 'Turdetanische Schar', landClass: 'centuria' }] },
       { cityId: 'olisipo', faction: 'lusitanians', units: [{ name: 'Lusitanische Krieger', landClass: 'cohors' }] },
+      { cityId: 'camulodunum', faction: 'britons', units: [{ name: 'Streitwagen der Trinovanten', landClass: 'cohors' }] },
+      { cityId: 'isurium', faction: 'britons', units: [{ name: 'Krieger der Briganten', landClass: 'centuria' }] },
+      { cityId: 'durocortorum', faction: 'belgae', units: [{ name: 'Belgischer Heerbann', landClass: 'cohors' }] },
+      { cityId: 'atuatuca', faction: 'belgae', units: [{ name: 'Eburonische Schar', landClass: 'centuria' }] },
+      { cityId: 'mattium', faction: 'germans', units: [{ name: 'Cheruskische Gefolgschaft', landClass: 'cohors' }] },
+      { cityId: 'treva', faction: 'germans', units: [{ name: 'Aufgebot der Elbe', landClass: 'centuria' }] },
+      { cityId: 'skara', faction: 'suiones', units: [{ name: 'Gefolge der Suionen', landClass: 'cohors' }] },
+      { cityId: 'lutetia', faction: 'gauls', units: [{ name: 'Krieger der Parisii', landClass: 'centuria' }] },
     ]);
   }
 
