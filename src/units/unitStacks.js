@@ -102,7 +102,10 @@ export class UnitStacks {
    * @param {(unit: any) => boolean} isVisible Kriegsnebel
    * @param {Set<number>} selected
    */
-  layout(units, alpha, isVisible, selected) {
+  layout(units, alpha, isVisible, selected, minJoin = 0) {
+    // Fernansicht: Was sich als Schild überdecken würde, wird ein Stapel
+    const join = Math.max(JOIN, minJoin);
+    const split = Math.max(SPLIT, minJoin * 1.25);
     const stacks = this.stacks;
     stacks.length = 0;
     this._byId.clear();
@@ -117,7 +120,7 @@ export class UnitStacks {
         const s = stacks[k];
         if (s.kind !== kind) continue;
         const together = this._previous.get(unit.id) === s.anchor.id;
-        if (Math.hypot(x - s.x, y - s.y) <= (together ? SPLIT : JOIN)) target = s;
+        if (Math.hypot(x - s.x, y - s.y) <= (together ? split : join)) target = s;
       }
       if (target) target.members.push(unit);
       else stacks.push({ members: [unit], leader: unit, anchor: unit, kind, x, y });
@@ -158,6 +161,11 @@ export class UnitStacks {
    * @param {number} viewWidth
    * @param {number} viewHeight
    */
+  hideBadges() {
+    for (const { sprite } of this._badges) sprite.visible = false;
+    this._used = 0;
+  }
+
   updateBadges(visuals, camera, viewWidth, viewHeight) {
     this._viewWidth = Math.max(1, viewWidth);
     this._viewHeight = Math.max(1, viewHeight);
@@ -199,7 +207,7 @@ export class UnitStacks {
     }
     for (let i = used; i < this._badges.length; i++) this._badges[i].sprite.visible = false;
     this._used = used;
-    this._liftLabels(camera, unitsPerPixel);
+    this.liftLabels(camera, unitsPerPixel, this._badges, used);
   }
 
   /**
@@ -309,14 +317,14 @@ export class UnitStacks {
   }
 
   /** Ortsnamen, die ein Schild verdecken würden, rücken darüber. */
-  _liftLabels(camera, unitsPerPixel) {
+  liftLabels(camera, unitsPerPixel, boxes, used) {
     const labels = this._labels;
     labels.length = 0;
     this._collectLabels?.(labels);
     for (let i = 0; i < labels.length; i++) {
       const label = labels[i];
       label.center.y = 0;
-      if (!this._used) continue;
+      if (!used) continue;
       label.updateWorldMatrix(true, false);
       const v = this._v.setFromMatrixPosition(label.matrixWorld);
       const depth = -this._w.copy(v).applyMatrix4(camera.matrixWorldInverse).z;
@@ -328,8 +336,8 @@ export class UnitStacks {
       const half = (label.scale.x / (depth * unitsPerPixel)) * LABEL_INK_X * 0.5;
       let lift = 0;
       for (let pass = 0; pass < 2; pass++) {
-        for (let k = 0; k < this._used; k++) {
-          const b = this._badges[k];
+        for (let k = 0; k < used; k++) {
+          const b = boxes[k];
           const bottom = base - lift - h * LABEL_INK_BOTTOM;
           const top = base - lift - h * LABEL_INK_TOP;
           if (x - half < b.right && x + half > b.left && top < b.bottom && bottom > b.top) {
