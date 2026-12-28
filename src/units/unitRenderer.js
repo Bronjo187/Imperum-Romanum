@@ -152,6 +152,7 @@ export class UnitRenderer {
 
     this._rootGroup = new THREE.Group();
     this._rootGroup.name = 'Units3DRoot';
+    this._rootGroup.userData.shadowMoves = true;
     this._scene.add(this._rootGroup);
 
     /** @type {Map<number, { unitType: string, domain: string, group: THREE.Group, bodyGroup: THREE.Group, hitbox: THREE.Mesh | null, hpBarGroup: THREE.Group, hpFill: THREE.Mesh, hpFillMat: THREE.MeshBasicMaterial, combatRing: THREE.Mesh, yaw: number, arrow: ReturnType<UnitRenderer['_createMarchArrowRig']> | null, worldX: number, worldY: number, worldZ: number }>} */

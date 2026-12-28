@@ -38,6 +38,7 @@ Diese Datei definiert die verbindlichen Regeln, Architektur-Invarianten und Arbe
       node --test --test-reporter=dot <neue-testdatei>
       ```
   - **WebGL Draw-Calls niedrig halten** (z. B. `InstancedMesh`, zusammengeführte Geometrien, `DataTexture`-Updates nur bei Dirty-Flag).
+  - **Schatten nur über `src/map/shadowCache.js`:** Unbewegtes liegt in einer dauerhaften Schattenkarte, je Bild werden nur die Felder unter Bewegtem ersetzt. Neue bewegte Schattenwerfer (oder ihre Wurzelgruppe) mit `userData.shadowMoves = true` kennzeichnen; formt erst der Shader die Instanzen, zusätzlich `userData.shadowBounds` (Weltkugel) setzen. Schwenken darf nie die ganze Schattenkarte neu zeichnen.
   - **GC-Allokationen in Ticks minimieren** (Zero-GC-Schleifen in Basis-Ticks, keine unnötigen temporären Objekte/Arrays/Closures pro Tick, Dirty-Flags nutzen).
 
 ---

@@ -294,9 +294,12 @@ export class WakeRibbon {
     this._geometry.instanceCount = this._written;
     this.mesh.visible = this._written > 0;
     if (!this._written) return;
-    this._place.needsUpdate = true;
-    this._shape.needsUpdate = true;
-    this._alpha.needsUpdate = true;
+    // Nur die belegten Flecken hochladen, nicht den ganzen Puffer (360 KB)
+    for (const attribute of [this._place, this._shape, this._alpha]) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, this._written * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   }
 
   /** Schaumstreifen und die beiden Bugwellen einer Spur. */
