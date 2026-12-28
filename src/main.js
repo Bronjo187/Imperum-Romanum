@@ -202,13 +202,16 @@ function bootstrap() {
     apply: {
       bounce: (enabled) => {
         mapModule.renderer3D.setBounceLight(enabled);
-        unitRenderer.setContactShadows(enabled);
       },
       rays: (enabled) => mapModule.renderer3D.setGodRays(enabled),
       haze: (enabled) => mapModule.renderer3D.setValleyHaze(enabled),
       glow: (enabled) => mapModule.renderer3D.setLeafGlow(enabled),
     },
     applyPanSpeed: (factor) => mapModule.cameraController.setPanSpeed(factor),
+    applyShadows: (level) => {
+      mapModule.renderer3D.setShadowLevel(level);
+      unitRenderer.setSunShadows(level === 2);
+    },
   });
 
   const perfOverlay = new PerfOverlay({

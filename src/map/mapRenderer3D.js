@@ -277,6 +277,7 @@ export class MapRenderer3D {
     const horizontal = Math.cos(elevation) * 110;
     sun.position.set(-0.91 * horizontal, Math.sin(elevation) * 110, -0.41 * horizontal);
     sun.castShadow = true;
+    this._sun = sun;
     // Die große Karte braucht mehr Schattenpunkte; schwache Grafikchips (z. B. Raspberry Pi) bleiben bei 2048
     const shadowSize = this._renderer.capabilities.maxTextureSize >= 16384 ? 4096 : 2048;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -2120,6 +2121,16 @@ export class MapRenderer3D {
     for (const material of [city.stone, city.marble, city.roof, city.model]) bounce.patch(material, 'prop');
     bounce.patch(this._getFloraMaterial(), 'prop');
     for (const { material } of this._floraLod.fogTargets) bounce.patch(material, 'prop');
+  }
+
+  /**
+   * @param {0 | 1 | 2} level Sonnenschatten: 0 aus, 1 sparsam (nur Unbewegtes), 2 voll.
+   * Die Einheiten selbst schaltet der UnitRenderer.
+   */
+  setShadowLevel(level) {
+    this._sun.castShadow = level > 0;
+    this._cityEnsembles.setFloatingShadows(level === 2);
+    this._shadows.invalidate();
   }
 
   /** @param {boolean} enabled Farbiges Bodenlicht samt Abdunklung unter Bäumen und an Mauern. */
