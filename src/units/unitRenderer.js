@@ -104,9 +104,16 @@ function visualLandClass(unit) {
   return unit.maxHp <= LAND_WEIGHT_STATS[3].maxHp ? 'cohors' : 'legio';
 }
 
-/** @param {any} object */
+/** Schattenwurf merken und abschalten. @param {any} object */
 function disableCastShadow(object) {
+  if (!object.castShadow) return;
+  object.userData.sunShadow = true;
   object.castShadow = false;
+}
+
+/** @param {any} object */
+function restoreCastShadow(object) {
+  if (object.userData.sunShadow) object.castShadow = true;
 }
 
 export class UnitRenderer {
@@ -157,6 +164,7 @@ export class UnitRenderer {
 
     this._rootGroup = new THREE.Group();
     this._rootGroup.name = 'Units3DRoot';
+    this._sunShadows = false;
     this._scene.add(this._rootGroup);
 
     /** @type {Map<number, { unitType: string, domain: string, group: THREE.Group, bodyGroup: THREE.Group, hitbox: THREE.Mesh | null, hpBarGroup: THREE.Group, hpFill: THREE.Mesh, hpFillMat: THREE.MeshBasicMaterial, combatRing: THREE.Mesh, yaw: number, arrow: ReturnType<UnitRenderer['_createMarchArrowRig']> | null, worldX: number, worldY: number, worldZ: number }>} */
@@ -1709,9 +1717,9 @@ export class UnitRenderer {
     this._effects.end();
     contact.end();
     this._flames.commit();
-    // Einheiten werfen keinen Schatten in die Sonnen-Schattenkarte: sonst würde bei jeder
-    // Bewegung die ganze Karte samt Gelände neu gezeichnet. Sie haben ihren Kontaktschatten.
-    this._rootGroup.traverse(disableCastShadow);
+    // Nur bei Schattenstufe „Voll“ werfen Einheiten Sonnenschatten: sonst würde bei jeder
+    // Bewegung die ganze Schattenkarte samt Gelände neu gezeichnet. Den Kontaktschatten haben sie immer.
+    this._rootGroup.traverse(this._sunShadows ? restoreCastShadow : disableCastShadow);
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
@@ -1999,6 +2007,11 @@ export class UnitRenderer {
   /**
    * Gibt alle GPU-Geometrien, Texturen und Materialien sauber frei.
    */
+  /** @param {boolean} enabled Sonnenschatten auch für Truppen und Schiffe. */
+  setSunShadows(enabled) {
+    this._sunShadows = enabled;
+  }
+
   dispose() {
     for (const unitId of [...this._unitVisuals.keys()]) {
       this._removeUnitVisual(unitId);

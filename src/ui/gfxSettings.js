@@ -1,6 +1,6 @@
 // @ts-check
 
-/** Schwenktempo-Regler und Schalter für die Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
+/** Regler für Schwenktempo und Schatten sowie Schalter für die Licht-Effekte im Einstellungsmenü; der Stand bleibt gespeichert. */
 
 const OPTIONS = [
   { key: 'bounce', label: 'Umgebungslicht', title: 'Farbiges Bodenlicht und weiche Schatten unter Bäumen, Mauern, Truppen und Schiffen' },
@@ -18,6 +18,46 @@ function read(key) {
   } catch {
     return true;
   }
+}
+
+const SHADOW = { key: 'shadows', standard: 1, names: ['Aus', 'Sparsam', 'Voll'] };
+
+/** @returns {0 | 1 | 2} Gespeicherte Schattenstufe. */
+function readShadows() {
+  try {
+    const value = Number(localStorage.getItem(storageKey(SHADOW.key)) ?? SHADOW.standard);
+    return value === 0 || value === 2 ? value : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** @param {(level: 0 | 1 | 2) => void} apply */
+function shadowSlider(apply) {
+  const row = document.createElement('label');
+  row.className = 'dev-chip settings-slider';
+  row.title = 'Aus: keine Sonnenschatten (am schnellsten). Sparsam: Truppen und Schiffe nur mit weichem Bodenschatten. Voll: alles wirft Schatten, kostet bei Bewegung deutlich Leistung.';
+  const text = document.createElement('span');
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.id = 'range-shadows';
+  input.min = '0';
+  input.max = '2';
+  input.step = '1';
+  input.value = String(readShadows());
+  const show = () => {
+    const level = /** @type {0 | 1 | 2} */ (Number(input.value));
+    text.textContent = `Schatten: ${SHADOW.names[level]}`;
+    apply(level);
+  };
+  input.addEventListener('input', () => {
+    write(SHADOW.key, input.value);
+    show();
+  });
+  input.addEventListener('pointerup', () => input.blur());
+  show();
+  row.append(text, input);
+  return row;
 }
 
 const PAN = { key: 'pan-speed', min: 40, max: 150, step: 5, standard: 70 };
@@ -74,9 +114,11 @@ export class GfxSettings {
    * @param {HTMLElement | null} params.host Einstellungsmenü
    * @param {Record<'bounce' | 'rays' | 'haze' | 'glow', (enabled: boolean) => void>} params.apply
    * @param {(factor: number) => void} params.applyPanSpeed
+   * @param {(level: 0 | 1 | 2) => void} params.applyShadows
    */
-  constructor({ host, apply, applyPanSpeed }) {
+  constructor({ host, apply, applyPanSpeed, applyShadows }) {
     host?.appendChild(panSlider(applyPanSpeed));
+    host?.appendChild(shadowSlider(applyShadows));
     for (const { key, label, title } of OPTIONS) {
       const button = document.createElement('button');
       button.type = 'button';

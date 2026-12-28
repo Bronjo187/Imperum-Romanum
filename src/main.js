@@ -208,6 +208,10 @@ function bootstrap() {
       glow: (enabled) => mapModule.renderer3D.setLeafGlow(enabled),
     },
     applyPanSpeed: (factor) => mapModule.cameraController.setPanSpeed(factor),
+    applyShadows: (level) => {
+      mapModule.renderer3D.setShadowLevel(level);
+      unitRenderer.setSunShadows(level === 2);
+    },
   });
 
   const perfOverlay = new PerfOverlay({

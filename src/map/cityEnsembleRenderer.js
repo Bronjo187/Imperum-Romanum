@@ -2224,6 +2224,12 @@ export class CityEnsembleRenderer {
 
   // ------------------------------------------------------------------ Meshes
 
+  /** @param {boolean} enabled Sonnenschatten für die schaukelnden Deko-Boote. */
+  setFloatingShadows(enabled) {
+    this._floatingShadows = enabled;
+    for (const mesh of this._meshes) if (mesh.userData.floating) mesh.castShadow = enabled;
+  }
+
   _buildMeshes() {
     this._floating = [];
     const color = new THREE.Color();
@@ -2240,7 +2246,8 @@ export class CityEnsembleRenderer {
         list.length
       );
       mesh.name = `CityEnsemble_${type.replace(':', '_')}${floating ? '_float' : ''}`;
-      mesh.castShadow = !floating && type !== 'foam' && type !== 'crop';
+      mesh.userData.floating = floating;
+      mesh.castShadow = (!floating || this._floatingShadows) && type !== 'foam' && type !== 'crop';
       mesh.receiveShadow = type !== 'foam' && type !== 'cypress' && type !== 'olive';
 
       // Je Stadt ein zusammenhängender Block, damit der Culler ganze Städte weglassen kann
