@@ -1,54 +1,56 @@
-# Phasenplan: Punische Kriege (500–270 v. Chr. und folgende)
+# Sieben Phasen: Punische Kriege
 
-Quelle: Video-Übersicht des Nutzers (Zeitmarken in Klammern), abgeglichen mit dem Code (nur gelesen, nicht gespielt).
-Status: `[ ]` offen · `[~]` in Arbeit · `[x]` fertig. Nach jedem Schritt hier abhaken.
+Aufteilung der vier Pakete aus `pakete.md` (Nummern in Klammern = Elemente dort).
+Status: `[ ]` offen · `[~]` in Arbeit · `[x]` fertig. Nur hier abhaken.
+Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 
-## Phase 1 – Verträge & Messana-Krise
+| Phase | Paket | Inhalt | Braucht | Status |
+|---|---|---|---|---|
+| 1 | 1 | Verträge & KI-Krieg | – | `[ ]` |
+| 2 | 1 | Messana-Krise | 1 | `[ ]` |
+| 3 | 2 | Treue, Cato, Colonia | 1 | `[ ]` |
+| 4 | 3 | Seekrieg & Corvus | 1 | `[ ]` |
+| 5 | 3 | Söldner & Bundesgenossen | 1 | `[ ]` |
+| 6 | 4 | Numidien & Entmilitarisierung | 1 | `[ ]` |
+| 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
 
-- [ ] **1. Verträge & Interessensphären** [03:07], Aufwand mittel
-  - Ziel: Karthago ist zuerst Handelspartner mit Nichtangriffspakt. Erst wenn Rom Italien eint und Syrakus/Messana berührt, kippt die Beziehung in eine Krise (Messana-Ereignis). Übergang Akt I → Akt II.
-  - Vorhanden: Karthago startet neutral (`diplomacyModule.js`), Krisen-Dialoge (`data/crisisEvents.js`, `politicsModule._activateCrisis`), Akt-II-Auslöser `campaignModule._checkSicilyCaravanUnlock` (Italien geeint + Syrakus-Hafen erkundet).
-  - Fehlt: Pakt-/Handelsstatus, Messana-Ereignis, Kriegserklärung durch die KI.
-  - Achtung: Die KI erklärt heute nie selbst Krieg. Ohne das greifen Punkt 3 und 4 kaum.
+## Phase 1 – Verträge & KI-Krieg (1)
+- [ ] Status Nichtangriffspakt/Handel zwischen Rom und Karthago (`diplomacyModule.js`)
+- [ ] Handelsertrag und Anzeige im Diplomatie-Fenster
+- [ ] KI kann selbst den Krieg erklären (über `commandDispatcher.js`)
+- Fertig, wenn: Karthago startet mit Pakt und kann ihn durch Krieg beenden.
 
-## Phase 2 – Treue, Cato, Colonia
+## Phase 2 – Messana-Krise (1)
+- [ ] Auslöser bei Start der Sizilien-Karawane (`_checkSicilyCaravanUnlock`)
+- [ ] Krisen-Dialog mit Entscheidungen (Muster `data/crisisEvents.js`)
+- [ ] Folgen: Pakt halten oder brechen, Übergang zu Akt II
+- Fertig, wenn: Jede Entscheidung führt nachvollziehbar zu Frieden oder Krieg.
 
-- [ ] **5. Bundesgenossen-Treue & Nachschub** [08:21], klein bis mittel
-  - Ziel: Feindliche Armee in Italien senkt die Loyalität eroberter italischer Städte. Wahl: Geiseln/Garnisonen (teuer) oder Abfall an Karthago riskieren.
-  - Vorhanden: Loyalität, Garnisonen, Aufstände (`_updateOccupiedCitiesDaily`, `_triggerCityRevolt`).
-  - Fehlt: Geiseln, Abfall an Karthago.
-  - Achtung: Nach der Einigung sind die italischen Hauptstädte `italianCore` und ohne Unruhe. Invasionen brauchen eine Ausnahme.
-- [ ] **7. Catos „Ceterum censeo“** [10:56], klein
-  - Ziel: Nach dem ersten großen Sieg fordern Hardliner im Senat die Zerstörung Karthagos, auch wenn Karthago harmlos ist.
-  - Vorhanden: Fraktionen Optimaten/Militaristen, Mandate (`politicsModule.issueSenateMandate`), `razeCity`.
-  - Fehlt: Mandat „Karthago zerstören“.
-  - Achtung: Mandate laufen nach 210 Ticks (21 Tagen) ab. Dieses braucht eine längere Frist.
-- [ ] **8. Zerstörung & Neugründung** [11:52], klein
-  - Ziel: Zerstörte Großstadt ist Ruine (kein Unterhalt, hohe Beute). Spät: „Colonia neu gründen“, teuer, sehr ertragreich.
-  - Vorhanden: Zerstören mit Beute (`razed`), Wiederaufbau (`rebuildCity`, `_processRebuilds`).
-  - Fehlt: Colonia-Variante.
-  - Achtung: Es gibt keine Kaiserzeit. Möglicher Auslöser: entmachteter Senat (`senateMode: 'autocracy'`).
+## Phase 3 – Treue, Cato, Colonia (5, 7, 8)
+- [ ] Feind in Italien senkt Loyalität, auch in Kernstädten
+- [ ] Geiseln als Befehl; Abfall an Karthago
+- [ ] Mandat „Karthago zerstören“ mit längerer Frist
+- [ ] „Colonia neu gründen“ nach entmachtetem Senat
+- Fertig, wenn: Alle drei sind spielbar und getestet.
 
-## Phase 3 – Seekrieg & Söldner
+## Phase 4 – Seekrieg & Corvus (3)
+- [ ] Römischer Seekampf-Malus bis `navy_corvus`
+- [ ] Karthagische Küstenüberfälle (Überfall-Logik `_raidCity`)
+- Fertig, wenn: Corvus bleibt trotz Malus erreichbar.
 
-- [ ] **3. Seekrieg & Corvus** [04:40], mittel
-  - Ziel: Karthago beherrscht anfangs das Meer und überfällt Italiens Küsten. Roms Seekampf-Malus endet mit dem Corvus.
-  - Vorhanden: Forschung `navy_corvus` (+20 %, braucht 2 versenkte karthagische Schiffe), Patrouillen, Überfall-Logik `_raidCity` (nur Barbaren/Piraten).
-  - Fehlt: Anfangs-Malus, Küstenüberfälle Karthagos.
-  - Achtung: Der Malus darf die 2 Versenkungen nicht praktisch unmöglich machen.
-- [ ] **2. Bundesgenossen vs. Söldner** [05:03], mittel
-  - Ziel: Karthago wirbt schnell teure Söldner; bei leerer Kasse Söldneraufstand im Hinterland. Rom erhält aus treuen italischen Städten billigeren Nachschub.
-  - Vorhanden: KI-Wirtschaft mit Sold (`_updateAiFactionsEconomyDaily`), Rebellen-Spawns.
-  - Fehlt: Söldneraufstand (leere Kasse ist heute folgenlos), billiger Nachschub.
+## Phase 5 – Söldner & Bundesgenossen (2)
+- [ ] Schnell rekrutierte, teure Söldner für Karthago
+- [ ] Söldneraufstand bei leerer Kasse
+- [ ] Billiger Nachschub für Rom aus treuen italischen Städten
+- Fertig, wenn: Eine leere Kasse löst deterministisch einen Aufstand aus.
 
-## Phase 4 – Numidien & Hannibal
+## Phase 6 – Numidien & Entmilitarisierung (6)
+- [ ] Friedensoption Kriegsverbot (keine Rekrutierung nach Vorgabe)
+- [ ] Aktion „Numider anstiften“: Kriegsgrund ohne Volks-/Senats-Malus
+- Fertig, wenn: Beides läuft über Diplomatie-Befehle.
 
-- [ ] **6. Salami-Taktik & Vertragsbruch-Vorwand** [10:12], mittel
-  - Ziel: Friedensoption „Entmilitarisierung / Kriegsverbot“; über Numidien (Massinissa) Provokationen fördern, die einen Kriegsgrund ohne Volks-/Senats-Malus liefern.
-  - Vorhanden: Vasallen-Frieden `subjugate`, Tribut, `fabricateCasusBelli`, `offerPeace`.
-  - Fehlt: Rüstungsverbot, Provokation.
-  - Vorschlag: Aktion „Numider anstiften“ statt neuer Fraktion (es gibt nur ein karthagisches Lager `numidianCamp`).
-- [ ] **4. Hannibals Alpen-Krise** [07:01], groß
-  - Ziel: Geskriptetes Ereignis in Akt II: Elite-Armee mit Elefanten (Bonus gegen Moral/Garnison) zieht über die Alpen, verliert dabei HP, bindet Norditalien.
-  - Vorhanden: Alpenpässe (`MOUNTAIN_PASS`, `map/passRoutes.js`).
-  - Fehlt: Ereignis, Übergangsverluste, Elefanten samt Modell. Ein „Hannibal-Faktor“ wurde im Code nicht gefunden.
+## Phase 7 – Hannibals Alpenzug (4)
+- [ ] Geskriptetes Ereignis in Akt II, Armee jenseits der Alpen
+- [ ] HP-Verlust beim Passübergang
+- [ ] Elefanten: Bonus gegen Garnisonen, 3D-Modell
+- Fertig, wenn: Die Armee erreicht über die Pässe Norditalien.
