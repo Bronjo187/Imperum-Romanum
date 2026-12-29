@@ -24,8 +24,8 @@ export const CRISIS_COOLDOWN_TICKS = 4200;
 /** Cooldown für kausale Unruhe-Krise (420 Basis-Ticks = 42 Spieltage) */
 export const UNREST_CRISIS_COOLDOWN_TICKS = 420;
 
-/** Langer Ruhe-Cooldown nach einem Getreidemangel-Event (3600 Basis-Ticks = 360 Spieltage) */
-export const FAMINE_CRISIS_COOLDOWN_TICKS = 3600;
+/** Langer Ruhe-Cooldown nach einem Getreidemangel-Event (1800 Basis-Ticks = 180 Spieltage) */
+export const FAMINE_CRISIS_COOLDOWN_TICKS = 1800;
 
 /** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (1.75 %) */
 export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.0175;

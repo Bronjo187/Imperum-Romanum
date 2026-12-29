@@ -27,7 +27,7 @@ test('Random-Events: Chance 0.0175, Cooldown 4200 Ticks', () => {
   assert.equal(CRISIS_COOLDOWN_TICKS, 4200);
 });
 
-test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 360 Tage Ruhe', () => {
+test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 180 Tage Ruhe', () => {
   const { gameState, timeSystem, politicsModule } = createSetup(99);
   const rome = gameState.factions.rome;
   rome.grain = 5;
@@ -38,7 +38,7 @@ test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 360 Tage R
   assert.ok(triggered);
   assert.equal(triggered.id, 'sustained_famine');
 
-  // Auflösen -> langer Ruhe-Cooldown (3600 Ticks = 360 Tage) + lowGrainDays zurückgesetzt
+  // Auflösen -> langer Ruhe-Cooldown (1800 Ticks = 180 Tage) + lowGrainDays zurückgesetzt
   const resolved = politicsModule.resolveCrisisStatement('rome', 'sustained_famine', 0);
   assert.equal(resolved.ok, true);
   assert.equal(rome.lowGrainDays, 0);
@@ -54,9 +54,9 @@ test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 360 Tage R
   const duringRest = politicsModule.evaluatePoliticalTick(50, 'rome');
   assert.notEqual(duringRest?.id, 'sustained_famine');
 
-  // Nach Ablauf der 360 Tage (3600 Ticks) kann es bei weiter bestehendem Mangel wieder auslösen
+  // Nach Ablauf der 180 Tage (1800 Ticks) kann es bei weiter bestehendem Mangel wieder auslösen
   timeSystem._baseTickCount = FAMINE_CRISIS_COOLDOWN_TICKS + 10;
-  const afterRest = politicsModule.evaluatePoliticalTick(361, 'rome');
+  const afterRest = politicsModule.evaluatePoliticalTick(181, 'rome');
   assert.equal(afterRest?.id, 'sustained_famine');
 });
 
