@@ -146,8 +146,9 @@ function createPlaqueTexture() {
 /** Vier Plaketten als eine Geometrie; Nord/Süd nordrichtig, Ost/West entlang der Kante lesbar. */
 function createPlaqueGeometry(halfW, halfH) {
   const out = emptyMesh();
-  const w = 7.2;
-  const d = 1.125;
+  // Seitenverhältnis der Textur; bleibt zwischen den Messingleisten (0.66 bis 2.34)
+  const w = 5.12;
+  const d = 0.8;
   const offset = 1.5;
   const places = [
     [0, -(halfH + offset), 0],
