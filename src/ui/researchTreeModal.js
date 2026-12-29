@@ -123,17 +123,17 @@ const TREE = Object.freeze({ w: 256, h: 100, gapX: 56, gapY: 26 });
 
 /** Platz je Sonderforschung: [Spalte 0..3, Reihe] */
 const TREE_SLOTS = Object.freeze({
-  economy_aqueduct: [1, 1],
-  economy_roads: [2, 1],
-  economy_coinage: [2, 2],
-  economy_latifundia: [3, 2],
+  economy_aqueduct: [1, 2],
+  economy_roads: [2, 2],
+  economy_coinage: [2, 1],
+  economy_latifundia: [3, 1],
   army_pilum: [2, 1],
   army_supply: [2, 2],
   army_marches: [3, 1],
-  navy_corvus: [1, 1],
-  navy_lighthouses: [2, 1],
-  navy_drydocks: [2, 2],
-  navy_pitch: [3, 2],
+  navy_corvus: [1, 2],
+  navy_lighthouses: [2, 2],
+  navy_drydocks: [2, 1],
+  navy_pitch: [3, 1],
 });
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
