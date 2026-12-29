@@ -37,6 +37,7 @@ import {
 } from '../gameplay/researchModule.js';
 import {
   DIPLOMACY_CONFIG,
+  getFabricateCasusBelliCost,
   FRONTIER_FACTIONS,
   ensureDiplomacyState,
   getDiplomacyRelation,
@@ -633,7 +634,7 @@ export class RightDrawer {
       if (!res.ok) {
         const msg =
           res.reason === 'insufficient_treasury'
-            ? `Nicht genug Gold (${res.requiredGold ?? 30} Gold benötigt).`
+            ? `Nicht genug Gold (${res.requiredGold} Gold benötigt).`
             : res.reason === 'already_fabricating'
               ? 'Kriegsgrund wird bereits fingiert.'
               : res.reason === 'already_has_casus_belli'
@@ -3142,23 +3143,23 @@ export class RightDrawer {
         rel.giftCooldownUntilBaseTick > currentTick
           ? Math.max(1, Math.ceil((rel.giftCooldownUntilBaseTick - currentTick) / ticksPerDay))
           : 0;
-      return { realm: r, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays };
+      const fabCost = getFabricateCasusBelliCost(rel);
+      return { realm: r, rel, fabCost, canAffordFab: treasury >= fabCost, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays };
     });
 
     const canAffordProvoke = treasury >= DIPLOMACY_CONFIG.PROVOKE_COST_GOLD;
     const canAffordGift = treasury >= 5 || Math.floor(rome?.grain || 0) >= 5;
-    const canAffordFab = treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
 
     if (!entries.some((e) => e.realm.id === this._selectedRealmId)) {
       this._selectedRealmId = (entries.find((e) => e.rel.status === 'war') || entries[0])?.realm.id || null;
     }
 
     const structureKey =
-      `dip-v5|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}:${canAffordFab ? 1 : 0}|` +
+      `dip-v5|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}|` +
       entries
         .map(
-          ({ realm, rel, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
-            `${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+          ({ realm, rel, fabCost, canAffordFab, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
+            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
         )
         .join(',');
 
@@ -3184,7 +3185,7 @@ export class RightDrawer {
 
       const detailHtml = entries
         .filter((e) => e.realm.id === this._selectedRealmId)
-        .map(({ realm, rel, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays }) => {
+        .map(({ realm, rel, fabCost, canAffordFab, capitalOccupiedByRome, truceDays, hasCb, fabDays, provCdDays, giftCdDays }) => {
           const meta = REALM_META[realm.id];
           const status = rel.status || 'neutral';
           const warScoreVal = Math.round(Number(rel.warScore) || 0);
@@ -3251,7 +3252,7 @@ export class RightDrawer {
                   hasCb ? 'Kriegsgrund bereit' : fabDays > 0 ? `Fingierung läuft (${fabDays} T)` : 'Kriegsgrund fingieren',
                   `data-dip-fab-label="${esc(realm.id)}"`
                 ),
-                pill: `${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold · ${fabInstant ? 'sofort' : `${days(DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS)} Tage`}`,
+                pill: `${fabCost} Gold · ${fabInstant ? 'sofort' : `${days(DIPLOMACY_CONFIG.FABRICATE_CB_DURATION_TICKS)} Tage`}`,
                 extra:
                   fabDays > 0
                     ? `<span class="dip-act-progress"><span data-dip-fab-progress="${esc(realm.id)}"></span></span>`
