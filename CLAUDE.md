@@ -12,6 +12,7 @@
 |---|---|
 | Karte, Gelände, Städte, Reiche, Bodenfarbe, Modul-Zuordnung | `docs/agent/karte.md` |
 | Zeit/Pause/Ticks, Determinismus, geschützte Systeme | `docs/agent/simulation.md` |
+| Karthago/Punische Kriege, Phasenplan und Stand | `docs/agent/phasen.md` |
 
 `GEMINI.md` und `IMPERIUM_ROMANUM_*.md` nicht lesen (Fremd-Tool bzw. alte Pläne), außer der Nutzer nennt sie.
 
