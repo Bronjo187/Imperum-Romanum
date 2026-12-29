@@ -38,7 +38,7 @@ export class MapModule {
     this._gameState.map.hoveredCell = null;
     this._gameState.map.renderStats = { drawCalls: 0, triangles: 0 };
 
-    // 2) 3D-Civ-6-Diorama aus den 2D-Logikdaten aufbauen
+    // 2) 3D-Civ-6-Diorama aus den 2D-Logikdaten (Aufbau erst in build())
     this.renderer3D = new MapRenderer3D({
       canvas,
       mapGrid: this.grid,
@@ -66,6 +66,16 @@ export class MapModule {
 
     this._onResize = () => this.renderer3D.resize();
     window.addEventListener('resize', this._onResize);
+  }
+
+  /**
+   * Baut das 3D-Diorama auf; muss vor allen anderen Zugriffen auf die Karte laufen.
+   * @param {(percent: number, text: string) => Promise<void>} onStep
+   */
+  async build(onStep) {
+    for (const [percent, text] of this.renderer3D.build()) {
+      await onStep(percent, text);
+    }
   }
 
   /**

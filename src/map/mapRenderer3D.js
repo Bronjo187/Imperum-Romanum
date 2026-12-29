@@ -167,10 +167,19 @@ export class MapRenderer3D {
     this._riverRenderer = null;
     /** @type {TerritoryBorderRenderer | null} */
     this._territoryBorderRenderer = null;
+  }
 
+  /**
+   * Baut die Karte in Schritten auf. Jedes `yield [Prozent, Text]` steht vor der Arbeit,
+   * die es beschreibt, damit der Ladebildschirm dazwischen zeichnen kann.
+   * @returns {Generator<[number, string], void, void>}
+   */
+  *build() {
+    yield [2, 'Himmel und Kartentisch werden aufgestellt …'];
     this._setupLighting();
     this._buildDioramaPlinth();
-    this._buildTerrainMesh();
+    yield* this._buildTerrainMesh();
+    yield [63, 'Meer und Flüsse werden gefüllt …'];
     this._buildDioramaSkirts();
     this._buildWaterMesh();
     this._buildRivers();
@@ -181,6 +190,7 @@ export class MapRenderer3D {
     this._knownTiles = new Map();
     this._isKeyShown = (key) => (key.startsWith('t') ? this._isTileKnown(key) : this._cityEnsembles.isKeyShown(key));
     this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
+    yield [64, 'Städte und Straßen werden gebaut …'];
     this._cityEnsembles = new CityEnsembleRenderer({
       culler: this._culler,
       scene: this.scene,
@@ -195,10 +205,12 @@ export class MapRenderer3D {
     this._cityEffects = new CityEffects(this.scene, this._cityEnsembles, this._mapGrid.getAllCities(), (x, z) =>
       this._surfaceHeight(x, z)
     );
+    yield [69, 'Wälder und Wiesen werden gepflanzt …'];
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
+    yield [77, 'Häfen, Felsen und Grenzen werden gesetzt …'];
     this._buildPassRoads();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
@@ -213,6 +225,7 @@ export class MapRenderer3D {
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
+    yield [79, 'Licht und Dunst werden berechnet …'];
     this._buildDetailLod();
     this._bounce = new BounceLight({ mapGrid: this._mapGrid, scene: this.scene });
     this._leafGlow = new LeafGlow(this._sunDirection);
@@ -328,8 +341,9 @@ export class MapRenderer3D {
     this.scene.add(createTable(this._mapGrid));
   }
 
-  _buildTerrainMesh() {
+  *_buildTerrainMesh() {
     const grid = this._mapGrid;
+    yield [3, 'Gebirge und Flusstäler werden vermessen …'];
     this._buildRelief();
     const cols = grid.cols;
     const rows = grid.rows;
@@ -448,10 +462,11 @@ export class MapRenderer3D {
       }
     }
 
-    const geometry = this._shapeTerrain(fPos.array, colors);
+    const geometry = yield* this._shapeTerrain(fPos.array, colors);
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
 
+    yield [52, 'Gelände wird geglättet …'];
     this._seaDepth = createSeaDepthTexture(geometry.attributes.position.array, grid, this._riverTerrain);
     softenNormals(geometry);
     this._groundColors = this._indexGroundColors(geometry);
@@ -559,15 +574,18 @@ export class MapRenderer3D {
   }
 
   /** Rundet Land und Küste, malt die weichen Farben auf und formt Flusstäler und Grate. */
-  _shapeTerrain(base, baseColors) {
+  *_shapeTerrain(base, baseColors) {
     const map = this._mapGrid;
     // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
     const land = this._landRelief;
+    yield [10, 'Das Land wird abgerundet …'];
     const refined = refineTerrain(base, map.waterSurfaceY, (x, z) =>
       Math.max(0, Math.min(1, map.edgeDistance(x, z) - 1)),
     (x, z) => land.coast(x, z) > -1.2);
+    yield [11, 'Küsten werden gezogen …'];
     const positions = refineShoreline(refined, (x, z, y) =>
       (Math.abs(land.coast(x, z)) < 1.2 ? land.height(x, z, y) - map.waterSurfaceY : NaN));
+    yield [16, 'Landschaft wird eingefärbt …'];
     const sample = createSoftColors(base, baseColors, map);
     const colors = new Float32Array(positions.length);
     const cove = map.getPoi('pirateCove');
@@ -583,10 +601,12 @@ export class MapRenderer3D {
       coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
       color.toArray(colors, i);
     }
+    yield [21, 'Berge werden aufgetürmt …'];
     // Erst nach dem Farbtupfen heben, sonst passen die Farben nicht mehr zur Ausgangshöhe
     this._raiseLand(positions, colors);
     const rivers = this._riverTerrain;
     const alps = this._relief.shape(positions, colors, (x, z, y) => (y > 0.12 ? rivers.valley(x, z, y) : y));
+    yield [36, 'Flusstäler werden gegraben …'];
     return this._carveRiverValleys(alps.positions, alps.colors);
   }
 

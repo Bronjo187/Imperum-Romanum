@@ -24,13 +24,17 @@ import { ChronicleModal } from './ui/chronicleModal.js';
 import { UiAudio } from './ui/uiAudio.js';
 import { PerfOverlay } from './ui/perfOverlay.js';
 import { GfxSettings } from './ui/gfxSettings.js';
+import { createLoadingScreen } from './ui/loadingScreen.js';
 
 /**
  * Bootstrap für Schritt 1:
  * Verdrahtet die getrennten Module (Core, Time, State, Map, Units, UI)
  * mit strikter Trennung von realDeltaTime und gameDeltaTime.
  */
-function bootstrap() {
+async function bootstrap(loading) {
+  await loading.waitForImage();
+  await loading.step(1, 'Weltkarte wird gezeichnet …');
+
   const eventBus = new EventBus();
   const timeSystem = new TimeSystem({ eventBus });
   const engine = new Engine({ timeSystem, eventBus });
@@ -55,6 +59,8 @@ function bootstrap() {
     prng,
     dynamicSpawns: true,
   });
+  await mapModule.build(loading.step);
+  await loading.step(80, 'Völker und Armeen werden aufgestellt …');
 
   const unitsModule = new UnitsModule({
     gameState,
@@ -277,12 +283,25 @@ function bootstrap() {
     eventBus,
   };
 
+  await loading.step(85, 'Modelle und Texturen werden geladen …');
+  await loading.waitForAssets();
+  await loading.step(90, 'Grafik wird vorbereitet …');
   mapModule.warmUp();
   engine.start();
+  await loading.step(100, 'Fertig');
+  loading.done();
+}
+
+function start() {
+  const loading = createLoadingScreen();
+  bootstrap(loading).catch((error) => {
+    console.error(error);
+    loading.fail('Fehler beim Laden. Bitte Seite neu laden.');
+  });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bootstrap, { once: true });
+  document.addEventListener('DOMContentLoaded', start, { once: true });
 } else {
-  bootstrap();
+  start();
 }
