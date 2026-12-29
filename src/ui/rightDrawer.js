@@ -1,5 +1,6 @@
 // @ts-check
 
+import { NORTHERN_REALMS } from '../data/northernRealms.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
 import { getQueueProgress } from '../gameplay/queueProgress.js';
@@ -1124,6 +1125,13 @@ export class RightDrawer {
     this._syncTabButtons();
     this._syncArmyFolderTabs();
     this._render(true);
+  }
+
+  /** Wählt ein Reich im Diplomatie-Reiter, optional mit offenem Geschenk-Fenster. */
+  showRealm(factionId, gift = false) {
+    this._selectedRealmId = factionId;
+    this._render(true);
+    if (gift) this._giftModal.open(factionId);
   }
 
   close() {
@@ -2887,7 +2895,8 @@ export class RightDrawer {
     const readinessKey = RESEARCH_BRANCH_IDS.map((bId) => {
       const nextNode = (statuses[bId] || []).find((n) => !n.isSpecial && n.isNext);
       const curLvl = getResearchLevel(this._gameState, bId, 'rome');
-      return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}`;
+      const specials = (statuses[bId] || []).filter((n) => n.isSpecial).map((n) => n.status).join('');
+      return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}:${specials}`;
     }).join(',');
 
     // 1) Kompakter Struktur-Schlüssel: keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
@@ -3033,6 +3042,7 @@ export class RightDrawer {
       { id: 'celtiberians', name: 'Keltiberer', capitalId: 'numantia', capitalName: 'Numantia', alwaysVisible: false },
       { id: 'iberians', name: 'Iberer', capitalId: 'tarraco', capitalName: 'Tarraco', alwaysVisible: false },
       { id: 'lusitanians', name: 'Lusitaner', capitalId: 'olisipo', capitalName: 'Olisipo', alwaysVisible: false },
+      ...NORTHERN_REALMS.map((r) => ({ id: r.id, name: r.name, capitalId: r.capitalId, capitalName: r.capitalName, alwaysVisible: false })),
     ];
 
     const visibleRealms = realms.filter((r) => {
@@ -3279,10 +3289,14 @@ export class RightDrawer {
         })
         .join('');
 
+      // Die Völkerliste scrollt für sich und behält beim Neuaufbau ihre Stelle
+      const listTop = this._bodyEl.querySelector('.dip-master')?.scrollTop || 0;
       this._bodyEl.innerHTML = `
         <div class="dip-master">${bannersHtml}</div>
         ${detailHtml}
       `;
+      const list = this._bodyEl.querySelector('.dip-master');
+      if (list) list.scrollTop = listTop;
     }
 
     // Flackerfreie In-Place-Updates für Beziehung, WarScore, Spannung & Resttage

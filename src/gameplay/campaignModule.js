@@ -1,5 +1,8 @@
 // @ts-check
 
+import { NORTHERN_REALMS } from '../data/northernRealms.js';
+import { findPathAStar } from '../units/pathfinding.js';
+
 import { isTileInPatrolZone } from '../units/patrolZone.js';
 import { pickDynamicBarbarianCamp } from '../map/dynamicSpawns.js';
 import {
@@ -59,6 +62,7 @@ import {
   FRONTIER_FACTIONS,
   ITALIAN_RIVAL_FACTIONS,
   processDiplomacyDailyTick,
+  isDiplomaticFaction,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
 import { isInHarborZone } from '../map/harborZone.js';
@@ -102,6 +106,8 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   DAILY_GRAIN_PRODUCTION: 6,
   DAILY_GRAIN_CONSUMPTION: 2,
   DAILY_ROME_BASE_GOLD_INCOME: 2,
+  /** Tage zwischen zwei Goldfähren einer Küstenstadt */
+  GOLD_SHIP_INTERVAL_DAYS: 3,
   STARVATION_PEOPLE_PENALTY: 2,
   DAILY_ROME_HEAL_HP: 5,
 
@@ -246,6 +252,12 @@ export function getEffectiveAttack(unit, faction = null) {
       (unit.shipClass === 'trireme' || unit.shipClass === 'quinquereme')
     ) {
       atk *= researchBonuses.heavyShipAttackMult;
+    }
+    if (
+      unit.domain === 'sea' &&
+      (unit.shipClass === 'liburna' || unit.shipClass === 'trireme' || unit.shipClass === 'quinquereme')
+    ) {
+      atk *= researchBonuses.warshipAttackMult;
     }
   }
 
@@ -881,6 +893,10 @@ export class CampaignModule {
     // Aktive Akteurs-IDs (O(1) Zugriff ohne Array-Suchen)
     /** @type {number | null} */
     this._activeCaravanId = null;
+    /** @type {Set<string>} Staaten, die seit der letzten Prüfung eine Stadt verloren haben */
+    this._lostCityFactions = new Set();
+    /** @type {Map<number, string>} Goldfähre (Einheit) -> Herkunftsstadt */
+    this._goldShips = new Map();
     /** @type {number | null} */
     this._activePirateId = null;
     /** @type {number | null} */
@@ -1131,8 +1147,19 @@ export class CampaignModule {
       }
     }
 
+    this._disbandFactions(ITALIAN_RIVAL_FACTIONS);
+
+    this.recomputeTerritory();
+  }
+
+  /**
+   * Löst alle Verbände aufgelöster Staaten auf und beendet ihre diplomatischen Beziehungen.
+   * @param {readonly string[]} factionIds
+   */
+  _disbandFactions(factionIds) {
+    const factions = this._gameState.factions;
     const removedIds = new Set(
-      this._unitsModule.getAllUnits().filter((u) => ITALIAN_RIVAL_FACTIONS.includes(u.faction)).map((u) => u.id)
+      this._unitsModule.getAllUnits().filter((u) => factionIds.includes(u.faction)).map((u) => u.id)
     );
     for (const id of removedIds) this._unitsModule.removeUnit(id);
     for (const unit of this._unitsModule.getAllUnits()) {
@@ -1169,8 +1196,91 @@ export class CampaignModule {
         giftCooldownUntilBaseTick: 0,
       });
     }
+  }
 
-    this.recomputeTerritory();
+  /** Ein Staat ohne jede Stadt ist vollständig erobert und hört auf zu existieren. */
+  _checkEliminatedFactions(tick) {
+    if (this._lostCityFactions.size === 0) return;
+    const cities = this._mapGrid.getAllCities();
+    for (const factionId of this._lostCityFactions) {
+      const faction = this._gameState.factions[factionId];
+      if (!faction || faction.dissolved || cities.some((c) => c.faction === factionId)) continue;
+      faction.dissolved = true;
+      faction.isAI = false;
+      faction.barracksQueue = [];
+      faction.shipyardQueue = [];
+      faction.constructionQueue = [];
+      this._disbandFactions([factionId]);
+      const name = faction.name || factionId;
+      this._gameState.pushLog('system', `${name} ausgelöscht`, 'Die letzte Stadt ist gefallen.');
+      this._eventBus.emit('campaign:factionEliminated', { factionId, name, tick });
+    }
+    this._lostCityFactions.clear();
+  }
+
+  // --- Goldfähren --------------------------------------------------------------------
+
+  /** Steuern von Küstenstädten mit Seehafen reisen per Schiff nach Ostia. */
+  _shipsTaxBySea(city) {
+    if (!city.portId || city.portId === 'ostiaPort' || city.id === 'rome') return false;
+    const port = this._mapGrid.getPort?.(city.portId);
+    const ostia = this._mapGrid.getPoi('ostiaPort');
+    if (!port || !ostia) return false;
+    if (city.hasSeaRouteToRome === undefined) {
+      const route = findPathAStar(this._mapGrid, port.col, port.row, ostia.col, ostia.row, 'sea');
+      city.hasSeaRouteToRome = route.ok && route.path.length > 0;
+    }
+    return city.hasSeaRouteToRome;
+  }
+
+  _dispatchGoldShips() {
+    const ostia = this._mapGrid.getPoi('ostiaPort');
+    if (!ostia) return;
+    for (const city of this._mapGrid.getAllCities()) {
+      if (city.faction !== 'rome' || city.razed || !(city.pendingTradeGold > 0)) continue;
+      city.tradeDays = (city.tradeDays || 0) + 1;
+      if (city.tradeDays < CAMPAIGN_CONFIG.GOLD_SHIP_INTERVAL_DAYS) continue;
+      if ([...this._goldShips.values()].includes(city.id)) continue;
+      const port = this._mapGrid.getPort(city.portId);
+      const unit = this._unitsModule.spawnUnit({
+        name: `Goldfähre ${city.name}`,
+        faction: 'rome',
+        type: 'caravan',
+        col: port.col,
+        row: port.row,
+      });
+      unit.cargoGold = city.pendingTradeGold;
+      city.pendingTradeGold = 0;
+      city.tradeDays = 0;
+      this._goldShips.set(unit.id, city.id);
+      this._unitsModule.issueMoveOrder(unit.id, ostia.col, ostia.row);
+    }
+  }
+
+  _checkGoldShips(tick) {
+    if (this._goldShips.size === 0) return;
+    const ostia = this._mapGrid.getPoi('ostiaPort');
+    for (const unitId of this._goldShips.keys()) {
+      const unit = this._unitsModule.getUnitById(unitId);
+      if (!unit || !unit.alive) {
+        this._goldShips.delete(unitId);
+        continue;
+      }
+      const dx = unit.currPos.x - ostia.col;
+      const dy = unit.currPos.y - ostia.row;
+      if (dx * dx + dy * dy > CAMPAIGN_CONFIG.CARAVAN_ARRIVAL_DIST_SQ) {
+        if (unit.state === 'idle') this._unitsModule.issueMoveOrder(unitId, ostia.col, ostia.row);
+        continue;
+      }
+      const gold = unit.cargoGold;
+      const politics = ensureCuriaPolitics(this._gameState.factions.rome);
+      if (politics) politics.treasury += gold;
+      this._goldShips.delete(unitId);
+      this._unitsModule.removeUnit(unitId);
+      this._gameState.pushLog('system', 'Gold geliefert', `+${gold} Gold in Ostia`);
+      this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+      this._eventBus.emit('campaign:goldDelivered', { tick, gold });
+    }
   }
 
   /**
@@ -1287,7 +1397,7 @@ export class CampaignModule {
     return this._spawnRealmForces(specs);
   }
 
-  /** Startheere der Reiche auf der erweiterten Karte (Osten und Westen). */
+  /** Startheere der Reiche auf der erweiterten Karte (Osten, Westen, Norden). */
   spawnFrontierForces() {
     if (typeof this._mapGrid?.getCity !== 'function') return [];
     return this._spawnRealmForces([
@@ -1305,6 +1415,8 @@ export class CampaignModule {
       { cityId: 'tarraco', faction: 'iberians', units: [{ name: 'Iberische Schildträger', landClass: 'centuria' }] },
       { cityId: 'corduba', faction: 'iberians', units: [{ name: 'Turdetanische Schar', landClass: 'centuria' }] },
       { cityId: 'olisipo', faction: 'lusitanians', units: [{ name: 'Lusitanische Krieger', landClass: 'cohors' }] },
+      { cityId: 'lutetia', faction: 'gauls', units: [{ name: 'Krieger der Parisii', landClass: 'centuria' }] },
+      ...NORTHERN_REALMS.map((r) => ({ cityId: r.capitalId, faction: r.id, units: [{ name: r.army, landClass: /** @type {const} */ ('cohors') }] })),
     ]);
   }
 
@@ -2329,6 +2441,7 @@ export class CampaignModule {
 
     // 2) Karawanen-Ankunft an Ostia prüfen
     this._checkCaravanDelivery(tick);
+    this._checkGoldShips(tick);
 
     // 3) Flottillen-Abfang aus Patrouillenzonen (nutzt isTileInPatrolZone)
     this._updateFleetInterceptions(tick);
@@ -2350,6 +2463,7 @@ export class CampaignModule {
     this._checkItalyUnification(tick);
     this._checkSicilyCaravanUnlock(tick);
     this._checkRomeLostGameOver();
+    this._checkEliminatedFactions(tick);
   }
 
   /**
@@ -2388,7 +2502,7 @@ export class CampaignModule {
         : CAMPAIGN_CONFIG.DAILY_ROME_BASE_GOLD_INCOME;
     const buildingGoldIncome = getRomeBuildingGoldIncome(this._gameState, this._mapGrid);
     const buildingGoldUpkeep = getRomeBuildingGoldUpkeep(this._gameState, this._mapGrid);
-    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').aqueductGoldBonus || 0;
+    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').goldDailyBonus || 0;
     if (politics) {
       const dipDaily = processDiplomacyDailyTick(
         this._gameState,
@@ -3288,6 +3402,9 @@ export class CampaignModule {
         'Piraten versenkt',
         `Volk +${impulse.peopleGain.toFixed(1)}, Kasse +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY} Gold`
       );
+    } else if (unit.type === 'caravan' && unit.cargoGold > 0) {
+      this._goldShips.delete(unit.id);
+      this._gameState.pushLog('system', 'Goldfähre versenkt', `${unit.cargoGold} Gold verloren`);
     } else if (unit.type === 'caravan') {
       rome.stats.caravansLost += 1;
       rome.people = clamp(
@@ -3345,6 +3462,10 @@ export class CampaignModule {
       }
       recordCombatVictory(this._gameState, unit.domain === 'sea' ? 'sea' : 'land', 'rome');
       const victor = this._findRomanVictorNear(unit);
+      // Corvus-Meilenstein: nur karthagische Schiffe, die im Gefecht mit Rom sinken
+      if (unit.domain === 'sea' && victor && rome.stats) {
+        rome.stats.carthageShipsDefeated = (rome.stats.carthageShipsDefeated || 0) + (unit.shipCount || 1);
+      }
       const impulse = applyBattleVictoryPeopleImpulse(this._gameState, {
         enemyMaxHp: unit.maxHp,
         victorUnit: victor,
@@ -3439,6 +3560,8 @@ export class CampaignModule {
    * @param {string} newFaction
    */
   _setCityOwnership(city, newFaction) {
+    // Ausgelöschte Staaten kehren nicht zurück (z. B. durch Aufstände)
+    if (this._gameState.factions[newFaction]?.dissolved) newFaction = 'neutral';
     const oldFaction = city.faction;
     if (oldFaction === newFaction) return;
 
@@ -3454,6 +3577,8 @@ export class CampaignModule {
     }
 
     city.faction = newFaction;
+    city.pendingTradeGold = 0;
+    if (oldFaction !== 'rome' && isDiplomaticFaction(oldFaction)) this._lostCityFactions.add(oldFaction);
 
     if (city.portId && typeof this._mapGrid.getPort === 'function') {
       const port = this._mapGrid.getPort(city.portId);
@@ -4178,7 +4303,12 @@ export class CampaignModule {
           politics.stance === 'optimates' ? CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT : 1;
         const researchTaxMult = getResearchBonuses(this._gameState, 'rome').occupiedTaxMult;
         const effectiveTax = Math.round(rawTax * stanceMult * researchTaxMult);
-        const netGold = effectiveTax - (city.upkeepGoldPerDay || 0);
+        let directTax = effectiveTax;
+        if (this._shipsTaxBySea(city)) {
+          city.pendingTradeGold = (city.pendingTradeGold || 0) + effectiveTax;
+          directTax = 0;
+        }
+        const netGold = directTax - (city.upkeepGoldPerDay || 0);
         if (netGold !== 0) {
           politics.treasury = Math.max(0, politics.treasury + netGold);
           changed = true;
@@ -4250,6 +4380,7 @@ export class CampaignModule {
       }
     }
 
+    this._dispatchGoldShips();
     return changed;
   }
 

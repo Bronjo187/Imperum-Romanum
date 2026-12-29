@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { getFactionBorderSegments } from './territoryModule.js';
 
@@ -21,6 +22,7 @@ export const FACTION_BORDER_STYLES = Object.freeze({
   celtiberians: Object.freeze({ color: '#b5804a', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   iberians: Object.freeze({ color: '#6b7bcb', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
   lusitanians: Object.freeze({ color: '#d0688f', opacity: 0.38, width: 0.18, yOffset: 0.09 }),
+  ...northern((r) => Object.freeze({ color: r.light, opacity: 0.38, width: 0.18, yOffset: 0.09 })),
   barbarians: Object.freeze({ color: '#7a7267', opacity: 0.34, width: 0.16, yOffset: 0.085 }),
   default: Object.freeze({ color: '#94a3b8', opacity: 0.35, width: 0.16, yOffset: 0.085 }),
 });

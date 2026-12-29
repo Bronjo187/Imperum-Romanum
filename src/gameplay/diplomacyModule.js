@@ -13,6 +13,8 @@
  * Piraten (`pirates`) und Barbaren (`barbarians`) sind dauerhaft feindlich und frei angreifbar.
  */
 
+import { NORTHERN_REALMS } from '../data/northernRealms.js';
+
 /** @typedef {'neutral' | 'war' | 'truce' | 'alliance' | 'client'} DiplomacyStatus */
 /** @typedef {'white_peace' | 'tribute' | 'subjugate'} PeaceTerms */
 
@@ -30,12 +32,14 @@ export const DIPLOMACY_FACTIONS = Object.freeze([
   'celtiberians',
   'iberians',
   'lusitanians',
+  ...NORTHERN_REALMS.map((r) => r.id),
 ]);
 
 /** Reiche der erweiterten Karte: Osten (Balkan, Ägypten, Asien) und Westen (Gallien, Spanien). */
 export const EASTERN_FACTIONS = Object.freeze(['macedon', 'hellas', 'egypt', 'seleucids']);
 export const WESTERN_FACTIONS = Object.freeze(['gauls', 'celtiberians', 'iberians', 'lusitanians']);
-export const FRONTIER_FACTIONS = Object.freeze([...EASTERN_FACTIONS, ...WESTERN_FACTIONS]);
+export const NORTHERN_FACTIONS = Object.freeze(NORTHERN_REALMS.map((r) => r.id));
+export const FRONTIER_FACTIONS = Object.freeze([...EASTERN_FACTIONS, ...WESTERN_FACTIONS, ...NORTHERN_FACTIONS]);
 
 export const ALWAYS_HOSTILE_FACTIONS = new Set(['pirates', 'barbarians']);
 

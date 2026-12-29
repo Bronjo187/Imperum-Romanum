@@ -1,5 +1,6 @@
 // @ts-check
 
+import { northern } from '../data/northernRealms.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
 import { ALPINE_MAX_Z, AlpineRelief } from './alpineRelief.js';
@@ -55,6 +56,7 @@ const CITY_FACTION_PALETTE = Object.freeze({
   celtiberians: Object.freeze({ banner: '#8a5a2e', border: '#cf9a62' }),
   iberians: Object.freeze({ banner: '#46549a', border: '#8f9ee6' }),
   lusitanians: Object.freeze({ banner: '#a8436a', border: '#ea8fb0' }),
+  ...northern((r) => Object.freeze({ banner: r.color, border: r.light })),
   barbarians: Object.freeze({ banner: '#6b645c', border: '#a8a29e' }),
   neutral: Object.freeze({ banner: '#788496', border: '#cbd5e1' }),
 });
@@ -166,10 +168,19 @@ export class MapRenderer3D {
     this._riverRenderer = null;
     /** @type {TerritoryBorderRenderer | null} */
     this._territoryBorderRenderer = null;
+  }
 
+  /**
+   * Baut die Karte in Schritten auf. Jedes `yield [Prozent, Text]` steht vor der Arbeit,
+   * die es beschreibt, damit der Ladebildschirm dazwischen zeichnen kann.
+   * @returns {Generator<[number, string], void, void>}
+   */
+  *build() {
+    yield [2, 'Himmel und Kartentisch werden aufgestellt …'];
     this._setupLighting();
     this._buildDioramaPlinth();
-    this._buildTerrainMesh();
+    yield* this._buildTerrainMesh();
+    yield [63, 'Meer und Flüsse werden gefüllt …'];
     this._buildDioramaSkirts();
     this._buildWaterMesh();
     this._buildRivers();
@@ -180,6 +191,7 @@ export class MapRenderer3D {
     this._knownTiles = new Map();
     this._isKeyShown = (key) => (key.startsWith('t') ? this._isTileKnown(key) : this._cityEnsembles.isKeyShown(key));
     this._culler = new ViewCuller(this._mapGrid.waterSurfaceY);
+    yield [64, 'Städte und Straßen werden gebaut …'];
     this._cityEnsembles = new CityEnsembleRenderer({
       culler: this._culler,
       scene: this.scene,
@@ -194,10 +206,12 @@ export class MapRenderer3D {
     this._cityEffects = new CityEffects(this.scene, this._cityEnsembles, this._mapGrid.getAllCities(), (x, z) =>
       this._surfaceHeight(x, z)
     );
+    yield [69, 'Wälder und Wiesen werden gepflanzt …'];
     this._buildMediterraneanTrees();
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
+    yield [75, 'Häfen, Felsen und Grenzen werden gesetzt …'];
     this._buildPassRoads();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
@@ -212,6 +226,7 @@ export class MapRenderer3D {
     });
     this._buildLogicOverlay();
     this._buildHoverCursor();
+    yield [79, 'Licht und Dunst werden berechnet …'];
     this._buildDetailLod();
     this._bounce = new BounceLight({ mapGrid: this._mapGrid, scene: this.scene });
     this._leafGlow = new LeafGlow(this._sunDirection);
@@ -281,6 +296,7 @@ export class MapRenderer3D {
     const horizontal = Math.cos(elevation) * 110;
     sun.position.set(-0.91 * horizontal, Math.sin(elevation) * 110, -0.41 * horizontal);
     sun.castShadow = true;
+    this._sun = sun;
     // Die große Karte braucht mehr Schattenpunkte; schwache Grafikchips (z. B. Raspberry Pi) bleiben bei 2048
     const shadowSize = this._renderer.capabilities.maxTextureSize >= 16384 ? 4096 : 2048;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -293,7 +309,6 @@ export class MapRenderer3D {
     sun.position.addScaledVector(this._sunDirection, 130).add(sun.target.position);
     this._fitShadowFrustum(sun);
     this.scene.add(sun, sun.target);
-    this._sun = sun;
 
     // Kühles Gegenlicht aus Südosten, damit Schattenseiten luftig statt schwarz wirken
     const rim = new THREE.DirectionalLight('#b4d4f8', 0.34);
@@ -330,8 +345,9 @@ export class MapRenderer3D {
     this.scene.add(createTable(this._mapGrid));
   }
 
-  _buildTerrainMesh() {
+  *_buildTerrainMesh() {
     const grid = this._mapGrid;
+    yield [3, 'Gebirge und Flusstäler werden vermessen …'];
     this._buildRelief();
     const cols = grid.cols;
     const rows = grid.rows;
@@ -450,10 +466,11 @@ export class MapRenderer3D {
       }
     }
 
-    const geometry = this._shapeTerrain(fPos.array, colors);
+    const geometry = yield* this._shapeTerrain(fPos.array, colors);
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
 
+    yield [50, 'Gelände wird geglättet …'];
     this._seaDepth = createSeaDepthTexture(geometry.attributes.position.array, grid, this._riverTerrain);
     softenNormals(geometry);
     this._groundColors = this._indexGroundColors(geometry);
@@ -561,15 +578,18 @@ export class MapRenderer3D {
   }
 
   /** Rundet Land und Küste, malt die weichen Farben auf und formt Flusstäler und Grate. */
-  _shapeTerrain(base, baseColors) {
+  *_shapeTerrain(base, baseColors) {
     const map = this._mapGrid;
     // Am Kartenrand nicht wölben, sonst klafft ein Spalt zum Sockel
     const land = this._landRelief;
+    yield [10, 'Das Land wird abgerundet …'];
     const refined = refineTerrain(base, map.waterSurfaceY, (x, z) =>
       Math.max(0, Math.min(1, map.edgeDistance(x, z) - 1)),
     (x, z) => land.coast(x, z) > -1.2);
+    yield [11, 'Küsten werden gezogen …'];
     const positions = refineShoreline(refined, (x, z, y) =>
       (Math.abs(land.coast(x, z)) < 1.2 ? land.height(x, z, y) - map.waterSurfaceY : NaN));
+    yield [16, 'Landschaft wird eingefärbt …'];
     const sample = createSoftColors(base, baseColors, map);
     const colors = new Float32Array(positions.length);
     const cove = map.getPoi('pirateCove');
@@ -585,10 +605,12 @@ export class MapRenderer3D {
       coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
       color.toArray(colors, i);
     }
+    yield [25, 'Berge werden aufgetürmt …'];
     // Erst nach dem Farbtupfen heben, sonst passen die Farben nicht mehr zur Ausgangshöhe
     this._raiseLand(positions, colors);
     const rivers = this._riverTerrain;
     const alps = this._relief.shape(positions, colors, (x, z, y) => (y > 0.12 ? rivers.valley(x, z, y) : y));
+    yield [36, 'Flusstäler werden gegraben …'];
     return this._carveRiverValleys(alps.positions, alps.colors);
   }
 
@@ -603,6 +625,8 @@ export class MapRenderer3D {
     const cBed = new THREE.Color('#6f9c93');
     const cWet = new THREE.Color('#a8996f');
     const cSand = new THREE.Color('#cdb988');
+    const cGravel = new THREE.Color('#c6bb9b');
+    const cReed = new THREE.Color('#4f6b32');
     const color = new THREE.Color();
     /** Bett, Böschung und Ufersaum an einem Punkt [x, y, z, r, g, b] */
     const carve = (p) => {
@@ -616,8 +640,14 @@ export class MapRenderer3D {
       // Mal breite Sandbank, mal Wiese bis ans Wasser
       const sandy = smoothstep((shoreNoise(p[0] * 0.9 + 31, p[2] * 0.9 + 17) - 0.25) / 0.5);
       const reach = 0.12 + sandy * (q.bankW * 0.5 + 0.2);
-      color.lerp(cSand, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep(edge / reach)));
-      color.lerp(cWet, amount * 0.8 * (1 - smoothstep((edge + 0.02) / 0.11)));
+      color.lerp(cSand, amount * 0.82 * sandy * sandy * (1 - smoothstep(edge / reach)));
+      // Wo keine Sandbank liegt, wächst dunkles Ufergrün bis ans Wasser
+      color.lerp(cReed, amount * 0.65 * (1 - sandy) * (1 - smoothstep((edge - 0.02) / 0.3)));
+      color.lerp(cWet, amount * (0.3 + 0.5 * sandy) * (1 - smoothstep((edge + 0.02) / 0.11)));
+      // Helle Kiesbank in der Innenkurve, körnig
+      const bar = smoothstep(((q.bar ?? 0) - 0.1) / 0.4);
+      const grain = 0.8 + shoreNoise(p[0] * 9, p[2] * 9) * 0.2;
+      color.lerp(cGravel, Math.min(1, amount * bar * grain * 1.2) * (1 - smoothstep((edge - 0.2) / 0.18)));
       color.lerp(cBed, amount * smoothstep((-edge - 0.01) / 0.12));
       return [p[0], rivers.shape(p[0], p[2], p[1]), p[2], color.r, color.g, color.b];
     };
@@ -635,7 +665,9 @@ export class MapRenderer3D {
       return Math.abs(hit.edge) < len / 2 + 0.04 || (len > (hit.lake ? BANK_EDGE / 2 : BANK_EDGE) && hit.edge < hit.bankW + 0.22);
     };
     const divide = (a, b, c) => {
-      const cut = [splits(a, b), splits(b, c), splits(c, a)];
+      // Flache Splitter (drei Punkte auf einer Linie) würden sich beim Teilen endlos wiederholen
+      const flat = Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) < 1e-4;
+      const cut = flat ? [false, false, false] : [splits(a, b), splits(b, c), splits(c, a)];
       const n = cut.filter(Boolean).length;
       if (n === 0) {
         for (const p of [carve(a), carve(b), carve(c)]) {
@@ -782,7 +814,7 @@ export class MapRenderer3D {
           const pick = seededRand(gx, gz, 1237 + t * 23) < 0.8 ? lead : seededRand(gx, gz, 1249 + t * 29);
           let kind;
           // Höhenstufen wie im Boden-Shader: Tannen im Bergwald, darüber kahler Fels und Schnee
-          const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx));
+          const climb = this._surfaceHeight(tx, tz) - (wz < ALPINE_MAX_Z ? 0 : warmShift(tx, wz));
           if (climb > 3.1 + seededRand(gx, gz, 1381 + t) * 0.5) continue;
           if (!wooded && pasture > 0.2) kind = pick < 0.75 ? 'oak' : 'olive';
           else if (tid === TERRAIN_ID.HILLS && climb >= 1.75) kind = 'fir';
@@ -2117,6 +2149,16 @@ export class MapRenderer3D {
     for (const material of [city.stone, city.marble, city.roof, city.model]) bounce.patch(material, 'prop');
     bounce.patch(this._getFloraMaterial(), 'prop');
     for (const { material } of this._floraLod.fogTargets) bounce.patch(material, 'prop');
+  }
+
+  /**
+   * @param {0 | 1 | 2} level Sonnenschatten: 0 aus, 1 sparsam (nur Unbewegtes), 2 voll.
+   * Die Einheiten selbst schaltet der UnitRenderer.
+   */
+  setShadowLevel(level) {
+    this._sun.castShadow = level > 0;
+    this._cityEnsembles.setFloatingShadows(level === 2);
+    this._shadows.invalidate();
   }
 
   /** @param {boolean} enabled Farbiges Bodenlicht samt Abdunklung unter Bäumen und an Mauern. */

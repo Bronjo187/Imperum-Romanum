@@ -1,6 +1,6 @@
 // @ts-check
 
-import { EASTERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
+import { EASTERN_FACTIONS, NORTHERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.js';
 
 /**
  * Datengetriebene Einheiten-Vorlagen (Vorbereitung für Schritt 3–5:
@@ -105,6 +105,8 @@ import { EASTERN_FACTIONS, WESTERN_FACTIONS } from '../gameplay/diplomacyModule.
  * @property {number} embarkedTransports
  * @property {number} embarkReadyAtTick
  * @property {boolean} [aiRepairing] KI-Flotte fährt bzw. liegt zur Reparatur im Hafen
+ * @property {number} [convoyId] Verband gemeinsam losgeschickter Schiffe/Fähren (0 = keiner)
+ * @property {number} [convoySpeed] Tempo des langsamsten Verbandsmitglieds auf See
  * @property {boolean} embarkingAtPort
  * @property {CombatState} combatState
  * @property {number | null} interceptTargetId
@@ -597,7 +599,7 @@ export const UNIT_TYPES = Object.freeze({
 export function landArmyTypeOf(factionId) {
   if (factionId === 'rome') return 'legion';
   if (factionId === 'carthage') return 'carthageArmy';
-  if (WESTERN_FACTIONS.includes(factionId)) return 'tribalArmy';
+  if (WESTERN_FACTIONS.includes(factionId) || NORTHERN_FACTIONS.includes(factionId)) return 'tribalArmy';
   return EASTERN_FACTIONS.includes(factionId) ? 'hellenicArmy' : 'italianArmy';
 }
 

@@ -27,7 +27,7 @@ export const DESERT_GLSL = (p) =>
   + ` : max(step(${p}.x, -8.0) * smoothstep(43.5, 45.5, ${p}.z), smoothstep(81.5, 86.5, ${p}.z)))`;
 
 /** 0 in Italien, 1 auf der erweiterten Karte (wie `outer` in landRelief.js). */
-const OUTER_GLSL = (x) => `max(smoothstep(48.0, 66.0, ${x}), 1.0 - smoothstep(-78.0, -60.0, ${x}))`;
+const OUTER_GLSL = (x, z) => `max(max(smoothstep(48.0, 66.0, ${x}), 1.0 - smoothstep(-78.0, -60.0, ${x})), smoothstep(62.0, 70.0, -${z}))`;
 
 const smooth = (a, b, v) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
@@ -538,12 +538,12 @@ export function applyPaintedGround(material, landUniforms) {
 
           // Hochgebirge: nach oben Wiese -> Bergwald -> Fels -> Schnee, alle Grenzen weich und fleckig
           // Alpenbogen: im Norden, im Westen weiter nach Süden
-          float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x)) * smoothstep(-78.0, -60.0, vSurfPos.x);
+          float alps = smoothstep(27.0, 33.0, -vSurfPos.z + 14.0 * smoothstep(36.0, 46.0, -vSurfPos.x)) * smoothstep(-78.0, -60.0, vSurfPos.x) * (1.0 - smoothstep(64.0, 72.0, -vSurfPos.z));
           vec2 rockSlope = vec2(0.0);
           // Alle Gebirge tragen die Höhenstufen der Alpen; im wärmeren Süden liegen sie höher.
           // Wüste und Ätna (Basalt) behalten ihren eigenen Fels.
           float stages = (1.0 - desert) * smoothstep(2.6, 3.8, distance(p, ${etna}));
-          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, ${OUTER_GLSL('p.x')});
+          float climb = vSurfPos.y - (1.0 - alps) * mix(0.55, 1.05, ${OUTER_GLSL('p.x', 'p.y')});
           float high = smoothstep(3.0, 4.2, vSurfPos.y) * (1.0 - stages);
           float mount = smoothstep(1.5, 2.3, climb) * stages;
           if (high + mount > 0.0) {

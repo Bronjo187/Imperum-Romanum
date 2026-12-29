@@ -31,6 +31,7 @@ import { clothTime } from './clothTime.js';
 import { seaSwell } from '../map/seaShading.js';
 import { ContactShadows } from './contactShadows.js';
 import { UnitStacks } from './unitStacks.js';
+import { UnitIcons, ICON_WIDTH_PX } from './unitIcons.js';
 
 const MAX_ARROW_POINTS = 512;
 /** Farben der Marschlinien je Befehlsart. */
@@ -104,6 +105,18 @@ function visualLandClass(unit) {
   return unit.maxHp <= LAND_WEIGHT_STATS[3].maxHp ? 'cohors' : 'legio';
 }
 
+/** Schattenwurf merken und abschalten. @param {any} object */
+function disableCastShadow(object) {
+  if (!object.castShadow) return;
+  object.userData.sunShadow = true;
+  object.castShadow = false;
+}
+
+/** @param {any} object */
+function restoreCastShadow(object) {
+  if (object.userData.sunShadow) object.castShadow = true;
+}
+
 export class UnitRenderer {
   /**
    * @param {object} params
@@ -153,6 +166,7 @@ export class UnitRenderer {
     this._rootGroup = new THREE.Group();
     this._rootGroup.name = 'Units3DRoot';
     this._rootGroup.userData.shadowMoves = true;
+    this._sunShadows = false;
     this._scene.add(this._rootGroup);
 
     /** @type {Map<number, { unitType: string, domain: string, group: THREE.Group, bodyGroup: THREE.Group, hitbox: THREE.Mesh | null, hpBarGroup: THREE.Group, hpFill: THREE.Mesh, hpFillMat: THREE.MeshBasicMaterial, combatRing: THREE.Mesh, yaw: number, arrow: ReturnType<UnitRenderer['_createMarchArrowRig']> | null, worldX: number, worldY: number, worldZ: number }>} */
@@ -189,6 +203,7 @@ export class UnitRenderer {
     this._effects = new UnitEffects(this._rootGroup, this._surfaceHeight, fogRenderer?.uniforms);
     this._contactShadows = new ContactShadows(this._rootGroup, this._surfaceHeight);
     this._stacks = new UnitStacks(this._rootGroup, unitsModule, collectMapLabels);
+    this._icons = new UnitIcons(this._rootGroup);
     this._initBadgeTooltip();
     // Fackeln und Lagerfeuer der Plünderer: wandern mit, daher jedes Bild neu befüllt
     this._flames = new ParticleField(this._rootGroup, { capacity: 256, looping: true, name: 'UnitFlames' });
@@ -1141,11 +1156,18 @@ export class UnitRenderer {
 
       proj.set(visual.worldX, visual.worldY + 0.85 * (visual.ringScale || 1), visual.worldZ);
       proj.project(this._camera);
+      const icon = this._icons.active ? this._icons.boxOf(this._stacks.leaderIdOf(unit.id)) : null;
 
       const inView = proj.z >= -1 && proj.z <= 1;
       const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
       const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
-      out.push({ unitId: unit.id, x: sx, y: sy, inView });
+      // Fernansicht: gewählt wird, wessen Schild im Rahmen liegt
+      out.push({
+        unitId: unit.id,
+        x: icon ? rect.left + (icon.left + icon.right) / 2 : sx,
+        y: icon ? rect.top + (icon.top + icon.bottom) / 2 : sy,
+        inView,
+      });
     }
 
     return out;
@@ -1182,6 +1204,11 @@ export class UnitRenderer {
    * @returns {number | null}
    */
   pickVisibleEnemyAtScreen(clientX, clientY, requiredDomain) {
+    const icon = this._iconAt(clientX, clientY);
+    if (icon && !icon.own) {
+      const target = this._unitsModule.getUnitById(icon.id);
+      if (target?.alive && getEffectiveCombatDomain(target) === requiredDomain) return icon.id;
+    }
     if (this._enemyHitboxes.length === 0) return null;
     const rect = this._canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -1217,6 +1244,11 @@ export class UnitRenderer {
    * @returns {number | null} unitId oder null
    */
   pickUnitAtScreen(clientX, clientY) {
+    const icon = this._iconAt(clientX, clientY);
+    if (icon?.own) {
+      const type = this._unitsModule.getUnitById(icon.id)?.type;
+      if (type === 'legion' || type === 'fleet') return icon.id;
+    }
     const rect = this._canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -1400,13 +1432,21 @@ export class UnitRenderer {
     this._flames.restart();
     this._flames.time.value = this._simAnimTime;
     const groupBlend = 1 - Math.exp(-6 * Math.max(0, realDeltaTime));
-    const contact = this._contactShadows.enabled ? this._contactShadows : null;
-    contact?.begin();
+    const contact = this._contactShadows;
+    contact.begin();
+    const distance = this._unitsModule._gameState?.camera?.distance ?? 0;
+    const iconView = this._icons.update(distance);
+    // Schildbreite in Kacheln beim aktuellen Abstand
+    const iconJoin = iconView
+      ? (ICON_WIDTH_PX * distance * 2 * Math.tan((this._camera.fov * Math.PI) / 360)) /
+        Math.max(1, this._canvas.clientHeight) / cellSize
+      : 0;
     this._stacks.layout(
       units,
       alpha,
       (unit) => devRevealAll || !this._fogOfWar || this._fogOfWar.isUnitVisibleToFaction(unit, 'rome'),
-      activeSelectionSet
+      activeSelectionSet,
+      iconJoin
     );
     this._layoutShipGroups(units, alpha);
 
@@ -1434,6 +1474,8 @@ export class UnitRenderer {
         visual.fxX = undefined;
         continue;
       }
+
+      if (visual.bodyGroup) visual.bodyGroup.visible = !iconView;
 
       // 1) Weiche 2D-Alpha-Interpolation: lerp(prevPos, currPos, alpha)
       let interpCol = unit.prevPos.x + (unit.currPos.x - unit.prevPos.x) * alpha;
@@ -1589,6 +1631,15 @@ export class UnitRenderer {
       }
       if (visual.ferrySail) visual.ferrySail.rotation.y = breath * 0.07;
 
+      if (iconView) {
+        // Nur das Schild (siehe _updateIcons) und die Marschlinie
+        visual.fxX = undefined;
+        visual.hpBarGroup.visible = false;
+        visual.combatRing.visible = false;
+        if (visual.arrow) this._updateMarchArrow(unit, visual, 1.5);
+        continue;
+      }
+
       // Bugwelle bzw. Marschstaub
       this._effects.track(visual, unit, Math.hypot(moveDx, moveDz) > 1e-4, onWater);
 
@@ -1628,7 +1679,7 @@ export class UnitRenderer {
         this._showGroundRing(this._materials.combatRing, ringX, ringZ, landRadius + 0.18, 0.09, visual, 0.18);
       }
 
-      if (contact) {
+      {
         if (onWater) {
           const size = shipScale;
           contact.add(px, pz, 1.9 * size, 4.4 * size, visual.yaw, grid.waterSurfaceY + waterOffset);
@@ -1699,12 +1750,22 @@ export class UnitRenderer {
     }
 
     this._placeStacked();
-    this._stacks.updateBadges(this._unitVisuals, this._camera, this._canvas.clientWidth, this._canvas.clientHeight);
+    if (iconView) {
+      this._stacks.hideBadges();
+      this._updateIcons(units, activeSelectionSet);
+    } else {
+      this._icons.begin(1, 1);
+      this._icons.end();
+      this._stacks.updateBadges(this._unitVisuals, this._camera, this._canvas.clientWidth, this._canvas.clientHeight);
+    }
     this._updateBadgeTooltip();
 
     this._effects.end();
-    contact?.end();
+    contact.end();
     this._flames.commit();
+    // Nur bei Schattenstufe „Voll“ werfen Einheiten Sonnenschatten: sonst würde bei jeder
+    // Bewegung die ganze Schattenkarte samt Gelände neu gezeichnet. Den Kontaktschatten haben sie immer.
+    this._rootGroup.traverse(this._sunShadows ? restoreCastShadow : disableCastShadow);
 
     // 5) Alle nicht benötigten Auswahl-, Feldherrn- & Formierungs-Ringe im Pool ausblenden
     for (let r = selectionRingIdx; r < this._selectionRings.length; r++) {
@@ -1719,7 +1780,7 @@ export class UnitRenderer {
       this._hoveredEnemyId !== null ? this._unitVisuals.get(this._hoveredEnemyId) : null;
     const hoveredOnLand =
       hoveredEnemyVisual && (hoveredEnemyVisual.landSubModel || hoveredEnemyVisual.warband);
-    if (hoveredOnLand && hoveredEnemyVisual.group.visible) {
+    if (!iconView && hoveredOnLand && hoveredEnemyVisual.group.visible) {
       this._showGroundRing(
         this._materials.combatRing,
         hoveredEnemyVisual.worldX,
@@ -1731,7 +1792,7 @@ export class UnitRenderer {
     for (let g = this._groundRingCount; g < this._groundRings.length; g++) {
       this._groundRings[g].mesh.visible = false;
     }
-    if (hoveredEnemyVisual && !hoveredOnLand && hoveredEnemyVisual.group.visible) {
+    if (!iconView && hoveredEnemyVisual && !hoveredOnLand && hoveredEnemyVisual.group.visible) {
       this._enemyHoverRing.visible = true;
       this._enemyHoverRing.position.set(
         hoveredEnemyVisual.worldX,
@@ -1756,6 +1817,51 @@ export class UnitRenderer {
         this._rejectMarker.group.visible = false;
       }
     }
+  }
+
+  /** Fernansicht: ein Piktogramm-Schild je sichtbarem Verband bzw. Stapel. */
+  _updateIcons(units, selected) {
+    const icons = this._icons;
+    const width = this._canvas.clientWidth;
+    const height = this._canvas.clientHeight;
+    this._camera.updateMatrixWorld();
+    icons.begin(width, height);
+    // Eigene und ausgewählte zuletzt: sie liegen dann obenauf
+    const rank = (u) => Number(u.faction === 'rome') + Number(selected.has(u.id)) * 2;
+    const shown = units
+      .filter((u) => u.alive && this._unitVisuals.get(u.id)?.group.visible)
+      .sort((a, b) => rank(a) - rank(b));
+    for (const unit of shown) {
+      const visual = this._unitVisuals.get(unit.id);
+      const ids = this._stacks.idsOf(unit.id);
+      const [hp, maxHp] = this._stacks.healthOf(unit);
+      let strength = 0;
+      for (const id of ids) {
+        const member = this._unitsModule.getUnitById(id);
+        if (member) strength += this._stacks.strengthOf(member);
+      }
+      icons.add(this._camera, { x: visual.worldX, y: visual.worldY, z: visual.worldZ }, {
+        id: unit.id,
+        faction: unit.faction,
+        sign: unit.type === 'caravan' ? 'cargo' : unit.domain === 'sea' ? 'sea' : 'land',
+        embarked: Boolean(unit.isEmbarked),
+        strength: Math.round(strength),
+        count: ids.length,
+        health: maxHp > 0 ? hp / maxHp : 0,
+        selected: ids.some((id) => selected.has(id)),
+        fighting: unit.combatState === 'fighting',
+      });
+    }
+    icons.end();
+    const unitsPerPixel = (2 * Math.tan((this._camera.fov * Math.PI) / 360)) / Math.max(1, height);
+    this._stacks.liftLabels(this._camera, unitsPerPixel, icons.boxes, icons.used);
+  }
+
+  /** Piktogramm-Schild unter dem Mauszeiger (nur in der Fernansicht). */
+  _iconAt(clientX, clientY) {
+    if (!this._icons.active) return null;
+    const rect = this._canvas.getBoundingClientRect();
+    return this._icons.boxAt(clientX - rect.left, clientY - rect.top);
   }
 
   /** Erklärung zum Stapelschild beim Überfahren (Optik wie die übrigen Tooltips). */
@@ -1786,6 +1892,8 @@ export class UnitRenderer {
     if (this._pointer) {
       const rect = this._canvas.getBoundingClientRect();
       badge = this._stacks.badgeAt(this._pointer.x - rect.left, this._pointer.y - rect.top);
+      badge ??= this._iconAt(this._pointer.x, this._pointer.y);
+      if (badge && !badge.strength) badge = null;
     }
     tip.hidden = !badge;
     if (!badge) return;
@@ -1992,9 +2100,9 @@ export class UnitRenderer {
   /**
    * Gibt alle GPU-Geometrien, Texturen und Materialien sauber frei.
    */
-  /** @param {boolean} enabled Weiche Schatten unter Truppen und Schiffen. */
-  setContactShadows(enabled) {
-    this._contactShadows.setEnabled(enabled);
+  /** @param {boolean} enabled Sonnenschatten auch für Truppen und Schiffe. */
+  setSunShadows(enabled) {
+    this._sunShadows = enabled;
   }
 
   dispose() {
@@ -2012,6 +2120,7 @@ export class UnitRenderer {
     this._flames.dispose();
     this._contactShadows.dispose();
     this._stacks.dispose();
+    this._icons.dispose();
     if (this._badgeTip) {
       this._canvas.removeEventListener('pointermove', this._onPointerMove);
       this._canvas.removeEventListener('pointerleave', this._onPointerLeave);

@@ -5,7 +5,9 @@
  * (Kriegserklärung, Friedens- oder Bündnisangebot) mit Auto-Pause über `modalPauseCount`.
  */
 
-const FACTION_LABELS = Object.freeze({
+import { northern } from '../data/northernRealms.js';
+
+export const FACTION_LABELS = Object.freeze({
   etruscans: 'Etrusker (Veji)',
   samnites: 'Samniten (Bovianum)',
   magna_graecia: 'Magna Graecia (Tarent)',
@@ -18,6 +20,7 @@ const FACTION_LABELS = Object.freeze({
   celtiberians: 'Keltiberer (Numantia)',
   iberians: 'Iberer (Tarraco)',
   lusitanians: 'Lusitaner (Olisipo)',
+  ...northern((r) => `${r.name} (${r.capitalName})`),
   rome: 'Rom',
 });
 

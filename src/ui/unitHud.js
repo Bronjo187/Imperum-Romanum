@@ -957,14 +957,16 @@ export class UnitHud {
     if (this._singleStatsEl) this._singleStatsEl.hidden = true;
     if (this._groupWrapEl) this._groupWrapEl.hidden = false;
     this._zoneRowEl.hidden = true;
-    this._patrolBtn.hidden = true;
+    // Reine Flottenverbände dürfen gemeinsam patrouillieren
+    const fleetOnly = selectedUnits.every((u) => u.type === 'fleet' && u.faction === 'rome');
+    this._patrolBtn.hidden = !fleetOnly;
     if (this._lifeEl) this._lifeEl.hidden = true;
     if (this._moreEl) this._moreEl.hidden = true;
     this._centerBtn.classList.remove('btn-primary');
     this._centerBtn.classList.add('btn-secondary');
     if (this._allegianceRowEl) this._allegianceRowEl.hidden = true;
     if (this._bindWrapEl) this._bindWrapEl.hidden = true;
-    if (this._patrolHintEl) this._patrolHintEl.hidden = true;
+    if (this._patrolHintEl) this._patrolHintEl.hidden = !fleetOnly;
 
     let landCount = 0;
     let seaCount = 0;

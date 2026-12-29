@@ -14,7 +14,11 @@ const STEP = 0.25;
 const TOTAL = spalten / STEP, ROWS = zeilen / STEP;
 // Zwei Fenster statt einer Riesenfläche: Das rechnet schneller und lässt die Berge
 // östlich davon bis auf Feinheiten der Erosion gleich. Im Streifen SEAM gehen beide ineinander über.
-const WINDOWS = [{ x0: ursprung.x, cols: 184 / STEP }, { x0: -60, cols: 270 / STEP }];
+// Nordeuropa hat ein eigenes Fenster, damit die Berge südlich davon unverändert bleiben
+const SOUTH_Z = -65, SOUTH_ROWS = (115 - SOUTH_Z) / STEP;
+const WINDOWS = [{ x0: ursprung.x, z0: SOUTH_Z, cols: 184 / STEP, lines: SOUTH_ROWS }, { x0: -60, z0: SOUTH_Z, cols: 270 / STEP, lines: SOUTH_ROWS }];
+const NORTH = { x0: ursprung.x, z0: ursprung.z, cols: TOTAL, lines: (-57 - ursprung.z) / STEP };
+const SEAM_Z = [-63, -57];
 const SEAM = [-58, -50];
 const CELLS_PER_M = 33 / 4000;              // wie in den Alpen, bei doppelter Schrittweite
 const UNIT_M = 16;
@@ -53,15 +57,15 @@ function at(field, x, z) {
 }
 
 /** Erodierte Höhen (Meter) eines Fensters der Karte. */
-function bake({ x0, cols }) {
+function bake({ x0, z0, cols, lines }) {
   // Der Löser rechnet quadratisch; der Streifen unterhalb bleibt flach und kostet kaum etwas
-  const size = Math.max(cols, ROWS), count = size * size;
+  const size = Math.max(cols, lines), count = size * size;
   const uplift = new Float32Array(count), limit = new Float32Array(count), base = new Float32Array(count);
-  const meters = new Float32Array(cols * ROWS);
-  for (let j = 0; j < ROWS; j++) {
+  const meters = new Float32Array(cols * lines);
+  for (let j = 0; j < lines; j++) {
     for (let i = 0; i < cols; i++) {
       const k = j * size + i;
-      const x = x0 + (i + 0.5) * STEP, z = ursprung.z + (j + 0.5) * STEP;
+      const x = x0 + (i + 0.5) * STEP, z = z0 + (j + 0.5) * STEP;
       const wx = x + (fbm(x * 1.07 + 70, z * 1.07 + 70, 3) - 0.44) * 0.9, wz = z + (fbm(x * 1.07 + 111, z * 1.07 + 77, 3) - 0.44) * 0.9;
       const m = at(mean, wx, wz);
       meters[j * cols + i] = m;
@@ -71,7 +75,7 @@ function bake({ x0, cols }) {
       const top = m + Math.max(0, at(peak, wx, wz) - m) * crest;
       const cap = Math.max(0, top - 120) * CELLS_PER_M * (0.82 + fbm(x * 0.5 + 40, z * 0.5 + 40, 4) * 0.4);
       limit[k] = cap;
-      if (i < 2 || j < 2 || i > cols - 3 || j > ROWS - 3 || cap < 1) base[k] = cap;
+      if (i < 2 || j < 2 || i > cols - 3 || j > lines - 3 || cap < 1) base[k] = cap;
       else uplift[k] = 0.3 + 0.6 * smooth(1.5, 15, cap);
     }
   }
@@ -83,13 +87,15 @@ function bake({ x0, cols }) {
   });
 }
 
-const [west, east] = WINDOWS.map(bake);
+const [west, east, north] = [...WINDOWS, NORTH].map(bake);
 const bytes = Buffer.alloc(TOTAL * ROWS);
 for (let k = 0; k < bytes.length; k++) {
-  const x = ursprung.x + ((k % TOTAL) + 0.5) * STEP, row = Math.floor(k / TOTAL);
-  const sample = (field, { x0, cols }) => field[row * cols + Math.floor((x - x0) / STEP)];
+  const x = ursprung.x + ((k % TOTAL) + 0.5) * STEP, z = ursprung.z + (Math.floor(k / TOTAL) + 0.5) * STEP;
+  const sample = (field, { x0, z0, cols }) => field[Math.floor((z - z0) / STEP) * cols + Math.floor((x - x0) / STEP)];
   const t = smooth(SEAM[0], SEAM[1], x);
-  const value = (t < 1 ? sample(west, WINDOWS[0]) * (1 - t) : 0) + (t > 0 ? sample(east, WINDOWS[1]) * t : 0);
+  const s = smooth(SEAM_Z[0], SEAM_Z[1], z);
+  const south = s > 0 ? (t < 1 ? sample(west, WINDOWS[0]) * (1 - t) : 0) + (t > 0 ? sample(east, WINDOWS[1]) * t : 0) : 0;
+  const value = (s < 1 ? sample(north, NORTH) * (1 - s) : 0) + south * s;
   bytes[k] = Math.max(0, Math.min(255, Math.round(value / UNIT_M)));
 }
 writeFileSync(new URL('../src/map/mountainData.js', import.meta.url), `// Erzeugt von scripts/bake-gebirge.mjs – nicht von Hand ändern.

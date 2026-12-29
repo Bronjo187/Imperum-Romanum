@@ -22,13 +22,23 @@ const NODE_HISTORY = Object.freeze({
   economy_3: 'Steuerpächter und Statthalter ziehen Abgaben aus den Provinzen ein und füllen die Staatskasse.',
   economy_4: 'Die Annona sichert die Getreideversorgung der Hauptstadt – Brot und Ruhe für das Volk.',
   economy_aqueduct: 'Die Aqua Appia leitet frisches Quellwasser über steinerne Bögen nach Rom – für gesunde Bürger, blühende Gärten und lebendige Märkte.',
+  economy_roads: 'Die Via Appia verbindet Rom mit Capua – gepflasterte Straßen tragen Händler und Legionen schneller ans Ziel.',
+  economy_coinage: 'Mit eigenen Münzen wird der Handel berechenbar und die Staatskasse voller.',
+  economy_latifundia: 'Große Landgüter bewirtschaften weite Flächen und liefern verlässlich Getreide nach Rom.',
+  army_pilum: 'Der Wurfspeer verbiegt sich beim Aufprall und macht feindliche Schilde unbrauchbar.',
+  army_supply: 'Ein geordneter Tross mit Handmühlen und Feldöfen spart Korn auf jedem Feldzug.',
+  army_marches: 'Schweres Marschgepäck und tägliche Übung: Die Legionäre legen weite Strecken im Eilschritt zurück.',
+  navy_corvus: 'Die Enterbrücke mit dem Eisendorn verwandelt Seeschlachten in Enterkämpfe – Roms Antwort auf Karthagos Seeleute.',
+  navy_lighthouses: 'Signalfeuer an den Küsten lassen die Patrouillen weiter ausgreifen.',
+  navy_drydocks: 'In überdachten Docks wird auch bei schlechtem Wetter gebaut.',
+  navy_pitch: 'Die Wälder Bruttiums liefern Holz und Pech für den Schiffbau.',
   army_1: 'Der Bürger-Soldat: Landbesitzende Männer werden im Kriegsfall aufgeboten und stellen sich selbst.',
   army_2: 'Die Manipel- und Kohortengliederung macht das Heer beweglicher und im Kampf flexibler.',
   army_3: 'Mit der Legionsreform entsteht der große, einheitlich ausgerüstete Verband.',
   army_4: 'Berufssoldaten und feste Versorgungslinien machen das Heer dauerhaft einsatzbereit.',
   navy_1: 'Küstenwachen und leichte Liburnen schützen Häfen und Handelswege vor Piraten.',
   navy_2: 'Die Trireme bringt Rom erstmals eine echte Kriegsflotte für das Tyrrhenische Meer.',
-  navy_3: 'Der Corvus verwandelt Seeschlachten in Enterkämpfe – ideal für Roms Fußtruppen.',
+  navy_3: 'Die Quinquereme mit fünf Ruderreihen trägt ganze Kampftrupps in die Seeschlacht.',
   navy_4: 'Serienbau in staatlichen Werften sichert die Seeherrschaft im westlichen Mittelmeer.',
 });
 
@@ -74,6 +84,20 @@ const NODE_SVGS = Object.freeze({
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-3 1-4-4 1-3z"/><path d="M15 9l-9 9"/><path d="M3 18l3 3"/><path d="M2 8h9"/><path d="M3 8c0 4 2 6 4 6h1"/></svg>',
 });
 
+/** Sonderforschungen teilen sich die vorhandenen Piktogramme */
+const SPECIAL_ICONS = Object.freeze({
+  economy_roads: 'economy_2',
+  economy_coinage: 'economy_3',
+  economy_latifundia: 'economy_1',
+  army_pilum: 'army_2',
+  army_supply: 'economy_4',
+  army_marches: 'army_1',
+  navy_corvus: 'navy_3',
+  navy_lighthouses: 'navy_1',
+  navy_drydocks: 'navy_4',
+  navy_pitch: 'navy_2',
+});
+
 /** Effekt-Kurz-Pill je Plakette */
 const NODE_PILLS = Object.freeze({
   economy_1: 'Wirtschaftsgeb. I',
@@ -94,11 +118,23 @@ const NODE_PILLS = Object.freeze({
 const LOCK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
 
-const ARROW_SVG =
-  '<svg viewBox="0 0 32 16" aria-hidden="true"><path d="M0 5h19V0l13 8-13 8v-5H0z" fill="currentColor"/></svg>';
+/** Maße der Baumfläche in px */
+const TREE = Object.freeze({ w: 256, h: 100, gapX: 56, gapY: 26 });
 
-const BRANCH_ARROW_SVG =
-  '<svg viewBox="0 0 42 48" fill="none" aria-hidden="true"><path d="M14 0v28h16v-5l12 8-12 8v-5H8V0h6z" fill="currentColor"/></svg>';
+/** Platz je Sonderforschung: [Spalte 0..3, Reihe] */
+const TREE_SLOTS = Object.freeze({
+  economy_aqueduct: [1, 1],
+  economy_roads: [2, 1],
+  economy_coinage: [2, 2],
+  economy_latifundia: [3, 2],
+  army_pilum: [2, 1],
+  army_supply: [2, 2],
+  army_marches: [3, 1],
+  navy_corvus: [1, 1],
+  navy_lighthouses: [2, 1],
+  navy_drydocks: [2, 2],
+  navy_pitch: [3, 2],
+});
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
 const NODE_BONUSES = Object.freeze({
@@ -506,36 +542,9 @@ export class ResearchTreeModal {
     const mainNodes = allBranchNodes.filter((n) => !n.isSpecial);
     const specialNodes = allBranchNodes.filter((n) => n.isSpecial);
 
-    const mainCardsHtml = mainNodes
-      .map((node, i) => {
-        const arrow =
-          i === 0
-            ? ''
-            : `<span class="rt-arrow ${node.status === 'locked' ? '' : 'is-lit'}">${ARROW_SVG}</span>`;
-        return arrow + this._cardHtml(node, selectedNode);
-      })
-      .join('');
-
-    const specialRowHtml = specialNodes.length
-      ? `
-        <div class="rt-branch-row rf-accent-${bId}">
-          <div class="rt-branch-spacer" aria-hidden="true"></div>
-          ${specialNodes
-            .map(
-              (node) => `
-                <span class="rt-branch-connector ${node.status === 'locked' ? '' : 'is-lit'}" aria-hidden="true">${BRANCH_ARROW_SVG}</span>
-                <div class="rt-branch-card-wrap">${this._cardHtml(node, selectedNode)}</div>`
-            )
-            .join('')}
-        </div>`
-      : '';
-
     const laneHtml = `
       <div class="rt-single-tree rf-accent-${bId}" role="tabpanel" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
-        <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
-          ${mainCardsHtml}
-        </div>
-        ${specialRowHtml}
+        ${this._treeHtml(mainNodes, specialNodes, selectedNode)}
       </div>`;
 
     this._backdropEl.innerHTML = `
@@ -557,6 +566,55 @@ export class ResearchTreeModal {
   }
 
   /**
+   * Baum: Stufen in der obersten Reihe, Sonderforschungen darunter, Linien = Voraussetzungen.
+   * Jede Voraussetzung liegt genau eine Spalte links von ihrem Nachfolger.
+   * @param {any[]} mainNodes
+   * @param {any[]} specialNodes
+   * @param {any} selectedNode
+   */
+  _treeHtml(mainNodes, specialNodes, selectedNode) {
+    const { w, h, gapX, gapY } = TREE;
+    /** @type {Map<string, { node: any, col: number, row: number }>} */
+    const slots = new Map(mainNodes.map((node, i) => [node.id, { node, col: i, row: 0 }]));
+    for (const node of specialNodes) {
+      const [col, row] = /** @type {Record<string, number[]>} */ (TREE_SLOTS)[node.id];
+      slots.set(node.id, { node, col, row });
+    }
+
+    let edges = '';
+    let cards = '';
+    let rows = 1;
+    for (const { node, col, row } of slots.values()) {
+      const x = col * (w + gapX);
+      const y = row * (h + gapY);
+      rows = Math.max(rows, row + 1);
+      const parents = node.isSpecial
+        ? [`${node.branch}_${node.requiredLevel}`, node.afterId]
+        : [`${node.branch}_${node.level - 1}`];
+      for (const parentId of parents) {
+        const from = slots.get(parentId);
+        if (!from) continue;
+        const x1 = from.col * (w + gapX) + w;
+        const y1 = from.row * (h + gapY) + h / 2;
+        const lit = from.node.status === 'done' ? 'is-lit' : '';
+        const y2 = y + h / 2;
+        const mid = x - gapX / 2;
+        edges += `<path class="rt-edge ${lit}" data-rt-edge="${esc(`${parentId}>${node.id}`)}" d="M${x1} ${y1}H${mid}V${y2}H${x - 2}m-7 -5l7 5l-7 5"/>`;
+      }
+      cards += `<div class="rt-node" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${this._cardHtml(node, selectedNode)}</div>`;
+    }
+    // Leuchtende Linien zuletzt zeichnen, damit sie auf gemeinsamen Strecken oben liegen
+    edges = (edges.match(/<path [^>]*\/>/g) || []).sort((a, b) => Number(a.includes('is-lit')) - Number(b.includes('is-lit'))).join('');
+    const width = 4 * w + 3 * gapX;
+    const height = rows * h + (rows - 1) * gapY;
+    return `
+      <div class="rt-tree" style="width:${width}px;height:${height}px">
+        <svg class="rt-edges" width="${width}" height="${height}" aria-hidden="true">${edges}</svg>
+        ${cards}
+      </div>`;
+  }
+
+  /**
    * Eine Tech-Plakette im Baum.
    * @param {any} node
    * @param {any} selectedNode
@@ -564,7 +622,7 @@ export class ResearchTreeModal {
   _cardHtml(node, selectedNode) {
     const isSelected = Boolean(selectedNode && selectedNode.id === node.id);
     const status = /** @type {keyof typeof STATUS_LABELS} */ (node.status);
-    const levelLabel = node.isSpecial ? 'Bauwerk' : ROMAN_LEVELS[node.level];
+    const levelLabel = node.id === 'economy_aqueduct' ? 'Bauwerk' : node.isSpecial ? 'Sonderforschung' : ROMAN_LEVELS[node.level];
     const ariaLevel = node.isSpecial ? 'Sonderforschung' : `Stufe ${ROMAN_LEVELS[node.level]}`;
     const mark =
       status === 'done'
@@ -580,11 +638,11 @@ export class ResearchTreeModal {
         aria-label="${esc(`${node.name}, ${ariaLevel}, ${STATUS_LABELS[status]}`)}">
         <span class="rt-plate">
           <span class="rt-face">
-            <span class="rt-medal">${NODE_SVGS[/** @type {keyof typeof NODE_SVGS} */ (node.id)] || ''}</span>
+            <span class="rt-medal">${/** @type {Record<string, string>} */ (NODE_SVGS)[/** @type {Record<string, string>} */ (SPECIAL_ICONS)[node.id] || node.id] || ''}</span>
             <span class="rt-text">
               <span class="rt-level">${esc(levelLabel)}</span>
               <strong>${esc(node.name)}</strong>
-              <span class="rt-pill">${esc(NODE_PILLS[/** @type {keyof typeof NODE_PILLS} */ (node.id)] || '')}</span>
+              <span class="rt-pill">${esc(NODE_PILLS[/** @type {keyof typeof NODE_PILLS} */ (node.id)] || node.effectText)}</span>
             </span>
             <span class="rt-mark" aria-hidden="true">${mark}</span>
             ${status === 'active' ? '<span class="rt-card-progress" aria-hidden="true"><span data-rt-card-progress></span></span>' : ''}
@@ -607,7 +665,7 @@ export class ResearchTreeModal {
     const isDilectusLocked =
       node.branch === 'army' && node.level === 1 && !isArmyUnlocked(this._gameState, 'rome');
 
-    const bonusHtml = (NODE_BONUSES[id] || []).map((line) => `<li>${highlight(line)}</li>`).join('');
+    const bonusHtml = (/** @type {Record<string, readonly string[]>} */ (NODE_BONUSES)[id] || [node.effectText]).map((line) => `<li>${highlight(line)}</li>`).join('');
 
     const durationText = isDilectusLocked
       ? 'per Senatsbeschluss'

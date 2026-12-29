@@ -4,12 +4,79 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Imperium Romanum — Chronicle Engine</title>
+    <style>
+      /* Ladebildschirm: inline, damit er schon vor den Stylesheets blau ist */
+      .loading-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 12px;
+        padding-bottom: 9vh;
+        background: #14407a;
+        color: #fff;
+        font: 16px/1.4 system-ui, sans-serif;
+        text-shadow: 0 1px 3px #000;
+      }
+      /* Füllt immer den ganzen Schirm; was übersteht, wird mittig abgeschnitten */
+      .loading-image {
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
+      }
+      /* Die Bilder lösen sich mit dem Fortschritt ab; sichtbar ist immer nur eines */
+      .loading-image:not(.is-active) {
+        visibility: hidden;
+      }
+      /* Unten abdunkeln, damit Leiste und Text lesbar bleiben */
+      .loading-screen::before {
+        content: '';
+        position: absolute;
+        inset: 60% 0 0;
+        z-index: -1;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+      }
+      .loading-track {
+        width: min(520px, 80vw);
+        height: 14px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 7px;
+        background: rgba(0, 0, 0, 0.3);
+      }
+      .loading-fill {
+        width: 0;
+        height: 100%;
+        background: #fff;
+      }
+      .loading-screen.is-error .loading-label {
+        color: #ffd2cc;
+      }
+    </style>
     <link rel="stylesheet" href="./styles/tokens.css" />
     <link rel="stylesheet" href="./styles/base.css" />
     <link rel="stylesheet" href="./styles/ui.css" />
     <link rel="stylesheet" href="./styles/theme.css" />
   </head>
   <body>
+    <div id="loading-screen" class="loading-screen">
+      <!-- Reihenfolge = Reihenfolge beim Laden, jedes Bild bekommt gleich viel vom Balken -->
+      <img class="loading-image is-active" src="./assets/ui/ladebild-gruendung.webp" alt="" fetchpriority="high" />
+      <img class="loading-image" src="./assets/ui/ladebild-aquaedukt.webp" alt="" />
+      <img class="loading-image" src="./assets/ui/ladebild-hafen.webp" alt="" />
+      <img class="loading-image" src="./assets/ui/ladebild-wagenrennen.webp" alt="" />
+      <div class="loading-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="loading-fill"></div>
+      </div>
+      <div class="loading-label" aria-live="polite">Spiel wird geladen …</div>
+    </div>
     <div class="app-shell">
       <!-- Vollbild-3D-Diorama (füllt den gesamten Viewport hinter dem Bilderrahmen) -->
       <main class="viewport-stage">

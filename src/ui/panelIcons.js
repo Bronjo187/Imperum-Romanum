@@ -2,6 +2,8 @@
 
 /** Handgezeichnete Inline-SVGs (nur `currentColor`) für Gebäude-Medaillons und Reichs-Wappen. */
 
+import { NORTHERN_EMBLEMS, northern } from '../data/northernRealms.js';
+
 /** @param {string} body */
 const medallion = (body) =>
   `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -113,6 +115,7 @@ export const REALM_META = Object.freeze({
     // Stierkopf
     emblem: emblem('<path d="M9 11c0 5 3 7 7 7h8c4 0 7-2 7-7M14 18l2 11 4 4 4-4 2-11M17.500 23h.01M22.500 23h.01"/>'),
   },
+  ...northern((r) => ({ color: r.light, culture: r.culture, emblem: emblem(NORTHERN_EMBLEMS[r.emblem]) })),
 });
 
 export const DILECTUS_SEAL_SVG =

@@ -7,22 +7,22 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { EAST_X, WEST_X } from './italyGeography.js';
+import { EAST_X, NORTH_Z, WEST_X } from './italyGeography.js';
 
 /** Halbe Kantenlänge einer Kachel in Welteinheiten. */
 export const PAINT_HALF = 3.2;
-const isCore = (x) => x > WEST_X && x <= EAST_X;
+const isCore = (s) => s.z >= NORTH_Z && s.x > WEST_X && s.x <= EAST_X;
 /** Zwei Blätter: Kernraum fein, Osten und Westen gröber. Jeder Bildpunkt prüft nur die Städte seines Kartenteils. */
 const SHEETS = Object.freeze([
   { tile: 1024, columns: 4, rows: 2, core: true },
-  { tile: 512, columns: 8, rows: 4, core: false },
+  { tile: 512, columns: 8, rows: 8, core: false },
 ]);
 
 /** Verteilt die Städte auf die beiden Blätter. */
 export class GroundPaint {
-  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 32 außerhalb, der Osten vor dem Westen */
+  /** @param {Array<{ x: number, z: number }>} sites höchstens 8 im Kernraum und 64 außerhalb: Osten, Westen, Nordeuropa */
   constructor(sites) {
-    const halves = [sites.filter((s) => isCore(s.x)), sites.filter((s) => !isCore(s.x))];
+    const halves = [sites.filter(isCore), sites.filter((s) => !isCore(s))];
     this._sheets = halves.map((list, i) => new PaintSheet(list, SHEETS[i], i)).filter((s) => s.count > 0);
     this._places = sites.map((site) => {
       const sheet = this._sheets.find((s) => s.indexOf(site) >= 0);
@@ -49,11 +49,13 @@ export class GroundPaint {
 class PaintSheet {
   constructor(sites, { tile, columns, rows, core }, id) {
     Object.assign(this, { _tile: tile, _columns: columns, _rows: rows, _id: id });
-    const east = sites.filter((s) => s.x > EAST_X).length;
+    const south = sites.filter((s) => s.z >= NORTH_Z);
+    const east = south.filter((s) => s.x > EAST_X).length;
     /** Shader: Bereich [x, y) der Liste, der am Bildpunkt in Frage kommt */
     this._range = core
-      ? `vSurfPos.x > ${WEST_X}.0 && vSurfPos.x <= ${EAST_X}.0 ? ivec2(0, ${sites.length}) : ivec2(0)`
-      : `vSurfPos.x > ${EAST_X}.0 ? ivec2(0, ${east}) : vSurfPos.x < ${WEST_X}.0 ? ivec2(${east}, ${sites.length}) : ivec2(0)`;
+      ? `vSurfPos.z >= ${NORTH_Z}.0 && vSurfPos.x > ${WEST_X}.0 && vSurfPos.x <= ${EAST_X}.0 ? ivec2(0, ${sites.length}) : ivec2(0)`
+      : `vSurfPos.z < ${NORTH_Z}.0 ? ivec2(${south.length}, ${sites.length})`
+        + ` : vSurfPos.x > ${EAST_X}.0 ? ivec2(0, ${east}) : vSurfPos.x < ${WEST_X}.0 ? ivec2(${east}, ${south.length}) : ivec2(0)`;
     this._scale = tile / (PAINT_HALF * 2);
     this._sites = sites.slice(0, columns * rows);
     this.count = this._sites.length;

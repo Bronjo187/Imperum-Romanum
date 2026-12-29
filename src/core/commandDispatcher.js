@@ -417,6 +417,10 @@ export class CommandDispatcher {
       return this._reject(cmd, result.reason || 'rejected');
     }
 
+    if (Array.isArray(cmd.followerIds) && cmd.followerIds.length > 0) {
+      this._unitsModule.joinPatrol(cmd.unitId, cmd.followerIds);
+    }
+
     if (this._eventBus) {
       this._eventBus.emit('command:executed', { command: cmd, result });
     }

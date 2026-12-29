@@ -7,7 +7,7 @@ import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { CampaignModule } from '../src/gameplay/campaignModule.js';
 import { DIPLOMACY_FACTIONS, FRONTIER_FACTIONS, getDiplomacyRelation } from '../src/gameplay/diplomacyModule.js';
 import { ResearchModule } from '../src/gameplay/researchModule.js';
-import { EAST_X, WEST_X } from '../src/map/italyGeography.js';
+import { EAST_X, NORTH_Z, WEST_X } from '../src/map/italyGeography.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { computeTerritoryMap } from '../src/map/territoryModule.js';
 import { GameState } from '../src/state/gameState.js';
@@ -44,9 +44,9 @@ test('Jede Stadt der erweiterten Karte steht auf Land, ihr Hafen im Meer und ist
   const { mapGrid: grid } = world();
   const cities = grid.getAllCities();
   const outer = cities.filter((c) => grid.isFrontier[grid.index(c.col, c.row)] === 1);
-  assert.equal(outer.length, 31);
+  assert.equal(outer.length, 61);
   // Der Bodenshader teilt die Städteliste nach Kartenteilen: erst Kernraum, dann Osten, dann Westen
-  const part = (c) => (c.x > EAST_X ? 1 : c.x < WEST_X ? 2 : 0);
+  const part = (c) => (c.z < NORTH_Z ? 3 : c.x > EAST_X ? 1 : c.x < WEST_X ? 2 : 0);
   assert.deepEqual(cities.map(part), cities.map(part).sort());
   assert.ok(cities.every((c) => part(c) > 0 === outer.includes(c)));
 

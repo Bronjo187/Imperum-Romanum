@@ -4,7 +4,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 
 /**
  * Weiche Kontaktschatten unter Truppen und Schiffen: ein einziges InstancedMesh
- * (1 Draw-Call, 2 Dreiecke je Einheit; Überlappungen werden nicht dunkler). Rein optisch; ausgeblendet kostet es nichts.
+ * (1 Draw-Call, 2 Dreiecke je Einheit; Überlappungen werden nicht dunkler). Einziger Bodenschatten der Einheiten.
  */
 
 const CAPACITY = 96;
@@ -57,7 +57,6 @@ export class ContactShadows {
    */
   constructor(parent, height) {
     this._height = height;
-    this.enabled = false;
     this._count = 0;
     this._matrix = new THREE.Matrix4();
     const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -84,11 +83,6 @@ export class ContactShadows {
     this.mesh.count = 0;
     this.mesh.visible = false;
     parent.add(this.mesh);
-  }
-
-  setEnabled(enabled) {
-    this.enabled = enabled;
-    if (!enabled) this.mesh.visible = false;
   }
 
   begin() {

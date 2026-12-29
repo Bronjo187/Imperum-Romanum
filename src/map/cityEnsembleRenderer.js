@@ -22,7 +22,7 @@ import { loadCityKit, useBlenderCities } from './cityBlenderModels.js';
 import * as models from './cityBlenderLayout.js';
 import { radiusAt, wallShape } from './cityShape.js';
 import { planCountryside, plotCount } from './cityCountryside.js';
-import { EAST_X, WEST_X } from './italyGeography.js';
+import { EAST_X, NORTH_Z, WEST_X } from './italyGeography.js';
 import { GroundPaint, paintRoad } from './cityGroundPaint.js';
 import { nearby } from './spatialIndex.js';
 
@@ -131,6 +131,7 @@ function cultureOf(city) {
   if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
   if (city.id === 'bovianum') return 'samnite';
+  if (city.z < NORTH_Z) return 'samnite';
   if (city.x < WEST_X) return WESTERN_CULTURE[city.id] || 'samnite';
   if (city.x > EAST_X) return EASTERN_CULTURE[city.id] || 'greek';
   return 'etruscan';
@@ -2230,20 +2231,30 @@ export class CityEnsembleRenderer {
 
   // ------------------------------------------------------------------ Meshes
 
+  /** @param {boolean} enabled Sonnenschatten für die schaukelnden Deko-Boote. */
+  setFloatingShadows(enabled) {
+    this._floatingShadows = enabled;
+    for (const mesh of this._meshes) if (mesh.userData.floating) mesh.castShadow = enabled;
+  }
+
   _buildMeshes() {
     this._floating = [];
     const color = new THREE.Color();
 
-    for (const type of Object.keys(this._geometries)) {
-      const list = this._parts[type];
+    // Schaukelnde Teile (Deko-Boote) bekommen eigene Netze ohne Sonnenschatten: sonst
+    // würde die ganze Schattenkarte in jedem Bild neu gezeichnet.
+    const groups = Object.keys(this._geometries).flatMap((type) => [[type, false], [type, true]]);
+    for (const [type, floating] of groups) {
+      const list = this._parts[type]?.filter((part) => Boolean(part.float) === floating);
       if (!list || list.length === 0) continue;
       const mesh = new THREE.InstancedMesh(
         this._geometries[type],
         type === 'cypress' || type === 'olive' ? this._foliageMaterial : type.startsWith('quay:') ? this._quayMaterial : type === 'foam' ? this._foamMaterial : type === 'crop' ? this._cropMaterial : type === 'gable' || type === 'pyramid' ? this._roofMaterial : type === 'cyl' ? this._marbleMaterial : this._material,
         list.length
       );
-      mesh.name = `CityEnsemble_${type.replace(':', '_')}`;
-      mesh.castShadow = type !== 'foam' && type !== 'crop';
+      mesh.name = `CityEnsemble_${type.replace(':', '_')}${floating ? '_float' : ''}`;
+      mesh.userData.floating = floating;
+      mesh.castShadow = (!floating || this._floatingShadows) && type !== 'foam' && type !== 'crop';
       mesh.receiveShadow = type !== 'foam' && type !== 'cypress' && type !== 'olive';
 
       // Je Stadt ein zusammenhängender Block, damit der Culler ganze Städte weglassen kann

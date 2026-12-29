@@ -245,7 +245,7 @@ let frontierCache = null;
 
 /** Einzelne Meereskerben, die nur eckig darstellbar waren, sind Land: [Spalte, Zeile]. */
 const COAST_FILLS = [
-  [280, 98], // linkes Ufer des Golfs bei Athen
+  [280, 218], // linkes Ufer des Golfs bei Athen
 ];
 
 /** Entpackt Küste und Höhen der erweiterten Karte (einmal je Sitzung). */
@@ -1776,7 +1776,7 @@ export class MapGrid {
         const idx = this.index(gx, gz);
         const { wx, wz } = this.gridToWorld(gx, gz);
         const frontierCoast = frontier.coast[idx];
-        const isCore = gx >= MAP_BOUNDS.CORE_COL_0 && gx < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && gz < MAP_BOUNDS.CORE_ROWS;
+        const isCore = gx >= MAP_BOUNDS.CORE_COL_0 && gx < MAP_BOUNDS.CORE_COL_0 + MAP_BOUNDS.CORE_COLS && gz >= MAP_BOUNDS.CORE_ROW_0 && gz < MAP_BOUNDS.CORE_ROW_0 + MAP_BOUNDS.CORE_ROWS;
         if (!isCore) {
           const kind = this._generateFrontierCell(idx, wx, wz, frontierCoast, frontier.meters(wx, wz));
           if (kind === 'sea') seaCells += 1;
