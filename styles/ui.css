@@ -2708,6 +2708,10 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
   transition: transform 0.12s ease, border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
+.conquest-icon-btn[hidden] {
+  display: none;
+}
+
 .conquest-icon-btn.is-raze {
   border-color: rgba(220, 68, 55, 0.8);
   background: linear-gradient(180deg, rgba(127, 29, 29, 0.92), rgba(74, 16, 16, 0.94));
@@ -3963,6 +3967,16 @@ body:has(#inspector-panel:not(.is-hidden)) #tt-coords {
   gap: 12px;
   scrollbar-width: thin;
   scrollbar-color: rgba(201, 162, 75, 0.5) rgba(24, 15, 10, 0.38);
+}
+
+.build-raze p {
+  margin: 0 0 6px;
+}
+
+.build-raze-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .build-scroll-body::-webkit-scrollbar {

@@ -168,8 +168,8 @@ test('Eroberung (2): ATTACK_TARGET über CommandDispatcher (JSON-fähig, A*-Mars
   assert.equal(legion.conquestMode, null);
 });
 
-test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed: true, hohe Beute, keine Steuern/Pflichten) & Lager-Respawn', () => {
-  const { dispatcher, unitsModule, mapGrid, gameState, eventBus, stepBaseTicks, stepDays } =
+test('Eroberung (3): Utica einnehmen, dann RAZE_CITY (razed: true, hohe Beute, keine Steuern/Pflichten) & Lager-Respawn', () => {
+  const { dispatcher, campaignModule, unitsModule, mapGrid, gameState, eventBus, stepBaseTicks, stepDays } =
     createConquestHarness({ seed: 2026 });
 
   const rome = gameState.factions.rome;
@@ -177,34 +177,44 @@ test('Eroberung (3): ATTACK_TARGET mode="raze" — Plünderung von Utica (razed:
   const legion = unitsModule.getUnitById(1);
   placeUnitAt(legion, utica.col, utica.row);
 
-  const treasuryBefore = rome.politics.treasury;
-  const milBefore = rome.politics.factions.militarists;
   let razedEvent = null;
   eventBus.on('campaign:targetRazed', (e) => {
     razedEvent = e;
   });
+
+  // Städte lassen sich nicht direkt zerstören
+  dispatcher.setCampaignModule(campaignModule);
+  assert.equal(
+    dispatcher.dispatch({ type: 'ATTACK_TARGET', faction: 'rome', unitId: legion.id, targetId: 'utica', mode: 'raze' })
+      .reason,
+    'invalid_mode'
+  );
 
   const orderRes = dispatcher.dispatch({
     type: 'ATTACK_TARGET',
     faction: 'rome',
     unitId: legion.id,
     targetId: 'utica',
-    mode: 'raze',
+    mode: 'occupy',
   });
   assert.equal(orderRes.ok, true);
-  assert.equal(legion.targetId, 'utica');
-  assert.equal(legion.conquestMode, 'raze');
 
   const dailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
-  // Basis-Ticks bis Garnison fällt (60 Ticks = 6 Tage Militär-Unterhalt)
+  // Basis-Ticks bis Garnison fällt
   stepBaseTicks(60);
+  assert.equal(utica.faction, 'rome');
+  assert.equal(utica.razed, false);
+
+  const treasuryBefore = rome.politics.treasury;
+  const milBefore = rome.politics.factions.militarists;
+  assert.equal(dispatcher.dispatch({ type: 'RAZE_CITY', faction: 'rome', cityId: 'utica' }).ok, true);
 
   assert.ok(razedEvent, 'campaign:targetRazed Event muss ausgelöst worden sein');
   assert.equal(utica.garrisonHp, 0);
   assert.equal(utica.razed, true);
   assert.equal(utica.occupied, false);
   assert.equal(utica.faction, 'neutral');
-  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot + 6 * (rome.baseGoldPerDay - dailyUpkeep));
+  assert.equal(rome.politics.treasury, treasuryBefore + utica.razeLoot);
   assert.equal(
     rome.politics.factions.militarists,
     Math.min(100, milBefore + utica.razeMilitaristsDelta)
