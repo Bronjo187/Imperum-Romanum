@@ -114,8 +114,12 @@ export class DetailLod {
    * @param {{ value: number }} params.tide
    * @param {{ uLand: { value: any }, uLandMap: { value: any } }} params.landUniforms Landschaftsschema
    * @param {import('./landCover.js').LandCover} params.landCover bestimmt, was wo wächst
+   * @param {(x0: number, z0: number, x1: number, z1: number) => boolean} params.isKnown unter dem Pergament wächst nichts
    */
-  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide, landUniforms, landCover }) {
+  constructor({ scene, grid, surfaceHeight, groundColor, rivers, cities, time, tide, landUniforms, landCover, isKnown }) {
+    this._isKnown = isKnown;
+    /** @type {Map<number, boolean>} Kachel schon entdeckt? Gilt für einen Nebelstand. */
+    this._known = new Map();
     this._grid = grid;
     this._height = surfaceHeight;
     this._groundColor = groundColor;
@@ -417,6 +421,7 @@ export class DetailLod {
         const dz = (r + 0.5) * CHUNK - grid.originZ - fz;
         if (dx * dx + dz * dz > reach * reach) continue;
         const key = r * 1000 + c;
+        if (!this._isChunkKnown(key, c, r)) continue;
         const ready = this._chunks.has(key);
         let seen = true;
         if (frustum) {
@@ -443,6 +448,21 @@ export class DetailLod {
     }
     for (const name in layers) layers[name].visible = layers[name].count > 0;
     if (missing.length > 0 || this._job) this._buildMissing();
+  }
+
+  /** Der Nebel hat sich geändert. */
+  forgetKnown() {
+    this._known.clear();
+  }
+
+  _isChunkKnown(key, c, r) {
+    let known = this._known.get(key);
+    if (known === undefined) {
+      const x = c * CHUNK - this._grid.originX;
+      const z = r * CHUNK - this._grid.originZ;
+      this._known.set(key, (known = this._isKnown(x - 1, z - 1, x + CHUNK + 1, z + CHUNK + 1)));
+    }
+    return known;
   }
 
   /** Rechnet im Zeitbudget an fehlenden Kacheln, Sichtbares und Nahes zuerst. */

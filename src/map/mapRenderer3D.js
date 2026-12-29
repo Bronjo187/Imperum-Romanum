@@ -30,6 +30,7 @@ import { DetailLod } from './detailLod.js';
 import { applyRockDetail } from './rockDetail.js';
 import { carveCove, coveGroundColor, coveLocalToWorld, createPirateCove, isInCove } from './pirateCove.js';
 import { createTerrainTiles } from './terrainTiles.js';
+import { KnownGround } from './knownGround.js';
 import { TILE, ViewCuller } from './viewCulling.js';
 import { isAqueductResearched } from '../gameplay/researchModule.js';
 import { ShadowCache } from './shadowCache.js';
@@ -239,6 +240,15 @@ export class MapRenderer3D {
     });
     this._registerCulling();
     this._shadows = new ShadowCache({ renderer: this._renderer, scene: this.scene, sun: this._sun, culler: this._culler });
+    this._ground = new KnownGround();
+    const bounds = new THREE.Box3();
+    const tiles = /** @type {THREE.Mesh[]} */ ([...this._terrainTiles.children]);
+    for (const tile of tiles) bounds.union(/** @type {THREE.Box3} */ (tile.geometry.boundingBox));
+    for (const tile of tiles) this._ground.add(tile, { plates: bounds });
+    this._ground.add(/** @type {THREE.Mesh} */ (this._waterMesh));
+    if (this._riverRenderer?.mesh) this._ground.add(this._riverRenderer.mesh);
+    const roads = this.scene.getObjectByName('PassRoads');
+    if (roads) this._ground.add(/** @type {THREE.Mesh} */ (roads));
     this._warmer = new ShaderWarmer(this._renderer, this.scene);
     // Die Matrizen frischt der ShadowCache vor jedem Bild auf; three.js muss es nicht noch einmal tun
     this.scene.matrixWorldAutoUpdate = false;
@@ -483,7 +493,8 @@ export class MapRenderer3D {
     this._fogMaterialTargets.push({ material: terrainMat, mode: 'terrain' });
 
     this._terrainMaterial = terrainMat;
-    this.scene.add(createTerrainTiles(geometry, terrainMat, grid));
+    this._terrainTiles = createTerrainTiles(geometry, terrainMat, grid);
+    this.scene.add(this._terrainTiles);
     geometry.dispose();
   }
 
@@ -953,6 +964,7 @@ export class MapRenderer3D {
       tide: this._seaTide,
       landUniforms: this._landUniforms,
       landCover: this._landCover,
+      isKnown: (x0, z0, x1, z1) => !this._fog || this._fog.isAreaKnown(x0, z0, x1, z1),
     });
     const grassMaterial = this._details.adoptDistantGrass(this._getFloraMaterial());
     for (const child of this.scene.children) {
@@ -2246,6 +2258,8 @@ export class MapRenderer3D {
       this._fogRevision = this._fog.revision;
       this._knownTiles.clear();
       this._culler.refresh();
+      this._ground.update((x0, z0, x1, z1) => /** @type {any} */ (this._fog).isAreaKnown(x0, z0, x1, z1));
+      this._details.forgetKnown();
     }
     this._culler.update(this.camera, this._isKeyShown);
     this._shadows.update(this.camera, this._details.shadowKey);

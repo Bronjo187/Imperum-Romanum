@@ -365,6 +365,25 @@ export class FogRenderer {
         }`
       );
 
+      // Ganz unter dem Pergament zählt nur dessen Farbe: Licht, Wellen und Bemalung gar nicht erst rechnen.
+      // Nur mit Abstand zum Rand abbrechen: Die GPU rechnet Ableitungen je 2×2 Pixel, neben einem
+      // abgebrochenen Pixel sind sie ungültig. Solche Nachbarn sind dann sicher selbst verborgen und
+      // verwerfen unten ihr Licht (exploredF <= 0.0).
+      const hidden = {
+        terrain: 'if (fogEdge <= 0.08) { gl_FragColor = vec4(computeAntiqueParchment(vFogWorldXZ), 1.0); return; }',
+        water: 'if (fogEdge <= 0.12) { gl_FragColor = vec4(0.0); return; }',
+        // Auch undurchsichtige Passhütten nutzen diesen Modus: Pergamentfarbe statt Durchsicht
+        river: 'if (fogEdge <= 0.08) { gl_FragColor = vec4(computeAntiqueParchment(vFogWorldXZ), 1.0); return; }',
+      }[mode];
+      if (hidden) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <clipping_planes_fragment>',
+          `float fogEdge = texture2D(uFogTex, vFogUv).r;
+          fogEdge += 2.0 * fwidth(fogEdge);
+          if (uFogEnabled > 0.5) { ${hidden} }\n#include <clipping_planes_fragment>`
+        );
+      }
+
       if (mode === 'water') {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <dithering_fragment>',
@@ -377,6 +396,7 @@ export class FogRenderer {
             gl_FragColor.rgb = mix(shroudedCol, gl_FragColor.rgb, visibleF);
             // Im unerkundeten Bereich verschwindet das Meer sauber unter der Pergament-Ebene
             gl_FragColor.a *= exploredF;
+            if (exploredF <= 0.0) gl_FragColor = vec4(0.0);
           }`
         );
       } else if (mode === 'terrain' || mode === 'river') {
@@ -398,6 +418,7 @@ export class FogRenderer {
             blended = mix(blended, vec3(0.42, 0.33, 0.22), borderInk * 0.28 * (1.0 - fogVal.b));
 
             gl_FragColor.rgb = blended;
+            if (exploredF <= 0.0) gl_FragColor = vec4(parchmentCol, 1.0);
           }`
         );
       } else if (mode === 'prop') {
