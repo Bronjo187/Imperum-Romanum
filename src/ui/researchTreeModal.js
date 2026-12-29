@@ -121,19 +121,22 @@ const LOCK_SVG =
 /** Maße der Baumfläche in px */
 const TREE = Object.freeze({ w: 256, h: 100, gapX: 56, gapY: 26 });
 
+/** Reihe der Hauptstufen: mittig, damit eine Dreiergruppe um ihren Vorgänger zentriert steht */
+const MAIN_ROW = 1;
+
 /** Platz je Sonderforschung: [Spalte 0..3, Reihe] */
 const TREE_SLOTS = Object.freeze({
-  economy_aqueduct: [1, 1],
-  economy_roads: [2, 1],
-  economy_coinage: [2, 2],
-  economy_latifundia: [3, 2],
-  army_pilum: [2, 1],
-  army_supply: [2, 2],
-  army_marches: [3, 1],
-  navy_corvus: [1, 1],
-  navy_lighthouses: [2, 1],
+  economy_coinage: [1, 0],
+  economy_aqueduct: [1, 2],
+  economy_roads: [2, 2],
+  economy_latifundia: [3, 0],
+  army_supply: [1, 0],
+  army_pilum: [1, 2],
+  army_marches: [2, 2],
+  navy_corvus: [1, 0],
+  navy_lighthouses: [1, 2],
   navy_drydocks: [2, 2],
-  navy_pitch: [3, 2],
+  navy_pitch: [3, 0],
 });
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
@@ -567,7 +570,7 @@ export class ResearchTreeModal {
 
   /**
    * Baum: Stufen in der obersten Reihe, Sonderforschungen darunter, Linien = Voraussetzungen.
-   * Jede Voraussetzung liegt genau eine Spalte links von ihrem Nachfolger.
+   * Jeder Knoten hat genau einen Vorgänger, eine Spalte links von ihm.
    * @param {any[]} mainNodes
    * @param {any[]} specialNodes
    * @param {any} selectedNode
@@ -575,7 +578,7 @@ export class ResearchTreeModal {
   _treeHtml(mainNodes, specialNodes, selectedNode) {
     const { w, h, gapX, gapY } = TREE;
     /** @type {Map<string, { node: any, col: number, row: number }>} */
-    const slots = new Map(mainNodes.map((node, i) => [node.id, { node, col: i, row: 0 }]));
+    const slots = new Map(mainNodes.map((node, i) => [node.id, { node, col: i, row: MAIN_ROW }]));
     for (const node of specialNodes) {
       const [col, row] = /** @type {Record<string, number[]>} */ (TREE_SLOTS)[node.id];
       slots.set(node.id, { node, col, row });
@@ -588,12 +591,9 @@ export class ResearchTreeModal {
       const x = col * (w + gapX);
       const y = row * (h + gapY);
       rows = Math.max(rows, row + 1);
-      const parents = node.isSpecial
-        ? [`${node.branch}_${node.requiredLevel}`, node.afterId]
-        : [`${node.branch}_${node.level - 1}`];
-      for (const parentId of parents) {
-        const from = slots.get(parentId);
-        if (!from) continue;
+      const parentId = node.isSpecial ? node.parentId : `${node.branch}_${node.level - 1}`;
+      const from = slots.get(parentId);
+      if (from) {
         const x1 = from.col * (w + gapX) + w;
         const y1 = from.row * (h + gapY) + h / 2;
         const lit = from.node.status === 'done' ? 'is-lit' : '';
