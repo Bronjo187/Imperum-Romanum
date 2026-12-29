@@ -82,6 +82,10 @@ export class ShadowCache {
     /** Liste statt Szenengraph: der Schatten-Durchgang zeichnet genau diese Netze. */
     this._list = { visible: true, layers: { test: () => false }, children: /** @type {any[]} */ ([]) };
 
+    /** Zeichnet alle Ebenen, auch Netze nur für den Schatten (three.js prüft hier nur `layers`). */
+    this._eye = { layers: new THREE.Layers() };
+    this._eye.layers.enableAll();
+
     this._map = renderer.shadowMap;
     this._draw = this._map.render;
     this._map.render = (lights, root, camera) => this._render(lights, root, camera);
@@ -308,7 +312,7 @@ export class ShadowCache {
         this._still.scissor.set(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
         // Instanzpuffer lädt three.js nur einmal je Bildnummer hoch, hier braucht jeder Ausschnitt eigene
         this._renderer.info.render.frame++;
-        this._draw.call(this._map, [this._sun], this._list, camera);
+        this._draw.call(this._map, [this._sun], this._list, this._eye);
         this._mark(dirty, rect);
       }
       this._patches.splice(0, count);
