@@ -15,7 +15,7 @@ import {
   getResearchLevel,
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { canAttackFaction, hasActiveWar } from './diplomacyModule.js';
+import { canAttackFaction, hasActiveWar, getDiplomacyRelation, DIPLOMACY_CONFIG } from './diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { findNearestUsablePort, isInHarborZone } from '../map/harborZone.js';
 
@@ -612,6 +612,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
     }
     factionObj.ai.pressureLevel = pressureLevel;
 
+    tryAiDeclareWar(gameState, factionId, landUnits, dispatch);
+
     // 1) Forschung (0 Gold)
     tryAiStartResearch(gameState, factionId, mapGrid, dispatch, atWar);
 
@@ -671,6 +673,16 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       dispatch,
     });
   }
+}
+
+/**
+ * Krieg gegen Rom bei zerrütteten Beziehungen, sofern Truppen für eine Offensive bereitstehen.
+ */
+function tryAiDeclareWar(gameState, factionId, landUnits, dispatch) {
+  if (landUnits.length < AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS) return;
+  const rel = getDiplomacyRelation(gameState, factionId, 'rome');
+  if (!rel || rel.status !== 'neutral' || rel.relation > DIPLOMACY_CONFIG.AI_WAR_RELATION_THRESHOLD) return;
+  dispatch({ type: 'DECLARE_WAR', faction: factionId, targetFaction: 'rome' });
 }
 
 /**

@@ -62,6 +62,7 @@ import {
   FRONTIER_FACTIONS,
   ITALIAN_RIVAL_FACTIONS,
   processDiplomacyDailyTick,
+  getPactTradeGold,
   isDiplomaticFaction,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
@@ -2526,7 +2527,8 @@ export class CampaignModule {
       politics.lastDailyBuildingGoldIncome = buildingGoldIncome;
       politics.lastDailyBuildingGoldUpkeep = buildingGoldUpkeep;
       const netDirectGold =
-        baseGoldIncome + buildingGoldIncome + researchGoldBonus - buildingGoldUpkeep + (dipDaily.tributeGold || 0);
+        baseGoldIncome + buildingGoldIncome + researchGoldBonus - buildingGoldUpkeep + (dipDaily.tributeGold || 0) +
+        getPactTradeGold(this._gameState, 'rome');
       if (netDirectGold !== 0) {
         politics.treasury = Math.max(0, Math.round(politics.treasury + netDirectGold));
         curiaChanged = true;
@@ -2680,7 +2682,8 @@ export class CampaignModule {
         aiPolitics.lastDailyMilitaryUpkeep = aiMilUpkeep;
         aiPolitics.lastDailyMilitaryGrainUpkeep = aiGrain.armyConsumption;
 
-        const netGold = aiBaseGold + aiBuildingGold - aiBuildingUpkeep - aiMilUpkeep;
+        const netGold =
+          aiBaseGold + aiBuildingGold - aiBuildingUpkeep - aiMilUpkeep + getPactTradeGold(this._gameState, factionId);
         aiPolitics.treasury = Math.max(0, Math.round(aiPolitics.treasury + netGold));
       }
 

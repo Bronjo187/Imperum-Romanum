@@ -53,6 +53,10 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   WORLD_TENSION_MIN: 0,
   WORLD_TENSION_MAX: 100,
   DILECTUS_MIN_WORLD_TENSION: 35,
+  /** Täglicher Handelsertrag beider Seiten eines Handels- und Nichtangriffspakts */
+  PACT_TRADE_GOLD_PER_DAY: 1,
+  /** Ab dieser Beziehung erklärt eine KI Rom selbst den Krieg */
+  AI_WAR_RELATION_THRESHOLD: -75,
   WHITE_PEACE_TRUCE_TICKS: 300, // 30 Spieltage
   TRIBUTE_TRUCE_TICKS: 300, // 30 Spieltage
   SUBJUGATE_TRUCE_TICKS: 600, // 60 Spieltage
@@ -129,6 +133,7 @@ function createPairRelation(a, b, initialRelation = 0) {
     tributePayer: null,
     casusBelli: null,
     hasCasusBelli: false,
+    pact: false,
     fabricatingUntilBaseTick: 0,
     provokeCooldownUntilBaseTick: 0,
     giftCooldownUntilBaseTick: 0,
@@ -154,6 +159,8 @@ export function createDefaultDiplomacyState() {
       else if (key === 'magna_graecia:rome') initialRelation = -5;
 
       relations[key] = createPairRelation(a, b, initialRelation);
+      // 509 v. Chr.: Handels- und Nichtangriffsvertrag zwischen Rom und Karthago
+      if (key === 'carthage:rome') relations[key].pact = true;
     }
   }
 
@@ -195,6 +202,7 @@ export function ensureDiplomacyState(state) {
       } else {
         const r = rels[key];
         if (typeof r.hasCasusBelli !== 'boolean') r.hasCasusBelli = false;
+        if (typeof r.pact !== 'boolean') r.pact = false;
         if (!Number.isFinite(r.fabricatingUntilBaseTick)) r.fabricatingUntilBaseTick = 0;
         if (!Number.isFinite(r.provokeCooldownUntilBaseTick)) r.provokeCooldownUntilBaseTick = 0;
         if (!Number.isFinite(r.giftCooldownUntilBaseTick)) r.giftCooldownUntilBaseTick = 0;
@@ -709,6 +717,8 @@ export function declareWar(
     ? DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_CB
     : DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_NO_CB;
 
+  const pactBroken = rel.pact === true;
+  rel.pact = false;
   rel.status = 'war';
   rel.relation = clamp(rel.relation + relDelta, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
   rel.warScore = 0;
@@ -763,7 +773,7 @@ export function declareWar(
     state.pushLog(
       'political',
       'Kriegserklärung',
-      `${faction} erklärt ${targetFaction} den Krieg${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ' (ohne Kriegsgrund)'}.`
+      `${faction} erklärt ${targetFaction} den Krieg${pactBroken ? ' und bricht den Vertrag' : ''}${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ' (ohne Kriegsgrund)'}.`
     );
   }
 
@@ -773,6 +783,7 @@ export function declareWar(
       targetFaction,
       hasCasusBelli: hasCb,
       casusBelli: rel.casusBelli,
+      pactBroken,
       penalties: { people: peoplePenalty, optimates: optimatesPenalty, neighbors: neighborRelationPenalty },
       worldTension: dip.worldTension,
       relation: rel,
@@ -920,6 +931,26 @@ export function offerPeace(
 }
 
 /**
+ * Täglicher Handelsertrag einer Fraktion aus allen bestehenden Pakten.
+ * @param {any} state
+ * @param {string} factionId
+ * @returns {number}
+ */
+export function getPactTradeGold(state, factionId) {
+  const rels = state?.diplomacy?.relations;
+  if (!rels) return 0;
+  let gold = 0;
+  for (const key in rels) {
+    const rel = rels[key];
+    if (!rel.pact || rel.status !== 'neutral') continue;
+    if (rel.factionA !== factionId && rel.factionB !== factionId) continue;
+    if (isFactionDissolved(state, rel.factionA) || isFactionDissolved(state, rel.factionB)) continue;
+    gold += DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY;
+  }
+  return gold;
+}
+
+/**
  * Aktualisiert abgelaufene Waffenstillstände und summiert tägliche Tribute für eine Fraktion (Tages-Tick).
  * @param {any} state
  * @param {number} currentBaseTick
@@ -945,6 +976,13 @@ export function processDiplomacyDailyTick(
   for (let i = 0; i < keys.length; i++) {
     const rel = rels[keys[i]];
     if (!rel || isFactionDissolved(state, rel.factionA) || isFactionDissolved(state, rel.factionB)) continue;
+
+    // Zerrüttete Beziehungen beenden den Vertrag
+    if (rel.pact && rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD) {
+      rel.pact = false;
+      rel.lastChangedAtBaseTick = currentBaseTick;
+      state.pushLog?.('political', 'Vertrag zerbrochen', `${rel.factionA} und ${rel.factionB} beenden den Handel.`);
+    }
 
     if (
       rel.status !== 'war' &&

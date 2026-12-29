@@ -144,7 +144,9 @@ function realmStatusLabel(rel, truceDays) {
         ? 'Bündnis'
         : rel.status === 'client'
           ? 'Klientel'
-          : 'Neutral';
+          : rel.pact
+            ? 'Pakt'
+            : 'Neutral';
   return `${label} (${formatSigned(Math.round(Number(rel.relation) || 0))})`;
 }
 
@@ -3103,7 +3105,7 @@ export class RightDrawer {
       const remote = FRONTIER_FACTIONS.includes(r.id);
       if (this._gameState?.campaign?.italyUnified && !remote) return true;
       const rel = getDiplomacyRelation(this._gameState, 'rome', r.id);
-      if (rel && rel.status !== 'neutral') return true;
+      if (rel && (rel.status !== 'neutral' || rel.pact)) return true;
       if (!mapGrid || typeof mapGrid.getCity !== 'function' || !romeFog?.grid || !(romeFog.cols > 0)) return false;
       const isKnown = (c) => Boolean(c) && (romeFog.grid[c.row * romeFog.cols + c.col] || 0) > 0;
       // Auf der erweiterten Karte genügt es, irgendeine Stadt des Reichs entdeckt zu haben
@@ -3159,7 +3161,7 @@ export class RightDrawer {
       entries
         .map(
           ({ realm, rel, fabCost, canAffordFab, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
-            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${rel.pact ? 'p' : ''}${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
         )
         .join(',');
 
@@ -3229,6 +3231,9 @@ export class RightDrawer {
               ? '0 Abzug (Casus Belli)'
               : `${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_PEOPLE_PENALTY} Volk · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY} Opt. · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY} Nachbarn`.replaceAll('-', '−');
             actionsHtml =
+              (rel.pact
+                ? `<div class="dip-truce-note">Handels- und Nichtangriffspakt: +${DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY} Gold/Tag. Eine Kriegserklärung bricht ihn.</div>`
+                : '') +
               giftHtml +
               actionBtn({
                 cls: 'is-provoke',

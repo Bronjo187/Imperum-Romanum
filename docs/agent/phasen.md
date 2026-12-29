@@ -6,7 +6,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 
 | Phase | Paket | Inhalt | Braucht | Status |
 |---|---|---|---|---|
-| 1 | 1 | Verträge & KI-Krieg | – | `[ ]` |
+| 1 | 1 | Verträge & KI-Krieg | – | `[x]` |
 | 2 | 1 | Messana-Krise | 1 | `[ ]` |
 | 3 | 2 | Treue, Cato, Colonia | 1 | `[ ]` |
 | 4 | 3 | Seekrieg & Corvus | 1 | `[ ]` |
@@ -15,10 +15,11 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
 
 ## Phase 1 – Verträge & KI-Krieg (1)
-- [ ] Status Nichtangriffspakt/Handel zwischen Rom und Karthago (`diplomacyModule.js`)
-- [ ] Handelsertrag und Anzeige im Diplomatie-Fenster
-- [ ] KI kann selbst den Krieg erklären (über `commandDispatcher.js`)
+- [x] Status Nichtangriffspakt/Handel zwischen Rom und Karthago (`diplomacyModule.js`)
+- [x] Handelsertrag und Anzeige im Diplomatie-Fenster
+- [x] KI kann selbst den Krieg erklären (über `commandDispatcher.js`)
 - Fertig, wenn: Karthago startet mit Pakt und kann ihn durch Krieg beenden.
+- Umgesetzt: Feld `pact` je Beziehung, +1 Gold/Tag (`PACT_TRADE_GOLD_PER_DAY`), KI-Krieg gegen Rom ab Beziehung −75. Offen: ob Karthagos Truppen im Krieg tatsächlich Italien erreichen, ist nicht geprüft.
 
 ## Phase 2 – Messana-Krise (1)
 - [ ] Auslöser bei Start der Sizilien-Karawane (`_checkSicilyCaravanUnlock`)

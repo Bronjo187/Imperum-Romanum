@@ -360,7 +360,7 @@ export class ConquestOverlay {
       const status = rel.status || 'neutral';
       const hasCb = hasValidCasusBelli(state, 'rome', faction, tick);
       const labels = { neutral: 'Frieden', war: 'Krieg', truce: 'Waffenruhe', alliance: 'Bündnis', client: 'Klientelstaat' };
-      body += row('Status', labels[status] || status);
+      body += row('Status', status === 'neutral' && rel.pact ? 'Handelspakt' : labels[status] || status);
       body += row('Beziehung', `${rel.relation > 0 ? '+' : ''}${Math.round(rel.relation)}`);
       if (status === 'war') {
         const score = Math.round(rel.warScore || 0);
