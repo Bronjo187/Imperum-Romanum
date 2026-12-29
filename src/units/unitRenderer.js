@@ -1045,6 +1045,8 @@ export class UnitRenderer {
 
       this._rootGroup.add(built.root);
       if (built.hitbox) {
+        // Fremde Heere und Flotten dürfen den Linksklick auf ihre Stadt nicht abfangen
+        if (unit.faction !== 'rome') built.hitbox.userData.isEnemy = true;
         if (built.hitbox.userData.isEnemy) {
           this._enemyHitboxes.push(built.hitbox);
         } else {
