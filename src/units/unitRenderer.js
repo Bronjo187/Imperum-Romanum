@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
+import { isResearchSpecialUnlocked } from '../gameplay/researchModule.js';
 import { buildShipModel, createShipPalette, disposeShipModel } from './shipModels.js';
 import { disposeLiburnaKits } from './liburnaModel.js';
 import { disposeFerryKits } from './ferryModel.js';
@@ -653,6 +654,7 @@ export class UnitRenderer {
     root.add(body);
 
     const palette = createShipPalette(this._materials, faction);
+    palette.corvus = this._hasCorvus();
     const shipSubModel = buildShipModel(shipClass || 'trireme', palette);
     body.add(shipSubModel);
 
@@ -931,9 +933,6 @@ export class UnitRenderer {
   _swapShipSubModel(visual, unit) {
     const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
     const targetClass = unit.shipClass || fallbackClass;
-    if (visual.shipSubModel && visual.shipSubModel.userData.shipClass === targetClass) {
-      return;
-    }
 
     if (visual.shipSubModel) {
       visual.bodyGroup.remove(visual.shipSubModel);
@@ -941,6 +940,7 @@ export class UnitRenderer {
     }
 
     const palette = createShipPalette(this._materials, unit.faction);
+    palette.corvus = this._hasCorvus();
     const nextSubModel = buildShipModel(targetClass, palette);
     visual.bodyGroup.add(nextSubModel);
     visual.shipSubModel = nextSubModel;
@@ -975,6 +975,11 @@ export class UnitRenderer {
     visual.landSubModel = nextSubModel;
   }
 
+  /** Hat Rom den Corvus erforscht? */
+  _hasCorvus() {
+    return isResearchSpecialUnlocked(this._unitsModule._gameState, 'navy_corvus');
+  }
+
   _syncUnitModels() {
     const units = this._unitsModule.getAllUnits();
 
@@ -997,7 +1002,9 @@ export class UnitRenderer {
         if (existingVisual.shipSubModel && (unit.type === 'fleet' || unit.type === 'carthageFleet')) {
           const fallbackClass = unit.type === 'carthageFleet' ? 'quinquereme' : 'trireme';
           const targetClass = unit.shipClass || fallbackClass;
-          if (existingVisual.shipSubModel.userData.shipClass !== targetClass) {
+          const wantsCorvus = targetClass === 'quinquereme' && unit.faction === 'rome' && this._hasCorvus();
+          const model = existingVisual.shipSubModel.userData;
+          if (model.shipClass !== targetClass || Boolean(model.corvus) !== wantsCorvus) {
             this._swapShipSubModel(existingVisual, unit);
           }
         }

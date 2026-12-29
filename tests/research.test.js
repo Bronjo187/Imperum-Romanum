@@ -76,11 +76,11 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     const romanUnits = unitsModule.getAllUnits().filter((u) => u.faction === 'rome' && u.alive);
     assert.ok(romanUnits.length >= 2);
 
-    // Katalog-Eckdaten: 0 Gold überall, Basisdauer 0 / 14 / 100 / 210 Tage
+    // Katalog-Eckdaten: 0 Gold überall, Basisdauer 0 / 28 / 200 / 420 Tage
     for (const branch of ['economy', 'army', 'navy']) {
       assert.deepEqual(
         RESEARCH_CATALOG[branch].levels.map((l) => [l.costGold, l.durationDays]),
-        [[0, 0], [0, 14], [0, 100], [0, 210]]
+        [[0, 0], [0, 28], [0, 200], [0, 420]]
       );
     }
 
@@ -97,7 +97,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(startRes.ok, true);
     assert.equal(startRes.research.costGold, 0);
     assert.equal(startRes.research.targetLevel, 2);
-    assert.equal(startRes.research.readyAtBaseTick, 140);
+    assert.equal(startRes.research.readyAtBaseTick, 280);
     assert.equal(gameState.factions.rome.politics.treasury, 0);
 
     // Zweite parallele Forschung muss scheitern
@@ -106,12 +106,12 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.match(secondRes.reason, /läuft bereits/i);
 
     // 1 Tick vor Abschluss noch Stufe 1
-    eventBus.emit('time:baseTick', { tick: 139 });
+    eventBus.emit('time:baseTick', { tick: 279 });
     assert.equal(gameState.factions.rome.research.levels.economy, 1);
     assert.ok(gameState.factions.rome.research.active !== null);
 
     // Exakt bei Tick 140 abgeschlossen
-    eventBus.emit('time:baseTick', { tick: 140 });
+    eventBus.emit('time:baseTick', { tick: 280 });
     assert.equal(gameState.factions.rome.research.levels.economy, 2);
     assert.equal(gameState.factions.rome.research.active, null);
   });
@@ -179,7 +179,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.equal(statuses.economy.length, 8);
     assert.equal(statuses.economy[0].status, 'done');
     assert.equal(statuses.economy[1].status, 'available');
-    assert.equal(statuses.economy[2].effectiveDurationDays, 50); // 100 Tage × (1 - 0.50 Akademie II)
+    assert.equal(statuses.economy[2].effectiveDurationDays, 100); // 200 Tage × (1 - 0.50 Akademie II)
   });
 
   it('5. Gebäude akademie: Kosten, Unterhalt, Dauer-Reduktion (30/50/65/78 %) & Wissensstadt-Hook', () => {

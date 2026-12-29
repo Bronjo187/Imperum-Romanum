@@ -357,9 +357,9 @@ function buildOarRow(r, accent) {
   return merge(parts);
 }
 
-/** @param {string} accent @param {boolean} roman */
-function getKit(accent, roman) {
-  const key = `${accent}|${roman}`;
+/** @param {string} accent @param {boolean} roman @param {boolean} corvus */
+function getKit(accent, roman, corvus) {
+  const key = `${accent}|${roman}|${corvus}`;
   let kit = kits.get(key);
   if (!kit) {
     const stripe = (i) => Math.floor(i / 2) % 2 === 0;
@@ -368,7 +368,7 @@ function getKit(accent, roman) {
     buildShields(parts, accent, roman);
     buildCrew(parts, accent, roman);
     buildRigging(parts, accent);
-    if (roman) buildCorvus(parts);
+    if (corvus) buildCorvus(parts);
     kit = {
       material: new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -398,18 +398,20 @@ export function disposeQuinqueremeKits() {
 
 /**
  * @param {string} accent Fraktionsfarbe als Hex-Text
- * @param {boolean} roman Römisches Schiff: Scuta und Corvus
+ * @param {boolean} roman Römisches Schiff: Scuta
+ * @param {boolean} [corvus] Enterbrücke (erst nach der Forschung `navy_corvus`)
  * @returns {THREE.Group}
  */
-export function buildQuinquereme(accent, roman) {
+export function buildQuinquereme(accent, roman, corvus = false) {
   // Dunkle Fraktionsfarben (Karthago-Purpur) aufhellen, damit sie aus der Ferne wirken
   const bright = new THREE.Color(accent);
   const hsl = bright.getHSL({ h: 0, s: 0, l: 0 });
   bright.setHSL((hsl.h + 0.94) % 1, hsl.s * 0.78, Math.max(hsl.l, 0.29));
-  const kit = getKit(roman ? ROMAN_RED : `#${bright.getHexString()}`, roman);
+  const kit = getKit(roman ? ROMAN_RED : `#${bright.getHexString()}`, roman, corvus);
   const ship = new THREE.Group();
   ship.name = 'ShipModel_Quinquereme';
   ship.userData.shipClass = 'quinquereme';
+  ship.userData.corvus = corvus;
 
   const add = (geo, shadow = true) => {
     const mesh = new THREE.Mesh(geo, kit.material);
