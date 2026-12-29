@@ -165,6 +165,7 @@ export class UnitRenderer {
 
     this._rootGroup = new THREE.Group();
     this._rootGroup.name = 'Units3DRoot';
+    this._rootGroup.userData.shadowMoves = true;
     this._sunShadows = false;
     this._scene.add(this._rootGroup);
 
