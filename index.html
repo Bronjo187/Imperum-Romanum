@@ -31,6 +31,15 @@
         object-fit: cover;
         object-position: center;
       }
+      /* Breiter als das Gemälde: ganz zeigen, links und rechts brauner Rand */
+      @media (min-aspect-ratio: 2000/1134) {
+        .loading-screen {
+          background: #342216;
+        }
+        .loading-image {
+          object-fit: contain;
+        }
+      }
       /* Unten abdunkeln, damit Leiste und Text lesbar bleiben */
       .loading-screen::before {
         content: '';
