@@ -22,9 +22,9 @@ function createSetup(seed = 42) {
   return { eventBus, timeSystem, gameState, prng, politicsModule };
 }
 
-test('Random-Events sind 10x seltener (Chance 0.035, Cooldown 2100 Ticks)', () => {
-  assert.equal(CRISIS_TRIGGER_CHANCE_PER_WEEK, 0.035);
-  assert.equal(CRISIS_COOLDOWN_TICKS, 2100);
+test('Random-Events: Chance 0.0175, Cooldown 4200 Ticks', () => {
+  assert.equal(CRISIS_TRIGGER_CHANCE_PER_WEEK, 0.0175);
+  assert.equal(CRISIS_COOLDOWN_TICKS, 4200);
 });
 
 test('Getreidemangel-Event feuert sofort bei Mangel und lässt danach 180 Tage Ruhe', () => {
