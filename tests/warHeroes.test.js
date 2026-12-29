@@ -130,10 +130,11 @@ test('1. Meilenstein-Freischaltung: Einnahme oder Zerstörung Karthagos schaltet
     legion.currentTile.col = carthage.col;
     legion.currentTile.row = carthage.row;
     legion.targetId = 'carthage';
-    legion.conquestMode = 'raze';
+    legion.conquestMode = 'occupy';
     carthage.garrisonHp = 1;
 
     h.advanceBaseTicks(6);
+    assert.equal(h.dispatcher.dispatch({ type: 'RAZE_CITY', faction: 'rome', cityId: 'carthage' }).ok, true);
 
     assert.equal(carthage.razed, true);
     assert.ok(h.gameState.factions.rome.heroes.scipio_africanus);

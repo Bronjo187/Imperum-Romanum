@@ -15,8 +15,8 @@ import { TIME_CONFIG } from '../time/timeConfig.js';
 /**
  * Verwaltet zwei schwebende 3D-verankerte HTML/SVG-Overlays (laufen über realDeltaTime,
  * funktionieren auch bei Pause):
- * 1. 2-Piktogramme-Auswahlmenü über entdeckter feindlicher/neutraler Stadt oder Lager:
- *    - Links: Schwert-Piktogramm ("Zerstören & plündern" -> mode: 'raze')
+ * 1. Auswahlmenü über entdeckter feindlicher/neutraler Stadt oder Lager:
+ *    - Links, nur bei Lagern: Schwert-Piktogramm ("Zerstören & plündern" -> mode: 'raze')
  *    - Rechts: Stadtkrone-/Lorbeer-Piktogramm ("Einnehmen & verschonen" -> mode: 'occupy')
  * 2. Kompakte Stadt-Info-Karte beim Hover oder Klick auf eine eigene/besetzte römische Stadt:
  *    - Steuereinnahmen (+taxIncomePerDay Gold/Tag)
@@ -196,6 +196,8 @@ export class ConquestOverlay {
     if (this._menuTitleEl) {
       this._menuTitleEl.textContent = city.name;
     }
+    // Zerstören direkt gibt es nur für Lager; Städte erst nach der Einnahme (Bauen-Tab)
+    if (this._razeBtn) this._razeBtn.hidden = city.type !== 'camp';
     this._menuEl.hidden = false;
     this._positionElementAboveCity(this._menuEl, city, 2.3, 18);
   }

@@ -53,7 +53,8 @@ test('Einigung: Staaten aufgelöst, Kernstädte frei, Ereignis genau einmal', ()
   const h = harness();
   declareWar(h.gameState, { targetFaction: 'samnites', currentBaseTick: 0 });
   h.conquer('veii');
-  h.conquer('bovianum', 'raze');
+  h.conquer('bovianum');
+  assert.equal(h.campaign.razeCity('bovianum').ok, true);
   h.conquer('tarentum');
   h.campaign._checkItalyUnification(11);
 

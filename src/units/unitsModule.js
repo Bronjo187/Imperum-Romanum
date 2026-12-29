@@ -941,6 +941,10 @@ export class UnitsModule {
     if (target.faction === unit.faction) {
       return { ok: false, reason: 'not_hostile' };
     }
+    // Städte werden immer zuerst eingenommen; plündern lassen sich direkt nur Lager
+    if (mode === 'raze' && target.type !== 'camp') {
+      return { ok: false, reason: 'invalid_mode' };
+    }
 
     const result = this._findPathForUnit(unit, target.col, target.row);
     if (!result.ok) {

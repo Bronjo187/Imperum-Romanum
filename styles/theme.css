@@ -890,3 +890,6 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 :is(.unit-hud, .modal-layer, .inspector-panel, .hero-command-popover) .btn-primary:hover:not(:disabled) { background: #cba258; }
 :is(.unit-hud, .modal-layer, .inspector-panel, .game-over-modal) .btn-imperial { border: 1px solid #96564a; background: var(--kopf); color: #fbf0d6; }
 .unit-hud .btn:disabled { opacity: 0.6; }
+
+/* Bauen-Tab: Zerstören-Bestätigung rot hervorheben */
+.right-drawer .build-raze [data-raze-confirm] { background: #7a2620; border-color: #c0564a; color: #fbeee0; }

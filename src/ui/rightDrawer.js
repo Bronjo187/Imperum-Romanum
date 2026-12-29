@@ -4,6 +4,7 @@ import { NORTHERN_REALMS } from '../data/northernRealms.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
 import { getQueueProgress } from '../gameplay/queueProgress.js';
+import { CAMPAIGN_CONFIG, isRazeableCity } from '../gameplay/campaignModule.js';
 import {
   CURIA_CONFIG,
   computeCuriaSeats,
@@ -257,6 +258,8 @@ export class RightDrawer {
     this._liveUpdateInterval = 0.1; // max. ~10 In-Place-Updates/Sekunde über realDeltaTime
 
     /** @type {number | null} */
+    /** @type {string | null} Stadt mit offener Zerstören-Abfrage */
+    this._pendingRazeCityId = null;
     this._pendingDisbandUnitId = null;
     this._pendingDisbandTimer = 0;
 
@@ -861,6 +864,33 @@ export class RightDrawer {
           tone: 'error',
           message: res.reason || 'Bauauftrag fehlgeschlagen',
         });
+      }
+      this._render(false);
+      return;
+    }
+
+    // 7a) Bauen: Stadt zerstören (erst Sicherheitsabfrage, dann Befehl)
+    if (rawTarget.closest('[data-raze-ask]')) {
+      this._pendingRazeCityId = this._selectedBuildCityId;
+      this._render(false);
+      return;
+    }
+    if (rawTarget.closest('[data-raze-cancel]')) {
+      this._pendingRazeCityId = null;
+      this._render(false);
+      return;
+    }
+    const razeBtn = rawTarget.closest('[data-raze-confirm]');
+    if (razeBtn) {
+      if (!this._dispatcher) return;
+      this._pendingRazeCityId = null;
+      const res = this._dispatcher.dispatch({
+        type: 'RAZE_CITY',
+        faction: 'rome',
+        cityId: razeBtn.getAttribute('data-raze-confirm'),
+      });
+      if (!res.ok) {
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: 'Diese Stadt lässt sich nicht zerstören' });
       }
       this._render(false);
       return;
@@ -2553,6 +2583,9 @@ export class RightDrawer {
 
     let selectedCity = ownedCities.find((c) => c.id === this._selectedBuildCityId) || ownedCities[0];
     this._selectedBuildCityId = selectedCity.id;
+    // Offene Sicherheitsabfrage verfällt beim Stadtwechsel
+    if (this._pendingRazeCityId !== selectedCity.id) this._pendingRazeCityId = null;
+    const razeAsking = this._pendingRazeCityId !== null;
     const buildings = ensureCityBuildings(selectedCity);
 
     const queue = Array.isArray(rome.constructionQueue) ? rome.constructionQueue : [];
@@ -2570,7 +2603,7 @@ export class RightDrawer {
     const researchBonuses = getResearchBonuses(this._gameState, 'rome');
 
     // 1) Kompakter Struktur-Schlüssel: kein treasury, keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!
-    let structureKey = `build-v5|res:${researchBonuses.economyLevel}:${researchBonuses.armyLevel}|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra},${buildings.akademie || 0}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
+    let structureKey = `build-v5|raze:${razeAsking ? 1 : 0}${isRazeableCity(selectedCity) ? 1 : 0}|res:${researchBonuses.economyLevel}:${researchBonuses.armyLevel}|${selectedCity.id}|${buildings.villa_rustica},${buildings.horreum},${buildings.macellum},${buildings.castra},${buildings.akademie || 0}|cities:${ownedCities.map((c) => c.id).join(',')}|q:${queue.length}`;
     for (let i = 0; i < queue.length; i++) {
       const o = queue[i];
       const isAct = activeOrderIdByCity.get(o.cityId) === o.id;
@@ -2775,6 +2808,23 @@ export class RightDrawer {
               })
               .join('');
 
+      const razeName = esc(selectedCity.name);
+      const razeLoot = selectedCity.razeLoot || 80;
+      const razeHtml = !isRazeableCity(selectedCity)
+        ? ''
+        : razeAsking
+          ? `<section class="drawer-section build-raze" role="alertdialog" aria-label="Stadt zerstören bestätigen">
+               <p><strong>${razeName} wirklich zerstören?</strong></p>
+               <p>Du erhältst einmalig ${razeLoot} Gold. Die Stadt wird zur Ruine: keine Steuern mehr, alle Gebäude gehen verloren. Ein Wiederaufbau kostet ${CAMPAIGN_CONFIG.REBUILD_COST_GOLD} Gold und ${CAMPAIGN_CONFIG.REBUILD_COST_GRAIN} Getreide.</p>
+               <div class="build-raze-actions">
+                 <button type="button" class="btn btn-secondary btn-xs" data-raze-cancel>Abbrechen</button>
+                 <button type="button" class="btn btn-disband is-confirm btn-xs" data-raze-confirm="${esc(selectedCity.id)}">Ja, zerstören</button>
+               </div>
+             </section>`
+          : `<section class="drawer-section build-raze">
+               <button type="button" class="btn btn-disband btn-xs" data-raze-ask data-tip="${razeName} zur Ruine abreißen (einmalig ${razeLoot} Gold Beute)">Stadt zerstören</button>
+             </section>`;
+
       this._bodyEl.innerHTML = `
         <div class="build-fixed-top">
           <div class="build-city-row">
@@ -2800,6 +2850,7 @@ export class RightDrawer {
             </div>
             <div class="drawer-queue-list">${queueHtml}</div>
           </section>
+          ${razeHtml}
         </div>
       `;
 
