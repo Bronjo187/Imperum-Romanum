@@ -11,6 +11,7 @@ export function createLoadingScreen() {
   const track = root?.querySelector('.loading-track');
   const fill = /** @type {HTMLElement | null} */ (root?.querySelector('.loading-fill') ?? null);
   const label = root?.querySelector('.loading-label');
+  const images = [...(root?.querySelectorAll('img') ?? [])];
 
   // Laufende Modell- und Textur-Downloads mitverfolgen
   let busy = false;
@@ -43,7 +44,6 @@ export function createLoadingScreen() {
 
     /** Wartet kurz auf die Hintergrundbilder, bevor die Rechenarbeit den Browser blockiert. */
     async waitForImage(maxMs = 3000) {
-      const images = [...(root?.querySelectorAll('img') ?? [])];
       await Promise.race([
         Promise.all(images.map((image) => image.decode().catch(() => {}))),
         new Promise((resolve) => setTimeout(resolve, maxMs)),
@@ -57,7 +57,8 @@ export function createLoadingScreen() {
      */
     async step(percent, text) {
       if (fill) fill.style.width = `${percent}%`;
-      root?.classList.toggle('is-half', percent >= 50);
+      const current = Math.min(images.length - 1, Math.floor((percent / 100) * images.length));
+      images.forEach((image, index) => image.classList.toggle('is-active', index === current));
       if (label) label.textContent = text;
       track?.setAttribute('aria-valuenow', String(percent));
       await nextPaint();

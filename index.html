@@ -31,25 +31,16 @@
         object-fit: cover;
         object-position: center;
       }
-      /* Ab der Hälfte des Balkens löst das zweite Bild das erste ab */
-      .loading-image.is-second,
-      .loading-screen.is-half .loading-image {
+      /* Die Bilder lösen sich mit dem Fortschritt ab; sichtbar ist immer nur eines */
+      .loading-image:not(.is-active) {
         visibility: hidden;
       }
-      .loading-screen.is-half .loading-image.is-second {
-        visibility: visible;
-      }
-      /* Breiter als das Bild: ganz zeigen, links und rechts brauner Rand */
-      @media (min-aspect-ratio: 2000/1134) {
+      /* Breiter als die Bilder: ganz zeigen, links und rechts brauner Rand */
+      @media (min-aspect-ratio: 2000/857) {
         .loading-screen {
           background: #342216;
         }
-        .loading-image.is-first {
-          object-fit: contain;
-        }
-      }
-      @media (min-aspect-ratio: 2000/857) {
-        .loading-image.is-second {
+        .loading-image {
           object-fit: contain;
         }
       }
@@ -85,9 +76,11 @@
   </head>
   <body>
     <div id="loading-screen" class="loading-screen">
-      <!-- Vincenzo Camuccini, „Die Ermordung Cäsars“ (gemeinfrei) -->
-      <img class="loading-image is-first" src="./assets/ui/ladebild.webp" alt="" fetchpriority="high" />
-      <img class="loading-image is-second" src="./assets/ui/ladebild-wagenrennen.webp" alt="" />
+      <!-- Reihenfolge = Reihenfolge beim Laden, jedes Bild bekommt gleich viel vom Balken -->
+      <img class="loading-image is-active" src="./assets/ui/ladebild-gruendung.webp" alt="" fetchpriority="high" />
+      <img class="loading-image" src="./assets/ui/ladebild-flussuebergang.webp" alt="" />
+      <img class="loading-image" src="./assets/ui/ladebild-hafen.webp" alt="" />
+      <img class="loading-image" src="./assets/ui/ladebild-wagenrennen.webp" alt="" />
       <div class="loading-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="loading-fill"></div>
       </div>
