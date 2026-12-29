@@ -210,7 +210,7 @@ export class MapRenderer3D {
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
-    yield [77, 'Häfen, Felsen und Grenzen werden gesetzt …'];
+    yield [75, 'Häfen, Felsen und Grenzen werden gesetzt …'];
     this._buildPassRoads();
     this._buildRomaMarker();
     this._buildCitiesAndPorts();
@@ -466,7 +466,7 @@ export class MapRenderer3D {
     faceted.dispose();
     this._surface = new TerrainSurface(geometry.attributes.position.array, grid);
 
-    yield [52, 'Gelände wird geglättet …'];
+    yield [50, 'Gelände wird geglättet …'];
     this._seaDepth = createSeaDepthTexture(geometry.attributes.position.array, grid, this._riverTerrain);
     softenNormals(geometry);
     this._groundColors = this._indexGroundColors(geometry);
@@ -601,7 +601,7 @@ export class MapRenderer3D {
       coveGroundColor(cove, positions[i], positions[i + 2], positions[i + 1], color);
       color.toArray(colors, i);
     }
-    yield [21, 'Berge werden aufgetürmt …'];
+    yield [25, 'Berge werden aufgetürmt …'];
     // Erst nach dem Farbtupfen heben, sonst passen die Farben nicht mehr zur Ausgangshöhe
     this._raiseLand(positions, colors);
     const rivers = this._riverTerrain;
