@@ -118,8 +118,23 @@ const NODE_PILLS = Object.freeze({
 const LOCK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
 
-const ARROW_SVG =
-  '<svg viewBox="0 0 32 16" aria-hidden="true"><path d="M0 5h19V0l13 8-13 8v-5H0z" fill="currentColor"/></svg>';
+/** Maße der Baumfläche in px */
+const TREE = Object.freeze({ w: 256, h: 100, gapX: 56, gapY: 26 });
+
+/** Platz je Sonderforschung: [Spalte 0..3, Reihe] */
+const TREE_SLOTS = Object.freeze({
+  economy_aqueduct: [1, 1],
+  economy_roads: [2, 1],
+  economy_coinage: [2, 2],
+  economy_latifundia: [3, 2],
+  army_pilum: [2, 1],
+  army_supply: [2, 2],
+  army_marches: [3, 1],
+  navy_corvus: [1, 1],
+  navy_lighthouses: [2, 1],
+  navy_drydocks: [2, 2],
+  navy_pitch: [3, 2],
+});
 
 /** Boni & Freischaltungen je Reform; [Zahlen] werden farblich hervorgehoben */
 const NODE_BONUSES = Object.freeze({
@@ -527,30 +542,9 @@ export class ResearchTreeModal {
     const mainNodes = allBranchNodes.filter((n) => !n.isSpecial);
     const specialNodes = allBranchNodes.filter((n) => n.isSpecial);
 
-    const mainCardsHtml = mainNodes
-      .map((node, i) => {
-        const arrow =
-          i === 0
-            ? ''
-            : `<span class="rt-arrow ${node.status === 'locked' ? '' : 'is-lit'}">${ARROW_SVG}</span>`;
-        return arrow + this._cardHtml(node, selectedNode);
-      })
-      .join('');
-
-    const specialRowHtml = specialNodes.length
-      ? `
-        <div class="rf-subhead">Sonderforschungen</div>
-        <div class="rt-special-grid rf-accent-${bId}">
-          ${specialNodes.map((node) => `<div class="rt-branch-card-wrap">${this._cardHtml(node, selectedNode)}</div>`).join('')}
-        </div>`
-      : '';
-
     const laneHtml = `
       <div class="rt-single-tree rf-accent-${bId}" role="tabpanel" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
-        <div class="rt-lane rf-accent-${bId}" role="group" aria-label="${esc(RESEARCH_CATALOG[bId].label)}">
-          ${mainCardsHtml}
-        </div>
-        ${specialRowHtml}
+        ${this._treeHtml(mainNodes, specialNodes, selectedNode)}
       </div>`;
 
     this._backdropEl.innerHTML = `
@@ -569,6 +563,55 @@ export class ResearchTreeModal {
         </div>
       </div>
     `;
+  }
+
+  /**
+   * Baum: Stufen in der obersten Reihe, Sonderforschungen darunter, Linien = Voraussetzungen.
+   * Jede Voraussetzung liegt genau eine Spalte links von ihrem Nachfolger.
+   * @param {any[]} mainNodes
+   * @param {any[]} specialNodes
+   * @param {any} selectedNode
+   */
+  _treeHtml(mainNodes, specialNodes, selectedNode) {
+    const { w, h, gapX, gapY } = TREE;
+    /** @type {Map<string, { node: any, col: number, row: number }>} */
+    const slots = new Map(mainNodes.map((node, i) => [node.id, { node, col: i, row: 0 }]));
+    for (const node of specialNodes) {
+      const [col, row] = /** @type {Record<string, number[]>} */ (TREE_SLOTS)[node.id];
+      slots.set(node.id, { node, col, row });
+    }
+
+    let edges = '';
+    let cards = '';
+    let rows = 1;
+    for (const { node, col, row } of slots.values()) {
+      const x = col * (w + gapX);
+      const y = row * (h + gapY);
+      rows = Math.max(rows, row + 1);
+      const parents = node.isSpecial
+        ? [`${node.branch}_${node.requiredLevel}`, node.afterId]
+        : [`${node.branch}_${node.level - 1}`];
+      for (const parentId of parents) {
+        const from = slots.get(parentId);
+        if (!from) continue;
+        const x1 = from.col * (w + gapX) + w;
+        const y1 = from.row * (h + gapY) + h / 2;
+        const lit = from.node.status === 'done' ? 'is-lit' : '';
+        const y2 = y + h / 2;
+        const mid = x - gapX / 2;
+        edges += `<path class="rt-edge ${lit}" data-rt-edge="${esc(`${parentId}>${node.id}`)}" d="M${x1} ${y1}H${mid}V${y2}H${x - 2}m-7 -5l7 5l-7 5"/>`;
+      }
+      cards += `<div class="rt-node" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${this._cardHtml(node, selectedNode)}</div>`;
+    }
+    // Leuchtende Linien zuletzt zeichnen, damit sie auf gemeinsamen Strecken oben liegen
+    edges = (edges.match(/<path [^>]*\/>/g) || []).sort((a, b) => Number(a.includes('is-lit')) - Number(b.includes('is-lit'))).join('');
+    const width = 4 * w + 3 * gapX;
+    const height = rows * h + (rows - 1) * gapY;
+    return `
+      <div class="rt-tree" style="width:${width}px;height:${height}px">
+        <svg class="rt-edges" width="${width}" height="${height}" aria-hidden="true">${edges}</svg>
+        ${cards}
+      </div>`;
   }
 
   /**

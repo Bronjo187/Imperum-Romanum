@@ -671,8 +671,13 @@ select, .build-city-select { font-family: var(--font-sans); font-size: 15px; }
 .rf-detail { background: linear-gradient(rgba(18, 10, 4, 0.22), rgba(18, 10, 4, 0.22)), var(--blatt); border-color: var(--linie); box-shadow: none; }
 .rf-history, .rf-bonus, .rf-checks { font-size: 14px; }
 
-.rt-branch-card-wrap { width: auto; }
-.rt-special-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rf-modal { width: min(1500px, 98vw); min-height: min(920px, 100%); }
+.rt-board { min-width: 0; align-items: safe center; justify-content: safe center; }
+.rt-tree { position: relative; flex-shrink: 0; }
+.rt-node { position: absolute; display: flex; }
+.rt-edges { position: absolute; inset: 0; overflow: visible; }
+.rt-edge { fill: none; stroke: #6d5435; stroke-width: 2.5; }
+.rt-edge.is-lit { stroke: #e0b354; }
 
 /* Symbole: schlichter Ring */
 .rt-medal, .rt-card.is-done .rt-medal, .rt-card.is-locked .rt-medal, .build-medallion, .dip-act-icon {

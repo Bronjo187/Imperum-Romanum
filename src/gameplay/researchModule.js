@@ -182,7 +182,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   economy_roads: Object.freeze({
     id: 'economy_roads',
     branch: /** @type {'economy'} */ ('economy'),
-    parentId: 'economy_2',
+    parentId: 'economy_aqueduct',
+    after: 'economy_aqueduct',
     requiredLevel: 2,
     name: 'Via Appia',
     costGold: 0,
@@ -208,7 +209,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   economy_latifundia: Object.freeze({
     id: 'economy_latifundia',
     branch: /** @type {'economy'} */ ('economy'),
-    parentId: 'economy_3',
+    parentId: 'economy_coinage',
+    after: 'economy_coinage',
     requiredLevel: 3,
     name: 'Latifundien',
     costGold: 0,
@@ -247,7 +249,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   army_marches: Object.freeze({
     id: 'army_marches',
     branch: /** @type {'army'} */ ('army'),
-    parentId: 'army_3',
+    parentId: 'army_pilum',
+    after: 'army_pilum',
     requiredLevel: 3,
     name: 'Gewaltmärsche',
     costGold: 0,
@@ -268,7 +271,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
     durationTicks: 30 * TICKS_PER_DAY,
     requires: Object.freeze([Object.freeze({ metric: 'carthageShipsDefeated', label: 'Besiegte karthagische Schiffe', required: 2 })]),
     effects: Object.freeze({ warshipAttackMult: 1.2 }),
-    effectText: '+20 % Kampfkraft aller Kriegsschiffe',
+    effectText: '+20 % Kriegsschiff-Kampfkraft',
   }),
   navy_lighthouses: Object.freeze({
     id: 'navy_lighthouses',
@@ -299,7 +302,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   navy_pitch: Object.freeze({
     id: 'navy_pitch',
     branch: /** @type {'navy'} */ ('navy'),
-    parentId: 'navy_3',
+    parentId: 'navy_drydocks',
+    after: 'navy_drydocks',
     requiredLevel: 3,
     name: 'Pech & Bauholz aus Bruttium',
     costGold: 0,
@@ -895,13 +899,18 @@ export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
   const parentName = branchSpec.levels[spec.requiredLevel - 1].name;
   const parentMet = getResearchLevel(state, spec.branch, factionId) >= spec.requiredLevel;
   const metrics = collectEmpireResearchMetrics(state, factionId, options?.mapGrid || null);
+  const afterId = 'after' in spec ? spec.after : null;
+  const afterSpec = afterId ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (afterId)] : null;
   const requirements = [
     {
-      id: `parent_${spec.parentId}`,
+      id: `parent_${spec.branch}_${spec.requiredLevel}`,
       label: `Stufe ${roman} (${parentName}) abgeschlossen`,
       current: parentMet ? 1 : 0,
       required: 1,
     },
+    ...(afterSpec
+      ? [{ id: `parent_${afterSpec.id}`, label: `${afterSpec.name} erforscht`, current: research.specials?.[afterSpec.id] ? 1 : 0, required: 1 }]
+      : []),
     ...spec.requires.map((r) => ({
       id: r.metric,
       label: r.label,
@@ -928,6 +937,8 @@ export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
     level: 0,
     isSpecial: true,
     parentId: spec.parentId,
+    requiredLevel: spec.requiredLevel,
+    afterId,
     name: spec.name,
     effectText: spec.effectText,
     costGold: 0,
