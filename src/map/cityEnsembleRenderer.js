@@ -24,6 +24,7 @@ import { radiusAt, wallShape } from './cityShape.js';
 import { planCountryside, plotCount } from './cityCountryside.js';
 import { EAST_X, NORTH_Z, WEST_X } from './italyGeography.js';
 import { GroundPaint, paintRoad } from './cityGroundPaint.js';
+import { nearby } from './spatialIndex.js';
 
 /** Keine wilde Vegetation innerhalb dieses Radius (Tiles) um eine Stadt. */
 export const CITY_CLEAR_RADIUS = 1.15;
@@ -344,6 +345,11 @@ export class CityEnsembleRenderer {
     }
   }
 
+  /** Vor dem ersten Bild aufrufen. */
+  warmUp() {
+    this._detail.warmUp();
+  }
+
   isShown(ownerId) {
     return this._visible.has(ownerId);
   }
@@ -529,8 +535,8 @@ export class CityEnsembleRenderer {
   /** Abstand eines Punkts zur Straße Roma–Hafen oder zu einem Feldweg (genau nur unter 1, sonst „weit weg“). */
   roadDistance(x, z) {
     let best = Infinity;
-    // Läuft je Pflanze und Halm über alle Städte: Fernes ohne Wurzel verwerfen
-    for (const t of this._trails) {
+    // Läuft je Pflanze und Halm: nur Wegpunkte im Umkreis ansehen
+    for (const t of nearby(this._trails, x, z, 1)) {
       const dx = x - t.x;
       const dz = z - t.z;
       if (dx < 1 && dx > -1 && dz < 1 && dz > -1) best = Math.min(best, Math.hypot(dx, dz));
@@ -548,7 +554,7 @@ export class CityEnsembleRenderer {
 
   /** Felder und Garnisonsplätze der Städte. */
   isOccupied(x, z) {
-    return this._occupied.some((o) => Math.abs(x - o.x) < o.r && Math.hypot(x - o.x, z - o.z) < o.r);
+    return nearby(this._occupied, x, z, 0).some((o) => Math.abs(x - o.x) < o.r && Math.hypot(x - o.x, z - o.z) < o.r);
   }
 
   /** Vom Westtor quer über den Tiber zum Kai, als weich geschwungener Linienzug. */
@@ -2270,6 +2276,7 @@ export class CityEnsembleRenderer {
       for (let index = 0, r = 0; index < list.length; index++) {
         const part = list[index];
         if (!part.float) continue;
+        entry.moving = true;
         while (index >= entry.ranges[r].start + entry.ranges[r].length) r++;
         const item = { entry, range: entry.ranges[r], index, matrix: part.matrix };
         this._floating.push({ owner: part.owner, item, phase: part.phase });

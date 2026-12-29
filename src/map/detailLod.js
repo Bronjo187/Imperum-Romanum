@@ -25,7 +25,7 @@ const LOD_FAR = 18;
 const LOD_NEAR = 8;
 const CHUNK = 4;
 const MAX_RADIUS = 18;
-/** Rechenzeit je Bild für neue Kacheln (mindestens eine), damit das Heranzoomen nicht ruckelt. */
+/** Rechenzeit je Bild für neue Kacheln; angefangene Kacheln rechnen im nächsten Bild weiter. */
 const CHUNK_BUDGET_MS = 2;
 /** Spielraum um eine Kachel beim Sichttest (Pflanzenhöhe, Schatten der Felsen). */
 const VIEW_PAD = 1.5;
@@ -139,6 +139,10 @@ export class DetailLod {
     this._chunks = new Map();
     this._signature = '';
     this._wanted = [];
+    /** Fehlende Kacheln dieses Bildes und die gerade berechnete. */
+    this._missing = [];
+    /** @type {{ key: number, steps: Generator<void, any, void> } | null} */
+    this._job = null;
     this._box = new THREE.Box3();
     this._scratch = {
       dummy: new THREE.Object3D(),
@@ -207,7 +211,12 @@ export class DetailLod {
     // Der Schatten der Felsen schrumpft mit ihnen
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this._injectGrow(depth, {});
-    for (const name of ROCKS) meshes[name].customDepthMaterial = depth;
+    /** Umkreis der Nah-Felsen für den ShadowCache. */
+    this._rockBounds = new THREE.Sphere();
+    for (const name of ROCKS) {
+      meshes[name].customDepthMaterial = depth;
+      Object.assign(meshes[name].userData, { shadowMoves: true, shadowBounds: this._rockBounds });
+    }
     return meshes;
   }
 
@@ -387,6 +396,9 @@ export class DetailLod {
     const fz = z - Math.cos(yaw) * distance * 0.35;
     this._uniforms.uFocus.value.set(fx, fz);
     this._uniforms.uRadius.value = radius;
+    // Jenseits des Radius ist alles auf 0 geschrumpft; dazu Felsgröße und Höhe der Berge
+    this._rockBounds.center.set(fx, 2, fz);
+    this._rockBounds.radius = Math.hypot(radius + 2, 8);
 
     const grid = this._grid;
     const reach = radius + CHUNK * 0.75;
@@ -396,8 +408,8 @@ export class DetailLod {
     const r1 = Math.min(Math.ceil(grid.worldHeight / CHUNK) - 1, Math.floor((fz + reach + grid.originZ) / CHUNK));
     const wanted = this._wanted;
     wanted.length = 0;
-    const start = performance.now();
-    let built = 0;
+    const missing = this._missing;
+    missing.length = 0;
     let checksum = 0;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
@@ -405,19 +417,21 @@ export class DetailLod {
         const dz = (r + 0.5) * CHUNK - grid.originZ - fz;
         if (dx * dx + dz * dz > reach * reach) continue;
         const key = r * 1000 + c;
-        if (!this._chunks.has(key)) {
-          // Auch Kacheln knapp neben dem Bild vorbereiten: beim Schwenken liegen sie bereit
-          if (built > 0 && performance.now() - start >= CHUNK_BUDGET_MS) continue;
-          built++;
-          this._chunks.set(key, this._buildChunk(c, r));
-        }
+        const ready = this._chunks.has(key);
+        let seen = true;
         if (frustum) {
           const x0 = c * CHUNK - grid.originX;
           const z0 = r * CHUNK - grid.originZ;
           this._box.min.set(x0 - VIEW_PAD, -1, z0 - VIEW_PAD);
           this._box.max.set(x0 + CHUNK + VIEW_PAD, 5, z0 + CHUNK + VIEW_PAD);
-          if (!frustum.intersectsBox(this._box)) continue;
+          seen = frustum.intersectsBox(this._box);
         }
+        if (!ready) {
+          // Auch Kacheln knapp neben dem Bild vorbereiten: beim Schwenken liegen sie bereit
+          missing.push({ key, c, r, rank: dx * dx + dz * dz + (seen ? 0 : 1e6) });
+          continue;
+        }
+        if (!seen) continue;
         wanted.push(key);
         checksum = (Math.imul(checksum, 31) + key) | 0;
       }
@@ -428,6 +442,24 @@ export class DetailLod {
       this._fill(wanted);
     }
     for (const name in layers) layers[name].visible = layers[name].count > 0;
+    if (missing.length > 0 || this._job) this._buildMissing();
+  }
+
+  /** Rechnet im Zeitbudget an fehlenden Kacheln, Sichtbares und Nahes zuerst. */
+  _buildMissing() {
+    const start = performance.now();
+    do {
+      if (!this._job) {
+        let next = null;
+        for (const m of this._missing) if (!this._chunks.has(m.key) && (!next || m.rank < next.rank)) next = m;
+        if (!next) return;
+        this._job = { key: next.key, steps: this._chunkSteps(next.c, next.r) };
+      }
+      const step = this._job.steps.next();
+      if (!step.done) continue;
+      this._chunks.set(this._job.key, step.value);
+      this._job = null;
+    } while (performance.now() - start < CHUNK_BUDGET_MS);
   }
 
   _fill(keys) {
@@ -500,8 +532,8 @@ export class DetailLod {
     );
   }
 
-  /** Berechnet alle Details einer Kachel (einmalig, deterministisch). */
-  _buildChunk(col, row) {
+  /** Berechnet alle Details einer Kachel (einmalig, deterministisch), Reihe für Reihe unterbrechbar. */
+  *_chunkSteps(col, row) {
     const grid = this._grid;
     const lists = {};
     for (const name in CAPACITY) lists[name] = { matrix: [], color: [], count: 0 };
@@ -530,6 +562,7 @@ export class DetailLod {
     const n = Math.round(CHUNK / STEP);
     const step = CHUNK / n;
     for (let i = 0; i < n; i++) {
+      yield;
       for (let j = 0; j < n; j++) {
         const a = col * n + i;
         const b = row * n + j;
@@ -617,6 +650,7 @@ export class DetailLod {
     const q = Math.round(CHUNK / CRAG);
     const crag = CHUNK / q;
     for (let i = 0; i < q; i++) {
+      yield;
       for (let j = 0; j < q; j++) {
         const a = col * q + i;
         const b = row * q + j;
@@ -654,6 +688,7 @@ export class DetailLod {
     const m = Math.round(CHUNK / SHORE);
     const shore = CHUNK / m;
     for (let i = 0; i < m; i++) {
+      yield;
       for (let j = 0; j < m; j++) {
         const a = col * m + i;
         const b = row * m + j;

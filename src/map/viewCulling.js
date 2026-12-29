@@ -5,7 +5,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 /**
  * Unsichtbares weglassen, ohne mehr Draw-Calls: Jedes InstancedMesh bleibt ein einziges Mesh,
  * aber in seinen Puffer wandern nur die Instanzen aus den Kacheln (bzw. Städten), die im Bild
- * liegen oder ihren Schatten hineinwerfen. Rein optisch.
+ * liegen. Die Schatten zeichnet der ShadowCache unabhängig davon; nur Bewegtes (Hafenboote) bleibt
+ * hier so lange im Puffer, wie sein Schatten ins Bild reicht. Rein optisch.
  */
 
 /** Kantenlänge der Kartenkacheln in Welt-Einheiten. */
@@ -18,13 +19,25 @@ export class ViewCuller {
   /** @param {number} floorY tiefste Fläche, auf die Schatten fallen (Meeresspiegel) */
   constructor(floorY) {
     this._floorY = floorY - 0.3;
-    /** @type {Map<string, { box: THREE.Box3, cast: THREE.Box3, seen: boolean }>} */
+    /**
+     * box = Ausdehnung, view = mit etwas Luft, cast = samt Schatten; casts = wirft gerade Schatten,
+     * rect = Platz in der Schattenkarte (vom ShadowCache gemerkt).
+     * @type {Map<string, { key: string, box: THREE.Box3, view: THREE.Box3, cast: THREE.Box3, seen: boolean, near: boolean, casts: boolean, rect: any }>}
+     */
     this._cells = new Map();
     /** @type {Array<ReturnType<ViewCuller['_createEntry']>>} */
     this._entries = [];
     this._frustum = new THREE.Frustum();
     this._matrix = new THREE.Matrix4();
     this._dirty = true;
+    /** Orte, an denen Schattenwerfer hinzukamen oder verschwanden; der ShadowCache leert die Liste.
+     * @type {THREE.Box3[]} */
+    this.castChanges = [];
+  }
+
+  /** Alle angemeldeten Meshes (nur lesen). */
+  get entries() {
+    return this._entries;
   }
 
   /**
@@ -72,13 +85,14 @@ export class ViewCuller {
     this._grow(entry);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
+    mesh.userData.cullEntry = entry;
     this._entries.push(entry);
     this._dirty = true;
     return entry;
   }
 
   _createEntry(mesh, ranges, matrix, color) {
-    return { mesh, matrix, color, ranges: ranges.map((r) => ({ ...r, cell: null, slot: -1 })), shown: '' };
+    return { mesh, matrix, color, ranges: ranges.map((r) => ({ ...r, cell: null, slot: -1 })), shown: '', moving: false };
   }
 
   /** Kacheln um die Ausdehnung aller ihrer Instanzen erweitern. */
@@ -90,7 +104,7 @@ export class ViewCuller {
     const matrix = new THREE.Matrix4();
     for (const range of entry.ranges) {
       let cell = this._cells.get(range.key);
-      if (!cell) this._cells.set(range.key, (cell = { box: new THREE.Box3(), cast: new THREE.Box3(), seen: false }));
+      if (!cell) this._cells.set(range.key, (cell = this._createCell(range.key)));
       for (let i = range.start; i < range.start + range.length; i++) {
         const m = entry.matrix;
         // Ausgeblendete Instanzen (Maßstab 0) zählen nicht zur Ausdehnung
@@ -98,14 +112,21 @@ export class ViewCuller {
         cell.box.union(box.copy(local).applyMatrix4(matrix.fromArray(m, i * 16)));
       }
       range.cell = cell;
+      cell.rect = null;
+      if (cell.box.isEmpty()) continue;
+      // Etwas Luft (Wind, Wippen)
+      cell.view.copy(cell.box).expandByScalar(0.4);
       cell.cast.copy(cell.box);
       const reach = Math.max(0, cell.box.max.y - this._floorY) * SHADOW_REACH;
       cell.cast.max.x += reach;
       cell.cast.min.z -= reach;
       cell.cast.min.y = Math.min(cell.cast.min.y, this._floorY);
-      // Etwas Luft (Wind, Wippen)
       cell.cast.expandByScalar(0.4);
     }
+  }
+
+  _createCell(key) {
+    return { key, box: new THREE.Box3(), view: new THREE.Box3(), cast: new THREE.Box3(), seen: false, near: false, casts: false, rect: null };
   }
 
   /** Alles von einem Mesh-Neubau entfernen (Städte werden neu angelegt). */
@@ -116,7 +137,11 @@ export class ViewCuller {
 
   /** Kacheln mit diesem Präfix vergessen (vor einem Neubau). */
   forget(prefix) {
-    for (const key of this._cells.keys()) if (key.startsWith(prefix)) this._cells.delete(key);
+    for (const [key, cell] of this._cells) {
+      if (!key.startsWith(prefix)) continue;
+      if (cell.casts && !cell.box.isEmpty()) this.castChanges.push(cell.box);
+      this._cells.delete(key);
+    }
   }
 
   /** `allowed` hat sich geändert: beim nächsten Bild neu prüfen. */
@@ -138,25 +163,36 @@ export class ViewCuller {
     camera.updateMatrixWorld();
     this._frustum.setFromProjectionMatrix(this._matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let changed = this._dirty;
+    // Freigabe (Nebel, verborgene Städte) nur prüfen, wenn sie sich geändert haben kann
+    const check = this._dirty;
     this._dirty = false;
     for (const cell of this._cells.values()) {
-      const seen = !cell.cast.isEmpty() && this._frustum.intersectsBox(cell.cast);
-      if (seen !== cell.seen) {
+      if (check) {
+        const casts = !allowed || allowed(cell.key);
+        if (casts !== cell.casts) {
+          cell.casts = casts;
+          if (!cell.box.isEmpty()) this.castChanges.push(cell.box);
+        }
+      }
+      const near = !cell.cast.isEmpty() && this._frustum.intersectsBox(cell.cast);
+      const seen = near && this._frustum.intersectsBox(cell.view);
+      if (seen !== cell.seen || near !== cell.near) {
         cell.seen = seen;
+        cell.near = near;
         changed = true;
       }
     }
     if (!changed) return;
-    for (let i = 0; i < this._entries.length; i++) this._fill(this._entries[i], allowed);
+    for (let i = 0; i < this._entries.length; i++) this._fill(this._entries[i]);
   }
 
-  _fill(entry, allowed) {
+  _fill(entry) {
     const { mesh, ranges } = entry;
     // Nur neu hochladen, wenn sich für dieses Mesh wirklich etwas ändert
     let signature = 'v';
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i];
-      signature += r.cell.seen && (!allowed || allowed(r.key)) ? '1' : '0';
+      signature += (entry.moving ? r.cell.near : r.cell.seen) && r.cell.casts ? '1' : '0';
     }
     if (signature === entry.shown) return;
     entry.shown = signature;

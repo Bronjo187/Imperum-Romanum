@@ -33,6 +33,7 @@ import { createTerrainTiles } from './terrainTiles.js';
 import { TILE, ViewCuller } from './viewCulling.js';
 import { isAqueductResearched } from '../gameplay/researchModule.js';
 import { ShadowCache } from './shadowCache.js';
+import { ShaderWarmer } from './shaderWarmer.js';
 import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
@@ -237,7 +238,10 @@ export class MapRenderer3D {
       time: this._seaTime,
     });
     this._registerCulling();
-    this._shadows = new ShadowCache(this._renderer, this.scene);
+    this._shadows = new ShadowCache({ renderer: this._renderer, scene: this.scene, sun: this._sun, culler: this._culler });
+    this._warmer = new ShaderWarmer(this._renderer, this.scene);
+    // Die Matrizen frischt der ShadowCache vor jedem Bild auf; three.js muss es nicht noch einmal tun
+    this.scene.matrixWorldAutoUpdate = false;
     if (useBlenderCities) this._loadRocks();
 
     this.resize();
@@ -2214,6 +2218,7 @@ export class MapRenderer3D {
    */
   warmUp() {
     this._floraLod.warmUp();
+    this._cityEnsembles.warmUp();
     const hidden = [];
     const culled = [];
     this.scene.traverse((o) => {
@@ -2222,10 +2227,13 @@ export class MapRenderer3D {
       if (o.frustumCulled) culled.push(o);
       o.frustumCulled = false;
     });
-    this._renderer.shadowMap.needsUpdate = true;
+    this.scene.updateMatrixWorld();
+    this._shadows.bypass = true;
     this._renderer.compile(this.scene, this.camera);
     this._renderer.render(this.scene, this.camera);
     this._post.render(this.camera, this._sunDirection);
+    this._shadows.bypass = false;
+    this._warmer.markAll();
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     this._shadows.invalidate();
@@ -2241,6 +2249,7 @@ export class MapRenderer3D {
     }
     this._culler.update(this.camera, this._isKeyShown);
     this._shadows.update(this.camera, this._details.shadowKey);
+    this._warmer.update(this.camera);
     this._renderer.info.reset();
     this._renderer.render(this.scene, this.camera);
     this._post.render(this.camera, this._sunDirection);

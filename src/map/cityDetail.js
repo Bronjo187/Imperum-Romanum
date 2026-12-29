@@ -326,6 +326,16 @@ export class CityDetail {
     this._dirty = true;
   }
 
+  /** Vor dem ersten Bild: leere Netze anlegen, damit ihre Shader schon übersetzt werden. */
+  warmUp() {
+    for (const type of Object.keys(this._types)) {
+      if (this._meshes.has(type)) continue;
+      const mesh = this._mesh(type, 0);
+      mesh.count = 0;
+      mesh.visible = false;
+    }
+  }
+
   _mesh(type, capacity) {
     let mesh = this._meshes.get(type);
     if (mesh && mesh.userData.capacity >= capacity) return mesh;
