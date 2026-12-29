@@ -351,7 +351,7 @@ export class TopbarTooltips {
       }
     }
 
-    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').aqueductGoldBonus || 0;
+    const researchGoldBonus = getResearchBonuses(this._gameState, 'rome').goldDailyBonus || 0;
     const netDaily =
       baseGoldPerDay +
       buildingGoldIncome +
@@ -389,7 +389,7 @@ export class TopbarTooltips {
         ${
           researchGoldBonus > 0
             ? `<div class="tip-kv">
-                <span>Äquadukt (Forschung)</span>
+                <span>Forschung</span>
                 <strong class="mono is-good">+${researchGoldBonus} / Tag</strong>
               </div>`
             : ''
@@ -475,7 +475,7 @@ export class TopbarTooltips {
       <div class="tip-kv-list">
         <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${eco.baseProduction} / Tag</strong></div>
         <div class="tip-kv"><span>Landgüter (Villa Rustica)</span><strong class="mono ${eco.buildingProduction > 0 ? 'is-good' : 'is-neutral'}">+${eco.buildingProduction} / Tag</strong></div>
-        ${eco.researchGrainBonus > 0 ? `<div class="tip-kv"><span>Äquadukt (Forschung)</span><strong class="mono is-good">+${eco.researchGrainBonus} / Tag</strong></div>` : ''}
+        ${eco.researchGrainBonus > 0 ? `<div class="tip-kv"><span>Forschung</span><strong class="mono is-good">+${eco.researchGrainBonus} / Tag</strong></div>` : ''}
         <div class="tip-kv"><span>Grundverbrauch (Rom)</span><strong class="mono is-danger">-${eco.baseConsumption} / Tag</strong></div>
         <div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono ${eco.armyConsumption > 0 ? 'is-danger' : 'is-neutral'}">${eco.armyConsumption > 0 ? `-${eco.armyConsumption} / Tag` : '0 / Tag'}</strong></div>
         ${eco.cityConsumption > 0 ? `<div class="tip-kv"><span>Besetzte Provinzen</span><strong class="mono is-danger">-${eco.cityConsumption} / Tag</strong></div>` : ''}

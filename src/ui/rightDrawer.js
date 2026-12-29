@@ -2946,7 +2946,8 @@ export class RightDrawer {
     const readinessKey = RESEARCH_BRANCH_IDS.map((bId) => {
       const nextNode = (statuses[bId] || []).find((n) => !n.isSpecial && n.isNext);
       const curLvl = getResearchLevel(this._gameState, bId, 'rome');
-      return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}`;
+      const specials = (statuses[bId] || []).filter((n) => n.isSpecial).map((n) => n.status).join('');
+      return `${bId}:${curLvl}:${nextNode ? (nextNode.requirementsMet ? 1 : 0) : 2}:${specials}`;
     }).join(',');
 
     // 1) Kompakter Struktur-Schlüssel: keine Restticks -> kein innerHTML-Rebuild bei 4x-Speed!

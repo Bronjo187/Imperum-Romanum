@@ -181,6 +181,7 @@ export class GameState {
           piratesDefeated: 0,
           barbariansDefeated: 0,
           carthageUnitsDefeated: 0,
+          carthageShipsDefeated: 0,
           landVictories: 0,
           seaVictories: 0,
           romanUnitsLost: 0,
