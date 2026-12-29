@@ -9,7 +9,7 @@ import { BUILDINGS_CATALOG, getBuildingIdsByCategory } from './buildingsModule.j
  * Invarianten:
  * - Deterministische Integer-Ziel-Ticks (`readyAtBaseTick`).
  * - Maximal 1 laufende Forschung pro Fraktion gleichzeitig.
- * - 3 Zweige (`economy`, `army`, `navy`) mit je 4 Stufen; Stufe 1 ist gratis freigeschaltet.
+ * - 3 Zweige (`economy`, `army`, `navy`) mit je 4 Stufen plus Sonderforschungen; Stufe 1 ist gratis freigeschaltet.
  * - Forschung kostet 0 Gold; höhere Stufen erfordern konkrete Reichs-/Kampf-Meilensteine & Akademie-Stufen.
  * - Vollständig kompatibel mit Alt-States ohne `faction.research` oder `landVictories`/`seaVictories`.
  */
@@ -143,7 +143,7 @@ export const RESEARCH_CATALOG = Object.freeze({
       Object.freeze({
         id: 'navy_3',
         level: 3,
-        name: 'Corvus & Schwere Schlachtschiffe',
+        name: 'Schwere Schlachtschiffe',
         costGold: 0,
         durationDays: 100,
         durationTicks: 100 * TICKS_PER_DAY,
@@ -170,11 +170,148 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
     id: 'economy_aqueduct',
     branch: /** @type {'economy'} */ ('economy'),
     parentId: 'economy_1',
+    requiredLevel: 1,
+    requires: Object.freeze([]),
+    effects: Object.freeze({}),
     name: 'Äquadukt (Aqua Appia)',
     costGold: 0,
     durationDays: 25,
     durationTicks: 25 * TICKS_PER_DAY,
     effectText: '+2 Getreide/Tag · +2 Gold/Tag · +0,05 Volks-Drift/Tag · Äquadukt auf der Karte',
+  }),
+  economy_roads: Object.freeze({
+    id: 'economy_roads',
+    branch: /** @type {'economy'} */ ('economy'),
+    parentId: 'economy_aqueduct',
+    after: 'economy_aqueduct',
+    requiredLevel: 2,
+    name: 'Via Appia',
+    costGold: 0,
+    durationDays: 30,
+    durationTicks: 30 * TICKS_PER_DAY,
+    requires: Object.freeze([]),
+    effects: Object.freeze({ landSpeedMult: 1.1 }),
+    effectText: '+10 % Marschtempo an Land',
+  }),
+  economy_coinage: Object.freeze({
+    id: 'economy_coinage',
+    branch: /** @type {'economy'} */ ('economy'),
+    parentId: 'economy_2',
+    requiredLevel: 2,
+    name: 'Münzprägung',
+    costGold: 0,
+    durationDays: 40,
+    durationTicks: 40 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'ecoBuildingsBuilt', label: 'Wirtschaftsgebäude auf Stufe I', required: 3 })]),
+    effects: Object.freeze({ goldDailyBonus: 3 }),
+    effectText: '+3 Gold/Tag',
+  }),
+  economy_latifundia: Object.freeze({
+    id: 'economy_latifundia',
+    branch: /** @type {'economy'} */ ('economy'),
+    parentId: 'economy_coinage',
+    after: 'economy_coinage',
+    requiredLevel: 3,
+    name: 'Latifundien',
+    costGold: 0,
+    durationDays: 60,
+    durationTicks: 60 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'ecoBuildingsTier2', label: 'Wirtschaftsgebäude auf Stufe II', required: 2 })]),
+    effects: Object.freeze({ grainDailyBonus: 3 }),
+    effectText: '+3 Getreide/Tag',
+  }),
+  army_pilum: Object.freeze({
+    id: 'army_pilum',
+    branch: /** @type {'army'} */ ('army'),
+    parentId: 'army_2',
+    requiredLevel: 2,
+    name: 'Pilum-Drill',
+    costGold: 0,
+    durationDays: 30,
+    durationTicks: 30 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'landVictories', label: 'Landkampf-Siege', required: 2 })]),
+    effects: Object.freeze({ landAttackMult: 1.1 }),
+    effectText: '+10 % Kampfwerte an Land',
+  }),
+  army_supply: Object.freeze({
+    id: 'army_supply',
+    branch: /** @type {'army'} */ ('army'),
+    parentId: 'army_2',
+    requiredLevel: 2,
+    name: 'Tross & Feldbäckerei',
+    costGold: 0,
+    durationDays: 40,
+    durationTicks: 40 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'landVictories', label: 'Landkampf-Siege', required: 3 })]),
+    effects: Object.freeze({ grainUpkeepMult: 0.9 }),
+    effectText: '−10 % Getreide-Unterhalt',
+  }),
+  army_marches: Object.freeze({
+    id: 'army_marches',
+    branch: /** @type {'army'} */ ('army'),
+    parentId: 'army_pilum',
+    after: 'army_pilum',
+    requiredLevel: 3,
+    name: 'Gewaltmärsche',
+    costGold: 0,
+    durationDays: 50,
+    durationTicks: 50 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'landVictories', label: 'Landkampf-Siege', required: 6 })]),
+    effects: Object.freeze({ landSpeedMult: 1.1 }),
+    effectText: '+10 % Marschtempo an Land',
+  }),
+  navy_corvus: Object.freeze({
+    id: 'navy_corvus',
+    branch: /** @type {'navy'} */ ('navy'),
+    parentId: 'navy_1',
+    requiredLevel: 1,
+    name: 'Corvus (Enterbrücke)',
+    costGold: 0,
+    durationDays: 30,
+    durationTicks: 30 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'carthageShipsDefeated', label: 'Besiegte karthagische Schiffe', required: 2 })]),
+    effects: Object.freeze({ warshipAttackMult: 1.2 }),
+    effectText: '+20 % Kriegsschiff-Kampfkraft',
+  }),
+  navy_lighthouses: Object.freeze({
+    id: 'navy_lighthouses',
+    branch: /** @type {'navy'} */ ('navy'),
+    parentId: 'navy_2',
+    requiredLevel: 2,
+    name: 'Leuchtfeuer',
+    costGold: 0,
+    durationDays: 30,
+    durationTicks: 30 * TICKS_PER_DAY,
+    requires: Object.freeze([]),
+    effects: Object.freeze({ patrolAreaMult: 1.1 }),
+    effectText: '+10 % Patrouillenfläche',
+  }),
+  navy_drydocks: Object.freeze({
+    id: 'navy_drydocks',
+    branch: /** @type {'navy'} */ ('navy'),
+    parentId: 'navy_2',
+    requiredLevel: 2,
+    name: 'Trockendocks',
+    costGold: 0,
+    durationDays: 45,
+    durationTicks: 45 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'seaVictories', label: 'Seesiege', required: 2 })]),
+    effects: Object.freeze({ shipBuildTimeMult: 0.9 }),
+    effectText: '−10 % Schiffsbauzeit',
+  }),
+  navy_pitch: Object.freeze({
+    id: 'navy_pitch',
+    branch: /** @type {'navy'} */ ('navy'),
+    parentId: 'navy_drydocks',
+    after: 'navy_drydocks',
+    requiredLevel: 3,
+    name: 'Pech & Bauholz aus Bruttium',
+    costGold: 0,
+    durationDays: 60,
+    durationTicks: 60 * TICKS_PER_DAY,
+    requires: Object.freeze([Object.freeze({ metric: 'controlledCities', label: 'Kontrollierte Städte', required: 3 })]),
+    effects: Object.freeze({ shipCostMult: 0.9 }),
+    effectText: '−10 % Schiffskosten',
   }),
 });
 
@@ -250,9 +387,7 @@ export function createDefaultResearchState(options = {}) {
       army: armyUnlocked ? 1 : 0,
       navy: 1,
     },
-    specials: {
-      economy_aqueduct: false,
-    },
+    specials: Object.fromEntries(Object.keys(RESEARCH_SPECIAL_NODES).map((id) => [id, false])),
     active: null,
   };
 }
@@ -297,8 +432,9 @@ export function ensureResearchState(factionObj) {
     r.levels.navy = normalizeLevel(r.levels.navy);
   }
   if (!r.specials || typeof r.specials !== 'object') {
-    r.specials = { economy_aqueduct: false };
-  } else {
+    r.specials = {};
+  }
+  {
     for (let i = 0; i < RESEARCH_SPECIAL_IDS.length; i++) {
       const sid = RESEARCH_SPECIAL_IDS[i];
       r.specials[sid] = Boolean(r.specials[sid]);
@@ -503,6 +639,7 @@ function collectEmpireResearchMetrics(state, factionId = 'rome', mapGrid = null)
     knowledgeCityMult,
     landVictories,
     seaVictories,
+    carthageShipsDefeated: Math.max(0, Math.floor(state?.factions?.[factionId]?.stats?.carthageShipsDefeated || 0)),
   };
 }
 
@@ -757,21 +894,33 @@ export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
   const isDone = Boolean(research.specials?.[spec.id]);
   const isActive = Boolean(active && active.isSpecial && active.id === spec.id);
 
-  // Voraussetzung: Grundversorgung (Wirtschaft Stufe I) abgeschlossen
-  const currentEcoLvl = getResearchLevel(state, spec.branch, factionId);
-  const parentMet = currentEcoLvl >= 1;
+  // Voraussetzungen: Stufe im Zweig + eigene Meilensteine
+  const roman = ['', 'I', 'II', 'III', 'IV'][spec.requiredLevel];
+  const parentName = branchSpec.levels[spec.requiredLevel - 1].name;
+  const parentMet = getResearchLevel(state, spec.branch, factionId) >= spec.requiredLevel;
+  const metrics = collectEmpireResearchMetrics(state, factionId, options?.mapGrid || null);
+  const afterId = 'after' in spec ? spec.after : null;
+  const afterSpec = afterId ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (afterId)] : null;
   const requirements = [
     {
-      id: 'parent_economy_1',
-      label: 'Stufe I (Grundversorgung) abgeschlossen',
+      id: `parent_${spec.branch}_${spec.requiredLevel}`,
+      label: `Stufe ${roman} (${parentName}) abgeschlossen`,
       current: parentMet ? 1 : 0,
       required: 1,
-      met: parentMet,
-      progressText: parentMet ? '1/1' : '0/1',
     },
-  ];
-  const reqMet = parentMet;
-  const missingSummary = reqMet ? '' : `${requirements[0].label} (${requirements[0].progressText})`;
+    ...(afterSpec
+      ? [{ id: `parent_${afterSpec.id}`, label: `${afterSpec.name} erforscht`, current: research.specials?.[afterSpec.id] ? 1 : 0, required: 1 }]
+      : []),
+    ...spec.requires.map((r) => ({
+      id: r.metric,
+      label: r.label,
+      current: metrics[/** @type {keyof typeof metrics} */ (r.metric)],
+      required: r.required,
+    })),
+  ].map((r) => ({ ...r, met: r.current >= r.required, progressText: `${r.current}/${r.required}` }));
+  const missing = requirements.filter((r) => !r.met);
+  const reqMet = missing.length === 0;
+  const missingSummary = missing.map((r) => `${r.label} (${r.progressText})`).join(', ');
 
   const dur = getEffectiveResearchDurationTicks(state, spec.durationTicks, options);
 
@@ -788,6 +937,8 @@ export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
     level: 0,
     isSpecial: true,
     parentId: spec.parentId,
+    requiredLevel: spec.requiredLevel,
+    afterId,
     name: spec.name,
     effectText: spec.effectText,
     costGold: 0,
@@ -876,7 +1027,7 @@ export function getResearchBonusesFromFaction(factionObj) {
   const navy = getFactionResearchLevel(factionObj, 'navy');
   const aqueductUnlocked = isFactionResearchSpecialUnlocked(factionObj, 'economy_aqueduct');
 
-  return {
+  const bonuses = {
     economyLevel: economy,
     armyLevel: army,
     navyLevel: navy,
@@ -905,7 +1056,23 @@ export function getResearchBonusesFromFaction(factionObj) {
     heavyShipAttackMult: navy >= 3 ? RESEARCH_EFFECTS.NAVY_L3_HEAVY_SHIP_ATTACK_MULT : 1,
     shipBuildTimeMult: navy >= 4 ? RESEARCH_EFFECTS.NAVY_L4_SHIP_BUILD_TIME_MULT : 1,
     shipCostMult: navy >= 4 ? RESEARCH_EFFECTS.NAVY_L4_SHIP_COST_MULT : 1,
+    goldDailyBonus: aqueductUnlocked ? RESEARCH_EFFECTS.AQUEDUCT_GOLD_BONUS : 0,
+    grainDailyBonus: aqueductUnlocked ? RESEARCH_EFFECTS.AQUEDUCT_GRAIN_BONUS : 0,
+    warshipAttackMult: 1,
   };
+
+  // Effekte der Sonderforschungen: Zuschläge addieren, Faktoren multiplizieren
+  for (let i = 0; i < RESEARCH_SPECIAL_IDS.length; i++) {
+    const id = RESEARCH_SPECIAL_IDS[i];
+    if (!isFactionResearchSpecialUnlocked(factionObj, id)) continue;
+    const effects = /** @type {Record<string, number>} */ (RESEARCH_SPECIAL_NODES[id].effects);
+    const target = /** @type {Record<string, any>} */ (bonuses);
+    for (const key in effects) {
+      if (key.endsWith('Mult')) target[key] *= effects[key];
+      else target[key] += effects[key];
+    }
+  }
+  return bonuses;
 }
 
 /**
