@@ -35,15 +35,6 @@
       .loading-image:not(.is-active) {
         visibility: hidden;
       }
-      /* Breiter als die Bilder: ganz zeigen, links und rechts brauner Rand */
-      @media (min-aspect-ratio: 2000/857) {
-        .loading-screen {
-          background: #342216;
-        }
-        .loading-image {
-          object-fit: contain;
-        }
-      }
       /* Unten abdunkeln, damit Leiste und Text lesbar bleiben */
       .loading-screen::before {
         content: '';
