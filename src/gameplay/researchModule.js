@@ -184,7 +184,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
     branch: /** @type {'economy'} */ ('economy'),
     parentId: 'economy_aqueduct',
     after: 'economy_aqueduct',
-    requiredLevel: 2,
+    requiredLevel: 0,
     name: 'Via Appia',
     costGold: 0,
     durationDays: 30,
@@ -196,8 +196,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   economy_coinage: Object.freeze({
     id: 'economy_coinage',
     branch: /** @type {'economy'} */ ('economy'),
-    parentId: 'economy_2',
-    requiredLevel: 2,
+    parentId: 'economy_1',
+    requiredLevel: 1,
     name: 'Münzprägung',
     costGold: 0,
     durationDays: 40,
@@ -209,8 +209,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   economy_latifundia: Object.freeze({
     id: 'economy_latifundia',
     branch: /** @type {'economy'} */ ('economy'),
-    parentId: 'economy_coinage',
-    after: 'economy_coinage',
+    parentId: 'economy_3',
     requiredLevel: 3,
     name: 'Latifundien',
     costGold: 0,
@@ -223,8 +222,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   army_pilum: Object.freeze({
     id: 'army_pilum',
     branch: /** @type {'army'} */ ('army'),
-    parentId: 'army_2',
-    requiredLevel: 2,
+    parentId: 'army_1',
+    requiredLevel: 1,
     name: 'Pilum-Drill',
     costGold: 0,
     durationDays: 30,
@@ -236,8 +235,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   army_supply: Object.freeze({
     id: 'army_supply',
     branch: /** @type {'army'} */ ('army'),
-    parentId: 'army_2',
-    requiredLevel: 2,
+    parentId: 'army_1',
+    requiredLevel: 1,
     name: 'Tross & Feldbäckerei',
     costGold: 0,
     durationDays: 40,
@@ -251,7 +250,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
     branch: /** @type {'army'} */ ('army'),
     parentId: 'army_pilum',
     after: 'army_pilum',
-    requiredLevel: 3,
+    requiredLevel: 0,
     name: 'Gewaltmärsche',
     costGold: 0,
     durationDays: 50,
@@ -276,8 +275,8 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   navy_lighthouses: Object.freeze({
     id: 'navy_lighthouses',
     branch: /** @type {'navy'} */ ('navy'),
-    parentId: 'navy_2',
-    requiredLevel: 2,
+    parentId: 'navy_1',
+    requiredLevel: 1,
     name: 'Leuchtfeuer',
     costGold: 0,
     durationDays: 30,
@@ -289,8 +288,9 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   navy_drydocks: Object.freeze({
     id: 'navy_drydocks',
     branch: /** @type {'navy'} */ ('navy'),
-    parentId: 'navy_2',
-    requiredLevel: 2,
+    parentId: 'navy_lighthouses',
+    after: 'navy_lighthouses',
+    requiredLevel: 0,
     name: 'Trockendocks',
     costGold: 0,
     durationDays: 45,
@@ -302,8 +302,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
   navy_pitch: Object.freeze({
     id: 'navy_pitch',
     branch: /** @type {'navy'} */ ('navy'),
-    parentId: 'navy_drydocks',
-    after: 'navy_drydocks',
+    parentId: 'navy_3',
     requiredLevel: 3,
     name: 'Pech & Bauholz aus Bruttium',
     costGold: 0,
@@ -894,23 +893,22 @@ export function getSpecialResearchNodeStatus(state, specialId, options = {}) {
   const isDone = Boolean(research.specials?.[spec.id]);
   const isActive = Boolean(active && active.isSpecial && active.id === spec.id);
 
-  // Voraussetzungen: Stufe im Zweig + eigene Meilensteine
-  const roman = ['', 'I', 'II', 'III', 'IV'][spec.requiredLevel];
-  const parentName = branchSpec.levels[spec.requiredLevel - 1].name;
-  const parentMet = getResearchLevel(state, spec.branch, factionId) >= spec.requiredLevel;
+  // Genau ein Vorgänger (Stufe ODER Sonderforschung) + eigene Meilensteine
   const metrics = collectEmpireResearchMetrics(state, factionId, options?.mapGrid || null);
   const afterId = 'after' in spec ? spec.after : null;
-  const afterSpec = afterId ? RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (afterId)] : null;
+  let parentLabel;
+  let parentMet;
+  if (afterId) {
+    const afterSpec = RESEARCH_SPECIAL_NODES[/** @type {keyof typeof RESEARCH_SPECIAL_NODES} */ (afterId)];
+    parentLabel = `${afterSpec.name} erforscht`;
+    parentMet = Boolean(research.specials?.[afterSpec.id]);
+  } else {
+    const roman = ['', 'I', 'II', 'III', 'IV'][spec.requiredLevel];
+    parentLabel = `Stufe ${roman} (${branchSpec.levels[spec.requiredLevel - 1].name}) abgeschlossen`;
+    parentMet = getResearchLevel(state, spec.branch, factionId) >= spec.requiredLevel;
+  }
   const requirements = [
-    {
-      id: `parent_${spec.branch}_${spec.requiredLevel}`,
-      label: `Stufe ${roman} (${parentName}) abgeschlossen`,
-      current: parentMet ? 1 : 0,
-      required: 1,
-    },
-    ...(afterSpec
-      ? [{ id: `parent_${afterSpec.id}`, label: `${afterSpec.name} erforscht`, current: research.specials?.[afterSpec.id] ? 1 : 0, required: 1 }]
-      : []),
+    { id: `parent_${spec.parentId}`, label: parentLabel, current: parentMet ? 1 : 0, required: 1 },
     ...spec.requires.map((r) => ({
       id: r.metric,
       label: r.label,
