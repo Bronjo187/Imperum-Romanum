@@ -71,14 +71,14 @@ test('Äquadukt: vor Erforschung ausgeblendet & ohne Boni, nach Erforschung akti
   assert.equal(started.ok, true);
   assert.equal(started.research.id, 'economy_aqueduct');
   assert.equal(started.research.isSpecial, true);
-  assert.equal(started.research.readyAtBaseTick, 100 + 250);
+  assert.equal(started.research.readyAtBaseTick, 100 + 500);
 
   // Vor Ziel-Tick noch nicht abgeschlossen
-  assert.equal(processResearchProgress(state, 349, bus), false);
+  assert.equal(processResearchProgress(state, 599, bus), false);
   assert.equal(isAqueductResearched(state, 'rome'), false);
 
   // Bei Ziel-Tick abgeschlossen
-  assert.equal(processResearchProgress(state, 350, bus), true);
+  assert.equal(processResearchProgress(state, 600, bus), true);
   assert.equal(isAqueductResearched(state, 'rome'), true);
   assert.equal(state.factions.rome.research.levels.economy, 1);
 

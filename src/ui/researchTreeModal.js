@@ -133,7 +133,7 @@ const TREE_SLOTS = Object.freeze({
   army_supply: [1, 0],
   army_pilum: [1, 2],
   army_marches: [2, 2],
-  navy_corvus: [1, 0],
+  navy_corvus: [3, 2],
   navy_lighthouses: [1, 2],
   navy_drydocks: [2, 2],
   navy_pitch: [3, 0],

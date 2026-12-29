@@ -30,7 +30,8 @@ import { FACTION_BORDER_STYLES } from '../map/territoryBorderRenderer.js';
  * @property {THREE.Material} metal
  * @property {THREE.Material} banner
  * @property {string} [factionColor] eigene Farbe weiterer Reiche (wie auf der Karte)
- * @property {boolean} [roman] römisches Schiff (Scuta, Corvus)
+ * @property {boolean} [roman] römisches Schiff (Scuta)
+ * @property {boolean} [corvus] Corvus erforscht (nur Rom)
  */
 
 /**
@@ -100,14 +101,14 @@ export function buildTriremeModel(palette) {
 
 /**
  * 3) QUINQUEREME — Schweres Großschiff, Aufbau in `quinqueremeModel.js`.
- * Nur römische Schiffe tragen Scuta und Corvus.
+ * Nur römische Schiffe tragen Scuta; den Corvus erst nach der Forschung.
  *
  * @param {ShipPalette} palette
  * @returns {THREE.Group}
  */
 export function buildQuinqueremeModel(palette) {
   const accent = /** @type {THREE.MeshStandardMaterial} */ (palette.accent);
-  return buildQuinquereme(palette.factionColor || `#${accent.color.getHexString()}`, !!palette.roman);
+  return buildQuinquereme(palette.factionColor || `#${accent.color.getHexString()}`, !!palette.roman, !!(palette.roman && palette.corvus));
 }
 
 /**
