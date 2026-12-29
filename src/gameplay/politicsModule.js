@@ -15,20 +15,20 @@ export const DISABLED_RANDOM_DILEMMA_IDS = Object.freeze([
   'triumph_or_bread',
 ]);
 
-/** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
-export const DILEMMA_COOLDOWN_TICKS = 1120;
+/** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (2240 Basis-Ticks = 224 Spieltage) */
+export const DILEMMA_COOLDOWN_TICKS = 2240;
 
-/** Anti-Spam-Cooldown zwischen zwei zufälligen Naturkatastrophen-Events (2100 Basis-Ticks = 210 Spieltage, 10× seltener) */
-export const CRISIS_COOLDOWN_TICKS = 2100;
+/** Anti-Spam-Cooldown zwischen zwei zufälligen Naturkatastrophen-Events (4200 Basis-Ticks = 420 Spieltage) */
+export const CRISIS_COOLDOWN_TICKS = 4200;
 
-/** Cooldown für kausale Unruhe-Krise (210 Basis-Ticks = 21 Spieltage) */
-export const UNREST_CRISIS_COOLDOWN_TICKS = 210;
+/** Cooldown für kausale Unruhe-Krise (420 Basis-Ticks = 42 Spieltage) */
+export const UNREST_CRISIS_COOLDOWN_TICKS = 420;
 
-/** Langer Ruhe-Cooldown nach einem Getreidemangel-Event (1800 Basis-Ticks = 180 Spieltage) */
-export const FAMINE_CRISIS_COOLDOWN_TICKS = 1800;
+/** Langer Ruhe-Cooldown nach einem Getreidemangel-Event (3600 Basis-Ticks = 360 Spieltage) */
+export const FAMINE_CRISIS_COOLDOWN_TICKS = 3600;
 
-/** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (10× seltener: 3.5 % statt 35 %) */
-export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.035;
+/** Deterministische Auslösewahrscheinlichkeit pro politischem Tick (1.75 %) */
+export const CRISIS_TRIGGER_CHANCE_PER_WEEK = 0.0175;
 
 export const VALID_POLITICAL_STANCES = Object.freeze(['optimates', 'populares', 'militarists']);
 
@@ -68,8 +68,8 @@ export const CURIA_CONFIG = Object.freeze({
   SPEECH_BASE_BONUS: 12,
   SPEECH_MATCHED_BONUS: 18,
   SPEECH_FACTION_BOOST: 4,
-  VOTE_COOLDOWN_TICKS: 70,
-  VOTE_DEFAULT_INCREMENT: 6,
+  VOTE_COOLDOWN_TICKS: 210,
+  VOTE_DEFAULT_INCREMENT: 18,
   VOTE_FAIL_SENATE_PENALTY: 4,
   VOTE_CHANCE_MIN: 5,
   VOTE_CHANCE_MAX: 95,
@@ -1876,9 +1876,9 @@ export class PoliticsModule {
 
   /**
    * Befehl: CALL_BUDGET_VOTE — Bringt eine Militärbudget-Erhöhung im Senat zur Abstimmung.
-   * Deterministischer Check über SeededPRNG (nextFloat() * 100 < chance), Cooldown 70 Ticks.
+   * Deterministischer Check über SeededPRNG (nextFloat() * 100 < chance), Cooldown 210 Ticks.
    * @param {string} factionId
-   * @param {number} [increment=6]
+   * @param {number} [increment=18]
    */
   callBudgetVote(factionId, increment = CURIA_CONFIG.VOTE_DEFAULT_INCREMENT) {
     const faction = this._gameState.factions[factionId];

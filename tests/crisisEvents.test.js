@@ -55,7 +55,7 @@ test('Krisen-Events (1): 4 historische Events mit je 3 Statements & RESOLVE_CRIS
   const popBefore = politics.factions.populares;
   const optBefore = politics.factions.optimates;
 
-  // Populares-Statement (Index 1): -25 Gold, +10 Volk, +10 Populares, -6 Optimaten
+  // Populares-Statement (Index 1): -50 Gold, +20 Volk, +20 Populares, -12 Optimaten
   const res = dispatcher.dispatch({
     type: 'RESOLVE_CRISIS_STATEMENT',
     faction: 'rome',
@@ -66,10 +66,10 @@ test('Krisen-Events (1): 4 historische Events mit je 3 Statements & RESOLVE_CRIS
   assert.equal(res.ok, true);
   assert.equal(res.stance, 'populares');
   assert.equal(politics.activeCrisis, null);
-  assert.equal(politics.treasury, treasuryBefore - 25);
-  assert.equal(rome.people, peopleBefore + 10);
-  assert.equal(politics.factions.populares, popBefore + 10);
-  assert.equal(politics.factions.optimates, optBefore - 6);
+  assert.equal(politics.treasury, treasuryBefore - 50);
+  assert.equal(rome.people, peopleBefore + 20);
+  assert.equal(politics.factions.populares, popBefore + 20);
+  assert.equal(politics.factions.optimates, optBefore - 12);
   assert.equal(politics.nextCrisisAllowedAtBaseTick, CRISIS_COOLDOWN_TICKS);
   assert.equal(timeSystem.pauseStack.modalPauseCount, 0);
   assert.equal(timeSystem.pauseStack.isPaused, false);
