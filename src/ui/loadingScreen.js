@@ -41,12 +41,11 @@ export function createLoadingScreen() {
   return {
     nextPaint,
 
-    /** Wartet kurz auf das Hintergrundbild, bevor die Rechenarbeit den Browser blockiert. */
+    /** Wartet kurz auf die Hintergrundbilder, bevor die Rechenarbeit den Browser blockiert. */
     async waitForImage(maxMs = 3000) {
-      const image = root?.querySelector('img');
-      if (!image) return;
+      const images = [...(root?.querySelectorAll('img') ?? [])];
       await Promise.race([
-        image.decode().catch(() => {}),
+        Promise.all(images.map((image) => image.decode().catch(() => {}))),
         new Promise((resolve) => setTimeout(resolve, maxMs)),
       ]);
     },
@@ -58,6 +57,7 @@ export function createLoadingScreen() {
      */
     async step(percent, text) {
       if (fill) fill.style.width = `${percent}%`;
+      root?.classList.toggle('is-half', percent >= 50);
       if (label) label.textContent = text;
       track?.setAttribute('aria-valuenow', String(percent));
       await nextPaint();

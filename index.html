@@ -31,12 +31,25 @@
         object-fit: cover;
         object-position: center;
       }
-      /* Breiter als das Gemälde: ganz zeigen, links und rechts brauner Rand */
+      /* Ab der Hälfte des Balkens löst das zweite Bild das erste ab */
+      .loading-image.is-second,
+      .loading-screen.is-half .loading-image {
+        visibility: hidden;
+      }
+      .loading-screen.is-half .loading-image.is-second {
+        visibility: visible;
+      }
+      /* Breiter als das Bild: ganz zeigen, links und rechts brauner Rand */
       @media (min-aspect-ratio: 2000/1134) {
         .loading-screen {
           background: #342216;
         }
-        .loading-image {
+        .loading-image.is-first {
+          object-fit: contain;
+        }
+      }
+      @media (min-aspect-ratio: 2000/857) {
+        .loading-image.is-second {
           object-fit: contain;
         }
       }
@@ -73,7 +86,8 @@
   <body>
     <div id="loading-screen" class="loading-screen">
       <!-- Vincenzo Camuccini, „Die Ermordung Cäsars“ (gemeinfrei) -->
-      <img class="loading-image" src="./assets/ui/ladebild.webp" alt="" fetchpriority="high" />
+      <img class="loading-image is-first" src="./assets/ui/ladebild.webp" alt="" fetchpriority="high" />
+      <img class="loading-image is-second" src="./assets/ui/ladebild-wagenrennen.webp" alt="" />
       <div class="loading-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="loading-fill"></div>
       </div>
