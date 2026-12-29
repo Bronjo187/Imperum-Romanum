@@ -3,6 +3,7 @@
 import { FACTION_LABELS } from './diplomacyModal.js';
 import {
   DIPLOMACY_CONFIG,
+  getFabricateCasusBelliCost,
   getDiplomacyRelation,
   hasValidCasusBelli,
   isDiplomaticFaction,
@@ -379,8 +380,8 @@ export class ConquestOverlay {
             ) +
             button(
               'fabricate',
-              hasCb ? 'Kriegsgrund bereit' : `Kriegsgrund (${DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD} Gold)`,
-              !hasCb && !(rel.fabricatingUntilBaseTick > tick) && treasury >= DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD
+              hasCb ? 'Kriegsgrund bereit' : `Kriegsgrund (${getFabricateCasusBelliCost(rel)} Gold)`,
+              !hasCb && !(rel.fabricatingUntilBaseTick > tick) && treasury >= getFabricateCasusBelliCost(rel)
             ) +
             button('war', hasCb ? 'Krieg erklären' : 'Krieg erklären (ohne Grund)');
         } else if (status === 'alliance' || status === 'client') {

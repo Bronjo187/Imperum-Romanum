@@ -113,14 +113,14 @@ test('2) PROVOKE_BORDER_INCIDENT & FABRICATE_CASUS_BELLI ermöglichen DECLARE_WA
   assert.equal(provCd.ok, false);
   assert.equal(provCd.reason, 'provoke_cooldown');
 
-  // FABRICATE_CASUS_BELLI: -30 Gold, 100 Ticks Dauer (10 Tage)
+  // FABRICATE_CASUS_BELLI: 100 + Beziehung (-40) = 60 Gold, 100 Ticks Dauer (10 Tage)
   const fab = dispatcher.dispatch({
     type: 'FABRICATE_CASUS_BELLI',
     faction: 'rome',
     targetFaction: 'etruscans',
   });
   assert.equal(fab.ok, true);
-  assert.equal(rome.politics.treasury, startTreasury - 50);
+  assert.equal(rome.politics.treasury, startTreasury - 80);
   const rel = getDiplomacyRelation(gameState, 'rome', 'etruscans');
   assert.equal(rel.fabricatingUntilBaseTick, 100);
   assert.equal(rel.hasCasusBelli, false);

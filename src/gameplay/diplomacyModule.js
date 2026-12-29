@@ -68,7 +68,7 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   GIFT_RELATION_PER_GRAIN: 0.15, // 20 Getreide = +3
   GIFT_MAX_RELATION_DELTA: 25, // Obergrenze je Geschenk
   GIFT_COOLDOWN_TICKS: 100, // 10 Spieltage je Reich
-  FABRICATE_CB_COST_GOLD: 30,
+  FABRICATE_CB_COST_GOLD: 100, // bei Beziehung 0; je Beziehungspunkt ±1 Gold
   FABRICATE_CB_DURATION_TICKS: 100, // 10 Spieltage
   HOSTILE_CB_RELATION_THRESHOLD: -50,
   DECLARE_WAR_RELATION_DELTA_CB: -25,
@@ -535,8 +535,16 @@ export function sendDiplomaticGift(
 }
 
 /**
+ * Preis eines fingierten Kriegsgrunds: 100 Gold ± Beziehung (−100 → 0 Gold, +100 → 200 Gold).
+ * @param {{ relation?: number } | null | undefined} rel
+ */
+export function getFabricateCasusBelliCost(rel) {
+  return Math.max(0, DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD + Math.round(rel?.relation || 0));
+}
+
+/**
  * Befehl: `FABRICATE_CASUS_BELLI` — Fingiert einen Kriegsgrund:
- * kostet 30 Gold, setzt `fabricatingUntilBaseTick = currentBaseTick + 100` (10 Spieltage);
+ * kostet 100 Gold ± Beziehung, setzt `fabricatingUntilBaseTick = currentBaseTick + 100` (10 Spieltage);
  * nach Ablauf (oder sobald `relation <= -50`) gilt `hasCasusBelli = true`.
  *
  * @param {any} state
@@ -585,7 +593,7 @@ export function fabricateCasusBelli(
 
   const factionObj = state?.factions?.[faction];
   const politics = factionObj?.politics;
-  const costGold = DIPLOMACY_CONFIG.FABRICATE_CB_COST_GOLD;
+  const costGold = getFabricateCasusBelliCost(rel);
   if (!politics || (politics.treasury || 0) < costGold) {
     return {
       ok: false,
