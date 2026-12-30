@@ -34,7 +34,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - [x] Mandat „Karthago zerstören“ mit längerer Frist
 - [x] „Colonia neu gründen“ nach entmachtetem Senat
 - Fertig, wenn: Alle drei sind spielbar und getestet.
-- Umgesetzt: `city.invader` (Heer in Italien), Befehle `TAKE_HOSTAGES` und `FOUND_COLONIA`, Mandat `destroy_carthage` (180 Tage). Messana ist nur ein Ereignis, keine Stadt auf der Karte.
+- Umgesetzt: `city.invader` (Heer in Italien), Befehle `TAKE_HOSTAGES` und `FOUND_COLONIA`, Mandat `destroy_carthage` (180 Tage). Messana steht als neutrale Stadt an Siziliens Nordostspitze (ohne Hafen, vom Ereignis noch nicht berührt).
 
 ## Phase 4 – Seekrieg & Corvus (3)
 - [ ] Römischer Seekampf-Malus bis `navy_corvus`

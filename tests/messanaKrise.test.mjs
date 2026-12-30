@@ -6,6 +6,7 @@ import { TimeSystem } from '../src/time/timeSystem.js';
 import { GameState } from '../src/state/gameState.js';
 import { PoliticsModule } from '../src/gameplay/politicsModule.js';
 import { getDiplomacyRelation } from '../src/gameplay/diplomacyModule.js';
+import { MapGrid } from '../src/map/mapGrid.js';
 
 function setup() {
   const eventBus = new EventBus();
@@ -43,3 +44,9 @@ for (const [choice, status, decision, relation] of [
     assert.notEqual(politics.evaluatePoliticalTick('rome')?.id, 'messana');
   });
 }
+
+test('Messana liegt als Stadt auf Sizilien, nicht auf dem Festland', () => {
+  const grid = new MapGrid();
+  const messana = grid.getCity('messana');
+  assert.equal(grid.isItalyPeninsula[messana.row * grid.cols + messana.col], 0);
+});
