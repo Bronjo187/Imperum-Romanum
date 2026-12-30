@@ -9,6 +9,9 @@ import { useBlenderTroops } from './troopBlenderModel.js';
  * Blickrichtung +Z, Boden bei y = 0. Eine gemeinsame Geometrie, ein Draw-Call je Tier.
  * Das Netz kommt aus Blender (`tools/blender/build_elephant.py`); die Code-Form darunter steht,
  * bis die Datei geladen ist, sowie bei `?blender=0` oder einem Ladefehler.
+ *
+ * Gehen: der Vertex-Shader schwingt die Beine (Attribut `_leg` aus Blender). Die Schrittphase folgt der
+ * zurückgelegten Strecke, darum stehen die Tiere bei Pause still.
  */
 const HIDE = '#a59a92';
 const EAR = '#8f837d';
@@ -20,8 +23,6 @@ const SKIN = '#9a623f';
 
 /** @type {THREE.BufferGeometry | null} */
 let geometry = null;
-/** @type {THREE.MeshStandardMaterial | null} */
-let material = null;
 
 const ball = (color, x, y, z, sx, sy, sz) => {
   const geo = new THREE.SphereGeometry(1, 10, 8);
@@ -64,6 +65,43 @@ function buildGeometry() {
 }
 
 const BLENDER_SCALE = 0.85;
+/** Weg je vollem Schrittzyklus (bei Modellgröße 1). */
+const STRIDE = 0.5;
+
+const WALK_SHADER = `
+  if (_leg > 0.5) {
+    float leg = floor(_leg);
+    float weight = fract(_leg) / 0.9;
+    // Viertaktiger Passgang: hinten links, vorn links, hinten rechts, vorn rechts
+    float phase = walk.x + (leg - 1.0) * 1.5707963;
+    float angle = sin(phase) * 0.34 * walk.y * weight;
+    float lift = max(0.0, -cos(phase)) * 0.07 * walk.y * weight;
+    vec2 hip = vec2(${(0.46 * BLENDER_SCALE).toFixed(3)}, transformed.z);
+    hip.y = (mod(leg, 2.0) > 0.5 ? ${((-0.368) * BLENDER_SCALE).toFixed(3)} : ${(0.176 * BLENDER_SCALE).toFixed(3)});
+    vec2 rel = transformed.yz - hip;
+    transformed.y = hip.x + rel.x * cos(angle) - rel.y * sin(angle) + lift;
+    transformed.z = hip.y + rel.x * sin(angle) + rel.y * cos(angle);
+  }
+`;
+
+/** Material samt Schattenmaterial mit eigener Schrittphase je Tier (Programm wird geteilt). */
+function walkingMaterials(walk) {
+  const animate = (mat) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.walk = walk;
+      shader.vertexShader = `attribute float _leg;\nuniform vec2 walk;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\n${WALK_SHADER}`
+      );
+    };
+    mat.customProgramCacheKey = () => 'elephant-walk';
+    return mat;
+  };
+  return {
+    body: animate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })),
+    depth: animate(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })),
+  };
+}
 /** @type {Promise<THREE.BufferGeometry> | null} */
 let loading = null;
 
@@ -82,18 +120,35 @@ function loadBlenderElephant() {
  */
 export function buildElephants(heightAt) {
   geometry ||= buildGeometry();
-  material ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const group = new THREE.Group();
   for (const [x, z] of [[0, 1.8], [-1.1, 1.35], [1.1, 1.35]]) {
-    const elephant = new THREE.Mesh(geometry, material);
+    const walk = { value: new THREE.Vector2() }; // x = Phase, y = Ausschlag
+    const materials = walkingMaterials(walk);
+    const elephant = new THREE.Mesh(geometry, materials.body);
+    elephant.customDepthMaterial = materials.depth;
     elephant.position.set(x, 0, z);
     elephant.castShadow = true;
-    // Jedes Tier steht auf seinem eigenen Geländepunkt (wirkt ab dem nächsten Frame)
-    elephant.onBeforeRender = () => {
+    let lastX = NaN;
+    let lastZ = NaN;
+    let lastFrame = -1;
+    elephant.onBeforeRender = (renderer) => {
+      // Mehrere Durchgänge je Bild zählen nur einmal
+      if (renderer.info.render.frame === lastFrame) return;
+      lastFrame = renderer.info.render.frame;
       const m = elephant.matrixWorld.elements;
-      const dy = (heightAt(m[12], m[14]) - m[13]) / (m[5] || 1);
+      const scale = m[5] || 1;
+      const moved = Number.isNaN(lastX) ? 0 : Math.hypot(m[12] - lastX, m[14] - lastZ) / scale;
+      lastX = m[12];
+      lastZ = m[14];
+      // Sprünge (z. B. Versetzen) sind kein Schritt
+      const walking = moved > 0.0005 && moved < 1;
+      if (walking) walk.value.x = (walk.value.x + (moved / STRIDE) * Math.PI * 2) % (Math.PI * 2);
+      walk.value.y += ((walking ? 1 : 0) - walk.value.y) * 0.12;
+      // Jedes Tier steht auf seinem eigenen Geländepunkt (wirkt ab dem nächsten Bild)
+      const dy = (heightAt(m[12], m[14]) - m[13]) / scale;
       if (Math.abs(dy) > 0.01) elephant.position.y += dy;
     };
+    elephant.userData.walk = walk;
     group.add(elephant);
   }
   if (useBlenderTroops && globalThis.document) {

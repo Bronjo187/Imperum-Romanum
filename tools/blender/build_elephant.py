@@ -143,13 +143,12 @@ def build_body():
     for x in (-1, 1):
         # Stoßzahn-Taschen
         limb(bm, [(side(200, 180, x * 0.07), 0.07), (side(186, 228, x * 0.085), 0.045)])
-    # Säulenbeine im Schritt, Fuß etwas breiter
-    for x, knee, foot in ((-0.15, (305, 300), (297, 400)), (0.15, (325, 300), (345, 400))):
-        limb(bm, [(side(325, 200, x), 0.14), (side(*knee, x), 0.088), (side(foot[0], 380, x), 0.078),
-                  (side(*foot, x), 0.092)])
-    for x, knee, foot in ((-0.15, (545, 290), (568, 400)), (0.15, (448, 300), (432, 400))):
-        limb(bm, [(side(505, 210, x), 0.15), (side(*knee, x), 0.092), (side(foot[0], 378, x), 0.074),
-                  (side(*foot, x), 0.09)])
+    # Säulenbeine, gerade unter dem Körper (den Schritt erzeugt das Spiel), Fuß etwas breiter
+    for x in (-0.15, 0.15):
+        limb(bm, [(side(325, 200, x), 0.14), (side(318, 300, x), 0.088), (side(320, 380, x), 0.078),
+                  (side(320, 400, x), 0.092)])
+        limb(bm, [(side(505, 210, x), 0.15), (side(496, 295, x), 0.092), (side(503, 378, x), 0.074),
+                  (side(505, 400, x), 0.09)])
     body = mesh_object("body", bm)
     apply(body, "REMESH", mode="VOXEL", voxel_size=0.016)
     apply(body, "SMOOTH", factor=0.6, iterations=6)
@@ -229,7 +228,7 @@ def build_details():
         ellipsoid(bm, side(188, 138, x * 0.163), (0.014, 0.018, 0.022))
         parts.append(solid("eye", bm, EYE))
     # Zehennägel
-    for x, px in ((-0.15, 297), (0.15, 345), (-0.15, 568), (0.15, 432)):
+    for x, px in ((-0.15, 320), (0.15, 320), (-0.15, 505), (0.15, 505)):
         for turn in (-0.7, 0.0, 0.7):
             bm = bmesh.new()
             foot = side(px, 392, x)
@@ -271,6 +270,26 @@ def build_details():
     return parts
 
 
+def mark_legs(obj):
+    """Attribut `_leg` für die Gehanimation: Beinnummer (1–4) plus 0,9 × Gewicht, sonst 0.
+
+    Reihenfolge = Schrittfolge: links hinten, links vorn, rechts hinten, rechts vorn (links = +x).
+    """
+    legs = [(x, side(px, 400).z) for x in (0.15, -0.15) for px in (505, 320)]
+    values = []
+    for v in obj.data.vertices:
+        p = from_blender(v.co)
+        value = 0.0
+        for index, (x, z) in enumerate(legs):
+            if p.x * x > 0 and math.hypot(p.x - x, p.z - z) < 0.14:
+                t = min(1.0, max(0.0, (0.42 - p.y) / 0.22))
+                weight = t * t * (3 - 2 * t)
+                if weight > 0:
+                    value = index + 1 + 0.9 * weight
+        values.append(value)
+    obj.data.attributes.new("_leg", "FLOAT", "POINT").data.foreach_set("value", values)
+
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     parts = [build_body(), build_ears(), *build_details()]
@@ -284,6 +303,7 @@ def build():
     for polygon in elephant.data.polygons:
         polygon.use_smooth = True
     elephant.data.set_sharp_from_angle(angle=math.radians(45))
+    mark_legs(elephant)
     return elephant
 
 
@@ -291,7 +311,7 @@ def export(elephant):
     OUT.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(OUT), export_format="GLB", export_yup=True, export_materials="NONE",
-        export_texcoords=False, export_vertex_color="ACTIVE",
+        export_texcoords=False, export_vertex_color="ACTIVE", export_attributes=True,
         export_active_vertex_color_when_no_material=True,
     )
     elephant.data.calc_loop_triangles()
