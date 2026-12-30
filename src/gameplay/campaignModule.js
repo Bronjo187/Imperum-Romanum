@@ -3757,6 +3757,11 @@ export class CampaignModule {
 
       // Fall A: Römische Landeinheiten greifen feindliche Stadt/Lager an
       if (city.faction !== 'rome') {
+        // Ohne Krieg bleiben fremde Städte auch bei Truppen vor den Toren unangetastet
+        if (!canAttackFaction(this._gameState, 'rome', city.faction)) {
+          city.nextCombatAtTick = 0;
+          continue;
+        }
         attackers.length = 0;
         for (let i = 0; i < unitCount; i++) {
           const u = units[i];

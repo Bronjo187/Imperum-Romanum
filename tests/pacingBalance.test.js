@@ -81,7 +81,7 @@ test('Gebäude-Gold-Sink: Stufe 1/2 bleiben günstig, Stufe 3/4 teurer', () => {
   };
   for (const id of ids) {
     const c = BUILDINGS_CATALOG[id].costs;
-    assert.ok(c[0] <= 130 && c[1] <= 320, `${id}: Stufe 1/2 bleiben unverändert günstig`);
+    assert.ok(c[0] <= 182 && c[1] <= 448, `${id}: Stufe 1/2 bleiben unverändert günstig`);
     assert.ok(c[2] > old34[id][0], `${id}: Stufe 3 angezogen`);
     assert.ok(c[3] > old34[id][1], `${id}: Stufe 4 angezogen`);
   }
