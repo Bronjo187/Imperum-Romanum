@@ -1,5 +1,6 @@
 // @ts-check
 
+import { TEST_AUS } from '../core/testSchalter.js';
 import { MapGrid } from './mapGrid.js';
 import { MapRenderer3D } from './mapRenderer3D.js';
 import { CameraController3D } from './cameraController3D.js';
@@ -83,6 +84,7 @@ export class MapModule {
    * @param {number} clientY
    */
   _handleHover(clientX, clientY) {
+    if (TEST_AUS.sechseck && TEST_AUS.info) return;
     const cell = this.renderer3D.pickCellAtScreen(clientX, clientY);
     this._gameState.map.hoveredCell = cell;
   }

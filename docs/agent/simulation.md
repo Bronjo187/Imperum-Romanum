@@ -27,3 +27,7 @@ Folgende bestehende Systeme dürfen **nicht unaufgefordert überschrieben, verei
 - **Flüsse & Geodaten-Relief:** `src/map/italyGeography.js`, `src/map/mapGrid.js`, `src/map/riverRenderer.js` (Italien, Sizilien, Sardinien, Korsika, Alpenwall inkl. Pässe, Apennin, Flüsse wie Tiber/Po/Arno ohne Störung von `isPassable`/A*).
 
 
+
+### Speichern/Laden
+- `src/core/saveGame.js` sichert alle Datenfelder der Module (gzip im Browser: `src/ui/saveSlot.js`). Zustand daher nur als schlichte Daten halten (Objekte, Arrays, Map, Set, TypedArrays); ein neues Modul mit Zustand in `partsOf` eintragen.
+- Prüfung: `tests/saveGame.test.mjs` (geladen läuft identisch weiter).

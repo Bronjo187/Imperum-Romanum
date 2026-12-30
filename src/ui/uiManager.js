@@ -1,5 +1,6 @@
 // @ts-check
 
+import { TEST_AUS } from '../core/testSchalter.js';
 import { northern } from '../data/northernRealms.js';
 import { PauseBanner } from './pauseBanner.js';
 import { TimeControlsBar } from './timeControlsBar.js';
@@ -1463,7 +1464,7 @@ export class UIManager {
     const tooltip = this._refs.terrainTooltip;
     if (!tooltip) return;
 
-    const cell = this._gameState.map.hoveredCell;
+    const cell = TEST_AUS.info ? null : this._gameState.map.hoveredCell;
     if (!cell) {
       tooltip.classList.remove('is-visible');
       return;

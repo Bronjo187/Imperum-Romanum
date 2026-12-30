@@ -22,6 +22,8 @@ import { HotkeyController } from './ui/hotkeyController.js';
 import { UIManager } from './ui/uiManager.js';
 import { ChronicleModal } from './ui/chronicleModal.js';
 import { UiAudio } from './ui/uiAudio.js';
+import { mountSaveButtons, takePendingSave } from './ui/saveSlot.js';
+import { applySave } from './core/saveGame.js';
 import { PerfOverlay } from './ui/perfOverlay.js';
 import { GfxSettings } from './ui/gfxSettings.js';
 import { createLoadingScreen } from './ui/loadingScreen.js';
@@ -44,7 +46,11 @@ async function bootstrap(loading) {
   const urlSeedRaw =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('seed') : null;
   const parsedSeed = urlSeedRaw !== null && urlSeedRaw !== '' ? Number(urlSeedRaw) : NaN;
-  const sessionSeed = Number.isFinite(parsedSeed)
+  // Vorgemerkter Spielstand: Karte mit demselben Startwert aufbauen, Zustand unten übernehmen
+  const pendingSave = await takePendingSave();
+  const sessionSeed = pendingSave
+    ? pendingSave.seed
+    : Number.isFinite(parsedSeed)
     ? parsedSeed >>> 0
     : ((Date.now() ^ Math.floor((typeof performance !== 'undefined' ? performance.now() : 0) * 1000)) >>> 0) ||
       gameState.prngState;
@@ -128,6 +134,24 @@ async function bootstrap(loading) {
     researchModule,
     eventBus,
   });
+
+  const game = {
+    seed: sessionSeed,
+    gameState,
+    timeSystem,
+    prng,
+    mapGrid: mapModule.grid,
+    unitsModule,
+    campaignModule,
+    politicsModule,
+    recruitmentModule,
+    researchModule,
+  };
+  // Vor den Renderern und der UI, damit diese direkt den geladenen Stand aufbauen
+  if (pendingSave) {
+    applySave(game, pendingSave);
+    mapModule.renderer3D.syncBarbarianCampPosition();
+  }
 
   const unitRenderer = new UnitRenderer({
     scene: mapModule.renderer3D.scene,
@@ -220,6 +244,8 @@ async function bootstrap(loading) {
     },
   });
 
+  mountSaveButtons({ host: document.getElementById('settings-menu'), game });
+
   const perfOverlay = new PerfOverlay({
     button: document.getElementById('btn-toggle-perf-overlay'),
     stats: () => mapModule.renderer3D.renderStats,
@@ -258,7 +284,11 @@ async function bootstrap(loading) {
   });
 
   // Initialer System-Eintrag
-  gameState.pushLog('system', 'Engine gestartet', 'Pausiert — Leertaste zum Fortsetzen');
+  gameState.pushLog(
+    'system',
+    pendingSave ? 'Spielstand geladen' : 'Engine gestartet',
+    'Pausiert — Leertaste zum Fortsetzen'
+  );
 
   // Debug-Handle für die Browser-Konsole (nützlich beim Vibecoding)
   // @ts-ignore
