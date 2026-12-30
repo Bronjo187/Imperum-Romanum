@@ -133,7 +133,50 @@ def mix(a, b, t):
     return tuple(p + (q - p) * t for p, q in zip(a, b))
 
 
-def build_body():
+# Ohr in Bildpunkten: Ansatzlinie (im Kopf) und Außenrand, beide von oben nach unten.
+# Dritte Zahl = Abstand von der Körpermitte.
+EAR_ROOT = [(232, 74, 0.085), (220, 102, 0.115), (218, 136, 0.12), (226, 170, 0.115), (240, 204, 0.09)]
+EAR_RIM = [(244, 56, 0.17), (292, 44, 0.235), (336, 68, 0.285), (350, 110, 0.31), (326, 152, 0.305),
+           (290, 178, 0.29), (264, 208, 0.27), (243, 214, 0.2)]
+
+
+def resample(points, count):
+    """`count` Punkte gleichmäßig auf der geglätteten Linie."""
+    path = spline([(*p, 0) for p in points], 8)
+    return [path[round(i * (len(path) - 1) / (count - 1))][:3] for i in range(count)]
+
+
+def add_ear(bm, x, rows=12, cols=24):
+    """Geschlossenes, gewölbtes Ohr: am Ansatz dick (wächst aus dem Kopf), zum Rand dünn."""
+    roots, rims = resample(EAR_ROOT, cols), resample(EAR_RIM, cols)
+    sheets = []
+    for face in (-1, 1):
+        sheet = []
+        for i in range(rows):
+            v = i / (rows - 1)
+            bow = v * v * (3 - 2 * v)  # steht erst hinter dem Ansatz ab
+            row = []
+            for root, rim in zip(roots, rims):
+                px, py = (root[k] + (rim[k] - root[k]) * v for k in (0, 1))
+                spread = root[2] + (rim[2] - root[2]) * (0.35 * v + 0.65 * bow)
+                thickness = 0.015 + 0.028 * (1 - v) ** 2
+                row.append(bm.verts.new(to_blender(side(px, py, x * (spread + face * thickness)))))
+            sheet.append(row)
+        sheets.append(sheet)
+    inner, outer = sheets
+    for sheet in sheets:
+        for a, b in zip(sheet, sheet[1:]):
+            for i in range(cols - 1):
+                bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
+    # Ränder schließen
+    border = lambda sheet: [*sheet[0], *[row[-1] for row in sheet[1:]], *sheet[-1][-2::-1], *[row[0] for row in sheet[-2:0:-1]]]
+    a, b = border(inner), border(outer)
+    for i in range(len(a)):
+        j = (i + 1) % len(a)
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+
+
+def build_body(ears=True):
     bm = bmesh.new()
     # Rumpf, Schulter, Hüfte (hängender Bauch, höchster Punkt über Schulter und Hüfte)
     ellipsoid(bm, side(415, 188), (0.26, 0.32, 0.46))
@@ -156,10 +199,16 @@ def build_body():
                   (side(320, 400, x), 0.092)])
         limb(bm, [(side(505, 210, x), 0.15), (side(496, 295, x), 0.092), (side(503, 378, x), 0.074),
                   (side(505, 400, x), 0.09)])
+    # Unterlippe und Kinn
+    limb(bm, [(side(196, 172), 0.085), (side(200, 205), 0.05), (side(190, 222), 0.02)])
+    if ears:
+        for x in (-1, 1):
+            add_ear(bm, x)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     body = mesh_object("body", bm)
-    apply(body, "REMESH", mode="VOXEL", voxel_size=0.016)
+    apply(body, "REMESH", mode="VOXEL", voxel_size=0.012)
     apply(body, "SMOOTH", factor=0.6, iterations=12)
-    apply(body, "DECIMATE", ratio=13000 / max(len(body.data.polygons) * 2, 1))
+    apply(body, "DECIMATE", ratio=16000 / max(len(body.data.polygons) * 2, 1))
 
     # Hautfalten als feine Ringe an Rüssel und Beinen
     normals = [v.normal.copy() for v in body.data.vertices]
@@ -179,39 +228,14 @@ def build_body():
         fold = noise.noise(Vector((p.x * 8, p.y * 22, p.z * 8)))  # Querfalten
         color = mix(HIDE, HIDE_LIGHT, n.y * 0.7 + grain * 0.5)
         color = mix(color, HIDE_DARK, max(0, -n.y) * 0.7 + max(0, fold) * 0.3)
+        # Ohrfläche etwas dunkler und rötlicher, heller Rand
+        ear = math.hypot((p.z - side(285, 120).z) / 0.2, (p.y - side(285, 120).y) / 0.24)
+        if abs(p.x) > 0.17 and p.z > side(352, 0).z and p.y > 0.54 and ear < 1.3:
+            color = mix(EAR_INNER, color, (ear - 0.5) * 1.6)
         return color
 
     paint(body, shade)
     return body
-
-
-# Ohr-Umriss aus der Vorlage, vom Ansatz oben im Uhrzeigersinn; dritte Zahl = Abstand von der Mitte
-EAR = [(222, 72, 0.13), (262, 45, 0.19), (315, 55, 0.27), (347, 90, 0.31), (328, 135, 0.32),
-       (292, 165, 0.31), (262, 200, 0.29), (240, 216, 0.25), (236, 175, 0.18), (226, 118, 0.15)]
-
-
-def build_ears():
-    bm = bmesh.new()
-    for x in (-1, 1):
-        # Umriss geglättet und geschlossen
-        loop = [EAR[-1], *EAR, EAR[0], EAR[1]]
-        outline = [side(px, py, x * spread) for px, py, spread, _ in spline([(*p, 0) for p in loop], 3)[3:-4]]
-        hub = bm.verts.new(to_blender(side(272, 112, x * 0.21)))
-        ring = [bm.verts.new(to_blender(p)) for p in outline]
-        for i in range(len(ring)):
-            bm.faces.new((hub, ring[i], ring[(i + 1) % len(ring)]))
-    ears = mesh_object("ears", bm)
-    apply(ears, "SOLIDIFY", thickness=0.022, offset=0)
-    apply(ears, "BEVEL", width=0.008, segments=1)
-    hub = side(272, 112)
-
-    def shade(p, n):
-        rim = Vector((0, p.y - hub.y, p.z - hub.z)).length / 0.3
-        color = mix(EAR_INNER, HIDE, rim + noise.noise(p * 18.0) * 0.4)
-        return mix(color, HIDE_LIGHT, (rim - 0.8) * 2)
-
-    paint(ears, shade)
-    return ears
 
 
 def solid(name, bm, color):
@@ -372,8 +396,12 @@ def mark_legs(obj):
 
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    # Decke und Panzer liegen auf einer Haut ohne Ohren, sonst griffen sie auf diese über
+    bare = build_body(ears=False)
+    layers = blanket(bare)
+    bpy.data.objects.remove(bare)
     body = build_body()
-    parts = [body, *blanket(body), build_ears(), *build_details()]
+    parts = [body, *layers, *build_details()]
     bpy.ops.object.select_all(action="DESELECT")
     for part in parts:
         part.select_set(True)
