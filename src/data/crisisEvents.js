@@ -321,7 +321,7 @@ export const CAUSAL_CRISIS_EVENTS = Object.freeze({
         label: 'Den Mamertinern ein Heer schicken',
         shortLabel: 'Messana helfen',
         summary: 'Krieg mit Karthago.',
-        description: 'Rom bricht den Vertrag und erklärt Karthago den Krieg. Der Hilferuf gilt als Kriegsgrund.',
+        description: 'Rom bricht den Vertrag und erklärt Karthago den Krieg. Der Hilferuf gilt als Kriegsgrund, Messana nimmt eine römische Besatzung auf.',
         effects: Object.freeze({ people: 6, militarists: 16, optimates: -8 }),
         action: 'MESSANA_WAR',
         toastText: 'Messana: Rom greift ein — Krieg mit Karthago.',

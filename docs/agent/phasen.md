@@ -9,7 +9,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | 1 | 1 | Verträge & KI-Krieg | – | `[x]` |
 | 2 | 1 | Messana-Krise | 1 | `[x]` |
 | 3 | 2 | Treue, Cato, Colonia | 1 | `[x]` |
-| 4 | 3 | Seekrieg & Corvus | 1 | `[ ]` |
+| 4 | 3 | Seekrieg & Corvus | 1 | `[x]` |
 | 5 | 3 | Söldner & Bundesgenossen | 1 | `[ ]` |
 | 6 | 4 | Numidien & Entmilitarisierung | 1 | `[ ]` |
 | 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
@@ -34,12 +34,13 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - [x] Mandat „Karthago zerstören“ mit längerer Frist
 - [x] „Colonia neu gründen“ nach entmachtetem Senat
 - Fertig, wenn: Alle drei sind spielbar und getestet.
-- Umgesetzt: `city.invader` (Heer in Italien), Befehle `TAKE_HOSTAGES` und `FOUND_COLONIA`, Mandat `destroy_carthage` (180 Tage). Messana steht als neutrale Stadt an Siziliens Nordostspitze (ohne Hafen, vom Ereignis noch nicht berührt).
+- Umgesetzt: `city.invader` (Heer in Italien), Befehle `TAKE_HOSTAGES` und `FOUND_COLONIA`, Mandat `destroy_carthage` (180 Tage). Messana steht als neutrale Stadt an Siziliens Nordostspitze (ohne Hafen); „Messana helfen“ bringt sie unter römische Besatzung.
 
 ## Phase 4 – Seekrieg & Corvus (3)
-- [ ] Römischer Seekampf-Malus bis `navy_corvus`
-- [ ] Karthagische Küstenüberfälle (Überfall-Logik `_raidCity`)
+- [x] Römischer Seekampf-Malus bis `navy_corvus`
+- [x] Karthagische Küstenüberfälle (Überfall-Logik `_raidCity`)
 - Fertig, wenn: Corvus bleibt trotz Malus erreichbar.
+- Umgesetzt: Seekampf ×0,8 gegen Karthago bis `navy_corvus`; Flotten Karthagos plündern im Krieg ungeschützte italische Küstenstädte (`_updateCarthageRaids`). Balance nicht in einer Partie erprobt.
 
 ## Phase 5 – Söldner & Bundesgenossen (2)
 - [ ] Schnell rekrutierte, teure Söldner für Karthago

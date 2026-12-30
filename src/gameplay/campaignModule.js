@@ -50,6 +50,7 @@ import {
   getResearchBonusesFromFaction,
   isArmyUnlocked,
   recordCombatVictory,
+  isResearchSpecialUnlocked,
 } from './researchModule.js';
 import {
   computeTerritoryMap,
@@ -64,6 +65,7 @@ import {
   processDiplomacyDailyTick,
   getPactTradeGold,
   isDiplomaticFaction,
+  getDiplomacyRelation,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
 import { isInHarborZone } from '../map/harborZone.js';
@@ -186,6 +188,18 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   INVASION_LOYALTY_LOSS: 3,
   HOSTAGE_COST_GOLD: 40,
   HOSTAGE_UPKEEP_GOLD: 2,
+
+  // Messana: eingeladene Besatzung, genug Loyalität, um ohne Garnison ruhig zu bleiben
+  MESSANA_LOYALTY: 75,
+
+  // Seekrieg: Roms Malus gegen punische Schiffe bis zum Corvus, Küstenüberfälle Karthagos
+  PUNIC_SEA_MALUS: 0.8,
+  PUNIC_RAID_CHECK_TICKS: 10,
+  PUNIC_RAID_COOLDOWN_TICKS: 600,
+  PUNIC_RAID_COAST_RADIUS: 4,
+  // deckt auch das diagonal entfernteste Küstenfeld (Radius 4) ab
+  PUNIC_RAID_RANGE_SQ: 6 * 6,
+  PUNIC_RAID_GUARD_RADIUS_SQ: 5 * 5,
 
   // Colonia auf einer Ruine (erst im Prinzipat)
   COLONIA_COST_GOLD: 1200,
@@ -990,6 +1004,9 @@ export class CampaignModule {
   }
 
   _bindEvents() {
+    this._eventBus.on('politics:crisisResolved', ({ eventId, choice }) => {
+      if (eventId === 'messana' && choice.action === 'MESSANA_WAR') this._occupyMessana();
+    });
     this._eventBus.on('time:baseTick', (payload) => {
       const tick = payload && typeof payload.tick === 'number' ? payload.tick : this._currentBaseTick + 1;
       this._onBaseTick(tick);
@@ -1656,7 +1673,7 @@ export class CampaignModule {
       const unit = this._unitsModule.getUnitById(entry.unitId);
       if (!unit || !unit.alive) continue;
       if (unit.combatState === 'fighting') continue;
-      if (unit.aiRepairing) continue;
+      if (unit.aiRepairing || unit.raidTargetId) continue;
       if (tick < unit.nextRepathAtTick) continue;
 
       if (unit.state === 'idle') {
@@ -2473,6 +2490,7 @@ export class CampaignModule {
     this._updatePirateAI(tick);
     this._updateBarbarianAI(tick);
     this._updateCarthageAI(tick);
+    this._updateCarthageRaids(tick);
 
     // 5) Land- & Seekampf inkl. Städte-/Lager-Belagerung (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
     this._inCombat = true;
@@ -3207,8 +3225,14 @@ export class CampaignModule {
           const bonusB = b.isEmbarked
             ? { attackMult: 1, damageTakenMult: 1 }
             : getUnitHeroBonuses(this._gameState, b);
-          const atkA = getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null) * bonusA.attackMult;
-          const atkB = getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null) * bonusB.attackMult;
+          const atkA =
+            getEffectiveAttack(a, a.faction === 'rome' ? romeFaction : null) *
+            bonusA.attackMult *
+            this._punicSeaMalus(a, b);
+          const atkB =
+            getEffectiveAttack(b, b.faction === 'rome' ? romeFaction : null) *
+            bonusB.attackMult *
+            this._punicSeaMalus(b, a);
           const dmgAtoB =
             atkA > 0 ? Math.round(atkA * (0.85 + 0.3 * this._prng.nextFloat()) * bonusB.damageTakenMult) : 0;
           const dmgBtoA =
@@ -4079,6 +4103,117 @@ export class CampaignModule {
   }
 
   /** Räuber und Barbaren plündern nur; das Bürgerkriegs-Heer zählt nicht dazu. */
+  /** Roms Seeleute sind Karthago unterlegen, bis die Enterbrücke (Corvus) erforscht ist. */
+  _punicSeaMalus(attacker, defender) {
+    if (attacker.faction !== 'rome' || defender.faction !== 'carthage') return 1;
+    if (attacker.domain !== 'sea' || attacker.isEmbarked || defender.domain !== 'sea') return 1;
+    if (isResearchSpecialUnlocked(this._gameState, 'navy_corvus')) return 1;
+    return CAMPAIGN_CONFIG.PUNIC_SEA_MALUS;
+  }
+
+  /** Nächstes Seefeld an einer Küstenstadt (ringweise, deterministisch) oder null im Binnenland. */
+  _coastTileNear(city) {
+    for (let r = 1; r <= CAMPAIGN_CONFIG.PUNIC_RAID_COAST_RADIUS; r++) {
+      for (let dr = -r; dr <= r; dr++) {
+        for (let dc = -r; dc <= r; dc++) {
+          if (Math.max(Math.abs(dc), Math.abs(dr)) !== r) continue;
+          if (this._mapGrid.isPassable(city.col + dc, city.row + dr, 'sea')) {
+            return { col: city.col + dc, row: city.row + dr };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Überfallziel: römische Stadt auf der italischen Halbinsel, deren Schonfrist abgelaufen ist. */
+  _isPunicRaidTarget(city, tick) {
+    return Boolean(
+      city &&
+        city.faction === 'rome' &&
+        !city.razed &&
+        city.type !== 'camp' &&
+        !(tick < city.raidProtectedUntilTick) &&
+        this._isInItaly(city.col, city.row)
+    );
+  }
+
+  _findPunicRaidTarget(fleet, tick) {
+    let best = null;
+    let bestDistSq = Infinity;
+    for (const city of this._mapGrid.getAllCities()) {
+      if (!this._isPunicRaidTarget(city, tick) || !this._coastTileNear(city)) continue;
+      const dx = city.col - fleet.currPos.x;
+      const dy = city.row - fleet.currPos.y;
+      if (dx * dx + dy * dy < bestDistSq) {
+        bestDistSq = dx * dx + dy * dy;
+        best = city;
+      }
+    }
+    return best;
+  }
+
+  /** Eine Legion oder Kriegsflotte Roms in der Nähe schützt die Küste. */
+  _isCoastGuarded(city, units) {
+    if (this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.OCCUPY_ORDER_RADIUS_SQ)) return true;
+    return units.some(
+      (u) =>
+        u.alive &&
+        u.faction === 'rome' &&
+        u.domain === 'sea' &&
+        (u.currPos.x - city.col) ** 2 + (u.currPos.y - city.row) ** 2 <= CAMPAIGN_CONFIG.PUNIC_RAID_GUARD_RADIUS_SQ
+    );
+  }
+
+  /** Im Krieg plündern karthagische Flotten die italische Küste. */
+  _updateCarthageRaids(tick) {
+    if (tick % CAMPAIGN_CONFIG.PUNIC_RAID_CHECK_TICKS !== 0) return;
+    const atWar = getDiplomacyRelation(this._gameState, 'carthage', 'rome')?.status === 'war';
+    const units = this._unitsModule.getAllUnits();
+
+    for (let i = 0; i < units.length; i++) {
+      const fleet = units[i];
+      if (!fleet.alive || fleet.faction !== 'carthage' || fleet.domain !== 'sea') continue;
+      if (fleet.combatState === 'fighting' || fleet.aiRepairing || fleet.aiDefenseFleet) continue;
+      if (!atWar) {
+        fleet.raidTargetId = null;
+        continue;
+      }
+      if (tick < (fleet.nextRaidAtTick || 0)) continue;
+
+      let city = fleet.raidTargetId ? this._mapGrid.getCity(fleet.raidTargetId) : null;
+      if (!this._isPunicRaidTarget(city, tick)) city = this._findPunicRaidTarget(fleet, tick);
+      fleet.raidTargetId = city ? city.id : null;
+      if (!city) continue;
+
+      const dx = fleet.currPos.x - city.col;
+      const dy = fleet.currPos.y - city.row;
+      if (dx * dx + dy * dy > CAMPAIGN_CONFIG.PUNIC_RAID_RANGE_SQ) {
+        const coast = this._coastTileNear(city);
+        if (fleet.state === 'idle') this._unitsModule.issueMoveOrder(fleet.id, coast.col, coast.row);
+      } else if (!this._isCoastGuarded(city, units)) {
+        this._raidCity(city, fleet, tick);
+        fleet.raidTargetId = null;
+        fleet.nextRaidAtTick = tick + CAMPAIGN_CONFIG.PUNIC_RAID_COOLDOWN_TICKS;
+        const home = this._findOwnPort('carthage');
+        if (home) this._unitsModule.issueMoveOrder(fleet.id, home.col, home.row);
+      }
+    }
+  }
+
+  /** Messana-Hilfe: Die Mamertiner öffnen Rom die Tore. */
+  _occupyMessana() {
+    const city = this._mapGrid.getCity('messana');
+    if (!city || city.faction !== 'neutral' || city.razed) return;
+    city.occupied = true;
+    city.loyalty = CAMPAIGN_CONFIG.MESSANA_LOYALTY;
+    city.garrisonHp = Math.max(20, Math.round(city.maxGarrisonHp * CAMPAIGN_CONFIG.OCCUPY_GARRISON_RATIO));
+    city.revoltRiskDays = 0;
+    city.nextCombatAtTick = 0;
+    this._setCityOwnership(city, 'rome');
+    this._gameState.pushLog('system', 'Messana öffnet die Tore', 'Römische Besatzung an der Meerenge');
+  }
+
   _isRaider(unit) {
     return (unit.faction === 'barbarians' || unit.faction === 'pirates') && !unit.civilWar;
   }
