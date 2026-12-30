@@ -1,5 +1,6 @@
 // @ts-check
 
+import { TEST_AUS } from '../core/testSchalter.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { getConquestArrowStyle } from '../ui/conquestUiLogic.js';
 import { isResearchSpecialUnlocked } from '../gameplay/researchModule.js';
@@ -1891,7 +1892,7 @@ export class UnitRenderer {
     document.body.appendChild(tip);
     this._badgeTip = tip;
     this._onPointerMove = (e) => {
-      this._pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
+      this._pointer = e.buttons || TEST_AUS.info ? null : { x: e.clientX, y: e.clientY };
     };
     this._onPointerLeave = () => {
       this._pointer = null;

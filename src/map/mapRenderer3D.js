@@ -1,5 +1,6 @@
 // @ts-check
 
+import { TEST_AUS } from '../core/testSchalter.js';
 import { northern } from '../data/northernRealms.js';
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TERRAIN_ID, TERRAIN_META } from './terrainTypes.js';
@@ -2008,7 +2009,7 @@ export class MapRenderer3D {
       return null;
     }
 
-    if (this._hoverCursor) {
+    if (this._hoverCursor && !TEST_AUS.sechseck) {
       this._hoverCursor.visible = true;
       const seaShift = cell.meta.category === 'sea' ? this._waterOffset : 0;
       const cursorY = this._surfaceHeight(cell.wx, cell.wz) + seaShift + 0.14;

@@ -1,5 +1,6 @@
 // @ts-check
 
+import { TEST_AUS } from '../core/testSchalter.js';
 import { computePatrolTileBudget, computePatrolZone } from './patrolZone.js';
 import {
   dispatchGroupAttackOrder,
@@ -520,6 +521,8 @@ export class UnitInput {
       }
       return;
     }
+
+    if (TEST_AUS.ziel) return;
 
     // Hover-Feedback: rotes Ziel-Highlight beim Überfahren eines sichtbaren Gegners
     // oder einer entdeckten feindlichen Stadt / eines Barbarenlagers
