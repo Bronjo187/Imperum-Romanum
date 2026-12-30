@@ -25,6 +25,7 @@ import { LAND_WEIGHT_STATS, getEffectiveCombatDomain } from './unitTypes.js';
 import { createGroundRing } from './groundRing.js';
 import { PassColumn } from './passColumn.js';
 import { createPathHeadGeometry, createPathLine, createPathTexture } from './pathLine.js';
+import { buildElephants } from './elephantModel.js';
 import { buildLandModel, createLandPalette, disposeLandModel } from './landModels.js';
 import { UnitEffects } from './unitEffects.js';
 import { applyWind } from '../map/windCloth.js';
@@ -1035,6 +1036,7 @@ export class UnitRenderer {
       } else if (unit.type === 'carthageArmy') {
         built = this._createLegionVisual(unit.id, visualLandClass(unit), unit.allegiance, unit.faction);
         built.hitbox.userData.isEnemy = true;
+        if (unit.hannibal) built.body.add(buildElephants((x, z) => this._surfaceHeight(x, z)));
       } else if (unit.type === 'carthageFleet') {
         built = this._createCarthageFleetVisual(unit.id, unit.shipClass || 'quinquereme');
       } else {

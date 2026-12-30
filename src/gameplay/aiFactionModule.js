@@ -609,7 +609,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
     const landUnits = [];
     for (let u = 0; u < allUnits.length; u++) {
       const unit = allUnits[u];
-      if (unit && unit.alive && unit.faction === factionId && unit.domain === 'land') {
+      // Hannibals Heer folgt seinem eigenen Plan (hannibal.js)
+      if (unit && unit.alive && unit.faction === factionId && unit.domain === 'land' && !unit.hannibal) {
         landUnits.push(unit);
       }
     }

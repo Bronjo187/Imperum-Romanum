@@ -12,7 +12,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | 4 | 3 | Seekrieg & Corvus | 1 | `[x]` |
 | 5 | 3 | Söldner & Bundesgenossen | 1 | `[x]` |
 | 6 | 4 | Numidien & Entmilitarisierung | 1 | `[x]` |
-| 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
+| 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[x]` |
 
 ## Phase 1 – Verträge & KI-Krieg (1)
 - [x] Status Nichtangriffspakt/Handel zwischen Rom und Karthago (`diplomacyModule.js`)
@@ -56,7 +56,8 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - Umgesetzt: `OFFER_PEACE` mit `demilitarize` (Kriegsstand ≥ 40, 120 Tage keine Rüstung und keine Kriegserklärung des Gegners); `INCITE_NUMIDIANS` (60 Gold, Kriegsgrund gegen Karthago). Beides im Diplomatie-Fenster, nicht im Eroberungs-Overlay.
 
 ## Phase 7 – Hannibals Alpenzug (4)
-- [ ] Geskriptetes Ereignis in Akt II, Armee jenseits der Alpen
-- [ ] HP-Verlust beim Passübergang
-- [ ] Elefanten: Bonus gegen Garnisonen, 3D-Modell
+- [x] Geskriptetes Ereignis in Akt II, Armee jenseits der Alpen
+- [x] HP-Verlust beim Passübergang
+- [x] Elefanten: Bonus gegen Garnisonen, 3D-Modell
 - Fertig, wenn: Die Armee erreicht über die Pässe Norditalien.
+- Umgesetzt: `src/gameplay/hannibal.js`. Nach der Einigung Italiens und bei Krieg mit Karthago: 30 Tage Vorwarnung, dann Heer (320 HP, Angriff 30) über den Mont-Cenis, −8 HP je Passkachel, ×1,5 gegen Garnisonen, Elefanten (`elephantModel.js`); bei Frieden Abzug. Einmal pro Partie, nicht in einer Partie erprobt.

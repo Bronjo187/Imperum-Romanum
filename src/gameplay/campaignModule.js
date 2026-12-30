@@ -69,6 +69,7 @@ import {
   isDemilitarized,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
+import { updateHannibal, HANNIBAL_CONFIG } from './hannibal.js';
 import { isInHarborZone } from '../map/harborZone.js';
 import { dispatchCommand } from '../core/commandDispatcher.js';
 
@@ -2529,6 +2530,13 @@ export class CampaignModule {
     this._updateBarbarianAI(tick);
     this._updateCarthageAI(tick);
     this._updateCarthageRaids(tick);
+    updateHannibal({
+      gameState: this._gameState,
+      mapGrid: this._mapGrid,
+      unitsModule: this._unitsModule,
+      eventBus: this._eventBus,
+      tick,
+    });
 
     // 5) Land- & Seekampf inkl. Städte-/Lager-Belagerung (simultan alle 5 Basis-Ticks, deterministisch via Mulberry32)
     this._inCombat = true;
@@ -3881,7 +3889,8 @@ export class CampaignModule {
         if (tick >= city.nextCombatAtTick) {
           let totalDmgToGarrison = 0;
           for (let k = 0; k < attackers.length; k++) {
-            const atk = getEffectiveAttack(attackers[k], null);
+            const garrisonMult = attackers[k].hannibal ? HANNIBAL_CONFIG.GARRISON_ATTACK_MULT : 1;
+            const atk = getEffectiveAttack(attackers[k], null) * garrisonMult;
             if (atk > 0) {
               totalDmgToGarrison += Math.round(atk * (0.85 + 0.3 * this._prng.nextFloat()));
             }
