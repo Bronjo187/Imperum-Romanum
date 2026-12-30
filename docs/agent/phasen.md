@@ -60,4 +60,4 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - [x] HP-Verlust beim Passübergang
 - [x] Elefanten: Bonus gegen Garnisonen, 3D-Modell
 - Fertig, wenn: Die Armee erreicht über die Pässe Norditalien.
-- Umgesetzt: `src/gameplay/hannibal.js`. Nach der Einigung Italiens und bei Krieg mit Karthago: 30 Tage Vorwarnung, dann Heer (320 HP, Angriff 30) über den Mont-Cenis, −8 HP je Passkachel, ×1,5 gegen Garnisonen, Elefanten (`elephantModel.js`); bei Frieden Abzug. Einmal pro Partie, nicht in einer Partie erprobt.
+- Umgesetzt: `src/gameplay/hannibal.js`. Nach der Einigung Italiens und bei Krieg mit Karthago: 30 Tage Vorwarnung, dann Heer (320 HP, Angriff 30) über den Mont-Cenis, −8 HP je Passkachel, ×1,5 gegen Garnisonen, Elefanten (Blender: `tools/blender/build_elephant.py`, `elephantModel.js`); bei Frieden Abzug. Einmal pro Partie, nicht in einer Partie erprobt.

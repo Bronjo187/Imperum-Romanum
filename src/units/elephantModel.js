@@ -2,10 +2,13 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { merge, paint, rod } from './shipParts.js';
+import { useBlenderTroops } from './troopBlenderModel.js';
 
 /**
  * Hannibals Kriegselefanten: drei Tiere mit purpurner Decke, Turm und Treiber.
  * Blickrichtung +Z, Boden bei y = 0. Eine gemeinsame Geometrie, ein Draw-Call je Tier.
+ * Das Netz kommt aus Blender (`tools/blender/build_elephant.py`); die Code-Form darunter steht,
+ * bis die Datei geladen ist, sowie bei `?blender=0` oder einem Ladefehler.
  */
 const HIDE = '#a59a92';
 const EAR = '#8f837d';
@@ -60,6 +63,19 @@ function buildGeometry() {
   return merge(parts).scale(0.8, 0.8, 0.8);
 }
 
+const BLENDER_SCALE = 0.85;
+/** @type {Promise<THREE.BufferGeometry> | null} */
+let loading = null;
+
+function loadBlenderElephant() {
+  return (loading ??= (async () => {
+    const { GLTFLoader } = await import('../../vendor/three/addons/GLTFLoader.js');
+    const gltf = await new GLTFLoader().loadAsync(new URL('../../assets/models/elephant.glb', import.meta.url).href);
+    const mesh = /** @type {THREE.Mesh} */ (gltf.scene.children[0]);
+    return mesh.geometry.scale(BLENDER_SCALE, BLENDER_SCALE, BLENDER_SCALE);
+  })());
+}
+
 /**
  * @param {(x: number, z: number) => number} heightAt Geländehöhe in Weltkoordinaten
  * @returns {THREE.Group}
@@ -79,6 +95,13 @@ export function buildElephants(heightAt) {
       if (Math.abs(dy) > 0.01) elephant.position.y += dy;
     };
     group.add(elephant);
+  }
+  if (useBlenderTroops && globalThis.document) {
+    loadBlenderElephant()
+      .then((blender) => {
+        for (const elephant of group.children) /** @type {THREE.Mesh} */ (elephant).geometry = blender;
+      })
+      .catch((error) => console.error('Blender-Elefant nicht ladbar, Code-Form bleibt:', error));
   }
   return group;
 }
