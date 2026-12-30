@@ -181,6 +181,16 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   REBUILD_TICKS: 300,
   REBUILD_LOYALTY: 75,
   REBUILD_GARRISON_RATIO: 0.4,
+
+  // Invasion in Italien: Bundesgenossen wanken, Geiseln halten sie
+  INVASION_LOYALTY_LOSS: 3,
+  HOSTAGE_COST_GOLD: 40,
+  HOSTAGE_UPKEEP_GOLD: 2,
+
+  // Colonia auf einer Ruine (erst im Prinzipat)
+  COLONIA_COST_GOLD: 1200,
+  COLONIA_COST_GRAIN: 200,
+  COLONIA_TAX_MULT: 3,
 });
 
 export const ROMAN_FLEET_RESPAWN_TICKS = CAMPAIGN_CONFIG.ROMAN_FLEET_RESPAWN_TICKS;
@@ -4217,6 +4227,11 @@ export class CampaignModule {
     city.nextCombatAtTick = 0;
     city.respawnReadyAtTick = -1;
     city.pendingTradeGold = 0;
+    city.hostages = false;
+    if (city.colonia) {
+      city.colonia = false;
+      city.italianCore = false;
+    }
     if (rome.stats) rome.stats.citiesRazed = (rome.stats.citiesRazed || 0) + 1;
 
     this._setCityOwnership(city, 'neutral');
@@ -4242,7 +4257,7 @@ export class CampaignModule {
    * Beginnt den Wiederaufbau einer Ruine durch Rom (Kosten sofort, Fertigstellung nach Bauzeit).
    * @param {string} cityId
    */
-  rebuildCity(cityId) {
+  rebuildCity(cityId, { colonia = false } = {}) {
     const rome = this._gameState.factions.rome;
     const politics = rome ? ensureCuriaPolitics(rome) : null;
     const city = this._mapGrid.getCity(cityId);
@@ -4251,19 +4266,61 @@ export class CampaignModule {
     }
     if (city.rebuildReadyAtTick >= 0) return { ok: false, reason: 'already_rebuilding' };
 
-    const costGold = CAMPAIGN_CONFIG.REBUILD_COST_GOLD;
-    const costGrain = CAMPAIGN_CONFIG.REBUILD_COST_GRAIN;
+    if (colonia && politics.senateMode !== 'autocracy') return { ok: false, reason: 'senate_still_rules' };
+
+    const costGold = colonia ? CAMPAIGN_CONFIG.COLONIA_COST_GOLD : CAMPAIGN_CONFIG.REBUILD_COST_GOLD;
+    const costGrain = colonia ? CAMPAIGN_CONFIG.COLONIA_COST_GRAIN : CAMPAIGN_CONFIG.REBUILD_COST_GRAIN;
     if (politics.treasury < costGold) return { ok: false, reason: 'insufficient_gold', costGold };
     if (rome.grain < costGrain) return { ok: false, reason: 'insufficient_grain', costGrain };
 
     politics.treasury -= costGold;
     rome.grain -= costGrain;
     city.rebuildReadyAtTick = this._currentBaseTick + CAMPAIGN_CONFIG.REBUILD_TICKS;
+    city.coloniaPending = colonia;
 
     syncSenateFromCuria(rome);
     this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
     this._gameState.pushLog('system', `Wiederaufbau von ${city.name}`, `-${costGold} Gold, -${costGrain} Getreide`);
     return { ok: true, cityId: city.id, readyAtBaseTick: city.rebuildReadyAtTick, costGold, costGrain };
+  }
+
+  /**
+   * Geiseln halten eine italische Stadt treu, solange ein feindliches Heer in Italien steht.
+   * @param {string} cityId
+   */
+  takeHostages(cityId) {
+    const rome = this._gameState.factions.rome;
+    const politics = rome ? ensureCuriaPolitics(rome) : null;
+    const city = this._mapGrid.getCity(cityId);
+    if (!politics || !city || city.faction !== 'rome' || !city.invader) return { ok: false, reason: 'no_invasion' };
+    if (city.hostages) return { ok: false, reason: 'already_held' };
+    const costGold = CAMPAIGN_CONFIG.HOSTAGE_COST_GOLD;
+    if (politics.treasury < costGold) return { ok: false, reason: 'insufficient_gold', costGold };
+
+    politics.treasury -= costGold;
+    city.hostages = true;
+    syncSenateFromCuria(rome);
+    this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
+    this._gameState.pushLog('system', `Geiseln aus ${city.name}`, `-${costGold} Gold, die Stadt bleibt treu`);
+    return { ok: true, cityId: city.id, costGold };
+  }
+
+  _isInItaly(col, row) {
+    return this._mapGrid.isItalyPeninsula?.[row * this._mapGrid.cols + col] === 1;
+  }
+
+  /** Feindliches Heer auf der italischen Halbinsel (Karthago zuerst), ohne Barbaren & Räuber. */
+  _findItalyInvader(units) {
+    let invader = null;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.domain !== 'land' || u.isEmbarked || u.faction === 'rome') continue;
+      if (!isDiplomaticFaction(u.faction) || !canAttackFaction(this._gameState, u.faction, 'rome')) continue;
+      if (!this._isInItaly(u.currentTile.col, u.currentTile.row)) continue;
+      if (u.faction === 'carthage') return u.faction;
+      invader = u.faction;
+    }
+    return invader;
   }
 
   /** Stellt fertig wiederaufgebaute Städte klein (ohne Gebäude) unter römische Herrschaft. */
@@ -4273,6 +4330,16 @@ export class CampaignModule {
       city.rebuildReadyAtTick = -1;
       if (!city.razed) continue;
 
+      // Colonia: römische Kernstadt mit vervielfachtem Ertrag
+      if (city.coloniaPending || city.colonia) {
+        city.colonia = city.coloniaPending === true;
+        city.italianCore = city.colonia;
+        if (city.colonia) {
+          city.upkeepGoldPerDay = 0;
+          city.upkeepGrainPerDay = 0;
+        }
+        city.coloniaPending = false;
+      }
       if (this._gameState.campaign?.italyIntegrated && ITALIAN_RIVAL_CAPITALS.includes(city.id)) {
         city.italianCore = true;
         city.upkeepGoldPerDay = 0;
@@ -4359,10 +4426,14 @@ export class CampaignModule {
     if (typeof this._mapGrid.getAllCities !== 'function') return false;
     const cities = this._mapGrid.getAllCities();
     let changed = false;
+    const invader = this._findItalyInvader(units);
 
     for (let i = 0; i < cities.length; i++) {
       const city = cities[i];
       if (city.faction !== 'rome' || (!city.occupied && !city.italianCore) || city.razed) continue;
+
+      city.invader = city.initialFaction !== 'rome' && this._isInItaly(city.col, city.row) ? invader : null;
+      if (!city.invader) city.hostages = false;
 
       // a) Tägliche Steuereinnahmen (+15% bei Optimaten-Ausrichtung, +25% bei Wirtschaft Stufe 3) & Garnisons-Sold
       if (politics) {
@@ -4370,13 +4441,15 @@ export class CampaignModule {
         const stanceMult =
           politics.stance === 'optimates' ? CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT : 1;
         const researchTaxMult = getResearchBonuses(this._gameState, 'rome').occupiedTaxMult;
-        const effectiveTax = Math.round(rawTax * stanceMult * researchTaxMult);
+        const coloniaMult = city.colonia ? CAMPAIGN_CONFIG.COLONIA_TAX_MULT : 1;
+        const effectiveTax = Math.round(rawTax * stanceMult * researchTaxMult * coloniaMult);
         let directTax = effectiveTax;
         if (this._shipsTaxBySea(city)) {
           city.pendingTradeGold = (city.pendingTradeGold || 0) + effectiveTax;
           directTax = 0;
         }
-        const netGold = directTax - (city.upkeepGoldPerDay || 0);
+        const hostageCost = city.hostages ? CAMPAIGN_CONFIG.HOSTAGE_UPKEEP_GOLD : 0;
+        const netGold = directTax - (city.upkeepGoldPerDay || 0) - hostageCost;
         if (netGold !== 0) {
           politics.treasury = Math.max(0, politics.treasury + netGold);
           changed = true;
@@ -4385,8 +4458,19 @@ export class CampaignModule {
 
       // b) Tägliche Versorgung (Getreide-Unterhalt wird zentral über getRomeGrainEconomy im Tages-Tick abgezogen)
 
-      // c) Ordnung & Loyalität (Kernstädte sind stabil)
-      if (city.italianCore) continue;
+      // c) Ordnung & Loyalität (Kernstädte wanken nur bei Invasion)
+      if (city.italianCore) {
+        const guarded =
+          city.invader !== null &&
+          this._hasRomanLandGuardNear(city, units, CAMPAIGN_CONFIG.OCCUPY_ORDER_RADIUS_SQ);
+        if (city.invader && !guarded && !city.hostages) {
+          city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.INVASION_LOYALTY_LOSS, 0, 100);
+        } else if (!city.invader || guarded) {
+          city.loyalty = clamp(city.loyalty + CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_GUARDED, 0, 100);
+        }
+        if (this._checkRevolt(city, guarded, rome, politics)) changed = true;
+        continue;
+      }
       const hasGrain = rome.grain > 0;
       const hasRomanGuard = this._hasRomanLandGuardNear(
         city,
@@ -4400,6 +4484,7 @@ export class CampaignModule {
       );
       const orderSecured =
         hasRomanGuard ||
+        city.hostages ||
         (city.loyalty >= CAMPAIGN_CONFIG.OCCUPY_PACIFIED_LOYALTY &&
           !hasHostileThreat &&
           rome.people >= 30);
@@ -4408,6 +4493,8 @@ export class CampaignModule {
         city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.OCCUPY_LOYALTY_LOSS_STARVATION, 0, 100);
       } else if (hasHostileThreat && !hasRomanGuard) {
         city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.OCCUPY_LOYALTY_LOSS_THREATENED, 0, 100);
+      } else if (city.invader && !hasRomanGuard && !city.hostages) {
+        city.loyalty = clamp(city.loyalty - CAMPAIGN_CONFIG.INVASION_LOYALTY_LOSS, 0, 100);
       } else if (orderSecured) {
         const gain = hasRomanGuard
           ? CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_GUARDED
@@ -4425,31 +4512,34 @@ export class CampaignModule {
       }
 
       // d) Aufstand / Rückfall bei Loyalität < 20
-      if (city.loyalty < CAMPAIGN_CONFIG.OCCUPY_REVOLT_THRESHOLD) {
-        city.revoltRiskDays += 1;
-        this._eventBus.emit('campaign:cityUnrest', {
-          targetId: city.id,
-          name: city.name,
-          loyalty: city.loyalty,
-          revoltRiskDays: city.revoltRiskDays,
-        });
-
-        const revoltTriggered =
-          city.loyalty <= 0 ||
-          (!hasRomanGuard && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS) ||
-          (city.loyalty <= 10 && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS + 1);
-
-        if (revoltTriggered) {
-          this._triggerCityRevolt(city, rome, politics);
-          changed = true;
-        }
-      } else {
-        city.revoltRiskDays = 0;
-      }
+      if (this._checkRevolt(city, hasRomanGuard, rome, politics)) changed = true;
     }
 
     this._dispatchGoldShips();
     return changed;
+  }
+
+  /** Warnt bei niedriger Loyalität und löst nach der Gnadenfrist den Aufstand aus. */
+  _checkRevolt(city, hasRomanGuard, rome, politics) {
+    if (city.loyalty >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_THRESHOLD) {
+      city.revoltRiskDays = 0;
+      return false;
+    }
+    city.revoltRiskDays += 1;
+    this._eventBus.emit('campaign:cityUnrest', {
+      targetId: city.id,
+      name: city.name,
+      loyalty: city.loyalty,
+      revoltRiskDays: city.revoltRiskDays,
+    });
+
+    const revoltTriggered =
+      city.loyalty <= 0 ||
+      (!hasRomanGuard && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS) ||
+      (city.loyalty <= 10 && city.revoltRiskDays >= CAMPAIGN_CONFIG.OCCUPY_REVOLT_GRACE_DAYS + 1);
+    if (!revoltTriggered) return false;
+    this._triggerCityRevolt(city, rome, politics);
+    return true;
   }
 
   /**
@@ -4459,8 +4549,13 @@ export class CampaignModule {
    * @param {any} politics
    */
   _triggerCityRevolt(city, rome, politics) {
-    const revertFaction =
-      city.initialFaction && city.initialFaction !== 'rome' ? city.initialFaction : 'barbarians';
+    // Während einer Invasion laufen Kernstädte (und jede Stadt bei Karthagos Heer) zum Eindringling über
+    const defectsToInvader = city.invader && (city.italianCore || city.invader === 'carthage');
+    const revertFaction = defectsToInvader
+      ? city.invader
+      : city.initialFaction && city.initialFaction !== 'rome' ? city.initialFaction : 'barbarians';
+    city.hostages = false;
+    city.invader = null;
     city.occupied = false;
     city.razed = false;
     city.loyalty = 55;

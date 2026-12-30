@@ -108,6 +108,8 @@ export const CURIA_CONFIG = Object.freeze({
 
   // Etappe 3: Lebendiger Senat – zeitgebundene Mandate (Integer-Ziel-Ticks)
   MANDATE_DURATION_TICKS: 210,
+  /** Catos Forderung braucht Zeit für einen ganzen Feldzug (180 Tage) */
+  MANDATE_CARTHAGE_DURATION_TICKS: 1800,
   MANDATE_COOLDOWN_TICKS: 70,
   MANDATE_REWARD_SEAT_PCT: 10,
   MANDATE_REWARD_PEOPLE: 4,
@@ -502,6 +504,13 @@ function countRomanItalicConquests(state, factionId) {
   return n;
 }
 
+/** @param {any} state @param {string} cityId */
+function findCity(state, cityId) {
+  const cities = state?.map?.cities;
+  if (!cities) return null;
+  return (Array.isArray(cities) ? cities : Object.values(cities)).find((c) => c.id === cityId) || null;
+}
+
 /** @param {any} state @param {string} factionId */
 function countFactionShips(state, factionId) {
   const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
@@ -565,7 +574,20 @@ export function issueSenateMandate(state, options = {}) {
   });
 
   const rng = new SeededPRNG(((tick * 31 + politics.mandatesIssued * 7919 + 0x2f6b) >>> 0) || 1);
-  const def = candidates[rng.nextInt(0, candidates.length - 1)];
+  // Cato: nach dem ersten Sieg über Karthago, im Wechsel mit anderen Mandaten, bis die Stadt fällt
+  const cato =
+    (faction.stats?.carthageUnitsDefeated || 0) > 0 &&
+    politics.lastMandateType !== 'destroy_carthage' &&
+    findCity(state, 'carthage')?.razed === false;
+  const def = cato
+    ? {
+        id: 'destroy_carthage',
+        title: 'Ceterum censeo: Karthago muss zerstört werden',
+        type: 'destroy_carthage',
+        targetId: 'carthage',
+        targetValue: 1,
+      }
+    : candidates[rng.nextInt(0, candidates.length - 1)];
   const rewardKinds = /** @type {const} */ (['seats', 'people', 'gold']);
   const penaltyKinds = /** @type {const} */ (['seats', 'people', 'surcharge']);
   const rewardKind = rewardKinds[rng.nextInt(0, 2)];
@@ -592,10 +614,12 @@ export function issueSenateMandate(state, options = {}) {
             : CURIA_CONFIG.MANDATE_PENALTY_SURCHARGE_TICKS,
     },
     issuedAtBaseTick: tick,
-    expiresAtBaseTick: tick + CURIA_CONFIG.MANDATE_DURATION_TICKS,
+    expiresAtBaseTick:
+      tick + (cato ? CURIA_CONFIG.MANDATE_CARTHAGE_DURATION_TICKS : CURIA_CONFIG.MANDATE_DURATION_TICKS),
     violations: 0,
   };
   politics.activeMandate = mandate;
+  politics.lastMandateType = mandate.type;
   politics.mandatesIssued += 1;
 
   if (typeof state.pushLog === 'function') {
@@ -618,6 +642,8 @@ function isMandateFulfilled(state, mandate, factionId) {
       return countRomanItalicConquests(state, factionId) >= (mandate.targetValue || 1);
     case 'secure_grain':
       return (Number.isFinite(faction.grain) ? faction.grain : 0) >= (mandate.targetValue || 0);
+    case 'destroy_carthage':
+      return findCity(state, 'carthage')?.razed === true;
     case 'build_fleet_vs_carthage':
       return countFactionShips(state, factionId) >= (mandate.targetValue || 1);
     default:
@@ -645,6 +671,8 @@ export function getMandateProgress(state, currentTick, factionId = 'rome') {
     base = target - 1;
   } else if (mandate.type === 'secure_grain') {
     current = Math.floor(Number.isFinite(faction.grain) ? faction.grain : 0);
+  } else if (mandate.type === 'destroy_carthage') {
+    current = findCity(state, 'carthage')?.razed ? 1 : 0;
   } else if (mandate.type === 'build_fleet_vs_carthage') {
     current = countFactionShips(state, factionId);
     base = target - 2;

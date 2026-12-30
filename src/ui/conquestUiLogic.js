@@ -197,6 +197,8 @@ export function getConquestArrowStyle(unit) {
  *   type: string,
  *   occupied: boolean,
  *   italianCore: boolean,
+ *   colonia: boolean,
+ *   canTakeHostages: boolean,
  *   taxIncomePerDay: number,
  *   upkeepGrainPerDay: number,
  *   upkeepGoldPerDay: number,
@@ -266,6 +268,12 @@ export function computeCityInfoCardData({ city, romeFaction, units }) {
     }
   }
 
+  if (city.invader && hasGrain && !hasHostileNearby) {
+    if (hasGarrison) loyaltyDeltaPerDay = CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_GUARDED;
+    else if (city.hostages) loyaltyDeltaPerDay = occupied ? CAMPAIGN_CONFIG.OCCUPY_LOYALTY_GAIN_PACIFIED : 0;
+    else loyaltyDeltaPerDay = -CAMPAIGN_CONFIG.INVASION_LOYALTY_LOSS;
+  }
+
   /** @type {'up' | 'down' | 'flat'} */
   const loyaltyTrend =
     loyaltyDeltaPerDay > 0 ? 'up' : loyaltyDeltaPerDay < 0 ? 'down' : 'flat';
@@ -280,6 +288,13 @@ export function computeCityInfoCardData({ city, romeFaction, units }) {
   if (!hasGarrison && occupied) {
     warnings.push('Ungeschützt: keine Legion/Garnison in der Nähe.');
   }
+  if (city.invader) {
+    warnings.push(
+      city.hostages
+        ? `Geiseln halten die Stadt treu (−${CAMPAIGN_CONFIG.HOSTAGE_UPKEEP_GOLD} Gold/Tag).`
+        : 'Feindliches Heer in Italien: Bundesgenossen wanken.'
+    );
+  }
   if (hasHostileNearby) {
     warnings.push('Feindliche Truppen in Stadtnähe!');
   }
@@ -293,7 +308,9 @@ export function computeCityInfoCardData({ city, romeFaction, units }) {
     type: city.type,
     occupied,
     italianCore: Boolean(city.italianCore),
-    taxIncomePerDay,
+    colonia: Boolean(city.colonia),
+    canTakeHostages: Boolean(city.invader) && !city.hostages,
+    taxIncomePerDay: taxIncomePerDay * (city.colonia ? CAMPAIGN_CONFIG.COLONIA_TAX_MULT : 1),
     upkeepGrainPerDay,
     upkeepGoldPerDay,
     loyalty,

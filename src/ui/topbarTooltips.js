@@ -1,5 +1,6 @@
 // @ts-check
 
+import { CAMPAIGN_CONFIG } from '../gameplay/campaignModule.js';
 import { getPactTradeGold } from '../gameplay/diplomacyModule.js';
 import { SHIP_CLASSES } from '../units/unitTypes.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
@@ -339,9 +340,9 @@ export class TopbarTooltips {
         if (!city || city.faction !== 'rome' || (!city.occupied && !city.italianCore) || city.razed) continue;
         const rawTax = city.taxIncomePerDay || 0;
         const effectiveTax =
-          politics?.stance === 'optimates'
+          (politics?.stance === 'optimates'
             ? Math.round(rawTax * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT)
-            : rawTax;
+            : rawTax) * (city.colonia ? CAMPAIGN_CONFIG.COLONIA_TAX_MULT : 1);
         if (city.italianCore) {
           coreCount += 1;
           coreNetGold += effectiveTax;

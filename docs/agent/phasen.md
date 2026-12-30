@@ -8,7 +8,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 |---|---|---|---|---|
 | 1 | 1 | Verträge & KI-Krieg | – | `[x]` |
 | 2 | 1 | Messana-Krise | 1 | `[x]` |
-| 3 | 2 | Treue, Cato, Colonia | 1 | `[ ]` |
+| 3 | 2 | Treue, Cato, Colonia | 1 | `[x]` |
 | 4 | 3 | Seekrieg & Corvus | 1 | `[ ]` |
 | 5 | 3 | Söldner & Bundesgenossen | 1 | `[ ]` |
 | 6 | 4 | Numidien & Entmilitarisierung | 1 | `[ ]` |
@@ -29,11 +29,12 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - Umgesetzt: Krise `messana` beim nächsten Wochen-Tick nach Karawanen-Start, nur bei bestehendem Pakt; Ergebnis in `campaign.messanaDecision`.
 
 ## Phase 3 – Treue, Cato, Colonia (5, 7, 8)
-- [ ] Feind in Italien senkt Loyalität, auch in Kernstädten
-- [ ] Geiseln als Befehl; Abfall an Karthago
-- [ ] Mandat „Karthago zerstören“ mit längerer Frist
-- [ ] „Colonia neu gründen“ nach entmachtetem Senat
+- [x] Feind in Italien senkt Loyalität, auch in Kernstädten
+- [x] Geiseln als Befehl; Abfall an Karthago
+- [x] Mandat „Karthago zerstören“ mit längerer Frist
+- [x] „Colonia neu gründen“ nach entmachtetem Senat
 - Fertig, wenn: Alle drei sind spielbar und getestet.
+- Umgesetzt: `city.invader` (Heer in Italien), Befehle `TAKE_HOSTAGES` und `FOUND_COLONIA`, Mandat `destroy_carthage` (180 Tage). Messana ist nur ein Ereignis, keine Stadt auf der Karte.
 
 ## Phase 4 – Seekrieg & Corvus (3)
 - [ ] Römischer Seekampf-Malus bis `navy_corvus`
