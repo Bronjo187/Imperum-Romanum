@@ -60,6 +60,7 @@ import { LAND_CLASSES, SHIP_CLASSES, landArmyTypeOf } from '../units/unitTypes.j
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'HIRE_MERCENARIES', faction: string } (nur KI-Staaten)
  * - { type: 'REBUILD_CITY', faction: 'rome', cityId: string }
  * - { type: 'RAZE_CITY', faction: 'rome', cityId: string }
  * - { type: 'TAKE_HOSTAGES' | 'FOUND_COLONIA', faction: 'rome', cityId: string }
@@ -278,6 +279,12 @@ export class CommandDispatcher {
 
     if (cmd.type === 'RECRUIT_LAND_UNIT') {
       return this._handleRecruitLandUnit(cmd);
+    }
+
+    if (cmd.type === 'HIRE_MERCENARIES') {
+      if (!this._campaignModule) return this._reject(cmd, 'no_campaign_module');
+      const result = this._campaignModule.hireMercenaries(cmd.faction);
+      return result.ok ? result : this._reject(cmd, result.reason, result);
     }
 
     if (cmd.type === 'REBUILD_CITY') {

@@ -39,6 +39,9 @@ export const AI_FACTION_CONFIG = Object.freeze({
   MAX_WEIGHT_PER_CITY_WAR: 6,
   /** Maximale Merge-Distanz (identisch zu campaignModule) */
   MERGE_MAX_DIST_SQ: 2.5 * 2.5,
+  /** Karthago wirbt im Krieg Söldner: Mindestabstand in Tagen und Restkasse nach dem Kauf */
+  MERCENARY_COOLDOWN_DAYS: 9,
+  MERCENARY_PRICE_GUARD: 220,
   /** Mindest-Getreidebestand vor neuer Rekrutierung */
   MIN_GRAIN_FOR_RECRUIT: 20,
   /** Sammelpunkt-Abstand vor der Hauptstadt (~2 Tiles) und Sammel-Radius */
@@ -362,6 +365,7 @@ function tryAiMergeUnits(state, factionId, landUnits, dispatch) {
   const eligible = [];
   for (let i = 0; i < landUnits.length; i++) {
     const u = landUnits[i];
+    if (u?.mercenary) continue;
     if (!u || !u.alive) continue;
     if (u.combatState === 'fighting') continue;
     if (u.state === 'forming' || (typeof u.formingUntilBaseTick === 'number' && u.formingUntilBaseTick > currentBaseTick)) {
@@ -647,6 +651,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       pressureLevel
     );
 
+    if (factionId === 'carthage' && atWar) tryAiHireMercenaries(factionObj, factionId, currentDay, dispatch);
+
     // 5) Truppensammlung am Sammelpunkt (bzw. bedrohter Stadt) & Gegenwehr / koordinierte Offensive
     updateAiRallyAndOffensive({
       gameState,
@@ -673,6 +679,13 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       dispatch,
     });
   }
+}
+
+function tryAiHireMercenaries(factionObj, factionId, day, dispatch) {
+  const last = factionObj.ai.lastMercenaryDay ?? -100;
+  if (day - last < AI_FACTION_CONFIG.MERCENARY_COOLDOWN_DAYS) return;
+  if ((factionObj.politics?.treasury || 0) < AI_FACTION_CONFIG.MERCENARY_PRICE_GUARD) return;
+  if (dispatch({ type: 'HIRE_MERCENARIES', faction: factionId })?.ok) factionObj.ai.lastMercenaryDay = day;
 }
 
 /**

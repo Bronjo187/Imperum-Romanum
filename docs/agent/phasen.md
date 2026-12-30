@@ -10,7 +10,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | 2 | 1 | Messana-Krise | 1 | `[x]` |
 | 3 | 2 | Treue, Cato, Colonia | 1 | `[x]` |
 | 4 | 3 | Seekrieg & Corvus | 1 | `[x]` |
-| 5 | 3 | Söldner & Bundesgenossen | 1 | `[ ]` |
+| 5 | 3 | Söldner & Bundesgenossen | 1 | `[x]` |
 | 6 | 4 | Numidien & Entmilitarisierung | 1 | `[ ]` |
 | 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
 
@@ -43,10 +43,11 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - Umgesetzt: Seekampf ×0,8 gegen Karthago bis `navy_corvus`; Flotten Karthagos plündern im Krieg ungeschützte italische Küstenstädte (`_updateCarthageRaids`). Balance nicht in einer Partie erprobt.
 
 ## Phase 5 – Söldner & Bundesgenossen (2)
-- [ ] Schnell rekrutierte, teure Söldner für Karthago
-- [ ] Söldneraufstand bei leerer Kasse
-- [ ] Billiger Nachschub für Rom aus treuen italischen Städten
+- [x] Schnell rekrutierte, teure Söldner für Karthago
+- [x] Söldneraufstand bei leerer Kasse
+- [x] Billiger Nachschub für Rom aus treuen italischen Städten
 - Fertig, wenn: Eine leere Kasse löst deterministisch einen Aufstand aus.
+- Umgesetzt: Karthago wirbt im Krieg Söldner (`HIRE_MERCENARIES`, 180 Gold, Sold 6); reicht die Kasse nicht, meutern sie (bekämpfen Heere, erobern keine Städte Karthagos). Rom zahlt in treuen italischen Städten (Loyalität ≥ 70) 30 % weniger. Nicht in einer Partie erprobt.
 
 ## Phase 6 – Numidien & Entmilitarisierung (6)
 - [ ] Friedensoption Kriegsverbot (keine Rekrutierung nach Vorgabe)

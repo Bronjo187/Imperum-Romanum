@@ -1,5 +1,6 @@
 // @ts-check
 
+import { getLandRecruitCost } from '../gameplay/campaignModule.js';
 import { NORTHERN_REALMS } from '../data/northernRealms.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
@@ -1669,11 +1670,15 @@ export class RightDrawer {
               ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${castraPct} % Aushebungszeit">${buildDaysText} Tage</span>`
               : `${buildDaysText} Tage`;
             const needsMandate = !isLocked && Boolean(spec.requiresMandate && needsLegionMandate);
-            const canAffordSenate = !isLocked && !needsMandate && treasury >= spec.buildCost;
-            const personalCost = spec.buildCost + 40;
+            const recruitCityId = this._selectedCityId || 'rome';
+            const landGrid = this._unitsModule?._mapGrid || null;
+            const cost = getLandRecruitCost(landGrid, landGrid?.getCity(recruitCityId), 'rome', spec.buildCost);
+            const sociiNote = cost < spec.buildCost ? ' (Bundesgenossen)' : '';
+            const canAffordSenate = !isLocked && !needsMandate && treasury >= cost;
+            const personalCost = cost + 40;
             const canAffordPersonal = !isLocked && treasury >= personalCost;
             const statsLine = `Tempo ${formatStat(spec.speedTilesPerDay)} · Sicht ${spec.visionRadius} · Angriff ${spec.attack} · ${spec.maxHp} HP`;
-            const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay} Gold, ${spec.upkeepGrainPerDay} Getreide`;
+            const econLine = `${cost} Gold${sociiNote} · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay} Gold, ${spec.upkeepGrainPerDay} Getreide`;
             const tooltipText = isLocked
               ? `${spec.label} gesperrt — ${lockHint}`
               : `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
@@ -1696,7 +1701,7 @@ export class RightDrawer {
                           class="btn btn-secondary btn-xs research-lock-hint"
                           data-drawer-recruit-land="${esc(spec.key)}"
                           data-allegiance="senate"
-                          data-cost-gold="${spec.buildCost}"
+                          data-cost-gold="${cost}"
                           data-needs-mandate="0"
                           data-research-locked="1"
                           disabled
@@ -1709,14 +1714,14 @@ export class RightDrawer {
                           class="btn btn-secondary btn-xs"
                           data-drawer-recruit-land="${esc(spec.key)}"
                           data-allegiance="senate"
-                          data-cost-gold="${spec.buildCost}"
+                          data-cost-gold="${cost}"
                           data-needs-mandate="${needsMandate ? '1' : '0'}"
                           data-research-locked="0"
                           ${canAffordSenate ? '' : 'disabled'}
                           title="${
                             needsMandate
                               ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
-                              : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
+                              : `${spec.label} im Senatsmandat ausheben (${cost} Gold)`
                           }"
                         >
                           ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}

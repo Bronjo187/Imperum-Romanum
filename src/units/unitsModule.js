@@ -258,6 +258,7 @@ export class UnitsModule {
       aiRepairing: false,
       retreating: false,
       civilWar: false,
+      mercenary: false,
       embarkingAtPort: false,
       hp: template.maxHp,
       maxHp: template.maxHp,

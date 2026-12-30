@@ -201,6 +201,15 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   PUNIC_RAID_RANGE_SQ: 6 * 6,
   PUNIC_RAID_GUARD_RADIUS_SQ: 5 * 5,
 
+  // Bundesgenossen: treue italische Städte stellen Truppen billiger
+  SOCII_LOYALTY: 70,
+  SOCII_COST_MULT: 0.7,
+
+  // Söldner: sofort verfügbar, teuer im Kauf und Sold; unbezahlt meutern sie
+  MERCENARY_COST_GOLD: 180,
+  MERCENARY_UPKEEP_GOLD: 6,
+  MERCENARY_MAX: 3,
+
   // Colonia auf einer Ruine (erst im Prinzipat)
   COLONIA_COST_GOLD: 1200,
   COLONIA_COST_GRAIN: 200,
@@ -254,6 +263,19 @@ function areHostile(fa, fb, state = null) {
     (fa === 'rome' && ROME_HOSTILE_FACTIONS.has(fb)) ||
     (fb === 'rome' && ROME_HOSTILE_FACTIONS.has(fa))
   );
+}
+
+/** Aushebungskosten in Gold; treue Bundesgenossen (italische Städte außer Rom) sind billiger. */
+export function getLandRecruitCost(mapGrid, city, factionId, buildCost) {
+  const isSocius =
+    factionId === 'rome' &&
+    Boolean(city) &&
+    city.faction === 'rome' &&
+    city.id !== 'rome' &&
+    !city.invader &&
+    city.loyalty >= CAMPAIGN_CONFIG.SOCII_LOYALTY &&
+    mapGrid?.isItalyPeninsula?.[city.row * mapGrid.cols + city.col] === 1;
+  return isSocius ? Math.round(buildCost * CAMPAIGN_CONFIG.SOCII_COST_MULT) : buildCost;
 }
 
 /**
@@ -943,6 +965,7 @@ export class CampaignModule {
      * @type {Array<{ unitId: number, pointA: { col: number, row: number }, pointB: { col: number, row: number }, headingToB: boolean }>}
      */
     this._carthagePatrols = [];
+    this._mercenaryCount = 0;
 
     // Vorallokierte Scratch-Arrays für Kampf-Auswertung (zero-GC im Basis-Tick!)
     /** @type {number[]} */
@@ -2037,7 +2060,13 @@ export class CampaignModule {
       }
     }
 
-    const totalCost = spec.buildCost + personalSurcharge;
+    const baseCost = getLandRecruitCost(
+      this._mapGrid,
+      this._mapGrid.getCity?.(resolvedCity.id),
+      faction,
+      spec.buildCost
+    );
+    const totalCost = baseCost + personalSurcharge;
     if (!politics || politics.treasury < totalCost) {
       return {
         ok: false,
@@ -2086,7 +2115,7 @@ export class CampaignModule {
       label: spec.label,
       allegiance: resolvedAllegiance,
       buildCost: totalCost,
-      baseBuildCost: spec.buildCost,
+      baseBuildCost: baseCost,
       personalSurcharge,
       buildTicks: effectiveBuildTicks,
       startedAtBaseTick: this._currentBaseTick,
@@ -2712,6 +2741,7 @@ export class CampaignModule {
 
         const netGold =
           aiBaseGold + aiBuildingGold - aiBuildingUpkeep - aiMilUpkeep + getPactTradeGold(this._gameState, factionId);
+        if (aiPolitics.treasury + netGold < 0) this._revoltMercenaries(factionId, units);
         aiPolitics.treasury = Math.max(0, Math.round(aiPolitics.treasury + netGold));
       }
 
@@ -4103,6 +4133,57 @@ export class CampaignModule {
   }
 
   /** Räuber und Barbaren plündern nur; das Bürgerkriegs-Heer zählt nicht dazu. */
+  /** Wirbt sofort ein Söldnerheer an (teuer, hoher Sold). */
+  hireMercenaries(factionId) {
+    const factionObj = this._gameState.factions[factionId];
+    const politics = factionObj ? ensureCuriaPolitics(factionObj) : null;
+    if (!politics || factionObj.isAI !== true) return { ok: false, reason: 'invalid_faction' };
+    const city = this._resolveBarracksCity(factionId, factionId);
+    if (!city) return { ok: false, reason: 'Keine Hauptstadt' };
+    const count = this._unitsModule
+      .getAllUnits()
+      .filter((u) => u.alive && u.faction === factionId && u.mercenary).length;
+    if (count >= CAMPAIGN_CONFIG.MERCENARY_MAX) return { ok: false, reason: 'Keine Söldner verfügbar' };
+    if (politics.treasury < CAMPAIGN_CONFIG.MERCENARY_COST_GOLD) return { ok: false, reason: 'Nicht genug Gold' };
+
+    politics.treasury -= CAMPAIGN_CONFIG.MERCENARY_COST_GOLD;
+    const unit = this._unitsModule.spawnUnit({
+      name: `Söldnerheer ${++this._mercenaryCount}`,
+      faction: factionId,
+      type: landArmyTypeOf(factionId),
+      landClass: 'cohors',
+      col: city.col,
+      row: city.row,
+    });
+    unit.mercenary = true;
+    unit.upkeepPerDay = CAMPAIGN_CONFIG.MERCENARY_UPKEEP_GOLD;
+    return { ok: true, unit };
+  }
+
+  /** Leere Kasse: Alle Söldner des Staates meutern und ziehen als Freischärler gegen die Hauptstadt. */
+  _revoltMercenaries(factionId, units) {
+    const capital = this._mapGrid.getCity(factionId);
+    let count = 0;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.alive || u.faction !== factionId || !u.mercenary) continue;
+      u.faction = 'barbarians';
+      u.mercenary = false;
+      u.civilWar = true; // Heer, kein Räuber
+      u.targetId = null;
+      u.combatState = 'none';
+      u.path.length = 0;
+      u.pathIndex = 0;
+      u.state = 'idle';
+      if (capital) this._unitsModule.issueMoveOrder(u.id, capital.col, capital.row);
+      count += 1;
+    }
+    if (!count) return;
+    const name = this._gameState.factions[factionId]?.name || factionId;
+    this._gameState.pushLog('system', 'Söldneraufstand!', `${name}: Sold bleibt aus, ${count} Heer(e) meutern`);
+    this._eventBus.emit('campaign:mercenaryRevolt', { factionId, count });
+  }
+
   /** Roms Seeleute sind Karthago unterlegen, bis die Enterbrücke (Corvus) erforscht ist. */
   _punicSeaMalus(attacker, defender) {
     if (attacker.faction !== 'rome' || defender.faction !== 'carthage') return 1;
