@@ -6,7 +6,13 @@ import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
 import { addHeroPoliticalInfluence, getMaxHeroPoliticalInfluence } from './heroesModule.js';
-import { DIPLOMACY_CONFIG, getWorldTension, hasActiveWar } from './diplomacyModule.js';
+import {
+  DIPLOMACY_CONFIG,
+  declareWar,
+  getDiplomacyRelation,
+  getWorldTension,
+  hasActiveWar,
+} from './diplomacyModule.js';
 
 /** Deaktivierte alte Random-Dilemmata mit hartem -10/-12 Volk-Spam (abgelöst durch HOI4-Tages-Drift) */
 export const DISABLED_RANDOM_DILEMMA_IDS = Object.freeze([
@@ -102,6 +108,8 @@ export const CURIA_CONFIG = Object.freeze({
 
   // Etappe 3: Lebendiger Senat – zeitgebundene Mandate (Integer-Ziel-Ticks)
   MANDATE_DURATION_TICKS: 210,
+  /** Catos Forderung braucht Zeit für einen ganzen Feldzug (180 Tage) */
+  MANDATE_CARTHAGE_DURATION_TICKS: 1800,
   MANDATE_COOLDOWN_TICKS: 70,
   MANDATE_REWARD_SEAT_PCT: 10,
   MANDATE_REWARD_PEOPLE: 4,
@@ -496,6 +504,13 @@ function countRomanItalicConquests(state, factionId) {
   return n;
 }
 
+/** @param {any} state @param {string} cityId */
+function findCity(state, cityId) {
+  const cities = state?.map?.cities;
+  if (!cities) return null;
+  return (Array.isArray(cities) ? cities : Object.values(cities)).find((c) => c.id === cityId) || null;
+}
+
 /** @param {any} state @param {string} factionId */
 function countFactionShips(state, factionId) {
   const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
@@ -559,7 +574,20 @@ export function issueSenateMandate(state, options = {}) {
   });
 
   const rng = new SeededPRNG(((tick * 31 + politics.mandatesIssued * 7919 + 0x2f6b) >>> 0) || 1);
-  const def = candidates[rng.nextInt(0, candidates.length - 1)];
+  // Cato: nach dem ersten Sieg über Karthago, im Wechsel mit anderen Mandaten, bis die Stadt fällt
+  const cato =
+    (faction.stats?.carthageUnitsDefeated || 0) > 0 &&
+    politics.lastMandateType !== 'destroy_carthage' &&
+    findCity(state, 'carthage')?.razed === false;
+  const def = cato
+    ? {
+        id: 'destroy_carthage',
+        title: 'Ceterum censeo: Karthago muss zerstört werden',
+        type: 'destroy_carthage',
+        targetId: 'carthage',
+        targetValue: 1,
+      }
+    : candidates[rng.nextInt(0, candidates.length - 1)];
   const rewardKinds = /** @type {const} */ (['seats', 'people', 'gold']);
   const penaltyKinds = /** @type {const} */ (['seats', 'people', 'surcharge']);
   const rewardKind = rewardKinds[rng.nextInt(0, 2)];
@@ -586,10 +614,12 @@ export function issueSenateMandate(state, options = {}) {
             : CURIA_CONFIG.MANDATE_PENALTY_SURCHARGE_TICKS,
     },
     issuedAtBaseTick: tick,
-    expiresAtBaseTick: tick + CURIA_CONFIG.MANDATE_DURATION_TICKS,
+    expiresAtBaseTick:
+      tick + (cato ? CURIA_CONFIG.MANDATE_CARTHAGE_DURATION_TICKS : CURIA_CONFIG.MANDATE_DURATION_TICKS),
     violations: 0,
   };
   politics.activeMandate = mandate;
+  politics.lastMandateType = mandate.type;
   politics.mandatesIssued += 1;
 
   if (typeof state.pushLog === 'function') {
@@ -612,6 +642,8 @@ function isMandateFulfilled(state, mandate, factionId) {
       return countRomanItalicConquests(state, factionId) >= (mandate.targetValue || 1);
     case 'secure_grain':
       return (Number.isFinite(faction.grain) ? faction.grain : 0) >= (mandate.targetValue || 0);
+    case 'destroy_carthage':
+      return findCity(state, 'carthage')?.razed === true;
     case 'build_fleet_vs_carthage':
       return countFactionShips(state, factionId) >= (mandate.targetValue || 1);
     default:
@@ -639,6 +671,8 @@ export function getMandateProgress(state, currentTick, factionId = 'rome') {
     base = target - 1;
   } else if (mandate.type === 'secure_grain') {
     current = Math.floor(Number.isFinite(faction.grain) ? faction.grain : 0);
+  } else if (mandate.type === 'destroy_carthage') {
+    current = findCity(state, 'carthage')?.razed ? 1 : 0;
   } else if (mandate.type === 'build_fleet_vs_carthage') {
     current = countFactionShips(state, factionId);
     base = target - 2;
@@ -2114,6 +2148,17 @@ export class PoliticsModule {
     const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
     if (modalOpen) return null;
 
+    // Messana-Krise: einmalig, sobald die Sizilien-Karawane läuft und der Pakt noch besteht
+    const campaign = this._gameState?.campaign;
+    if (
+      factionId === 'rome' &&
+      campaign?.sicilyCaravanUnlocked === true &&
+      !campaign.messanaDecision &&
+      getDiplomacyRelation(this._gameState, 'rome', 'carthage')?.pact === true
+    ) {
+      return this._activateCrisis(factionId, CAUSAL_CRISIS_EVENTS.messana, baseTickCount);
+    }
+
     // 0) Kausales Ereignis „Dilectus – Erste Heeresaushebung“ bei gesperrtem Heer + Casus Belli oder Nachbar-Mobilmachung
     if (
       !isArmyUnlocked(this._gameState, factionId) &&
@@ -2357,6 +2402,28 @@ export class PoliticsModule {
       }
       if (need.needsSpeech) {
         politics.treasury = Math.max(0, Math.round(politics.treasury - need.speechCost));
+      }
+    }
+
+    if (eventId === 'messana') {
+      const rel = getDiplomacyRelation(this._gameState, 'rome', 'carthage');
+      if (choice.action === 'MESSANA_WAR' && rel.status !== 'war') {
+        const war = declareWar(this._gameState, {
+          targetFaction: 'carthage',
+          casusBelli: 'Hilferuf aus Messana',
+          currentBaseTick: baseTickCount,
+          eventBus: this._eventBus,
+        });
+        if (!war.ok) return war;
+      } else if (choice.action === 'MESSANA_KEEP') {
+        rel.relation = clamp(
+          rel.relation + choice.relationDelta,
+          DIPLOMACY_CONFIG.RELATION_MIN,
+          DIPLOMACY_CONFIG.RELATION_MAX
+        );
+      }
+      if (this._gameState.campaign) {
+        this._gameState.campaign.messanaDecision = choice.action === 'MESSANA_WAR' ? 'war' : 'peace';
       }
     }
 

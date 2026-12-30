@@ -15,7 +15,13 @@ import {
   getResearchLevel,
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { canAttackFaction, hasActiveWar } from './diplomacyModule.js';
+import {
+  canAttackFaction,
+  hasActiveWar,
+  DIPLOMACY_CONFIG,
+  getDiplomacyPairKey,
+  isDemilitarized,
+} from './diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { findNearestUsablePort, isInHarborZone } from '../map/harborZone.js';
 
@@ -39,6 +45,9 @@ export const AI_FACTION_CONFIG = Object.freeze({
   MAX_WEIGHT_PER_CITY_WAR: 6,
   /** Maximale Merge-Distanz (identisch zu campaignModule) */
   MERGE_MAX_DIST_SQ: 2.5 * 2.5,
+  /** Karthago wirbt im Krieg Söldner: Mindestabstand in Tagen und Restkasse nach dem Kauf */
+  MERCENARY_COOLDOWN_DAYS: 9,
+  MERCENARY_PRICE_GUARD: 220,
   /** Mindest-Getreidebestand vor neuer Rekrutierung */
   MIN_GRAIN_FOR_RECRUIT: 20,
   /** Sammelpunkt-Abstand vor der Hauptstadt (~2 Tiles) und Sammel-Radius */
@@ -362,6 +371,7 @@ function tryAiMergeUnits(state, factionId, landUnits, dispatch) {
   const eligible = [];
   for (let i = 0; i < landUnits.length; i++) {
     const u = landUnits[i];
+    if (u?.mercenary) continue;
     if (!u || !u.alive) continue;
     if (u.combatState === 'fighting') continue;
     if (u.state === 'forming' || (typeof u.formingUntilBaseTick === 'number' && u.formingUntilBaseTick > currentBaseTick)) {
@@ -599,7 +609,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
     const landUnits = [];
     for (let u = 0; u < allUnits.length; u++) {
       const unit = allUnits[u];
-      if (unit && unit.alive && unit.faction === factionId && unit.domain === 'land') {
+      // Hannibals Heer folgt seinem eigenen Plan (hannibal.js)
+      if (unit && unit.alive && unit.faction === factionId && unit.domain === 'land' && !unit.hannibal) {
         landUnits.push(unit);
       }
     }
@@ -611,6 +622,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       factionObj.ai = { lastRecruitDay: -100 };
     }
     factionObj.ai.pressureLevel = pressureLevel;
+
+    tryAiDeclareWar(gameState, factionId, landUnits, dispatch);
 
     // 1) Forschung (0 Gold)
     tryAiStartResearch(gameState, factionId, mapGrid, dispatch, atWar);
@@ -645,6 +658,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       pressureLevel
     );
 
+    if (factionId === 'carthage' && atWar) tryAiHireMercenaries(factionObj, factionId, currentDay, dispatch);
+
     // 5) Truppensammlung am Sammelpunkt (bzw. bedrohter Stadt) & Gegenwehr / koordinierte Offensive
     updateAiRallyAndOffensive({
       gameState,
@@ -671,6 +686,25 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
       dispatch,
     });
   }
+}
+
+function tryAiHireMercenaries(factionObj, factionId, day, dispatch) {
+  const last = factionObj.ai.lastMercenaryDay ?? -100;
+  if (day - last < AI_FACTION_CONFIG.MERCENARY_COOLDOWN_DAYS) return;
+  if ((factionObj.politics?.treasury || 0) < AI_FACTION_CONFIG.MERCENARY_PRICE_GUARD) return;
+  if (dispatch({ type: 'HIRE_MERCENARIES', faction: factionId })?.ok) factionObj.ai.lastMercenaryDay = day;
+}
+
+/**
+ * Krieg gegen Rom bei zerrütteten Beziehungen, sofern Truppen für eine Offensive bereitstehen.
+ */
+function tryAiDeclareWar(gameState, factionId, landUnits, dispatch) {
+  if (landUnits.length < AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS) return;
+  if (isDemilitarized(gameState, factionId)) return;
+  // Nur lesen: ein Alt-State ohne Diplomatie-Slice darf hier keinen bekommen
+  const rel = gameState.diplomacy?.relations?.[getDiplomacyPairKey(factionId, 'rome')];
+  if (!rel || rel.status !== 'neutral' || rel.relation > DIPLOMACY_CONFIG.AI_WAR_RELATION_THRESHOLD) return;
+  dispatch({ type: 'DECLARE_WAR', faction: factionId, targetFaction: 'rome' });
 }
 
 /**
@@ -754,7 +788,7 @@ function tryAiBuildAndDeployFleet({ gameState, factionId, mapGrid, unitsModule, 
   }
 
   // Bau: nur unter Druck oder im Krieg, mit Cap, Cooldown und Goldreserve
-  if (pressureLevel > 0 || atWar || threatPort) {
+  if ((pressureLevel > 0 || atWar || threatPort) && !isDemilitarized(gameState, factionId)) {
     const cap =
       ports.length * (AI_FACTION_CONFIG.FLEET_BASE_CAP_PER_PORT + AI_FACTION_CONFIG.FLEET_EXTRA_CAP_PER_LEVEL * pressureLevel);
     const lastFleetDay = typeof factionObj.ai.lastFleetDay === 'number' ? factionObj.ai.lastFleetDay : -100;

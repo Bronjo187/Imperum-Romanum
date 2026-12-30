@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DIPLOMACY_CONFIG } from '../src/gameplay/diplomacyModule.js';
 import { EventBus } from '../src/core/eventBus.js';
 import { SeededPRNG } from '../src/core/prng.js';
 import { CommandDispatcher, dispatchCommand } from '../src/core/commandDispatcher.js';
@@ -155,7 +156,7 @@ test('Curia Iulia (2): Senatsblockade (<16 Sitze) sperrt Regen & -25% Angriff f�
   const expectedDailyUpkeep = computeMilitaryUpkeep(gameState, 'rome');
   assert.equal(
     rome.politics.treasury,
-    treasuryBeforeDay + rome.baseGoldPerDay - expectedDailyUpkeep,
+    treasuryBeforeDay + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - expectedDailyUpkeep,
     'Aktive römische Truppen müssen täglichen Militär-Unterhalt aus Treasury kosten'
   );
 

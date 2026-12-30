@@ -270,7 +270,7 @@ export const RESEARCH_SPECIAL_NODES = Object.freeze({
     durationTicks: 60 * TICKS_PER_DAY,
     requires: Object.freeze([Object.freeze({ metric: 'carthageShipsDefeated', label: 'Besiegte karthagische Schiffe', required: 2 })]),
     effects: Object.freeze({ warshipAttackMult: 1.2 }),
-    effectText: '+20 % Kriegsschiff-Kampfkraft',
+    effectText: '+20 % Kriegsschiff-Kampfkraft, kein Seekampf-Malus gegen Karthago',
   }),
   navy_lighthouses: Object.freeze({
     id: 'navy_lighthouses',

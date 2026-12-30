@@ -128,7 +128,7 @@ const WESTERN_CULTURE = Object.freeze({
 function cultureOf(city) {
   if (city.id === 'rome' || ((city.occupied || city.italianCore) && city.faction === 'rome')) return 'rome';
   if (city.id === 'veii') return 'etruscan';
-  if (city.id === 'tarentum' || city.id === 'syracuse') return 'greek';
+  if (city.id === 'tarentum' || city.id === 'syracuse' || city.id === 'messana') return 'greek';
   if (city.id === 'carthage' || city.id === 'utica') return 'punic';
   if (city.id === 'bovianum') return 'samnite';
   if (city.z < NORTH_Z) return 'samnite';

@@ -284,6 +284,51 @@ export const CAUSAL_CRISIS_EVENTS = Object.freeze({
     ]),
   }),
 
+  messana: Object.freeze({
+    id: 'messana',
+    category: 'GESANDTSCHAFT · SIZILIEN',
+    title: 'Hilferuf aus Messana',
+    description:
+      'Die Mamertiner halten Messana und rufen Rom gegen Syrakus und Karthago zu Hilfe. Wer die Meerenge hält, steht vor Italien. Ein Eingreifen bricht den Vertrag mit Karthago.',
+    choices: Object.freeze([
+      Object.freeze({
+        stance: 'optimates',
+        tag: 'Optimaten-Statement',
+        label: 'Den Vertrag mit Karthago achten',
+        shortLabel: 'Vertrag achten',
+        summary: 'Frieden, der Handel bleibt.',
+        description: 'Rom weist den Hilferuf ab. Der Pakt bleibt, die Beziehung steigt um 15.',
+        effects: Object.freeze({ people: -6, optimates: 12, militarists: -8 }),
+        action: 'MESSANA_KEEP',
+        relationDelta: 15,
+        toastText: 'Messana abgewiesen: Der Vertrag mit Karthago hält.',
+      }),
+      Object.freeze({
+        stance: 'populares',
+        tag: 'Populares-Statement',
+        label: 'Von Karthago Entschädigung verlangen',
+        shortLabel: 'Gold verlangen',
+        summary: 'Frieden gegen Gold, das Klima leidet.',
+        description: 'Karthago zahlt für Roms Zurückhaltung. Der Pakt bleibt, die Beziehung sinkt um 25.',
+        effects: Object.freeze({ treasury: 40, populares: 10 }),
+        action: 'MESSANA_KEEP',
+        relationDelta: -25,
+        toastText: 'Messana: Karthago zahlt, der Vertrag hält mit Mühe.',
+      }),
+      Object.freeze({
+        stance: 'militarists',
+        tag: 'Militaristen-Statement',
+        label: 'Den Mamertinern ein Heer schicken',
+        shortLabel: 'Messana helfen',
+        summary: 'Krieg mit Karthago.',
+        description: 'Rom bricht den Vertrag und erklärt Karthago den Krieg. Der Hilferuf gilt als Kriegsgrund, Messana nimmt eine römische Besatzung auf.',
+        effects: Object.freeze({ people: 6, militarists: 16, optimates: -8 }),
+        action: 'MESSANA_WAR',
+        toastText: 'Messana: Rom greift ein — Krieg mit Karthago.',
+      }),
+    ]),
+  }),
+
   dilectus_first_levy: Object.freeze({
     id: 'dilectus_first_levy',
     category: 'SENATSBESCHLUSS · HEERESAUSHEBUNG',
@@ -331,6 +376,7 @@ export function getCrisisEventById(id) {
   }
   if (id === 'popular_unrest') return CAUSAL_CRISIS_EVENTS.popular_unrest;
   if (id === 'sustained_famine') return CAUSAL_CRISIS_EVENTS.sustained_famine;
+  if (id === 'messana') return CAUSAL_CRISIS_EVENTS.messana;
   if (id === 'dilectus_first_levy') return CAUSAL_CRISIS_EVENTS.dilectus_first_levy;
   return null;
 }

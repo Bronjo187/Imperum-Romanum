@@ -1,5 +1,6 @@
 // @ts-check
 
+import { getLandRecruitCost } from '../gameplay/campaignModule.js';
 import { NORTHERN_REALMS } from '../data/northernRealms.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { LAND_CLASSES, RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
@@ -144,7 +145,9 @@ function realmStatusLabel(rel, truceDays) {
         ? 'Bündnis'
         : rel.status === 'client'
           ? 'Klientel'
-          : 'Neutral';
+          : rel.pact
+            ? 'Pakt'
+            : 'Neutral';
   return `${label} (${formatSigned(Math.round(Number(rel.relation) || 0))})`;
 }
 
@@ -614,6 +617,19 @@ export class RightDrawer {
           message: `Grenzstreit provoziert (−25 Beziehung, Spannung ${res.worldTension} %${res.hasCasusBelli ? ', Casus Belli aktiv!' : ''}).`,
         });
       }
+      this._render(true);
+      return;
+    }
+
+    // 3c-2b) Diplomatie: Numider anstiften (INCITE_NUMIDIANS)
+    const inciteBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-dip-incite]'));
+    if (inciteBtn) {
+      if (inciteBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'INCITE_NUMIDIANS', faction: 'rome' });
+      this._eventBus.emit('ui:feedback', {
+        tone: res.ok ? 'info' : 'error',
+        message: res.ok ? 'Die Numider schlagen los: Kriegsgrund gegen Karthago.' : 'Die Numider lassen sich nicht anstiften.',
+      });
       this._render(true);
       return;
     }
@@ -1667,11 +1683,15 @@ export class RightDrawer {
               ? `<span class="drawer-castra-bonus" title="Kaserne Stufe ${selectedCityCastraLevel}: −${castraPct} % Aushebungszeit">${buildDaysText} Tage</span>`
               : `${buildDaysText} Tage`;
             const needsMandate = !isLocked && Boolean(spec.requiresMandate && needsLegionMandate);
-            const canAffordSenate = !isLocked && !needsMandate && treasury >= spec.buildCost;
-            const personalCost = spec.buildCost + 40;
+            const recruitCityId = this._selectedCityId || 'rome';
+            const landGrid = this._unitsModule?._mapGrid || null;
+            const cost = getLandRecruitCost(landGrid, landGrid?.getCity(recruitCityId), 'rome', spec.buildCost);
+            const sociiNote = cost < spec.buildCost ? ' (Bundesgenossen)' : '';
+            const canAffordSenate = !isLocked && !needsMandate && treasury >= cost;
+            const personalCost = cost + 40;
             const canAffordPersonal = !isLocked && treasury >= personalCost;
             const statsLine = `Tempo ${formatStat(spec.speedTilesPerDay)} · Sicht ${spec.visionRadius} · Angriff ${spec.attack} · ${spec.maxHp} HP`;
-            const econLine = `${spec.buildCost} Gold · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay} Gold, ${spec.upkeepGrainPerDay} Getreide`;
+            const econLine = `${cost} Gold${sociiNote} · ${buildDaysHtml} · Unterhalt ${spec.upkeepPerDay} Gold, ${spec.upkeepGrainPerDay} Getreide`;
             const tooltipText = isLocked
               ? `${spec.label} gesperrt — ${lockHint}`
               : `${spec.label} (${spec.role}): ${spec.maxHp} HP, ${spec.attack} Angr., Tempo ${spec.speedTilesPerDay.toFixed(1)}, Sicht ${spec.visionRadius}, Bauzeit ${buildDaysText} Tage, Unterhalt ${spec.upkeepPerDay} Gold & ${spec.upkeepGrainPerDay} Getreide/Tag`;
@@ -1694,7 +1714,7 @@ export class RightDrawer {
                           class="btn btn-secondary btn-xs research-lock-hint"
                           data-drawer-recruit-land="${esc(spec.key)}"
                           data-allegiance="senate"
-                          data-cost-gold="${spec.buildCost}"
+                          data-cost-gold="${cost}"
                           data-needs-mandate="0"
                           data-research-locked="1"
                           disabled
@@ -1707,14 +1727,14 @@ export class RightDrawer {
                           class="btn btn-secondary btn-xs"
                           data-drawer-recruit-land="${esc(spec.key)}"
                           data-allegiance="senate"
-                          data-cost-gold="${spec.buildCost}"
+                          data-cost-gold="${cost}"
                           data-needs-mandate="${needsMandate ? '1' : '0'}"
                           data-research-locked="0"
                           ${canAffordSenate ? '' : 'disabled'}
                           title="${
                             needsMandate
                               ? `Senatsmehrheit erforderlich (aktuell ${curia.loyalSeats}/16 loyale Sitze)`
-                              : `${spec.label} im Senatsmandat ausheben (${spec.buildCost} Gold)`
+                              : `${spec.label} im Senatsmandat ausheben (${cost} Gold)`
                           }"
                         >
                           ${needsMandate ? 'Senatsmehrheit nötig' : 'Ausheben'}
@@ -3103,7 +3123,7 @@ export class RightDrawer {
       const remote = FRONTIER_FACTIONS.includes(r.id);
       if (this._gameState?.campaign?.italyUnified && !remote) return true;
       const rel = getDiplomacyRelation(this._gameState, 'rome', r.id);
-      if (rel && rel.status !== 'neutral') return true;
+      if (rel && (rel.status !== 'neutral' || rel.pact)) return true;
       if (!mapGrid || typeof mapGrid.getCity !== 'function' || !romeFog?.grid || !(romeFog.cols > 0)) return false;
       const isKnown = (c) => Boolean(c) && (romeFog.grid[c.row * romeFog.cols + c.col] || 0) > 0;
       // Auf der erweiterten Karte genügt es, irgendeine Stadt des Reichs entdeckt zu haben
@@ -3155,11 +3175,11 @@ export class RightDrawer {
     }
 
     const structureKey =
-      `dip-v5|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}|` +
+      `dip-v6|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}|` +
       entries
         .map(
           ({ realm, rel, fabCost, canAffordFab, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
-            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${rel.pact ? 'p' : ''}${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE ? 1 : 0}:${currentTick < (rel.demilitarizedUntilBaseTick || 0) ? 1 : 0}:${treasury >= DIPLOMACY_CONFIG.INCITE_COST_GOLD ? 1 : 0}`
         )
         .join(',');
 
@@ -3222,6 +3242,11 @@ export class RightDrawer {
                   pillAttr: `data-dip-gift-label="${esc(realm.id)}"`,
                 });
 
+          const banNote =
+            currentTick < (rel.demilitarizedUntilBaseTick || 0)
+              ? `<div class="dip-truce-note">Kriegsverbot: keine Rüstung für noch ${days(rel.demilitarizedUntilBaseTick - currentTick)} Tage.</div>`
+              : '';
+
           let actionsHtml = '';
           if (status === 'neutral') {
             const fabInstant = rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD;
@@ -3229,7 +3254,22 @@ export class RightDrawer {
               ? '0 Abzug (Casus Belli)'
               : `${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_PEOPLE_PENALTY} Volk · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_OPTIMATES_PENALTY} Opt. · ${DIPLOMACY_CONFIG.DECLARE_WAR_NO_CB_NEIGHBOR_RELATION_PENALTY} Nachbarn`.replaceAll('-', '−');
             actionsHtml =
+              (rel.pact
+                ? `<div class="dip-truce-note">Handels- und Nichtangriffspakt: +${DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY} Gold/Tag. Eine Kriegserklärung bricht ihn.</div>`
+                : '') +
+              banNote +
               giftHtml +
+              (realm.id === 'carthage'
+                ? actionBtn({
+                    cls: 'is-provoke',
+                    attrs: 'data-dip-incite',
+                    disabled: hasCb || treasury < DIPLOMACY_CONFIG.INCITE_COST_GOLD,
+                    tip: 'Massinissas Reiter provozieren Karthago: Kriegsgrund ohne Abzug bei Volk und Senat',
+                    icon: 'spears',
+                    title: titleHtml('Numider anstiften'),
+                    pill: `${DIPLOMACY_CONFIG.INCITE_COST_GOLD} Gold · sofort`,
+                  })
+                : '') +
               actionBtn({
                 cls: 'is-provoke',
                 attrs: `data-dip-provoke="${esc(realm.id)}"`,
@@ -3298,9 +3338,18 @@ export class RightDrawer {
                 icon: 'crown',
                 title: titleHtml('Zum Klientelstaat unterwerfen'),
                 pill: `+${DIPLOMACY_CONFIG.SUBJUGATE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE}`,
+              }) +
+              actionBtn({
+                cls: 'is-fabricate',
+                attrs: peaceAttrs('demilitarize'),
+                disabled: warScoreVal < DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE,
+                tip: `Gegner darf ${days(DIPLOMACY_CONFIG.DEMILITARIZE_TICKS)} Tage nicht rekrutieren und keinen Krieg erklären`,
+                icon: 'seal',
+                title: titleHtml('Kriegsverbot auferlegen'),
+                pill: `${days(DIPLOMACY_CONFIG.DEMILITARIZE_TICKS)} Tage · Stand ≥ ${DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE}`,
               });
           } else if (status === 'truce') {
-            actionsHtml = `
+            actionsHtml = `${banNote}
               <div class="dip-truce-note">
                 Bis die Waffenruhe endet, kann niemand Krieg erklären.${
                   rel.tributePerDay > 0 ? ` Tribut: +${rel.tributePerDay} Gold/Tag.` : ''

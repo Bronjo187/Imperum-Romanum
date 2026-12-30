@@ -53,6 +53,10 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   WORLD_TENSION_MIN: 0,
   WORLD_TENSION_MAX: 100,
   DILECTUS_MIN_WORLD_TENSION: 35,
+  /** Täglicher Handelsertrag beider Seiten eines Handels- und Nichtangriffspakts */
+  PACT_TRADE_GOLD_PER_DAY: 1,
+  /** Ab dieser Beziehung erklärt eine KI Rom selbst den Krieg */
+  AI_WAR_RELATION_THRESHOLD: -75,
   WHITE_PEACE_TRUCE_TICKS: 300, // 30 Spieltage
   TRIBUTE_TRUCE_TICKS: 300, // 30 Spieltage
   SUBJUGATE_TRUCE_TICKS: 600, // 60 Spieltage
@@ -60,6 +64,11 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   SUBJUGATE_MIN_WAR_SCORE: 60,
   TRIBUTE_GOLD_PER_DAY: 4,
   SUBJUGATE_GOLD_PER_DAY: 6,
+  DEMILITARIZE_MIN_WAR_SCORE: 40,
+  DEMILITARIZE_TICKS: 1200, // 120 Spieltage Kriegsverbot
+  INCITE_COST_GOLD: 60,
+  INCITE_RELATION_DELTA: -15,
+  INCITE_TENSION_DELTA: 8,
   PROVOKE_COST_GOLD: 20,
   PROVOKE_COOLDOWN_TICKS: 100, // 10 Spieltage
   PROVOKE_RELATION_DELTA: -25,
@@ -129,6 +138,9 @@ function createPairRelation(a, b, initialRelation = 0) {
     tributePayer: null,
     casusBelli: null,
     hasCasusBelli: false,
+    pact: false,
+    demilitarizedFaction: null,
+    demilitarizedUntilBaseTick: 0,
     fabricatingUntilBaseTick: 0,
     provokeCooldownUntilBaseTick: 0,
     giftCooldownUntilBaseTick: 0,
@@ -154,6 +166,8 @@ export function createDefaultDiplomacyState() {
       else if (key === 'magna_graecia:rome') initialRelation = -5;
 
       relations[key] = createPairRelation(a, b, initialRelation);
+      // 509 v. Chr.: Handels- und Nichtangriffsvertrag zwischen Rom und Karthago
+      if (key === 'carthage:rome') relations[key].pact = true;
     }
   }
 
@@ -195,6 +209,7 @@ export function ensureDiplomacyState(state) {
       } else {
         const r = rels[key];
         if (typeof r.hasCasusBelli !== 'boolean') r.hasCasusBelli = false;
+        if (typeof r.pact !== 'boolean') r.pact = false;
         if (!Number.isFinite(r.fabricatingUntilBaseTick)) r.fabricatingUntilBaseTick = 0;
         if (!Number.isFinite(r.provokeCooldownUntilBaseTick)) r.provokeCooldownUntilBaseTick = 0;
         if (!Number.isFinite(r.giftCooldownUntilBaseTick)) r.giftCooldownUntilBaseTick = 0;
@@ -709,6 +724,10 @@ export function declareWar(
     ? DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_CB
     : DIPLOMACY_CONFIG.DECLARE_WAR_RELATION_DELTA_NO_CB;
 
+  const pactBroken = rel.pact === true;
+  rel.demilitarizedFaction = null;
+  rel.demilitarizedUntilBaseTick = 0;
+  rel.pact = false;
   rel.status = 'war';
   rel.relation = clamp(rel.relation + relDelta, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
   rel.warScore = 0;
@@ -763,7 +782,7 @@ export function declareWar(
     state.pushLog(
       'political',
       'Kriegserklärung',
-      `${faction} erklärt ${targetFaction} den Krieg${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ' (ohne Kriegsgrund)'}.`
+      `${faction} erklärt ${targetFaction} den Krieg${pactBroken ? ' und bricht den Vertrag' : ''}${hasCb ? ` (Casus Belli: ${rel.casusBelli})` : ' (ohne Kriegsgrund)'}.`
     );
   }
 
@@ -773,6 +792,7 @@ export function declareWar(
       targetFaction,
       hasCasusBelli: hasCb,
       casusBelli: rel.casusBelli,
+      pactBroken,
       penalties: { people: peoplePenalty, optimates: optimatesPenalty, neighbors: neighborRelationPenalty },
       worldTension: dip.worldTension,
       relation: rel,
@@ -828,7 +848,7 @@ export function offerPeace(
   if (isFactionDissolved(state, targetFaction)) {
     return { ok: false, reason: 'faction_dissolved' };
   }
-  if (terms !== 'white_peace' && terms !== 'tribute' && terms !== 'subjugate') {
+  if (!['white_peace', 'tribute', 'subjugate', 'demilitarize'].includes(terms)) {
     return { ok: false, reason: 'invalid_peace_terms' };
   }
 
@@ -862,7 +882,27 @@ export function offerPeace(
     };
   }
 
-  if (terms === 'white_peace') {
+  if (terms === 'demilitarize' && (rel.warScore || 0) < DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE) {
+    return {
+      ok: false,
+      reason: 'insufficient_war_score',
+      warScore: rel.warScore || 0,
+      requiredWarScore: DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE,
+    };
+  }
+
+  if (terms === 'demilitarize') {
+    rel.status = 'truce';
+    rel.truceUntilBaseTick = nowTick + DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS;
+    rel.tributePerDay = 0;
+    rel.tributePayer = null;
+    rel.demilitarizedFaction = targetFaction;
+    rel.demilitarizedUntilBaseTick = nowTick + DIPLOMACY_CONFIG.DEMILITARIZE_TICKS;
+    rel.relation = clamp(rel.relation - 10, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
+    // Laufende Aushebungen werden aufgelöst
+    const queue = state.factions?.[targetFaction]?.barracksQueue;
+    if (Array.isArray(queue)) queue.length = 0;
+  } else if (terms === 'white_peace') {
     rel.status = 'truce';
     rel.truceUntilBaseTick = nowTick + DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS;
     rel.tributePerDay = 0;
@@ -920,6 +960,90 @@ export function offerPeace(
 }
 
 /**
+ * Steht der Staat unter Kriegsverbot (keine Rekrutierung, keine eigene Kriegserklärung)?
+ * @param {any} state
+ * @param {string} factionId
+ * @param {number} [currentBaseTick]
+ */
+export function isDemilitarized(state, factionId, currentBaseTick) {
+  const rels = state?.diplomacy?.relations;
+  if (!rels) return false;
+  const nowTick = Number.isFinite(currentBaseTick) ? currentBaseTick : getCurrentBaseTick(state);
+  for (const key in rels) {
+    const rel = rels[key];
+    if (rel.demilitarizedFaction === factionId && nowTick < rel.demilitarizedUntilBaseTick) return true;
+  }
+  return false;
+}
+
+/**
+ * Befehl: `INCITE_NUMIDIANS` — Massinissas Reiter überfallen Karthagos Grenzland. Wehrt sich Karthago,
+ * hat Rom seinen Kriegsgrund (ohne Volks-/Senats-Malus).
+ *
+ * @param {any} state
+ * @param {object} params
+ * @param {string} [params.faction='rome']
+ * @param {number} [params.currentBaseTick]
+ * @param {any} [params.eventBus=null]
+ */
+export function inciteNumidians(state, { faction = 'rome', currentBaseTick, eventBus = null } = {}) {
+  if (faction !== 'rome') return { ok: false, reason: 'invalid_faction' };
+  if (isFactionDissolved(state, 'carthage')) return { ok: false, reason: 'faction_dissolved' };
+  ensureDiplomacyState(state);
+  const rel = getDiplomacyRelation(state, faction, 'carthage');
+  if (rel.status !== 'neutral') return { ok: false, reason: 'not_at_peace' };
+  const nowTick = Number.isFinite(currentBaseTick) ? Math.floor(currentBaseTick) : getCurrentBaseTick(state);
+  if (hasValidCasusBelli(state, faction, 'carthage', nowTick)) {
+    return { ok: false, reason: 'already_has_casus_belli' };
+  }
+  if (state.map?.cities?.numidianCamp?.razed) return { ok: false, reason: 'no_numidians' };
+  const politics = state.factions?.[faction]?.politics;
+  const costGold = DIPLOMACY_CONFIG.INCITE_COST_GOLD;
+  if (!politics || (politics.treasury || 0) < costGold) {
+    return { ok: false, reason: 'insufficient_treasury', requiredGold: costGold };
+  }
+
+  politics.treasury = Math.round(politics.treasury - costGold);
+  rel.hasCasusBelli = true;
+  rel.fabricatingUntilBaseTick = 0;
+  rel.relation = clamp(
+    rel.relation + DIPLOMACY_CONFIG.INCITE_RELATION_DELTA,
+    DIPLOMACY_CONFIG.RELATION_MIN,
+    DIPLOMACY_CONFIG.RELATION_MAX
+  );
+  rel.lastChangedAtBaseTick = nowTick;
+  state.diplomacy.worldTension = clamp(
+    (state.diplomacy.worldTension || 0) + DIPLOMACY_CONFIG.INCITE_TENSION_DELTA,
+    DIPLOMACY_CONFIG.WORLD_TENSION_MIN,
+    DIPLOMACY_CONFIG.WORLD_TENSION_MAX
+  );
+  state.pushLog?.('political', 'Numider angestiftet', `Massinissas Reiter provozieren Karthago (−${costGold} Gold).`);
+  eventBus?.emit('diplomacy:casusBelliFabricated', { factionId: faction, targetFaction: 'carthage' });
+  eventBus?.emit('politics:curiaUpdated', { factionId: faction });
+  return { ok: true, costGold, relation: rel };
+}
+
+/**
+ * Täglicher Handelsertrag einer Fraktion aus allen bestehenden Pakten.
+ * @param {any} state
+ * @param {string} factionId
+ * @returns {number}
+ */
+export function getPactTradeGold(state, factionId) {
+  const rels = state?.diplomacy?.relations;
+  if (!rels) return 0;
+  let gold = 0;
+  for (const key in rels) {
+    const rel = rels[key];
+    if (!rel.pact || rel.status !== 'neutral') continue;
+    if (rel.factionA !== factionId && rel.factionB !== factionId) continue;
+    if (isFactionDissolved(state, rel.factionA) || isFactionDissolved(state, rel.factionB)) continue;
+    gold += DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY;
+  }
+  return gold;
+}
+
+/**
  * Aktualisiert abgelaufene Waffenstillstände und summiert tägliche Tribute für eine Fraktion (Tages-Tick).
  * @param {any} state
  * @param {number} currentBaseTick
@@ -945,6 +1069,13 @@ export function processDiplomacyDailyTick(
   for (let i = 0; i < keys.length; i++) {
     const rel = rels[keys[i]];
     if (!rel || isFactionDissolved(state, rel.factionA) || isFactionDissolved(state, rel.factionB)) continue;
+
+    // Zerrüttete Beziehungen beenden den Vertrag
+    if (rel.pact && rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD) {
+      rel.pact = false;
+      rel.lastChangedAtBaseTick = currentBaseTick;
+      state.pushLog?.('political', 'Vertrag zerbrochen', `${rel.factionA} und ${rel.factionB} beenden den Handel.`);
+    }
 
     if (
       rel.status !== 'war' &&

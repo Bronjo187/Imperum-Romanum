@@ -109,15 +109,15 @@ export class ConquestOverlay {
         this._runDiplomacyAction(dip.getAttribute('data-city-dip'), dip.getAttribute('data-faction'));
         return;
       }
-      const btn = /** @type {HTMLElement} */ (e.target).closest('[data-rebuild-city]');
+      const btn = /** @type {HTMLElement} */ (e.target).closest('[data-city-cmd]');
       if (!btn) return;
       const res = this._dispatcher.dispatch({
-        type: 'REBUILD_CITY',
+        type: btn.getAttribute('data-city-cmd'),
         faction: 'rome',
-        cityId: btn.getAttribute('data-rebuild-city'),
+        cityId: btn.getAttribute('data-city-id'),
       });
       if (!res.ok) {
-        this._eventBus.emit('ui:feedback', { tone: 'error', message: 'Wiederaufbau derzeit nicht möglich' });
+        this._eventBus.emit('ui:feedback', { tone: 'error', message: 'Derzeit nicht möglich' });
       }
       this._lastCardSignature = '';
     });
@@ -360,7 +360,7 @@ export class ConquestOverlay {
       const status = rel.status || 'neutral';
       const hasCb = hasValidCasusBelli(state, 'rome', faction, tick);
       const labels = { neutral: 'Frieden', war: 'Krieg', truce: 'Waffenruhe', alliance: 'Bündnis', client: 'Klientelstaat' };
-      body += row('Status', labels[status] || status);
+      body += row('Status', status === 'neutral' && rel.pact ? 'Handelspakt' : labels[status] || status);
       body += row('Beziehung', `${rel.relation > 0 ? '+' : ''}${Math.round(rel.relation)}`);
       if (status === 'war') {
         const score = Math.round(rel.warScore || 0);
@@ -456,7 +456,11 @@ export class ConquestOverlay {
     const pinned = this._pinnedCityId === city.id;
     this._cityCardEl.classList.toggle('is-clickable', pinned);
 
-    const sig = `ruin|${pinned ? 1 : 0}|${city.id}|${building ? 1 : 0}|${daysLeft}|${goldOk ? 1 : 0}|${grainOk ? 1 : 0}`;
+    const { COLONIA_COST_GOLD, COLONIA_COST_GRAIN, COLONIA_TAX_MULT } = CAMPAIGN_CONFIG;
+    const principate = ensureCuriaPolitics(rome)?.senateMode === 'autocracy';
+    const coloniaOk = gold >= COLONIA_COST_GOLD && grain >= COLONIA_COST_GRAIN;
+
+    const sig = `ruin|${principate ? 1 : 0}${coloniaOk ? 1 : 0}|${pinned ? 1 : 0}|${city.id}|${building ? 1 : 0}|${daysLeft}|${goldOk ? 1 : 0}|${grainOk ? 1 : 0}`;
     if (sig === this._lastCardSignature) return;
     this._lastCardSignature = sig;
 
@@ -469,7 +473,11 @@ export class ConquestOverlay {
         ${row('Bauzeit', `${daysLeft} Tage`, true)}`;
     const button = building
       ? ''
-      : `<button type="button" class="city-card-btn" data-rebuild-city="${city.id}" ${goldOk && grainOk ? '' : 'disabled'}>Wieder aufbauen</button>`;
+      : `<button type="button" class="city-card-btn" data-city-cmd="REBUILD_CITY" data-city-id="${city.id}" ${goldOk && grainOk ? '' : 'disabled'}>Wieder aufbauen</button>${
+          principate
+            ? `<button type="button" class="city-card-btn" data-city-cmd="FOUND_COLONIA" data-city-id="${city.id}" ${coloniaOk ? '' : 'disabled'}>Colonia gründen · ${COLONIA_COST_GOLD} Gold, ${COLONIA_COST_GRAIN} Getreide · ${COLONIA_TAX_MULT}× Steuern</button>`
+            : ''
+        }`;
 
     this._cityCardEl.innerHTML = `
       <div class="city-card-head">
@@ -486,13 +494,19 @@ export class ConquestOverlay {
    */
   _renderCityCard(data) {
     if (!data) return;
-    this._cityCardEl.classList.remove('is-clickable');
     const isPinned = this._pinnedCityId === data.cityId;
-    const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.italianCore ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.garrisonHp}|${data.warnings.join(';')}`;
+    this._cityCardEl.classList.toggle('is-clickable', isPinned && data.canTakeHostages);
+    const sig = `${data.cityId}|${isPinned ? 1 : 0}|${data.occupied ? 1 : 0}|${data.italianCore ? 1 : 0}|${data.taxIncomePerDay}|${data.upkeepGrainPerDay}|${data.upkeepGoldPerDay}|${data.loyalty}|${data.loyaltyDeltaPerDay}|${data.canTakeHostages ? 1 : 0}${data.colonia ? 1 : 0}|${data.garrisonHp}|${data.warnings.join(';')}`;
     if (sig === this._lastCardSignature) return;
     this._lastCardSignature = sig;
 
-    const badgeText = data.occupied
+    const hostageHtml = data.canTakeHostages
+      ? `<button type="button" class="city-card-btn" data-city-cmd="TAKE_HOSTAGES" data-city-id="${data.cityId}">Geiseln nehmen · ${CAMPAIGN_CONFIG.HOSTAGE_COST_GOLD} Gold, ${CAMPAIGN_CONFIG.HOSTAGE_UPKEEP_GOLD}/Tag</button>`
+      : '';
+
+    const badgeText = data.colonia
+      ? 'Colonia'
+      : data.occupied
       ? 'Besetzt'
       : data.italianCore
         ? 'Kernstadt'
@@ -541,6 +555,7 @@ export class ConquestOverlay {
         </div>
       </div>
       ${warningsHtml}
+      ${hostageHtml}
     `;
   }
 

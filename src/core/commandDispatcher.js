@@ -28,6 +28,7 @@ import {
   canAttackFaction,
   declareWar,
   fabricateCasusBelli,
+  inciteNumidians,
   offerPeace,
   provokeBorderIncident,
   sendDiplomaticGift,
@@ -60,8 +61,11 @@ import { LAND_CLASSES, SHIP_CLASSES, landArmyTypeOf } from '../units/unitTypes.j
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'INCITE_NUMIDIANS', faction: 'rome' }
+ * - { type: 'HIRE_MERCENARIES', faction: string } (nur KI-Staaten)
  * - { type: 'REBUILD_CITY', faction: 'rome', cityId: string }
  * - { type: 'RAZE_CITY', faction: 'rome', cityId: string }
+ * - { type: 'TAKE_HOSTAGES' | 'FOUND_COLONIA', faction: 'rome', cityId: string }
  * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' | 'akademie' }
  * - { type: 'START_RESEARCH', faction: 'rome', branch: 'economy' | 'army' | 'navy' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
@@ -251,6 +255,15 @@ export class CommandDispatcher {
       return this._handleSendDiplomaticGift(cmd);
     }
 
+    if (cmd.type === 'INCITE_NUMIDIANS') {
+      const state = this._getGameState();
+      if (!state) return this._reject(cmd, 'no_state');
+      const result = inciteNumidians(state, { faction: cmd.faction, eventBus: this._eventBus });
+      if (!result.ok) return this._reject(cmd, result.reason, result);
+      this._eventBus?.emit('command:executed', { command: cmd, result });
+      return result;
+    }
+
     if (cmd.type === 'FABRICATE_CASUS_BELLI') {
       return this._handleFabricateCasusBelli(cmd);
     }
@@ -279,11 +292,28 @@ export class CommandDispatcher {
       return this._handleRecruitLandUnit(cmd);
     }
 
+    if (cmd.type === 'HIRE_MERCENARIES') {
+      if (!this._campaignModule) return this._reject(cmd, 'no_campaign_module');
+      const result = this._campaignModule.hireMercenaries(cmd.faction);
+      return result.ok ? result : this._reject(cmd, result.reason, result);
+    }
+
     if (cmd.type === 'REBUILD_CITY') {
       if (cmd.faction !== 'rome' || typeof cmd.cityId !== 'string' || !this._campaignModule) {
         return this._reject(cmd, 'invalid_payload');
       }
       const result = this._campaignModule.rebuildCity(cmd.cityId);
+      return result.ok ? result : this._reject(cmd, result.reason, result);
+    }
+
+    if (cmd.type === 'TAKE_HOSTAGES' || cmd.type === 'FOUND_COLONIA') {
+      if (cmd.faction !== 'rome' || typeof cmd.cityId !== 'string' || !this._campaignModule) {
+        return this._reject(cmd, 'invalid_payload');
+      }
+      const result =
+        cmd.type === 'TAKE_HOSTAGES'
+          ? this._campaignModule.takeHostages(cmd.cityId)
+          : this._campaignModule.rebuildCity(cmd.cityId, { colonia: true });
       return result.ok ? result : this._reject(cmd, result.reason, result);
     }
 
