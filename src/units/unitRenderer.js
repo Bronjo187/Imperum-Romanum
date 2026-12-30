@@ -1036,7 +1036,11 @@ export class UnitRenderer {
       } else if (unit.type === 'carthageArmy') {
         built = this._createLegionVisual(unit.id, visualLandClass(unit), unit.allegiance, unit.faction);
         built.hitbox.userData.isEnemy = true;
-        if (unit.hannibal) built.body.add(buildElephants((x, z) => this._surfaceHeight(x, z)));
+        if (unit.hannibal) {
+          // Am Truppenmodell, damit Elefanten beim Herauszoomen wie die Soldaten mitwachsen
+          const purple = `#${this._materials.carthagePurple.color.getHexString()}`;
+          built.landSubModel.add(buildElephants((x, z) => this._surfaceHeight(x, z), purple));
+        }
       } else if (unit.type === 'carthageFleet') {
         built = this._createCarthageFleetVisual(unit.id, unit.shipClass || 'quinquereme');
       } else {

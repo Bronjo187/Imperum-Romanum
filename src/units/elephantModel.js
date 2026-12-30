@@ -2,7 +2,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { merge, paint, rod } from './shipParts.js';
-import { useBlenderTroops } from './troopBlenderModel.js';
+import { loadTroopParts, useBlenderTroops } from './troopBlenderModel.js';
 
 /**
  * Hannibals Kriegselefanten: drei Tiere mit purpurner Decke, Turm und Treiber.
@@ -64,7 +64,10 @@ function buildGeometry() {
   return merge(parts).scale(0.8, 0.8, 0.8);
 }
 
-const BLENDER_SCALE = 0.85;
+// Passend zu den Soldaten daneben: Schulterhöhe knapp doppelte Mannshöhe
+const BLENDER_SCALE = 1.2;
+/** Figurenmaßstab der Besatzung in Modelleinheiten (im Spiel 0,62 wie bei den Trupps). */
+const MAN = 0.62 / BLENDER_SCALE;
 /** Weg je vollem Schrittzyklus (bei Modellgröße 1). */
 const STRIDE = 0.5;
 
@@ -114,14 +117,76 @@ function loadBlenderElephant() {
   })());
 }
 
+/** Fügt gleich aufgebaute Netze (position, normal, uv, color) mit je eigener Lage zusammen. */
+function mergePlaced(placed) {
+  const sizes = { position: 3, normal: 3, uv: 2, color: 3 };
+  const data = { position: [], normal: [], uv: [], color: [] };
+  const index = [];
+  for (const [source, matrix] of placed) {
+    const geo = source.clone().applyMatrix4(matrix);
+    const base = data.position.length / 3;
+    for (const [name, size] of Object.entries(sizes)) {
+      const attribute = geo.attributes[name];
+      for (let i = 0; i < attribute.count; i++) {
+        for (let k = 0; k < size; k++) data[name].push(attribute.getComponent(i, k));
+      }
+    }
+    for (const i of geo.index.array) index.push(base + i);
+    geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  for (const [name, size] of Object.entries(sizes)) {
+    merged.setAttribute(name, new THREE.Float32BufferAttribute(data[name], size));
+  }
+  merged.setIndex(index);
+  return merged.scale(BLENDER_SCALE, BLENDER_SCALE, BLENDER_SCALE);
+}
+
+/** @type {Map<string, Promise<{ geometry: THREE.BufferGeometry, material: THREE.Material }>>} */
+const crews = new Map();
+
+/** Zwei Krieger der Heiligen Schar im Turm und der Treiber im Nacken, als ein Netz. */
+function loadCrew(purple) {
+  let crew = crews.get(purple);
+  if (crew) return crew;
+  const names = ['torso', 'muscle', 'shield', 'ready', 'hold', 'thigh', 'shin'].map((n) => `sacred.${n}`);
+  crew = loadTroopParts(names, { main: purple, accent: '#f4bd2c' }).then(({ geometries, material }) => {
+    const [torso, muscle, shield, ready, hold, thigh, shin] = geometries;
+    const place = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) =>
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y, z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+        new THREE.Vector3(s, s, s)
+      );
+    const placed = [];
+    const man = (at, parts) => {
+      for (const [geo, local] of parts) placed.push([geo, at.clone().multiply(local || new THREE.Matrix4())]);
+    };
+    const arm = place(-0.13, 0.72, 0);
+    // Im Turm: vorn mit gefälltem Speer, hinten zur Seite gewandt
+    man(place(0.02, 0.96, -0.06, 0, 0, 0, MAN), [[torso], [muscle], [shield], [ready, arm]]);
+    man(place(-0.02, 0.96, -0.3, 0, -1.3, 0, MAN), [[torso], [muscle], [shield], [hold, arm]]);
+    // Treiber rittlings im Nacken (Hüfte 0,46 über dem Figurenfuß)
+    const legs = [-1, 1].flatMap((side) => [
+      [thigh, place(side * 0.09, 0.46, 0, -1.0, 0, side * 0.55)],
+      [shin, place(side * 0.2, 0.36, 0.16, -0.15, 0, side * 0.3)],
+    ]);
+    man(place(0, 0.73, 0.35, 0, 0, 0, MAN), [[torso], [muscle], [hold, arm], ...legs]);
+    return { geometry: mergePlaced(placed), material };
+  });
+  crews.set(purple, crew);
+  return crew;
+}
+
 /**
  * @param {(x: number, z: number) => number} heightAt Geländehöhe in Weltkoordinaten
+ * @param {string} [purple] Fraktionsfarbe der Besatzung
  * @returns {THREE.Group}
  */
-export function buildElephants(heightAt) {
+export function buildElephants(heightAt, purple = '#6e2460') {
   geometry ||= buildGeometry();
   const group = new THREE.Group();
-  for (const [x, z] of [[0, 1.8], [-1.1, 1.35], [1.1, 1.35]]) {
+  for (const [x, z] of [[0, 2.2], [-1.35, 1.6], [1.35, 1.6]]) {
     const walk = { value: new THREE.Vector2() }; // x = Phase, y = Ausschlag
     const materials = walkingMaterials(walk);
     const elephant = new THREE.Mesh(geometry, materials.body);
@@ -155,6 +220,14 @@ export function buildElephants(heightAt) {
     loadBlenderElephant()
       .then((blender) => {
         for (const elephant of group.children) /** @type {THREE.Mesh} */ (elephant).geometry = blender;
+        return loadCrew(purple);
+      })
+      .then((crew) => {
+        for (const elephant of group.children) {
+          const riders = new THREE.Mesh(crew.geometry, crew.material);
+          riders.castShadow = true;
+          elephant.add(riders);
+        }
       })
       .catch((error) => console.error('Blender-Elefant nicht ladbar, Code-Form bleibt:', error));
   }

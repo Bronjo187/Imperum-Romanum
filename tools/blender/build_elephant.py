@@ -6,6 +6,7 @@
 Spiel-Koordinaten: z = Blickrichtung, y = oben, Boden y = 0. Die Silhouette ist einem Foto in
 Seitenansicht nachgezogen: `side(px, py)` rechnet Bildpunkte in Einheiten um (Rückenhöhe = 1).
 Ein Netz mit Vertexfarben, also ein Draw-Call je Tier.
+Die Besatzung setzt `src/units/elephantModel.js` aus den Truppenfiguren (`troops.glb`) zusammen.
 """
 
 import math
@@ -28,9 +29,9 @@ def lin(hex_color):
 HIDE, HIDE_DARK, HIDE_LIGHT = lin("#8d7a66"), lin("#5e5045"), lin("#a5917a")
 EAR_INNER, IVORY, NAIL = lin("#7a6455"), lin("#efe3c2"), lin("#c9b99c")
 PURPLE, GOLD, WOOD, WOOD_DARK = lin("#6e2460"), lin("#d9b05c"), lin("#8a6036"), lin("#5a3c22")
-SKIN, EYE = lin("#9a623f"), lin("#171210")
-BRONZE, BRONZE_DARK, IRON, LINEN = lin("#c9953f"), lin("#8c6428"), lin("#aab2b8"), lin("#e8ddc4")
-LEATHER, CREST = lin("#4a2c18"), lin("#a3261f")
+EYE = lin("#171210")
+BRONZE = lin("#b08030")
+LEATHER, CUSHION = lin("#4a2c18"), lin("#a3261f")
 
 
 def side(px, py, x=0.0):
@@ -157,7 +158,7 @@ def build_body():
                   (side(505, 400, x), 0.09)])
     body = mesh_object("body", bm)
     apply(body, "REMESH", mode="VOXEL", voxel_size=0.016)
-    apply(body, "SMOOTH", factor=0.6, iterations=6)
+    apply(body, "SMOOTH", factor=0.6, iterations=12)
     apply(body, "DECIMATE", ratio=13000 / max(len(body.data.polygons) * 2, 1))
 
     # Hautfalten als feine Ringe an Rüssel und Beinen
@@ -166,7 +167,7 @@ def build_body():
         p = from_blender(v.co)
         trunk = p.z > 0.5 and p.y < 0.66
         if trunk or p.y < 0.34:
-            v.co += n * (0.0045 * math.sin(p.y * (190 if trunk else 120) + noise.noise(p * 14.0) * 2.5))
+            v.co += n * (0.0022 * math.sin(p.y * (190 if trunk else 120) + noise.noise(p * 14.0) * 2.5))
 
     # Sohlen zurück auf den Boden
     for v in body.data.vertices:
@@ -174,10 +175,10 @@ def build_body():
             v.co.z = 0.0
 
     def shade(p, n):
-        grain = noise.noise(p * 26.0) * 1.3 + noise.noise(p * 7.0) * 0.6
-        fold = noise.noise(Vector((p.x * 9, p.y * 34, p.z * 9)))  # Querfalten
+        grain = noise.noise(p * 7.0) * 0.6
+        fold = noise.noise(Vector((p.x * 8, p.y * 22, p.z * 8)))  # Querfalten
         color = mix(HIDE, HIDE_LIGHT, n.y * 0.7 + grain * 0.5)
-        color = mix(color, HIDE_DARK, max(0, -n.y) * 0.7 + max(0, fold) * 0.55)
+        color = mix(color, HIDE_DARK, max(0, -n.y) * 0.7 + max(0, fold) * 0.3)
         return color
 
     paint(body, shade)
@@ -195,7 +196,7 @@ def build_ears():
         # Umriss geglättet und geschlossen
         loop = [EAR[-1], *EAR, EAR[0], EAR[1]]
         outline = [side(px, py, x * spread) for px, py, spread, _ in spline([(*p, 0) for p in loop], 3)[3:-4]]
-        hub = bm.verts.new(to_blender(side(272, 112, x * 0.27)))
+        hub = bm.verts.new(to_blender(side(272, 112, x * 0.21)))
         ring = [bm.verts.new(to_blender(p)) for p in outline]
         for i in range(len(ring)):
             bm.faces.new((hub, ring[i], ring[(i + 1) % len(ring)]))
@@ -277,11 +278,11 @@ def blanket(body):
         return p.z > 0.55 and 0.76 < p.y < 0.98 and abs(p.x) < 0.015 + (p.y - 0.76) * 0.42
 
     def plate_color(p):
-        return GOLD if abs(p.x) < 0.012 or p.y > 0.95 else BRONZE
+        return GOLD if abs(p.x) < 0.012 else BRONZE
 
-    planes = [(1, y) for y in (0.76, 0.95, 0.98)] + [(0, x) for x in (-0.012, 0.012)]
+    planes = [(2, 0.55)] + [(1, y) for y in (0.76, 0.98)] + [(0, x) for x in (-0.012, 0.012)]
     # Schräge Seitenkanten: |x| = 0,015 + (y − 0,76) · 0,42
-    planes += [((x, -0.42, 0), 0.015 - 0.76 * 0.42) for x in (-1, 1)]
+    planes += [((x, -0.42, 0), edge - 0.76 * 0.42) for x in (-1, 1) for edge in (0.015,)]
     parts.append(layer(body, "chanfron", plate, planes, plate_color, 0.016))
     return parts
 
@@ -297,62 +298,6 @@ def rod(name, points, color, sides=7):
     bm = bmesh.new()
     tube(bm, [p for p, _ in points], [r for _, r in points], sides)
     return solid(name, bm, color)
-
-
-def soldier(base, pose):
-    """Krieger, etwa 0,4 hoch, Blick +z. `pose`: "spear" (Wurfspeer erhoben), "bow" oder "driver"."""
-    at = lambda x, y, z: base + Vector((x, y, z))
-    parts = []
-    if pose == "driver":  # rittlings im Nacken
-        for x in (-1, 1):
-            parts.append(rod("leg", [(at(x * 0.04, 0.02, 0), 0.032), (at(x * 0.13, -0.01, 0.09), 0.025),
-                                     (at(x * 0.18, -0.13, 0.08), 0.02)], SKIN))
-        hip = 0.02
-    else:
-        for x in (-1, 1):
-            parts.append(rod("leg", [(at(x * 0.035, 0.0, x * 0.025), 0.024), (at(x * 0.032, 0.16, 0), 0.032)], SKIN))
-        hip = 0.15
-    tunic = LINEN if pose != "spear" else PURPLE
-    parts.append(rod("tunic", [(at(0, hip - 0.025, 0), 0.07), (at(0, hip + 0.045, 0), 0.05)], tunic, 10))
-    armor = LEATHER if pose == "driver" else BRONZE
-    parts.append(blob("cuirass", at(0, hip + 0.09, 0), (0.062, 0.072, 0.045), armor))
-    parts.append(rod("belt", [(at(0, hip + 0.035, 0), 0.052), (at(0, hip + 0.055, 0), 0.052)], LEATHER, 10))
-    head = hip + 0.2
-    parts.append(blob("head", at(0, head, 0.005), (0.038, 0.043, 0.04), SKIN))
-    parts.append(blob("beard", at(0, head - 0.022, 0.022), (0.027, 0.022, 0.022), LEATHER))
-    if pose == "driver":
-        parts.append(blob("cloth", at(0, head + 0.022, -0.004), (0.045, 0.028, 0.047), LINEN))
-    else:
-        parts.append(blob("helmet", at(0, head + 0.022, -0.002), (0.046, 0.038, 0.048), BRONZE))
-        parts.append(blob("crest", at(0, head + 0.07, -0.012), (0.012, 0.035, 0.055), CREST))
-
-    def arm(x, elbow, hand):
-        shoulder = at(x * 0.062, hip + 0.125, 0)
-        parts.append(rod("arm", [(shoulder, 0.022), (at(*elbow), 0.018), (at(*hand), 0.014)], SKIN))
-        parts.append(blob("pauldron", shoulder, (0.028, 0.024, 0.028), BRONZE_DARK))
-
-    if pose == "spear":
-        arm(-1, (-0.13, hip + 0.16, -0.03), (-0.12, hip + 0.25, 0.02))
-        arm(1, (0.1, hip + 0.05, 0.03), (0.09, hip + 0.07, 0.09))
-        parts.append(rod("spear", [(at(-0.12, hip + 0.21, -0.22), 0.008), (at(-0.12, hip + 0.28, 0.25), 0.008)], WOOD_DARK, 6))
-        parts.append(rod("tip", [(at(-0.12, hip + 0.28, 0.25), 0.018), (at(-0.12, hip + 0.292, 0.33), 0.001)], IRON, 6))
-        parts.append(blob("shield", at(0.11, hip + 0.07, 0.11), (0.075, 0.085, 0.016), PURPLE))
-        parts.append(blob("rim", at(0.11, hip + 0.07, 0.116), (0.055, 0.063, 0.015), GOLD))
-        parts.append(blob("umbo", at(0.11, hip + 0.07, 0.128), (0.022, 0.025, 0.014), BRONZE_DARK))
-    elif pose == "bow":
-        arm(1, (0.07, hip + 0.11, 0.1), (0.04, hip + 0.12, 0.19))
-        arm(-1, (-0.13, hip + 0.11, -0.02), (-0.03, hip + 0.13, 0.04))
-        curve = [(0.04, hip + 0.12 + h, 0.19 - 0.085 * (h / 0.14) ** 2) for h in (-0.14, -0.07, 0, 0.07, 0.14)]
-        parts.append(rod("bow", [(at(*p), 0.009) for p in curve], WOOD_DARK, 6))
-        parts.append(rod("string", [(at(*curve[0]), 0.0025), (at(-0.03, hip + 0.13, 0.04), 0.0025), (at(*curve[-1]), 0.0025)], LINEN, 4))
-        parts.append(rod("arrow", [(at(-0.03, hip + 0.13, 0.04), 0.004), (at(0.045, hip + 0.122, 0.25), 0.004)], IRON, 5))
-        parts.append(rod("quiver", [(at(0.02, hip + 0.02, -0.065), 0.024), (at(-0.04, hip + 0.17, -0.065), 0.028)], LEATHER))
-    else:
-        for x in (-1, 1):
-            arm(x, (x * 0.1, hip + 0.06, 0.05), (x * 0.05, hip + 0.06, 0.12))
-        parts.append(rod("goad", [(at(0.05, hip + 0.04, 0.1), 0.007), (at(0.09, hip + 0.16, 0.24), 0.007)], WOOD_DARK, 5))
-        parts.append(rod("hook", [(at(0.09, hip + 0.16, 0.24), 0.009), (at(0.09, hip + 0.12, 0.29), 0.001)], IRON, 5))
-    return parts
 
 
 def build_details():
@@ -377,16 +322,10 @@ def build_details():
     limb(bm, [(side(570, 185), 0.035), (side(587, 250), 0.018), (side(590, 320), 0.012)], 7)
     parts.append(solid("tail", bm, HIDE))
     parts.append(blob("tuft", side(592, 345), (0.024, 0.07, 0.03), HIDE_DARK))
-    # Federbusch über dem Stirnpanzer
-    for x, lean in ((-0.035, -0.05), (0.0, 0.0), (0.035, 0.05)):
-        root = side(182, 90, x)
-        parts.append(rod("plume", [(root, 0.012), (root + Vector((lean, 0.08, 0.01)), 0.022),
-                                   (root + Vector((lean * 2, 0.13, -0.04)), 0.004)], CREST if x == 0 else PURPLE, 6))
-
     # Turm: Boden, Brustwehr mit Zinnen, Eckpfosten und Schilde
     deck = side(435, 84)
     box_at = lambda name, x, y, z, size, color: box(name, deck + Vector((x, y, z)), size, color)
-    parts.append(box_at("cushion", 0, -0.035, 0, (0.34, 0.05, 0.44), CREST))
+    parts.append(box_at("cushion", 0, -0.035, 0, (0.34, 0.05, 0.44), CUSHION))
     parts.append(box_at("floor", 0, 0.0, 0, (0.4, 0.035, 0.5), WOOD_DARK))
     for x in (-1, 1):
         parts.append(box_at("wall", x * 0.188, 0.075, 0, (0.022, 0.12, 0.47), WOOD))
@@ -394,7 +333,7 @@ def build_details():
         for z in (-0.19, -0.063, 0.063, 0.19):
             parts.append(box_at("merlon", x * 0.19, 0.17, z, (0.026, 0.05, 0.065), WOOD))
         for z in (-0.12, 0.12):
-            for r, out, color in ((0.072, 0.0, PURPLE), (0.052, 0.008, GOLD), (0.022, 0.018, BRONZE_DARK)):
+            for r, out, color in ((0.072, 0.0, PURPLE), (0.052, 0.008, GOLD), (0.022, 0.018, WOOD_DARK)):
                 parts.append(blob("shield", deck + Vector((x * (0.205 + out), 0.07, z)), (0.012, r, r), color))
     for z in (-1, 1):
         parts.append(box_at("wall", 0, 0.075, z * 0.238, (0.4, 0.12, 0.022), WOOD))
@@ -403,9 +342,6 @@ def build_details():
             parts.append(box_at("post", x, 0.1, z * 0.24, (0.05, 0.19, 0.05), WOOD_DARK))
             parts.append(blob("knob", deck + Vector((x, 0.205, z * 0.24)), (0.032, 0.028, 0.032), BRONZE))
 
-    parts += soldier(deck + Vector((-0.045, 0.02, 0.1)), "spear")
-    parts += soldier(deck + Vector((0.055, 0.02, -0.11)), "bow")
-    parts += soldier(side(262, 74), "driver")
     # Standarte am Heck
     pole = deck + Vector((-0.13, 0.02, -0.2))
     parts.append(rod("pole", [(pole, 0.009), (pole + Vector((0, 0.56, 0)), 0.007)], WOOD_DARK, 6))

@@ -111,6 +111,16 @@ export function applyBlenderTroops(group, model, kit, colors = {}) {
   }).catch((error) => console.error('Blender-Truppen nicht ladbar, alte Figuren bleiben:', error));
 }
 
+/**
+ * Einzelne Figurenteile für Aufbauten außerhalb der Trupps (Besatzung der Kriegselefanten).
+ * @param {string[]} names Netznamen in `troops.glb`
+ * @param {{ main?: string, accent?: string, alt?: string }} colors
+ */
+export async function loadTroopParts(names, colors) {
+  const { parts, material } = await load();
+  return { material, geometries: names.map((name) => tint(parts.get(name), name, colors)) };
+}
+
 /** Gibt Geometrien, Texturen und das Material frei. */
 export function disposeTroopAssets() {
   for (const geo of tinted.values()) geo.dispose();
