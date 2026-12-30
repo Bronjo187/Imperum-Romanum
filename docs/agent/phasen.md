@@ -7,7 +7,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | Phase | Paket | Inhalt | Braucht | Status |
 |---|---|---|---|---|
 | 1 | 1 | Verträge & KI-Krieg | – | `[x]` |
-| 2 | 1 | Messana-Krise | 1 | `[ ]` |
+| 2 | 1 | Messana-Krise | 1 | `[x]` |
 | 3 | 2 | Treue, Cato, Colonia | 1 | `[ ]` |
 | 4 | 3 | Seekrieg & Corvus | 1 | `[ ]` |
 | 5 | 3 | Söldner & Bundesgenossen | 1 | `[ ]` |
@@ -22,10 +22,11 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - Umgesetzt: Feld `pact` je Beziehung, +1 Gold/Tag (`PACT_TRADE_GOLD_PER_DAY`), KI-Krieg gegen Rom ab Beziehung −75. Offen: ob Karthagos Truppen im Krieg tatsächlich Italien erreichen, ist nicht geprüft.
 
 ## Phase 2 – Messana-Krise (1)
-- [ ] Auslöser bei Start der Sizilien-Karawane (`_checkSicilyCaravanUnlock`)
-- [ ] Krisen-Dialog mit Entscheidungen (Muster `data/crisisEvents.js`)
-- [ ] Folgen: Pakt halten oder brechen, Übergang zu Akt II
+- [x] Auslöser bei Start der Sizilien-Karawane (`_checkSicilyCaravanUnlock`)
+- [x] Krisen-Dialog mit Entscheidungen (Muster `data/crisisEvents.js`)
+- [x] Folgen: Pakt halten oder brechen, Übergang zu Akt II
 - Fertig, wenn: Jede Entscheidung führt nachvollziehbar zu Frieden oder Krieg.
+- Umgesetzt: Krise `messana` beim nächsten Wochen-Tick nach Karawanen-Start, nur bei bestehendem Pakt; Ergebnis in `campaign.messanaDecision`.
 
 ## Phase 3 – Treue, Cato, Colonia (5, 7, 8)
 - [ ] Feind in Italien senkt Loyalität, auch in Kernstädten

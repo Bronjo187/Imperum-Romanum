@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { DIPLOMACY_CONFIG } from '../src/gameplay/diplomacyModule.js';
 import { EventBus } from '../src/core/eventBus.js';
 import { SeededPRNG } from '../src/core/prng.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
@@ -141,7 +142,7 @@ test('2) Pausierte Sizilien-Karawane & Start-Wirtschaft Roms (200 Gold, +10/Tag,
 
   // 1 Tages-Tick ohne Truppen -> +2 Gold, +4 Getreide, 0 Karawanen
   eventBus.emit('time:dayTick', { dayTick: 1, date: { day: 2, week: 1, year: 1, formatted: 'Tag 2' } });
-  assert.equal(rome.politics.treasury, 202);
+  assert.equal(rome.politics.treasury, 202 + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY);
   assert.equal(rome.grain, 124);
   assert.equal(rome.stats.caravansDelivered, 0);
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { DIPLOMACY_CONFIG } from '../src/gameplay/diplomacyModule.js';
 import { EventBus } from '../src/core/eventBus.js';
 import { SeededPRNG } from '../src/core/prng.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
@@ -365,7 +366,7 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
 
   stepBaseTicks(10); // 1 Tag
 
-  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 14, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
+  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 14, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
     120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 12,

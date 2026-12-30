@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { DIPLOMACY_CONFIG } from '../src/gameplay/diplomacyModule.js';
 import { EventBus } from '../src/core/eventBus.js';
 import { TimeSystem } from '../src/time/timeSystem.js';
 import { GameState } from '../src/state/gameState.js';
@@ -231,7 +232,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     rome.politics.treasury = 200;
     eventBus.emit('time:dayTick', { dayTick: 1, date: { formatted: 'Tag 2' } });
     assert.equal(rome.politics.lastDailyBuildingGoldUpkeep, 18);
-    assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay - 18);
+    assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 18);
   });
 
   it('Sperren in commandDispatcher.js, Early-Game-Grundumsatz & alle Forschungs-Effekte', () => {

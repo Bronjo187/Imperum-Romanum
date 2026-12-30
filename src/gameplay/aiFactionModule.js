@@ -15,7 +15,7 @@ import {
   getResearchLevel,
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { canAttackFaction, hasActiveWar, getDiplomacyRelation, DIPLOMACY_CONFIG } from './diplomacyModule.js';
+import { canAttackFaction, hasActiveWar, DIPLOMACY_CONFIG, getDiplomacyPairKey } from './diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { findNearestUsablePort, isInHarborZone } from '../map/harborZone.js';
 
@@ -680,7 +680,8 @@ export function processAiFactionsDayTick({ gameState, mapGrid, unitsModule, disp
  */
 function tryAiDeclareWar(gameState, factionId, landUnits, dispatch) {
   if (landUnits.length < AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS) return;
-  const rel = getDiplomacyRelation(gameState, factionId, 'rome');
+  // Nur lesen: ein Alt-State ohne Diplomatie-Slice darf hier keinen bekommen
+  const rel = gameState.diplomacy?.relations?.[getDiplomacyPairKey(factionId, 'rome')];
   if (!rel || rel.status !== 'neutral' || rel.relation > DIPLOMACY_CONFIG.AI_WAR_RELATION_THRESHOLD) return;
   dispatch({ type: 'DECLARE_WAR', faction: factionId, targetFaction: 'rome' });
 }

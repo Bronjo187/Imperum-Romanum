@@ -17,6 +17,7 @@ import {
   computeCuriaSeats,
   syncSenateFromCuria,
 } from '../src/gameplay/politicsModule.js';
+import { DIPLOMACY_CONFIG } from '../src/gameplay/diplomacyModule.js';
 
 function createPoliticsHarness({ seed = 0x524f4d45, startPaused = false } = {}) {
   const eventBus = new EventBus();
@@ -114,7 +115,7 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
   assert.equal(CURIA_CONFIG.BUDGET_EXCESS_PENALTY_MULT, 2);
   politics.treasury = 300;
   stepDays(1);
-  assert.equal(politics.treasury, 300 + rome.baseGoldPerDay - 42, 'Überschreitung um 10 muss 22 + 10*2 = 42 Gold/Tag kosten');
+  assert.equal(politics.treasury, 300 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 42, 'Überschreitung um 10 muss 22 + 10*2 = 42 Gold/Tag kosten');
   assert.equal(politics.budgetExceeded, true);
   assert.equal(politics.lastDailyMilitaryUpkeep, 22);
   assert.equal(politics.lastDailyPenaltyUpkeep, 20);
@@ -141,7 +142,7 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
   stepDays(1);
   assert.equal(
     politics.treasury,
-    treasuryBeforeAutocracyDay + rome.baseGoldPerDay - 22,
+    treasuryBeforeAutocracyDay + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 22,
     'Im Prinzipat (freier Goldtopf) werden alle Truppen 1:1 (22 Gold) ohne Straf-Sold bezahlt'
   );
   assert.equal(politics.budgetExceeded, false);

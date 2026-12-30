@@ -6,7 +6,13 @@ import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { ensureResearchState, getResearchBonuses, isArmyUnlocked } from './researchModule.js';
 import { addHeroPoliticalInfluence, getMaxHeroPoliticalInfluence } from './heroesModule.js';
-import { DIPLOMACY_CONFIG, getWorldTension, hasActiveWar } from './diplomacyModule.js';
+import {
+  DIPLOMACY_CONFIG,
+  declareWar,
+  getDiplomacyRelation,
+  getWorldTension,
+  hasActiveWar,
+} from './diplomacyModule.js';
 
 /** Deaktivierte alte Random-Dilemmata mit hartem -10/-12 Volk-Spam (abgelöst durch HOI4-Tages-Drift) */
 export const DISABLED_RANDOM_DILEMMA_IDS = Object.freeze([
@@ -2114,6 +2120,17 @@ export class PoliticsModule {
     const modalOpen = this._timeSystem.pauseStack.modalPauseCount > 0;
     if (modalOpen) return null;
 
+    // Messana-Krise: einmalig, sobald die Sizilien-Karawane läuft und der Pakt noch besteht
+    const campaign = this._gameState?.campaign;
+    if (
+      factionId === 'rome' &&
+      campaign?.sicilyCaravanUnlocked === true &&
+      !campaign.messanaDecision &&
+      getDiplomacyRelation(this._gameState, 'rome', 'carthage')?.pact === true
+    ) {
+      return this._activateCrisis(factionId, CAUSAL_CRISIS_EVENTS.messana, baseTickCount);
+    }
+
     // 0) Kausales Ereignis „Dilectus – Erste Heeresaushebung“ bei gesperrtem Heer + Casus Belli oder Nachbar-Mobilmachung
     if (
       !isArmyUnlocked(this._gameState, factionId) &&
@@ -2357,6 +2374,28 @@ export class PoliticsModule {
       }
       if (need.needsSpeech) {
         politics.treasury = Math.max(0, Math.round(politics.treasury - need.speechCost));
+      }
+    }
+
+    if (eventId === 'messana') {
+      const rel = getDiplomacyRelation(this._gameState, 'rome', 'carthage');
+      if (choice.action === 'MESSANA_WAR' && rel.status !== 'war') {
+        const war = declareWar(this._gameState, {
+          targetFaction: 'carthage',
+          casusBelli: 'Hilferuf aus Messana',
+          currentBaseTick: baseTickCount,
+          eventBus: this._eventBus,
+        });
+        if (!war.ok) return war;
+      } else if (choice.action === 'MESSANA_KEEP') {
+        rel.relation = clamp(
+          rel.relation + choice.relationDelta,
+          DIPLOMACY_CONFIG.RELATION_MIN,
+          DIPLOMACY_CONFIG.RELATION_MAX
+        );
+      }
+      if (this._gameState.campaign) {
+        this._gameState.campaign.messanaDecision = choice.action === 'MESSANA_WAR' ? 'war' : 'peace';
       }
     }
 
