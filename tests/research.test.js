@@ -188,7 +188,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     const rome = gameState.factions.rome;
     const romeCity = mapGrid.getCity('rome');
 
-    assert.deepEqual(BUILDINGS_CATALOG.akademie.costs, [130, 320, 810, 1640]);
+    assert.deepEqual(BUILDINGS_CATALOG.akademie.costs, [182, 448, 1134, 2296]);
     assert.deepEqual(BUILDINGS_CATALOG.akademie.upkeepGoldByLevel, [2, 5, 10, 18]);
     assert.deepEqual(BUILDINGS_CATALOG.akademie.totalsByLevel, [0.3, 0.5, 0.65, 0.78]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingGoldUpkeep('akademie', l)), [2, 5, 10, 18]);
@@ -202,7 +202,7 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
       buildingId: 'akademie',
     });
     assert.equal(buildAkad.ok, true);
-    assert.equal(rome.politics.treasury, 370);
+    assert.equal(rome.politics.treasury, 318);
 
     // Höchste Akademie bestimmt Reduktion; Unterhalt summiert über Städte
     romeCity.buildings.akademie = 1;
@@ -245,8 +245,8 @@ describe('Forschungssystem (0-Gold, Meilensteine, Akademie & Early-Game-Ökonomi
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('macellum', l)), [5, 12, 24, 45]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('horreum', l)), [80, 220, 460, 860]);
     assert.deepEqual([1, 2, 3, 4].map((l) => getBuildingLevelTotal('castra', l)), [0.12, 0.24, 0.38, 0.55]);
-    assert.ok(BUILDINGS_CATALOG.villa_rustica.costs[0] >= 40 && BUILDINGS_CATALOG.villa_rustica.costs[0] <= 55);
-    assert.ok(BUILDINGS_CATALOG.macellum.costs[1] >= 75 && BUILDINGS_CATALOG.macellum.costs[1] <= 95);
+    assert.ok(BUILDINGS_CATALOG.villa_rustica.costs[0] >= 56 && BUILDINGS_CATALOG.villa_rustica.costs[0] <= 77);
+    assert.ok(BUILDINGS_CATALOG.macellum.costs[1] >= 105 && BUILDINGS_CATALOG.macellum.costs[1] <= 133);
 
     // Gebäude-Sperre ab Stufe 2, Einheiten/Schiffe & 4/4-Merge
     assert.equal(

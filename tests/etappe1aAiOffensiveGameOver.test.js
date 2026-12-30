@@ -125,6 +125,8 @@ test('2) KI-Einheiten sammeln sich am rallyPoint und greifen im Krieg erst ab Mi
     .filter((u) => u.alive && u.faction === 'etruscans' && u.domain === 'land');
   assert.equal(etruscanUnits.length, 1);
 
+  // Leere Kasse: die KI soll hier nichts Zweites ausheben
+  gameState.factions.etruscans.politics.treasury = 0;
   advanceDays(6);
   const singleAfter = unitsModule
     .getAllUnits()

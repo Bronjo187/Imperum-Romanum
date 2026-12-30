@@ -66,6 +66,7 @@ test('1. Meilenstein-Freischaltung: Einnahme oder Zerstörung Karthagos schaltet
   // 1a) Eroberung ('occupy') von Karthago
   {
     const h = createHarness(101);
+    h.gameState.diplomacy.relations['carthage:rome'].status = 'war';
     const carthage = h.mapGrid.getCity('carthage');
     assert.ok(carthage, 'Karthago existiert auf der Karte');
     assert.equal(h.gameState.factions.rome.heroes.scipio_africanus, undefined);
@@ -121,6 +122,7 @@ test('1. Meilenstein-Freischaltung: Einnahme oder Zerstörung Karthagos schaltet
   // 1b) Zerstörung ('raze') von Karthago
   {
     const h = createHarness(202);
+    h.gameState.diplomacy.relations['carthage:rome'].status = 'war';
     const carthage = h.mapGrid.getCity('carthage');
     assert.ok(carthage);
     const legion = h.unitsModule.getUnitById(1);
