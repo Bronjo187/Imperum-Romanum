@@ -11,7 +11,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 | 3 | 2 | Treue, Cato, Colonia | 1 | `[x]` |
 | 4 | 3 | Seekrieg & Corvus | 1 | `[x]` |
 | 5 | 3 | Söldner & Bundesgenossen | 1 | `[x]` |
-| 6 | 4 | Numidien & Entmilitarisierung | 1 | `[ ]` |
+| 6 | 4 | Numidien & Entmilitarisierung | 1 | `[x]` |
 | 7 | 4 | Hannibals Alpenzug | 1, 2, 3 | `[ ]` |
 
 ## Phase 1 – Verträge & KI-Krieg (1)
@@ -50,9 +50,10 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - Umgesetzt: Karthago wirbt im Krieg Söldner (`HIRE_MERCENARIES`, 180 Gold, Sold 6); reicht die Kasse nicht, meutern sie (bekämpfen Heere, erobern keine Städte Karthagos). Rom zahlt in treuen italischen Städten (Loyalität ≥ 70) 30 % weniger. Nicht in einer Partie erprobt.
 
 ## Phase 6 – Numidien & Entmilitarisierung (6)
-- [ ] Friedensoption Kriegsverbot (keine Rekrutierung nach Vorgabe)
-- [ ] Aktion „Numider anstiften“: Kriegsgrund ohne Volks-/Senats-Malus
+- [x] Friedensoption Kriegsverbot (keine Rekrutierung nach Vorgabe)
+- [x] Aktion „Numider anstiften“: Kriegsgrund ohne Volks-/Senats-Malus
 - Fertig, wenn: Beides läuft über Diplomatie-Befehle.
+- Umgesetzt: `OFFER_PEACE` mit `demilitarize` (Kriegsstand ≥ 40, 120 Tage keine Rüstung und keine Kriegserklärung des Gegners); `INCITE_NUMIDIANS` (60 Gold, Kriegsgrund gegen Karthago). Beides im Diplomatie-Fenster, nicht im Eroberungs-Overlay.
 
 ## Phase 7 – Hannibals Alpenzug (4)
 - [ ] Geskriptetes Ereignis in Akt II, Armee jenseits der Alpen

@@ -66,6 +66,7 @@ import {
   getPactTradeGold,
   isDiplomaticFaction,
   getDiplomacyRelation,
+  isDemilitarized,
 } from './diplomacyModule.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
 import { isInHarborZone } from '../map/harborZone.js';
@@ -1819,6 +1820,10 @@ export class CampaignModule {
       return { ok: false, reason: 'Ungültige Fraktion' };
     }
 
+    if (isDemilitarized(this._gameState, faction, this._currentBaseTick)) {
+      return { ok: false, reason: 'Kriegsverbot: keine Rüstung erlaubt' };
+    }
+
     const spec = SHIP_CLASSES[/** @type {import('../units/unitTypes.js').ShipClassKey} */ (shipClass)];
     if (!spec || spec.isPoolOnly) {
       return { ok: false, reason: 'Ungültige Schiffsklasse' };
@@ -2013,6 +2018,10 @@ export class CampaignModule {
         reason: 'Heeresaushebung (Dilectus) im Senat erforderlich',
         armyLocked: true,
       };
+    }
+
+    if (isDemilitarized(this._gameState, faction, this._currentBaseTick)) {
+      return { ok: false, reason: 'Kriegsverbot: keine Rüstung erlaubt' };
     }
 
     const spec = LAND_CLASSES[/** @type {import('../units/unitTypes.js').LandClassKey} */ (landClass)];
@@ -4138,6 +4147,9 @@ export class CampaignModule {
     const factionObj = this._gameState.factions[factionId];
     const politics = factionObj ? ensureCuriaPolitics(factionObj) : null;
     if (!politics || factionObj.isAI !== true) return { ok: false, reason: 'invalid_faction' };
+    if (isDemilitarized(this._gameState, factionId, this._currentBaseTick)) {
+      return { ok: false, reason: 'Kriegsverbot: keine Rüstung erlaubt' };
+    }
     const city = this._resolveBarracksCity(factionId, factionId);
     if (!city) return { ok: false, reason: 'Keine Hauptstadt' };
     const count = this._unitsModule

@@ -621,6 +621,19 @@ export class RightDrawer {
       return;
     }
 
+    // 3c-2b) Diplomatie: Numider anstiften (INCITE_NUMIDIANS)
+    const inciteBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-dip-incite]'));
+    if (inciteBtn) {
+      if (inciteBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'INCITE_NUMIDIANS', faction: 'rome' });
+      this._eventBus.emit('ui:feedback', {
+        tone: res.ok ? 'info' : 'error',
+        message: res.ok ? 'Die Numider schlagen los: Kriegsgrund gegen Karthago.' : 'Die Numider lassen sich nicht anstiften.',
+      });
+      this._render(true);
+      return;
+    }
+
     // 3c-3) Diplomatie: Kriegsgrund fingieren (FABRICATE_CASUS_BELLI, auch im Pause-Modus)
     const fabBtn = /** @type {HTMLButtonElement | null} */ (
       rawTarget.closest('[data-dip-fabricate-cb]')
@@ -3162,11 +3175,11 @@ export class RightDrawer {
     }
 
     const structureKey =
-      `dip-v5|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}|` +
+      `dip-v6|sel:${this._selectedRealmId}|g:${canAffordGift ? 1 : 0}:${canAffordProvoke ? 1 : 0}|` +
       entries
         .map(
           ({ realm, rel, fabCost, canAffordFab, capitalOccupiedByRome, hasCb, fabDays, provCdDays, giftCdDays }) =>
-            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${rel.pact ? 'p' : ''}${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}`
+            `${fabCost}:${canAffordFab ? 1 : 0}:${realm.id}:${rel.status}:${rel.pact ? 'p' : ''}${hasCb ? 1 : 0}:${fabDays > 0 ? 1 : 0}:${provCdDays > 0 ? 1 : 0}:${giftCdDays > 0 ? 1 : 0}${rel.relation >= DIPLOMACY_CONFIG.RELATION_MAX ? 'm' : ''}${rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD ? 'h' : ''}:${rel.tributePerDay || 0}:${capitalOccupiedByRome ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE ? 1 : 0}:${rel.warScore >= DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE ? 1 : 0}:${currentTick < (rel.demilitarizedUntilBaseTick || 0) ? 1 : 0}:${treasury >= DIPLOMACY_CONFIG.INCITE_COST_GOLD ? 1 : 0}`
         )
         .join(',');
 
@@ -3229,6 +3242,11 @@ export class RightDrawer {
                   pillAttr: `data-dip-gift-label="${esc(realm.id)}"`,
                 });
 
+          const banNote =
+            currentTick < (rel.demilitarizedUntilBaseTick || 0)
+              ? `<div class="dip-truce-note">Kriegsverbot: keine Rüstung für noch ${days(rel.demilitarizedUntilBaseTick - currentTick)} Tage.</div>`
+              : '';
+
           let actionsHtml = '';
           if (status === 'neutral') {
             const fabInstant = rel.relation <= DIPLOMACY_CONFIG.HOSTILE_CB_RELATION_THRESHOLD;
@@ -3239,7 +3257,19 @@ export class RightDrawer {
               (rel.pact
                 ? `<div class="dip-truce-note">Handels- und Nichtangriffspakt: +${DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY} Gold/Tag. Eine Kriegserklärung bricht ihn.</div>`
                 : '') +
+              banNote +
               giftHtml +
+              (realm.id === 'carthage'
+                ? actionBtn({
+                    cls: 'is-provoke',
+                    attrs: 'data-dip-incite',
+                    disabled: hasCb || treasury < DIPLOMACY_CONFIG.INCITE_COST_GOLD,
+                    tip: 'Massinissas Reiter provozieren Karthago: Kriegsgrund ohne Abzug bei Volk und Senat',
+                    icon: 'spears',
+                    title: titleHtml('Numider anstiften'),
+                    pill: `${DIPLOMACY_CONFIG.INCITE_COST_GOLD} Gold · sofort`,
+                  })
+                : '') +
               actionBtn({
                 cls: 'is-provoke',
                 attrs: `data-dip-provoke="${esc(realm.id)}"`,
@@ -3308,9 +3338,18 @@ export class RightDrawer {
                 icon: 'crown',
                 title: titleHtml('Zum Klientelstaat unterwerfen'),
                 pill: `+${DIPLOMACY_CONFIG.SUBJUGATE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE}`,
+              }) +
+              actionBtn({
+                cls: 'is-fabricate',
+                attrs: peaceAttrs('demilitarize'),
+                disabled: warScoreVal < DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE,
+                tip: `Gegner darf ${days(DIPLOMACY_CONFIG.DEMILITARIZE_TICKS)} Tage nicht rekrutieren und keinen Krieg erklären`,
+                icon: 'seal',
+                title: titleHtml('Kriegsverbot auferlegen'),
+                pill: `${days(DIPLOMACY_CONFIG.DEMILITARIZE_TICKS)} Tage · Stand ≥ ${DIPLOMACY_CONFIG.DEMILITARIZE_MIN_WAR_SCORE}`,
               });
           } else if (status === 'truce') {
-            actionsHtml = `
+            actionsHtml = `${banNote}
               <div class="dip-truce-note">
                 Bis die Waffenruhe endet, kann niemand Krieg erklären.${
                   rel.tributePerDay > 0 ? ` Tribut: +${rel.tributePerDay} Gold/Tag.` : ''

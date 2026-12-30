@@ -15,7 +15,13 @@ import {
   getResearchLevel,
 } from './researchModule.js';
 import { computeMilitaryUpkeep, ensureCuriaPolitics } from './politicsModule.js';
-import { canAttackFaction, hasActiveWar, DIPLOMACY_CONFIG, getDiplomacyPairKey } from './diplomacyModule.js';
+import {
+  canAttackFaction,
+  hasActiveWar,
+  DIPLOMACY_CONFIG,
+  getDiplomacyPairKey,
+  isDemilitarized,
+} from './diplomacyModule.js';
 import { LAND_CLASSES, SHIP_CLASSES } from '../units/unitTypes.js';
 import { findNearestUsablePort, isInHarborZone } from '../map/harborZone.js';
 
@@ -693,6 +699,7 @@ function tryAiHireMercenaries(factionObj, factionId, day, dispatch) {
  */
 function tryAiDeclareWar(gameState, factionId, landUnits, dispatch) {
   if (landUnits.length < AI_FACTION_CONFIG.OFFENSIVE_MIN_UNITS) return;
+  if (isDemilitarized(gameState, factionId)) return;
   // Nur lesen: ein Alt-State ohne Diplomatie-Slice darf hier keinen bekommen
   const rel = gameState.diplomacy?.relations?.[getDiplomacyPairKey(factionId, 'rome')];
   if (!rel || rel.status !== 'neutral' || rel.relation > DIPLOMACY_CONFIG.AI_WAR_RELATION_THRESHOLD) return;
@@ -780,7 +787,7 @@ function tryAiBuildAndDeployFleet({ gameState, factionId, mapGrid, unitsModule, 
   }
 
   // Bau: nur unter Druck oder im Krieg, mit Cap, Cooldown und Goldreserve
-  if (pressureLevel > 0 || atWar || threatPort) {
+  if ((pressureLevel > 0 || atWar || threatPort) && !isDemilitarized(gameState, factionId)) {
     const cap =
       ports.length * (AI_FACTION_CONFIG.FLEET_BASE_CAP_PER_PORT + AI_FACTION_CONFIG.FLEET_EXTRA_CAP_PER_LEVEL * pressureLevel);
     const lastFleetDay = typeof factionObj.ai.lastFleetDay === 'number' ? factionObj.ai.lastFleetDay : -100;

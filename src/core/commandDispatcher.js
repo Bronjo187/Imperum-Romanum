@@ -28,6 +28,7 @@ import {
   canAttackFaction,
   declareWar,
   fabricateCasusBelli,
+  inciteNumidians,
   offerPeace,
   provokeBorderIncident,
   sendDiplomaticGift,
@@ -60,6 +61,7 @@ import { LAND_CLASSES, SHIP_CLASSES, landArmyTypeOf } from '../units/unitTypes.j
  * - { type: 'CANCEL_RECRUITMENT', faction: 'rome', orderId }
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
+ * - { type: 'INCITE_NUMIDIANS', faction: 'rome' }
  * - { type: 'HIRE_MERCENARIES', faction: string } (nur KI-Staaten)
  * - { type: 'REBUILD_CITY', faction: 'rome', cityId: string }
  * - { type: 'RAZE_CITY', faction: 'rome', cityId: string }
@@ -251,6 +253,15 @@ export class CommandDispatcher {
 
     if (cmd.type === 'SEND_DIPLOMATIC_GIFT') {
       return this._handleSendDiplomaticGift(cmd);
+    }
+
+    if (cmd.type === 'INCITE_NUMIDIANS') {
+      const state = this._getGameState();
+      if (!state) return this._reject(cmd, 'no_state');
+      const result = inciteNumidians(state, { faction: cmd.faction, eventBus: this._eventBus });
+      if (!result.ok) return this._reject(cmd, result.reason, result);
+      this._eventBus?.emit('command:executed', { command: cmd, result });
+      return result;
     }
 
     if (cmd.type === 'FABRICATE_CASUS_BELLI') {
