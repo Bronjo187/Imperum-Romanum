@@ -1472,6 +1472,7 @@ export class CampaignModule {
       { cityId: 'sparta', faction: 'hellas', units: [{ name: 'Spartiaten', landClass: 'cohors' }] },
       { cityId: 'alexandria', faction: 'egypt', units: [{ name: 'Garde von Alexandria', landClass: 'cohors' }] },
       { cityId: 'cyrene', faction: 'egypt', units: [{ name: 'Kyrenische Schar', landClass: 'centuria' }] },
+      { cityId: 'memphis', faction: 'egypt', units: [{ name: 'Makedonische Siedler von Memphis', landClass: 'centuria' }] },
       { cityId: 'antioch', faction: 'seleucids', units: [{ name: 'Syrisches Feldheer', landClass: 'cohors' }] },
       { cityId: 'ephesus', faction: 'seleucids', units: [{ name: 'Ionisches Aufgebot', landClass: 'centuria' }] },
       { cityId: 'gergovia', faction: 'gauls', units: [{ name: 'Arverner Heerbann', landClass: 'cohors' }] },

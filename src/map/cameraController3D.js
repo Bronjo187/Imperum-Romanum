@@ -6,7 +6,7 @@ export const CAMERA_LIMITS = Object.freeze({
   MIN_X: -190,
   MAX_X: 198,
   MIN_Z: -174,
-  MAX_Z: 108,
+  MAX_Z: 128,
   MIN_DISTANCE: 2.3,
   /** Unterhalb dieses Abstands folgt der Blickpunkt weich der Geländehöhe. */
   CLOSE_DISTANCE: 9,

@@ -1,7 +1,7 @@
 // @ts-check
 
 import { COAST_ROCK_GLSL } from './coastRock.js';
-import { ATLAS_X, MOUNTAIN_RANGES, atlasEdgeGlsl } from './italyGeography.js';
+import { ATLAS_X, nileGlsl, MOUNTAIN_RANGES, atlasEdgeGlsl } from './italyGeography.js';
 
 /**
  * "Gemalter" Boden: gerundete Form, weiche Farbverläufe statt Dreiecks-Schachbrett und großflächige
@@ -463,7 +463,7 @@ export function applyPaintedGround(material, landUniforms) {
           float dab = smoothstep(0.38, 0.62, paintNoise(p * 0.8 + warp * 2.2 + 5.1));
           float land = smoothstep(0.12, 0.35, vSurfPos.y);
           // Nordafrika behält seine warmen Töne
-          float desert = ${DESERT_GLSL('vSurfPos')};
+          float desert = ${DESERT_GLSL('vSurfPos')} * (1.0 - ${nileGlsl('vSurfPos')});
           vec4 cover = paintLand(p + warp * 0.35) * (1.0 - desert);
           // Hänge: warmer, blasser Stein mit weicher Schichtung
           float up = inverseTransformDirection(normal, viewMatrix).y;

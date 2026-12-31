@@ -6,8 +6,9 @@ import { createSave, saveBlockedReason } from '../core/saveGame.js';
  * Ein Speicherplatz im Browser (localStorage, gzip-komprimiert) samt Knöpfen im
  * Einstellungsmenü. Geladen wird über einen Neustart der Seite (siehe main.js).
  */
-const SLOT_KEY = 'imperium.save';
-const DATE_KEY = 'imperium.save.date';
+// Neuer Schlüssel je inkompatibler Karte: alte Stände werden gar nicht erst angeboten
+const SLOT_KEY = 'imperium.save.v2';
+const DATE_KEY = 'imperium.save.v2.date';
 const PENDING_KEY = 'imperium.load';
 
 async function pipe(bytes, stream) {

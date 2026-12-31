@@ -348,7 +348,7 @@ export class GameState {
         name: 'Ptolemäer',
         isAI: true,
         armyUnlocked: true,
-        cities: ['alexandria', 'pelusion', 'cyrene'],
+        cities: ['alexandria', 'pelusion', 'cyrene', 'memphis', 'sais', 'arsinoe'],
         ports: ['pharosPort', 'pelusionPort', 'apollonia'],
         transports: { total: 0, inUse: 0 },
         treasury: 150,

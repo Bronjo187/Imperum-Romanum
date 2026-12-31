@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 
 WORK = sys.argv[1]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'map', 'frontierData.js')
-X0, Z0, COLS, ROWS = -196, -185, 406, 300   # wie MAP_BOUNDS
+X0, Z0, COLS, ROWS = -196, -185, 406, 320   # wie MAP_BOUNDS
 CORE_COL_0, CORE_COLS, CORE_ROW_0, CORE_ROWS = 136, 120, 120, 130   # Kernraum
 STEP = 0.5                                # Welt-Einheiten je Höhenpunkt
 UNIT_M = 16
@@ -107,7 +107,7 @@ def bake_coast():
     for c in range(CORE_COL_0 - 24, CORE_COL_0):
         t = (c - CORE_COL_0 + 24) / 24
         shift = 2.6 * t * t * (3 - 2 * t)
-        for r in range(CORE_ROW_0 + 100, ROWS - 4):
+        for r in range(CORE_ROW_0 + 100, 296):
             at = r + shift * max(0, 1 - max(0, r - CORE_ROW_0 - 125) / 20)
             cells[r, c] = source[int(at), c] * (1 - at % 1) + source[int(at) + 1, c] * (at % 1)
     # Einzelne Felder ohne Nachbarn wären nur Bildrauschen
@@ -173,8 +173,12 @@ RIVERS = [
                                      (20.05, 45.75), (20.25, 45.3), (20.3, 44.9)]),
     ('sava', 'danube', 0.12, 0.44, [(14.65, 46.05), (15.4, 45.95), (16.0, 45.78), (16.4, 45.47), (16.95, 45.25), (18.0, 45.13),
                                     (18.75, 44.98), (19.5, 44.97), (19.85, 44.7), (20.45, 44.82)]),
-    ('nile', None, 0.9, 0.75, [(31.25, 30.2), (31.2, 30.45), (31.12, 30.68), (30.85, 30.85), (30.6, 31.05), (30.38, 31.46)]),
-    ('nile-damietta', None, 0.6, 0.7, [(31.16, 30.6), (31.28, 30.82), (31.42, 31.05), (31.75, 31.35), (31.85, 31.53)]),
+    ('nile', None, 0.95, 0.6, [(30.75, 28.1), (30.85, 28.7), (31.1, 29.2), (31.22, 29.75), (31.24, 30.05), (31.12, 30.35), (30.85, 30.65), (30.7, 31.0), (30.38, 31.46)]),
+    ('nile-damietta', None, 0.55, 0.55, [(31.2, 30.15), (31.25, 30.6), (31.38, 30.95), (31.6, 31.2), (31.85, 31.53)]),
+    ('nile-pelusiac', None, 0.3, 0.4, [(31.25, 30.15), (31.5, 30.45), (31.9, 30.72), (32.25, 30.98), (32.5, 31.1)]),
+    ('nile-sebennytic', None, 0.25, 0.35, [(31.2, 30.5), (31.05, 30.85), (31.0, 31.15), (31.08, 31.6)]),
+    ('nile-canopic', None, 0.3, 0.4, [(30.95, 30.55), (30.6, 30.8), (30.25, 31.05), (30.08, 31.3)]),
+    ('bahr-yussef', 'nile', 0.14, 0.2, [(30.75, 29.33), (30.95, 29.25), (31.02, 29.15)]),
     # Gallien
     ('rhone', None, 0.3, 0.75, [(6.05, 46.15), (5.85, 45.95), (5.68, 45.68), (5.35, 45.78), (4.95, 45.8), (4.83, 45.45), (4.85, 44.95), (4.72, 44.5),
                                 (4.8, 44.0), (4.62, 43.68), (4.78, 43.33)]),
@@ -244,7 +248,7 @@ RIVERS = [
     ('hebrus', None, 0.12, 0.36, [(24.0, 42.2), (24.75, 42.15), (25.6, 42.05), (26.35, 41.75), (26.55, 41.3), (26.05, 40.73)]),
     ('axius', None, 0.12, 0.34, [(21.3, 42.0), (21.8, 41.7), (22.3, 41.3), (22.55, 41.0), (22.7, 40.52)]),
 ]
-FORKS = {'nile-damietta': 'nile'}
+FORKS = {'nile-damietta': 'nile', 'nile-pelusiac': 'nile', 'nile-sebennytic': 'nile-damietta', 'nile-canopic': 'nile'}
 
 coast = bake_coast()
 cols, rows, heights = bake_heights()

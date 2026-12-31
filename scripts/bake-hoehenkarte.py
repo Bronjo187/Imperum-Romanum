@@ -16,7 +16,7 @@ from scipy import ndimage
 WORK = sys.argv[1]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 OUT = os.path.join(ROOT, 'assets', 'karte', 'hoehenkarte.json')
-X0, Z0, COLS, ROWS = -196, -185, 406, 300   # wie MAP_BOUNDS
+X0, Z0, COLS, ROWS = -196, -185, 406, 320   # wie MAP_BOUNDS
 ZOOM = 8
 SS = 24                                   # Messpunkte je Feldkante
 TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'

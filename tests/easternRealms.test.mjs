@@ -44,7 +44,7 @@ test('Jede Stadt der erweiterten Karte steht auf Land, ihr Hafen im Meer und ist
   const { mapGrid: grid } = world();
   const cities = grid.getAllCities();
   const outer = cities.filter((c) => grid.isFrontier[grid.index(c.col, c.row)] === 1);
-  assert.equal(outer.length, 61);
+  assert.equal(outer.length, 64);
   // Der Bodenshader teilt die Städteliste nach Kartenteilen: erst Kernraum, dann Osten, dann Westen
   const part = (c) => (c.z < NORTH_Z ? 3 : c.x > EAST_X ? 1 : c.x < WEST_X ? 2 : 0);
   assert.deepEqual(cities.map(part), cities.map(part).sort());

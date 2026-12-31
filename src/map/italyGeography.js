@@ -7,15 +7,15 @@
  *
  * Koordinatenkonvention:
  * - Geografische Eingabe: [lon, lat] in Grad Ost / Nord
- * - Weltkoordinaten: X = West(-196) .. Ost(+210), Z = Nord(-185) .. Süd(+115); der Nullpunkt liegt bei Italien
+ * - Weltkoordinaten: X = West(-196) .. Ost(+210), Z = Nord(-185) .. Süd(+135); der Nullpunkt liegt bei Italien
  *   und nicht in der Kartenmitte, damit die Karte in alle Richtungen wachsen kann
  */
 
 export const MAP_BOUNDS = Object.freeze({
   WORLD_WIDTH: 406,
-  WORLD_HEIGHT: 300,
+  WORLD_HEIGHT: 320,
   GRID_COLS: 406,
-  GRID_ROWS: 300,
+  GRID_ROWS: 320,
   /** Abstand vom Weltnullpunkt zum West- und Nordrand. */
   ORIGIN_X: 196,
   ORIGIN_Z: 185,
@@ -80,6 +80,64 @@ export const atlasEdgeGlsl = (x) => {
 
 /** Wüste: Hinterland von Karthago sowie der ganze Süden der Karte (Sahara, Libyen, Ägypten, Sinai). */
 export const isDesertAt = (x, z) => z > desertEdge(x);
+
+/*
+ * Fruchtland am Nil: das Delta als Dreieck von Memphis zur Küste, das Tal als schmales Band
+ * und die Senke des Fayum. Eine Quelle für Logik (nileGreen) und Shader (nileGlsl).
+ */
+const APEX = geoToWorld(31.25, 30.0);
+const DELTA_COAST_Z = geoToWorld(31.0, 31.55)[1];
+const DELTA_WEST = geoToWorld(29.85, 31.2)[0] - APEX[0];
+const DELTA_EAST = geoToWorld(32.45, 31.2)[0] - APEX[0];
+/** Tal von Süden bis zur Spitze des Deltas [x, z, halbe Breite] */
+const VALLEY = [[30.75, 28.2, 1.5], [30.85, 28.7, 1.7], [31.1, 29.2, 1.5], [31.22, 29.75, 1.8], [31.25, 30.05, 2.2]]
+  .map(([lon, lat, half]) => [...geoToWorld(lon, lat), half]);
+const FAYUM = [...geoToWorld(30.75, 29.35), 2.9];
+
+/** Grünes Nilland 0..1 mit weichem, leicht ausgefranstem Rand. */
+export function nileGreen(x, z) {
+  if (x < 140 || x > 180 || z < 95) return 0;
+  const fray = Math.sin(x * 1.7 + z * 0.6) * 0.35 + Math.sin(z * 2.3 - x * 0.9) * 0.25;
+  // Abstand nach innen (positiv = im Fruchtland)
+  const t = (APEX[1] - z) / (APEX[1] - DELTA_COAST_Z);
+  const reach = Math.max(0, t);
+  let inside = Math.min(x - (APEX[0] + DELTA_WEST * reach - 1.6), APEX[0] + DELTA_EAST * reach + 1.6 - x, (APEX[1] - z) + 1);
+  for (let i = 1; i < VALLEY.length; i++) {
+    const [ax, az, ar] = VALLEY[i - 1];
+    const [bx, bz, br] = VALLEY[i];
+    const vx = bx - ax;
+    const vz = bz - az;
+    const s = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+    inside = Math.max(inside, ar + (br - ar) * s - Math.hypot(x - ax - vx * s, z - az - vz * s));
+  }
+  inside = Math.max(inside, FAYUM[2] - Math.hypot(x - FAYUM[0], z - FAYUM[1]));
+  const e = Math.max(0, Math.min(1, (inside + fray + 0.5) / 1));
+  return e * e * (3 - 2 * e);
+}
+
+/** Dieselbe Fläche als Shader-Ausdruck (p ist ein vec3 in Weltkoordinaten). */
+export const nileGlsl = (p) => {
+  const n = (v) => v.toFixed(4);
+  const x = `${p}.x`;
+  const z = `${p}.z`;
+  const reach = `max(0.0, (${n(APEX[1])} - ${z}) / ${n(APEX[1] - DELTA_COAST_Z)})`;
+  let inside = `min(min(${x} - (${n(APEX[0] - 1.6)} + (${n(DELTA_WEST)}) * ${reach}), ${n(APEX[0] + 1.6)} + ${n(DELTA_EAST)} * ${reach} - ${x}), ${n(APEX[1] + 1)} - ${z})`;
+  for (let i = 1; i < VALLEY.length; i++) {
+    const [ax, az, ar] = VALLEY[i - 1];
+    const [bx, bz, br] = VALLEY[i];
+    const vx = bx - ax;
+    const vz = bz - az;
+    const s = `clamp(((${x} - (${n(ax)})) * (${n(vx)}) + (${z} - (${n(az)})) * (${n(vz)})) / ${n(vx * vx + vz * vz)}, 0.0, 1.0)`;
+    inside = `max(${inside}, ${n(ar)} + (${n(br - ar)}) * ${s} - distance(vec2(${x}, ${z}), vec2(${n(ax)}, ${n(az)}) + vec2(${n(vx)}, ${n(vz)}) * ${s}))`;
+  }
+  inside = `max(${inside}, ${n(FAYUM[2])} - distance(vec2(${x}, ${z}), vec2(${n(FAYUM[0])}, ${n(FAYUM[1])})))`;
+  return `smoothstep(-0.5, 0.5, ${inside} + sin(${x} * 1.7 + ${z} * 0.6) * 0.35 + sin(${z} * 2.3 - ${x} * 0.9) * 0.25)`;
+};
+
+/** Pyramiden von Gizeh samt Sphinx auf dem Wüstenplateau westlich von Memphis. */
+export const GIZA = Object.freeze(geoToWorld(30.72, 29.99));
+/** Stufenpyramide von Sakkara südwestlich von Memphis. */
+export const SAQQARA = Object.freeze(geoToWorld(30.78, 29.6));
 
 /**
  * Landmassen-Polygone im Vertical Slice (Italienischer Stiefel + Nordrand, Sizilien, Sardinien, Korsika).
@@ -1129,6 +1187,63 @@ export const CITY_DEFINITIONS = Object.freeze({
     razeMilitaristsDelta: 9,
     occupyMilitaristsDelta: 4,
     territoryRadius: 16,
+  }),
+  memphis: Object.freeze({
+    id: 'memphis',
+    name: 'Memphis',
+    faction: 'egypt',
+    type: /** @type {'city'} */ ('city'),
+    portId: null,
+    geo: Object.freeze([31.2, 29.85]),
+    maxGarrisonHp: 180,
+    defenseAttack: 13,
+    taxIncomePerDay: 16,
+    upkeepGrainPerDay: 1,
+    upkeepGoldPerDay: 2,
+    loyalty: 75,
+    razeLoot: 200,
+    occupyLoot: 55,
+    razeMilitaristsDelta: 9,
+    occupyMilitaristsDelta: 4,
+    territoryRadius: 12,
+  }),
+  sais: Object.freeze({
+    id: 'sais',
+    name: 'Sais',
+    faction: 'egypt',
+    type: /** @type {'city'} */ ('city'),
+    portId: null,
+    geo: Object.freeze([30.72, 30.95]),
+    maxGarrisonHp: 120,
+    defenseAttack: 10,
+    taxIncomePerDay: 12,
+    upkeepGrainPerDay: 1,
+    upkeepGoldPerDay: 2,
+    loyalty: 75,
+    razeLoot: 130,
+    occupyLoot: 35,
+    razeMilitaristsDelta: 9,
+    occupyMilitaristsDelta: 4,
+    territoryRadius: 9,
+  }),
+  arsinoe: Object.freeze({
+    id: 'arsinoe',
+    name: 'Arsinoë',
+    faction: 'egypt',
+    type: /** @type {'city'} */ ('city'),
+    portId: null,
+    geo: Object.freeze([30.82, 29.32]),
+    maxGarrisonHp: 110,
+    defenseAttack: 9,
+    taxIncomePerDay: 10,
+    upkeepGrainPerDay: 1,
+    upkeepGoldPerDay: 2,
+    loyalty: 75,
+    razeLoot: 115,
+    occupyLoot: 30,
+    razeMilitaristsDelta: 9,
+    occupyMilitaristsDelta: 4,
+    territoryRadius: 9,
   }),
   antioch: Object.freeze({
     id: 'antioch',
