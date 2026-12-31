@@ -7,8 +7,8 @@ import { createSave, saveBlockedReason } from '../core/saveGame.js';
  * Einstellungsmenü. Geladen wird über einen Neustart der Seite (siehe main.js).
  */
 // Neuer Schlüssel je inkompatibler Karte: alte Stände werden gar nicht erst angeboten
-const SLOT_KEY = 'imperium.save.v2';
-const DATE_KEY = 'imperium.save.v2.date';
+const SLOT_KEY = 'imperium.save.v3';
+const DATE_KEY = 'imperium.save.v3.date';
 const PENDING_KEY = 'imperium.load';
 
 async function pipe(bytes, stream) {

@@ -39,7 +39,8 @@ import { ShaderWarmer } from './shaderWarmer.js';
 import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
-import { GIZA, isDesertAt, nileGreen } from './italyGeography.js';
+import { GIZA, GREEK_SITES, isDesertAt, nileGreen } from './italyGeography.js';
+import { createGreekMonumentGeometry, nearGreekMonument } from './greekMonuments.js';
 import { createEgyptMonumentGeometry, nearEgyptMonument } from './egyptMonuments.js';
 import { LandCover } from './landCover.js';
 import { applyPaintedGround, createSoftColors, refineShoreline, refineTerrain, softenNormals } from './terrainPainting.js';
@@ -215,6 +216,7 @@ export class MapRenderer3D {
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
     this._buildEgyptMonuments();
+    this._buildGreekMonuments();
     yield [75, 'Häfen, Felsen und Grenzen werden gesetzt …'];
     this._buildPassRoads();
     this._buildRomaMarker();
@@ -1007,6 +1009,7 @@ export class MapRenderer3D {
       !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
       !this._cityEnsembles.isOccupied(x, z) &&
       !nearEgyptMonument(x, z) &&
+      !nearGreekMonument(x, z) &&
       this._cityEnsembles.roadDistance(x, z) > 0.3 &&
       !this._isCityExclusionZone(x, z) &&
       !isInCove(grid.getPoi('pirateCove'), x, z) &&
@@ -1231,6 +1234,20 @@ export class MapRenderer3D {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);
+    this._fogMaterialTargets.push({ material, mode: 'prop' });
+  }
+
+  /** Akropolis, Delphi, Olympia und Koloss: je Ort ein Mesh, dessen Ursprung der Nebel prüft. */
+  _buildGreekMonuments() {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+    for (const [site, [x, z]] of Object.entries(GREEK_SITES)) {
+      const mesh = new THREE.Mesh(createGreekMonumentGeometry(site), material);
+      mesh.name = `greek-${site}`;
+      mesh.position.set(x, this._surfaceHeight(x, z), z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
     this._fogMaterialTargets.push({ material, mode: 'prop' });
   }
 
