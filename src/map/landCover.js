@@ -57,6 +57,8 @@ const GRANARIES = Object.freeze([
 /** Ölregionen der Antike `[Länge, Breite, Halbmesser]`: Apulien, Baetica, Attika, Ionien. */
 const OLIVE_LANDS = Object.freeze([
   [17.2, 40.7, 6], [18.2, 40.2, 5], [-4.7, 37.7, 7], [23.8, 38, 4], [27.5, 38.2, 4],
+  // Lakonien, Messenien und Elis, Böotien, Kreta
+  [22.6, 37, 3], [21.8, 37.4, 3.5], [23.1, 38.35, 2.5], [25, 35.2, 4],
 ]);
 
 /** Farben je Zone: [feucht, mittel, trocken]. */

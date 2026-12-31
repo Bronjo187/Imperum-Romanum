@@ -8,7 +8,7 @@
  * überschrieben, damit Referenzen zwischen den Modulen gültig bleiben.
  */
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 const TYPED = {
   Uint8Array, Int8Array, Uint8ClampedArray, Uint16Array, Int16Array,
