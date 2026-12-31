@@ -15,7 +15,7 @@ const TOTAL = spalten / STEP, ROWS = zeilen / STEP;
 // Zwei Fenster statt einer Riesenfläche: Das rechnet schneller und lässt die Berge
 // östlich davon bis auf Feinheiten der Erosion gleich. Im Streifen SEAM gehen beide ineinander über.
 // Nordeuropa hat ein eigenes Fenster, damit die Berge südlich davon unverändert bleiben
-const SOUTH_Z = -65, SOUTH_ROWS = (115 - SOUTH_Z) / STEP;
+const SOUTH_Z = -65, SOUTH_ROWS = (135 - SOUTH_Z) / STEP;
 const WINDOWS = [{ x0: ursprung.x, z0: SOUTH_Z, cols: 184 / STEP, lines: SOUTH_ROWS }, { x0: -60, z0: SOUTH_Z, cols: 270 / STEP, lines: SOUTH_ROWS }];
 const NORTH = { x0: ursprung.x, z0: ursprung.z, cols: TOTAL, lines: (-57 - ursprung.z) / STEP };
 const SEAM_Z = [-63, -57];

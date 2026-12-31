@@ -18,6 +18,7 @@ import {
   RIVER_DEFINITIONS,
   geoToWorld,
   isDesertAt,
+  nileGreen,
 } from './italyGeography.js';
 import {
   FRONTIER_COAST_BASE64,
@@ -236,9 +237,6 @@ function distanceToPolygonEdge(px, pz, polygon) {
   return minD;
 }
 
-/** Nillauf und Delta (Weltkoordinaten) für den grünen Streifen in der Wüste. */
-const NILE_COURSE = [[31.25, 29.9], [31.2, 30.45], [30.85, 30.75], [30.38, 31.46]].map(([lon, lat]) => geoToWorld(lon, lat));
-const NILE_DELTA = [[31.2, 30.1], [30.2, 31.6], [32.1, 31.6]].map(([lon, lat]) => geoToWorld(lon, lat));
 
 /** @type {{ coast: Float32Array, meters: (x: number, z: number) => number } | null} */
 let frontierCache = null;
@@ -1731,9 +1729,7 @@ export class MapGrid {
     if (isDesertAt(wx, wz)) {
       this.isNorthAfrica[idx] = 1;
       const ripple = Math.sin(wx * 0.42 + wz * 0.26 + noise * 3.4) * 0.5 + 0.5;
-      const river = nearestPolylineInfo(wx, wz, NILE_COURSE).dist;
-      const inDelta = pointInPolygon(wx, wz, NILE_DELTA);
-      if (inDelta || river < 1.7) {
+      if (nileGreen(wx, wz) > 0.5) {
         this.terrain[idx] = TERRAIN_ID.OASIS;
         this.elevation[idx] = 0.42 + ramp * 0.2;
       } else if (noise > 0.52 && coast > 2.4) {

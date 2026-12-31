@@ -15,7 +15,7 @@
  */
 
 import { DataTexture, LinearFilter, RGBAFormat, UnsignedByteType, Color } from '../../vendor/three/three.module.min.js';
-import { geoToWorld, isDesertAt } from './italyGeography.js';
+import { geoToWorld, isDesertAt, nileGreen } from './italyGeography.js';
 import { TERRAIN_ID } from './terrainTypes.js';
 
 /** Bildpunkte je Welteinheit. */
@@ -260,6 +260,9 @@ export class LandCover {
         this.orchards[i] = desert ? 0 : belt * smooth(0.32, 0.45, this.dryness(x, z)) * (1 - smooth(90 + 110 * oil, 150 + 170 * oil, steep)) * (1 - smooth(600, 850, m))
           * smooth(0.44, 0.5, noise(x * 0.3 + 91, z * 0.3 + 37) + oil * 0.1) * smooth(1.4 - oil, 2.2 - 1.4 * oil, coast) * smooth(1.7, 2.3, town);
         farms[i] = desert ? 0 : smooth(0.36, 0.52, soil * (0.25 + 0.75 * flat) * Math.sign(flat) + fray * 0.12) * smooth(0.8, 1.6, coast);
+        // Am Nil ist fast alles Feld; nur schmale Raine und Sumpfflecken bleiben offen
+        const nile = nileGreen(x, z);
+        if (nile > 0) farms[i] = nile * smooth(0.22, 0.34, noise(x * 0.9 + 5, z * 0.9 + 31)) * smooth(0.6, 1.2, coast);
       }
     }
     this._dropStrayFarms(farms, 24);
@@ -276,6 +279,7 @@ export class LandCover {
         const fray = noise(x * 0.8 + 3, z * 0.8) * 0.6 + noise(x * 2.1, z * 2.1 + 9) * 0.4 - 0.5;
         const { m, local } = relief.terrain(x, z);
         const steep = Math.max(Math.abs(relief.terrain(x + 0.5, z).m - m), Math.abs(relief.terrain(x, z + 0.5).m - m));
+        // Nilland ist grün, trägt aber keinen Wald wie das Mittelmeer
         const desert = isDesertAt(x, z);
 
         const upland = smooth(260, 900, m + fray * 220);

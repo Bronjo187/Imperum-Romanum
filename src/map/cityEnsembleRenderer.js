@@ -118,7 +118,7 @@ function createFoamMaterial(time) {
 }
 
 /** Städte im Osten: überall griechisch geprägt, nur Tyros und Pelusion aus Sandstein. */
-const EASTERN_CULTURE = Object.freeze({ tyros: 'punic', pelusion: 'punic' });
+const EASTERN_CULTURE = Object.freeze({ tyros: 'punic', pelusion: 'punic', memphis: 'punic', sais: 'punic', arsinoe: 'punic' });
 /** Im Westen Pflanzstädte der Griechen und Phönizier an der Küste, im Binnenland Bergstädte der Stämme. */
 const WESTERN_CULTURE = Object.freeze({
   massilia: 'greek', emporion: 'greek', saguntum: 'greek', gades: 'punic', mastia: 'punic', tingis: 'punic', iol: 'punic',

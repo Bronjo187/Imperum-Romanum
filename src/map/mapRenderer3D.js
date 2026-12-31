@@ -39,7 +39,8 @@ import { ShaderWarmer } from './shaderWarmer.js';
 import { BounceLight } from './bounceLight.js';
 import { LeafGlow } from './leafGlow.js';
 import { ValleyHaze } from './valleyHaze.js';
-import { isDesertAt } from './italyGeography.js';
+import { GIZA, isDesertAt, nileGreen } from './italyGeography.js';
+import { createEgyptMonumentGeometry, nearEgyptMonument } from './egyptMonuments.js';
 import { LandCover } from './landCover.js';
 import { applyPaintedGround, createSoftColors, refineShoreline, refineTerrain, softenNormals } from './terrainPainting.js';
 
@@ -213,6 +214,7 @@ export class MapRenderer3D {
     this._buildMediterraneanGrasses();
     this._buildNorthAfricaPalms();
     this._buildDesertStones();
+    this._buildEgyptMonuments();
     yield [75, 'Häfen, Felsen und Grenzen werden gesetzt …'];
     this._buildPassRoads();
     this._buildRomaMarker();
@@ -1004,6 +1006,7 @@ export class MapRenderer3D {
       this._relief.roadDistance(x, z) > 0.4 &&
       !((this._riverTerrain.query(x, z)?.edge ?? 1) < 0.4) &&
       !this._cityEnsembles.isOccupied(x, z) &&
+      !nearEgyptMonument(x, z) &&
       this._cityEnsembles.roadDistance(x, z) > 0.3 &&
       !this._isCityExclusionZone(x, z) &&
       !isInCove(grid.getPoi('pirateCove'), x, z) &&
@@ -1184,7 +1187,8 @@ export class MapRenderer3D {
         const { wx, wz } = grid.gridToWorld(gx, gz);
 
         const coastDist = grid.coastDistance[idx];
-        const chance = tid === TERRAIN_ID.OASIS ? 0.56 : coastDist > 0.9 && coastDist < 2.2 ? 0.08 : 0.015;
+        // Am Nil stehen Felder: dort nur vereinzelt Palmen statt des dichten Oasenhains
+        const chance = tid === TERRAIN_ID.OASIS ? (nileGreen(wx, wz) > 0.5 ? 0.14 : 0.56) : coastDist > 0.9 && coastDist < 2.2 ? 0.08 : 0.015;
         if (seededRand(gx, gz, 2111) > chance) continue;
 
         const count = tid === TERRAIN_ID.OASIS ? 2 : 1;
@@ -1214,6 +1218,20 @@ export class MapRenderer3D {
     if (palms.length === 0) return;
 
     addFlora(this.scene, 'palm', this._getFloraMaterial(), palms);
+  }
+
+  /** Pyramiden, Sphinx und Sakkara als ein Mesh; liegt wie die Flora unter dem Kriegsnebel. */
+  _buildEgyptMonuments() {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
+    const mesh = new THREE.Mesh(createEgyptMonumentGeometry((x, z) => this._surfaceHeight(x, z)), material);
+    // Der Nebel-Shader ('prop') misst am Ursprung des Meshes, also muss der in Gizeh liegen
+    mesh.geometry.translate(-GIZA[0], 0, -GIZA[1]);
+    mesh.position.set(GIZA[0], 0, GIZA[1]);
+    mesh.name = 'egypt-monuments';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    this._fogMaterialTargets.push({ material, mode: 'prop' });
   }
 
   /** Dunkle Geröllfelder und einzelne Felsgruppen in der nordafrikanischen Wüste. */

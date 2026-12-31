@@ -4,7 +4,7 @@ import { MapGrid } from '../src/map/mapGrid.js';
 import { LandRelief } from '../src/map/landRelief.js';
 import { RiverTerrain } from '../src/map/riverTerrain.js';
 import { LandCover } from '../src/map/landCover.js';
-import { geoToWorld, isDesertAt } from '../src/map/italyGeography.js';
+import { geoToWorld, isDesertAt, nileGreen } from '../src/map/italyGeography.js';
 
 const grid = new MapGrid();
 const relief = new LandRelief(grid);
@@ -45,7 +45,7 @@ test('Äcker: vor Rom, aber nicht im Hochgebirge und nicht in der Wüste', () =>
     for (let x = -grid.originX + 1; x < grid.worldWidth - grid.originX - 1; x += 1.5) {
       if (cover.farm(x, z) < 0.5) continue;
       assert.ok(relief.terrain(x, z).m < 1100, `Acker im Gebirge bei ${x}/${z}`);
-      assert.ok(!isDesertAt(x, z + 1) || !isDesertAt(x, z - 1), `Acker in der Wüste bei ${x}/${z}`);
+      assert.ok(!isDesertAt(x, z + 1) || !isDesertAt(x, z - 1) || nileGreen(x, z) > 0, `Acker in der Wüste bei ${x}/${z}`);
     }
   }
 });
