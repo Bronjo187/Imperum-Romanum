@@ -204,7 +204,7 @@ export class GameState {
           treasury,
           senateMode,
           seatBonus: 0,
-          militaryBudgetCap: 12,
+          militaryBudgetCap: 24,
           stance: 'optimates',
           stanceCooldownUntilTick: 0,
           speechBonus: 0,
@@ -275,7 +275,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 90,
         grain: 100,
-        baseGoldPerDay: 2,
+        baseGoldPerDay: 4,
         senateMode: 'autocracy',
       }),
       samnites: createFactionState({
@@ -288,7 +288,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 90,
         grain: 100,
-        baseGoldPerDay: 2,
+        baseGoldPerDay: 4,
         senateMode: 'autocracy',
       }),
       magna_graecia: createFactionState({
@@ -301,7 +301,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 90,
         grain: 100,
-        baseGoldPerDay: 2,
+        baseGoldPerDay: 4,
         senateMode: 'autocracy',
       }),
       carthage: createFactionState({
@@ -314,7 +314,7 @@ export class GameState {
         transports: { total: 2, inUse: 0 },
         treasury: 95,
         grain: 110,
-        baseGoldPerDay: 2,
+        baseGoldPerDay: 28,
         senateMode: 'autocracy',
       }),
       macedon: createFactionState({
@@ -327,7 +327,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 120,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       hellas: createFactionState({
@@ -340,7 +340,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 110,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       egypt: createFactionState({
@@ -353,7 +353,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 150,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       seleucids: createFactionState({
@@ -366,7 +366,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 150,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       gauls: createFactionState({
@@ -379,7 +379,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 150,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       celtiberians: createFactionState({
@@ -392,7 +392,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 110,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       iberians: createFactionState({
@@ -405,7 +405,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 120,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       lusitanians: createFactionState({
@@ -418,7 +418,7 @@ export class GameState {
         transports: { total: 0, inUse: 0 },
         treasury: 110,
         grain: 110,
-        baseGoldPerDay: 4,
+        baseGoldPerDay: 8,
         senateMode: 'autocracy',
       }),
       ...northern((r) => createFactionState({

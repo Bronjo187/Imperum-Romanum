@@ -583,10 +583,10 @@ export class UnitsModule {
       if (startUnit && def.faction === 'rome') {
         startUnit.startUnit = true;
         if (startUnit.domain === 'land' && startUnit.landClass === 'legio') {
-          startUnit.upkeepPerDay = 4;
+          startUnit.upkeepPerDay = 8;
           startUnit.upkeepGrainPerDay = 4;
         } else if (startUnit.domain === 'sea' && startUnit.shipClass === 'trireme') {
-          startUnit.upkeepPerDay = 2;
+          startUnit.upkeepPerDay = 4;
         }
       }
     }

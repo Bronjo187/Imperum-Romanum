@@ -209,7 +209,7 @@ export const CAMPAIGN_CONFIG = Object.freeze({
 
   // Söldner: sofort verfügbar, teuer im Kauf und Sold; unbezahlt meutern sie
   MERCENARY_COST_GOLD: 180,
-  MERCENARY_UPKEEP_GOLD: 6,
+  MERCENARY_UPKEEP_GOLD: 12,
   MERCENARY_MAX: 3,
 
   // Colonia auf einer Ruine (erst im Prinzipat)

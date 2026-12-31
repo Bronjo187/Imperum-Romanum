@@ -49,7 +49,7 @@ export const CURIA_CONFIG = Object.freeze({
   MAX_SEAT_BONUS: 15,
 
   // Militär-Unterhaltsbudget & Ausrichtung (Phase 2)
-  DEFAULT_MILITARY_BUDGET_CAP: 12,
+  DEFAULT_MILITARY_BUDGET_CAP: 24,
   BUDGET_EXCEEDED_SENATE_PENALTY: 7,
   /** Straf-Sold: Überschuss über `militaryBudgetCap` kostet zusätzlich `Überschuss × Mult` Gold/Tag (Senat aktiv). */
   BUDGET_EXCESS_PENALTY_MULT: 2,
@@ -75,7 +75,7 @@ export const CURIA_CONFIG = Object.freeze({
   SPEECH_MATCHED_BONUS: 18,
   SPEECH_FACTION_BOOST: 4,
   VOTE_COOLDOWN_TICKS: 210,
-  VOTE_DEFAULT_INCREMENT: 18,
+  VOTE_DEFAULT_INCREMENT: 36,
   VOTE_FAIL_SENATE_PENALTY: 4,
   VOTE_CHANCE_MIN: 5,
   VOTE_CHANCE_MAX: 95,
@@ -102,7 +102,7 @@ export const CURIA_CONFIG = Object.freeze({
   ABOLISH_OPTIMATES_TARGET: 10,
 
   // Unterhalt & Kampfmodifikatoren
-  PERSONAL_UNIT_DAILY_UPKEEP: 3,
+  PERSONAL_UNIT_DAILY_UPKEEP: 6,
   SENATE_BLOCKADE_ATTACK_MULT: 0.75,
   TREASURY_EMPTY_ATTACK_MULT: 0.75,
 
@@ -865,7 +865,7 @@ export function getUnitBaseUpkeep(unit) {
     return LAND_CLASSES.legio.upkeepPerDay;
   }
   if (unit.type === 'fleet') {
-    if (unit.shipClass === 'liburna') return 1;
+    if (unit.shipClass === 'liburna') return SHIP_CLASSES.liburna.upkeepPerDay;
     if (unit.shipClass === 'quinquereme') return SHIP_CLASSES.quinquereme.upkeepPerDay;
     return SHIP_CLASSES.trireme.upkeepPerDay;
   }
@@ -1912,7 +1912,7 @@ export class PoliticsModule {
    * Befehl: CALL_BUDGET_VOTE — Bringt eine Militärbudget-Erhöhung im Senat zur Abstimmung.
    * Deterministischer Check über SeededPRNG (nextFloat() * 100 < chance), Cooldown 210 Ticks.
    * @param {string} factionId
-   * @param {number} [increment=18]
+   * @param {number} [increment=36]
    */
   callBudgetVote(factionId, increment = CURIA_CONFIG.VOTE_DEFAULT_INCREMENT) {
     const faction = this._gameState.factions[factionId];

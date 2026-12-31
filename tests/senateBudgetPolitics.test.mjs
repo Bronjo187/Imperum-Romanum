@@ -77,13 +77,13 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
   const rome = gameState.factions.rome;
   const politics = rome.politics;
 
-  assert.equal(politics.militaryBudgetCap, 12, 'Start-Budgetlimit muss 12 Gold/Tag sein');
+  assert.equal(politics.militaryBudgetCap, 24, 'Start-Budgetlimit muss 24 Gold/Tag sein');
 
-  // Starttruppen (Early-Game-Schutz, alter Unterhalt): 1 Legion (4) + 1 Trireme (2) = 6 Gold/Tag
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 6);
+  // Starttruppen (Early-Game-Schutz, alter Unterhalt): 1 Legion (8) + 1 Trireme (4) = 12 Gold/Tag
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 12);
 
-  // Zusätzliche Einheiten spawnen -> Budget (12) überschreiten:
-  // +2 Legionen (je 5) + 1 Quinquereme (6) => 6 + 10 + 6 = 22 Gold/Tag (10 Punkte über Limit 12)
+  // Zusätzliche Einheiten spawnen -> Budget (24) überschreiten:
+  // +2 Legionen (je 10) + 1 Quinquereme (12) => 12 + 20 + 12 = 44 Gold/Tag (20 Punkte über Limit 24)
   const romePoi = mapGrid.getPoi('rome');
   const ostiaPoi = mapGrid.getPoi('ostiaPort');
   unitsModule.spawnUnit({
@@ -109,16 +109,16 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
     row: ostiaPoi.row,
   });
 
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 22);
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 44);
 
-  // 1) Solange Senat aktiv: 22 Unterhalt + Überschreitung 10 × BUDGET_EXCESS_PENALTY_MULT (2) = 42 Gold/Tag
+  // 1) Solange Senat aktiv: 44 Unterhalt + Überschreitung 20 × BUDGET_EXCESS_PENALTY_MULT (2) = 84 Gold/Tag
   assert.equal(CURIA_CONFIG.BUDGET_EXCESS_PENALTY_MULT, 2);
   politics.treasury = 300;
   stepDays(1);
-  assert.equal(politics.treasury, 300 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 42, 'Überschreitung um 10 muss 22 + 10*2 = 42 Gold/Tag kosten');
+  assert.equal(politics.treasury, 300 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 84, 'Überschreitung um 20 muss 44 + 20*2 = 84 Gold/Tag kosten');
   assert.equal(politics.budgetExceeded, true);
-  assert.equal(politics.lastDailyMilitaryUpkeep, 22);
-  assert.equal(politics.lastDailyPenaltyUpkeep, 20);
+  assert.equal(politics.lastDailyMilitaryUpkeep, 44);
+  assert.equal(politics.lastDailyPenaltyUpkeep, 40);
 
   // Politischer Tick (nach weiteren 6 Tagen = Tag 7) drückt Senatszustimmung um mindestens -5
   const senateBeforePolTick = rome.senate;
@@ -142,8 +142,8 @@ test('Phase 2 Politik (1): computeMilitaryUpkeep + Straf-Sold bei Überschreitun
   stepDays(1);
   assert.equal(
     politics.treasury,
-    treasuryBeforeAutocracyDay + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 22,
-    'Im Prinzipat (freier Goldtopf) werden alle Truppen 1:1 (22 Gold) ohne Straf-Sold bezahlt'
+    treasuryBeforeAutocracyDay + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 44,
+    'Im Prinzipat (freier Goldtopf) werden alle Truppen 1:1 (44 Gold) ohne Straf-Sold bezahlt'
   );
   assert.equal(politics.budgetExceeded, false);
   assert.equal(politics.lastDailyPenaltyUpkeep, 0);
@@ -162,7 +162,7 @@ test('Phase 2 Politik (2): SET_POLITICAL_STANCE inkl. 140-Tick-Cooldown, Militar
 
   assert.equal(politics.stance, 'optimates', 'Standard-Ausrichtung muss optimates sein');
 
-  // Start-Legion (4) + Legio II (5) + Start-Trireme (2) + Quinquereme (6) = 17 Basis-Unterhalt
+  // Start-Legion (8) + Legio II (10) + Start-Trireme (4) + Quinquereme (12) = 34 Basis-Unterhalt
   const romePoi = mapGrid.getPoi('rome');
   const ostiaPoi = mapGrid.getPoi('ostiaPort');
   unitsModule.spawnUnit({ name: 'Legio II', faction: 'rome', type: 'legion', col: romePoi.col, row: romePoi.row });
@@ -174,14 +174,14 @@ test('Phase 2 Politik (2): SET_POLITICAL_STANCE inkl. 140-Tick-Cooldown, Militar
     col: ostiaPoi.col,
     row: ostiaPoi.row,
   });
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 17);
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 34);
 
-  // Wechsel zu 'militarists' -> -15 % Unterhalt: Math.round(17 * 0.85) = 14
+  // Wechsel zu 'militarists' -> -15 % Unterhalt: Math.round(34 * 0.85) = 29
   const switchMil = dispatchCommand({ type: 'SET_POLITICAL_STANCE', faction: 'rome', stance: 'militarists' });
   assert.equal(switchMil.ok, true);
   assert.equal(politics.stance, 'militarists');
   assert.equal(politics.stanceCooldownUntilTick, CURIA_CONFIG.STANCE_COOLDOWN_TICKS);
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 14, 'Militaristen-Rabatt muss 17 -> 14 reduzieren');
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 29, 'Militaristen-Rabatt muss 34 -> 29 reduzieren');
 
   // Erneuter Wechsel während Cooldown wird abgelehnt
   rome.grain = 200;
@@ -197,7 +197,7 @@ test('Phase 2 Politik (2): SET_POLITICAL_STANCE inkl. 140-Tick-Cooldown, Militar
   const switchPop = dispatchCommand({ type: 'SET_POLITICAL_STANCE', faction: 'rome', stance: 'populares' });
   assert.equal(switchPop.ok, true);
   assert.equal(politics.stance, 'populares');
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 17, 'Ohne Militaristen wieder voller Unterhalt');
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 34, 'Ohne Militaristen wieder voller Unterhalt');
 
   // Populares-Bonus: positive Volkszufriedenheit über 7 Tage (politischer Tick)
   rome.people = 60;
@@ -304,7 +304,7 @@ test('Phase 2 Politik (3): computeBudgetVoteChance, GIVE_SENATE_SPEECH (passende
   const failVote = hFail.dispatcher.dispatch({ type: 'CALL_BUDGET_VOTE', faction: 'rome', increment: 6 });
   assert.equal(failVote.ok, true);
   assert.equal(failVote.passed, false);
-  assert.equal(failVote.newCap, 12);
+  assert.equal(failVote.newCap, 24);
   assert.ok(
     failRome.senate <= senateBeforeFail - CURIA_CONFIG.VOTE_FAIL_SENATE_PENALTY,
     `Abgelehnte Abstimmung muss Senatszufriedenheit um mind. -4 senken (${senateBeforeFail} -> ${failRome.senate})`

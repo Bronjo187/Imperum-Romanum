@@ -42,32 +42,32 @@ function ship(id, shipClass, faction = 'rome') {
 }
 
 test('Anti-Goldstau: volle Legion 5/5, Trireme 3, Quinquereme 6 – große Heere belasten den Haushalt', () => {
-  assert.equal(LAND_CLASSES.legio.upkeepPerDay, 5);
+  assert.equal(LAND_CLASSES.legio.upkeepPerDay, 10);
   assert.equal(LAND_CLASSES.legio.upkeepGrainPerDay, 5);
-  assert.equal(SHIP_CLASSES.trireme.upkeepPerDay, 3);
-  assert.equal(SHIP_CLASSES.quinquereme.upkeepPerDay, 6);
+  assert.equal(SHIP_CLASSES.trireme.upkeepPerDay, 6);
+  assert.equal(SHIP_CLASSES.quinquereme.upkeepPerDay, 12);
 
   /** @type {any[]} */
   const units = [];
   for (let i = 0; i < 20; i++) units.push(landUnit(i + 1, 'rome', 'legio', 4));
   const state = { factions: { rome: { politics: { stance: 'optimates' } } }, units: { entities: units } };
-  assert.equal(computeMilitaryUpkeep(state, 'rome'), 100, '20 Legionen = 100 Gold/Tag');
+  assert.equal(computeMilitaryUpkeep(state, 'rome'), 200, '20 Legionen = 200 Gold/Tag');
   assert.equal(computeMilitaryGrainUpkeep(state, 'rome'), 100, '20 Legionen = 100 Getreide/Tag');
 
   /** @type {any[]} */
   const fleet = [];
   for (let i = 0; i < 10; i++) fleet.push(ship(100 + i, i % 2 === 0 ? 'trireme' : 'quinquereme'));
-  assert.equal(computeMilitaryUpkeep(state, 'rome', fleet), 5 * 3 + 5 * 6);
+  assert.equal(computeMilitaryUpkeep(state, 'rome', fleet), 5 * 6 + 5 * 12);
 });
 
 test('Alt-State: gespeicherte Alt-Schiffe/-Legionen werden auf aktuelle Klassenwerte angehoben, Start-Verbände bleiben', () => {
-  const oldQuinq = { ...ship(1, 'quinquereme'), upkeepPerDay: 4 };
-  const oldLegio = { ...landUnit(2, 'rome', 'legio', 4), upkeepPerDay: 4 };
-  const startLegio = { ...landUnit(3, 'rome', 'legio', 4), upkeepPerDay: 4, startUnit: true };
+  const oldQuinq = { ...ship(1, 'quinquereme'), upkeepPerDay: 8 };
+  const oldLegio = { ...landUnit(2, 'rome', 'legio', 4), upkeepPerDay: 8 };
+  const startLegio = { ...landUnit(3, 'rome', 'legio', 4), upkeepPerDay: 8, startUnit: true };
   const state = { factions: { rome: { politics: { stance: 'optimates' } } } };
-  assert.equal(computeMilitaryUpkeep(state, 'rome', [oldQuinq]), 6);
-  assert.equal(computeMilitaryUpkeep(state, 'rome', [oldLegio]), 5);
-  assert.equal(computeMilitaryUpkeep(state, 'rome', [startLegio]), 4);
+  assert.equal(computeMilitaryUpkeep(state, 'rome', [oldQuinq]), 12);
+  assert.equal(computeMilitaryUpkeep(state, 'rome', [oldLegio]), 10);
+  assert.equal(computeMilitaryUpkeep(state, 'rome', [startLegio]), 8);
 });
 
 test('Gebäude-Gold-Sink: Stufe 1/2 bleiben günstig, Stufe 3/4 teurer', () => {

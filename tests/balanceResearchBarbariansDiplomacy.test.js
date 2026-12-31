@@ -127,11 +127,11 @@ test('2) Early-Game-Gold-Balancing (500 v. Chr.): Start-Basisgold liegt bei +2 G
   const econ = getRomeGrainEconomy(gameState, mapGrid);
   assert.equal(econ.baseGoldPerDay, 2);
 
-  // Mit 1 Start-Trireme (2 Gold/Tag Unterhalt) bleibt netto nur der Handelspakt mit Karthago
+  // Mit 1 Start-Trireme (4 Gold/Tag Unterhalt) reicht das Basisgold nicht mehr aus
   const startTreasury = gameState.factions.rome.politics.treasury;
   campaignModule._onDayTick();
   assert.equal(gameState.factions.rome.politics.lastDailyBaseGoldIncome, 2);
-  assert.equal(gameState.factions.rome.politics.treasury, startTreasury + 2 - 2 + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY);
+  assert.equal(gameState.factions.rome.politics.treasury, startTreasury + 2 - 4 + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY);
 });
 
 test('3) Barbaren-Schonfrist (45 Tage / Dilectus), Centuria-Stärke & geografische Nord-Zielwahl (Etrusker vor Rom)', () => {

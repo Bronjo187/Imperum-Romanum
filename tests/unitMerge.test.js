@@ -113,7 +113,7 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
 
   const goldBefore = computeMilitaryUpkeep(gameState, 'rome');
   const grainBefore = computeMilitaryGrainUpkeep(gameState, 'rome');
-  assert.equal(goldBefore, 2);
+  assert.equal(goldBefore, 4);
   assert.equal(grainBefore, 2);
 
   const preview = getMergePreview(gameState, c1.id, [c2.id]);
@@ -123,7 +123,7 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
   assert.equal(preview.combinedHp, 45);
   assert.equal(preview.newMaxHp, 90);
   assert.equal(preview.newAttack, 12);
-  assert.equal(preview.newUpkeepGold, 2);
+  assert.equal(preview.newUpkeepGold, 4);
   assert.equal(preview.newUpkeepGrain, 2);
   assert.equal(preview.formationDays, 2);
 
@@ -139,7 +139,7 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
   assert.equal(c1.hp, 45);
   assert.equal(c1.maxHp, 90);
   assert.equal(c1.attack, 12);
-  assert.equal(c1.upkeepPerDay, 2);
+  assert.equal(c1.upkeepPerDay, 4);
   assert.equal(c1.upkeepGrainPerDay, 2);
   assert.equal(c1.speedTilesPerDay, 4.6);
   assert.equal(c1.visionRadius, 6);
@@ -178,7 +178,7 @@ test('1) Kein Masse-/Heilungs-Exploit: 2x Centuria -> Cohors & 2x Cohors -> Legi
   assert.equal(k1.hp, 180);
   assert.equal(k1.maxHp, 180);
   assert.equal(k1.attack, 24);
-  assert.equal(k1.upkeepPerDay, 5);
+  assert.equal(k1.upkeepPerDay, 10);
   assert.equal(k1.upkeepGrainPerDay, 5);
   assert.equal(k1.speedTilesPerDay, 4.0);
   assert.equal(k1.visionRadius, 6);
