@@ -16,6 +16,7 @@ import {
   normalizeSelectionBox,
   selectUnitsInScreenBox,
 } from '../src/units/unitSelection.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createHarness() {
   const eventBus = new EventBus();
@@ -25,6 +26,7 @@ function createHarness() {
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus });
   return { eventBus, timeSystem, gameState, mapGrid, unitsModule, dispatcher };
 }

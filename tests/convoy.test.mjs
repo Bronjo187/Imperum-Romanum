@@ -9,12 +9,14 @@ import { UnitsModule } from '../src/units/unitsModule.js';
 import { SHIP_CLASSES } from '../src/units/unitTypes.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { dispatchGroupMoveOrder } from '../src/units/unitSelection.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createEnv() {
   const eventBus = new EventBus();
   const gameState = new GameState({ timeSystem: new TimeSystem({ eventBus }), eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ mapGrid, gameState, eventBus });
+  spawnStartFleet(unitsModule, mapGrid);
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus, gameState });
   return { mapGrid, unitsModule, dispatcher };
 }

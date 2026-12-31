@@ -19,6 +19,7 @@ import {
   computeMilitaryUpkeep,
   syncSenateFromCuria,
 } from '../src/gameplay/politicsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createBarracksTestEnv() {
   const eventBus = new EventBus();
@@ -29,6 +30,7 @@ function createBarracksTestEnv() {
   const prng = new SeededPRNG(gameState.prngState);
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const fogOfWar = new FogOfWarModule({ gameState, mapGrid, unitsModule, eventBus });
   const campaignModule = new CampaignModule({
     gameState,
@@ -106,7 +108,7 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
       attack: 6,
       buildCost: 35,
       buildTicks: 30,
-      upkeepPerDay: 1,
+      upkeepPerDay: 2,
       upkeepGrainPerDay: 1,
       requiresMandate: false,
     }
@@ -135,7 +137,7 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
       attack: 12,
       buildCost: 70,
       buildTicks: 70,
-      upkeepPerDay: 2,
+      upkeepPerDay: 4,
       upkeepGrainPerDay: 2,
       requiresMandate: false,
     }
@@ -164,7 +166,7 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
       attack: 24,
       buildCost: 140,
       buildTicks: 140,
-      upkeepPerDay: 5,
+      upkeepPerDay: 10,
       upkeepGrainPerDay: 5,
       requiresMandate: true,
     }
@@ -176,9 +178,10 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
     assert.equal(co[prop] * 2, l[prop], `2×cohors.${prop} muss 1×legio.${prop} entsprechen`);
   }
   // Anti-Goldstau: Unterhalt (Gold & Getreide) ist für volle Legionen bewusst um +1 teurer als lineare Parität
-  for (const prop of ['upkeepPerDay', 'upkeepGrainPerDay']) {
-    assert.equal(c[prop] * 4 + 1, l[prop], `Legion-Aufschlag auf ${prop}`);
-    assert.equal(co[prop] * 2 + 1, l[prop], `Legion-Aufschlag auf ${prop}`);
+  // Gold-Unterhalt zählt doppelt, Getreide einfach
+  for (const [prop, extra] of /** @type {const} */ ([['upkeepPerDay', 2], ['upkeepGrainPerDay', 1]])) {
+    assert.equal(c[prop] * 4 + extra, l[prop], `Legion-Aufschlag auf ${prop}`);
+    assert.equal(co[prop] * 2 + extra, l[prop], `Legion-Aufschlag auf ${prop}`);
   }
 
   // Legio I Italica startet sauber mit landClass: 'legio'
@@ -190,7 +193,7 @@ test('Phase 3A-1 (1): LAND_CLASSES Stats, lineare Parität (4×centuria === 2×c
   assert.equal(legioI.maxHp, 180);
   assert.equal(legioI.hp, 180);
   assert.equal(legioI.attack, 24);
-  assert.equal(legioI.upkeepPerDay, 4);
+  assert.equal(legioI.upkeepPerDay, 8);
   assert.equal(legioI.upkeepGrainPerDay, 4);
   assert.equal(legioI.heroId, null);
 
@@ -359,14 +362,14 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
     row: romePoi.row,
   });
 
-  // Erwarteter Gold-Unterhalt: 4 (Start-Legio I) + 2 (Start-Trireme) + 1 (Centuria) + 2 (Cohors) + 5 (Legio) = 14
+  // Erwarteter Gold-Unterhalt: 8 (Start-Legio I) + 6 (Trireme) + 2 (Centuria) + 4 (Cohors) + 10 (Legio) = 30
   // Erwarteter Getreide-Unterhalt Einheiten: 4 + 0 + 1 + 2 + 5 = 12 (+ 2 Basisverbrauch = 14)
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 14);
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 30);
   assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), 12);
 
   stepBaseTicks(10); // 1 Tag
 
-  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 14, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
+  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 30, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
     120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 12,

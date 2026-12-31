@@ -14,6 +14,7 @@ import {
   assignHeroToUnit,
   getHeroUsedCommandWeight,
 } from '../src/gameplay/heroesModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createTestHarness() {
   const eventBus = new EventBus();
@@ -23,6 +24,7 @@ function createTestHarness() {
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus });
   gameState.factions.rome.fogOfWar = { fogDirty: false };
   return { eventBus, timeSystem, gameState, mapGrid, unitsModule, dispatcher };

@@ -13,6 +13,7 @@ import { CampaignModule, CAMPAIGN_CONFIG } from '../src/gameplay/campaignModule.
 import { ROME_GRAIN_ECONOMY_DEFAULTS } from '../src/gameplay/buildingsModule.js';
 import { CURIA_CONFIG, computeMilitaryGrainUpkeep, computeMilitaryUpkeep } from '../src/gameplay/politicsModule.js';
 import { FogOfWarModule } from '../src/fog/fogOfWar.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createConquestHarness({
   seed = 1337,
@@ -29,6 +30,7 @@ function createConquestHarness({
   gameState.diplomacy.relations['carthage:rome'].status = 'war';
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(seed, gameState);
   const campaignModule = new CampaignModule({
     gameState,

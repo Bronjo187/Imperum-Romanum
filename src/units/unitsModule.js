@@ -543,9 +543,7 @@ export class UnitsModule {
   }
 
   /**
-   * Spawnt die 2 Start-Einheiten exakt auf den geprüften POIs aus Schritt 2B:
-   * 1. Legio I Italica (id: 1, land) am POI "rome"
-   * 2. Classis Tyrrhena (id: 2, sea) am POI "ostiaPort"
+   * Spawnt die Start-Einheiten auf den POIs: Legio I Italica an "rome" (erst nach dem Dilectus).
    */
   spawnInitialUnits() {
     if (!this._mapGrid) {
@@ -578,15 +576,13 @@ export class UnitsModule {
         col: poi.col,
         row: poi.row,
       });
-      // Early-Game-Schutz: römische Start-Verbände behalten den bisherigen Unterhalt (Legion 4/4, Trireme 2),
+      // Early-Game-Schutz: römische Start-Verbände behalten den bisherigen Unterhalt (8 Gold, 4 Getreide),
       // damit Start-Rom spielbar bleibt; der verschärfte Großverbands-Unterhalt greift erst für Neurekrutierungen.
       if (startUnit && def.faction === 'rome') {
         startUnit.startUnit = true;
         if (startUnit.domain === 'land' && startUnit.landClass === 'legio') {
-          startUnit.upkeepPerDay = 4;
+          startUnit.upkeepPerDay = 8;
           startUnit.upkeepGrainPerDay = 4;
-        } else if (startUnit.domain === 'sea' && startUnit.shipClass === 'trireme') {
-          startUnit.upkeepPerDay = 2;
         }
       }
     }

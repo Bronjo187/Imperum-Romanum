@@ -47,7 +47,7 @@ Je Phase: Logik mit kleinen Node-Tests, UI/3D mit Screenshot, dann committen.
 - [x] Söldneraufstand bei leerer Kasse
 - [x] Billiger Nachschub für Rom aus treuen italischen Städten
 - Fertig, wenn: Eine leere Kasse löst deterministisch einen Aufstand aus.
-- Umgesetzt: Karthago wirbt im Krieg Söldner (`HIRE_MERCENARIES`, 180 Gold, Sold 6); reicht die Kasse nicht, meutern sie (bekämpfen Heere, erobern keine Städte Karthagos). Rom zahlt in treuen italischen Städten (Loyalität ≥ 70) 30 % weniger. Nicht in einer Partie erprobt.
+- Umgesetzt: Karthago wirbt im Krieg Söldner (`HIRE_MERCENARIES`, 180 Gold, Sold 12); reicht die Kasse nicht, meutern sie (bekämpfen Heere, erobern keine Städte Karthagos). Rom zahlt in treuen italischen Städten (Loyalität ≥ 70) 30 % weniger. Nicht in einer Partie erprobt.
 
 ## Phase 6 – Numidien & Entmilitarisierung (6)
 - [x] Friedensoption Kriegsverbot (keine Rekrutierung nach Vorgabe)

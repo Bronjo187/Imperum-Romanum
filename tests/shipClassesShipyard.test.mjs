@@ -22,6 +22,7 @@ import {
   CampaignModule,
   getEffectiveAttack,
 } from '../src/gameplay/campaignModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createHarness() {
   const eventBus = new EventBus();
@@ -29,6 +30,7 @@ function createHarness() {
   const gameState = new GameState({ timeSystem, eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({
     gameState,
@@ -80,7 +82,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
   assert.equal(fleet.attack, 16);
   assert.equal(fleet.visionRadius, 8);
   assert.equal(fleet.speedTilesPerDay, 6.0);
-  assert.equal(fleet.upkeepPerDay, 2);
+  assert.equal(fleet.upkeepPerDay, 6);
   assert.equal(computePatrolTileBudget(fleet.shipClass, fleet.shipCount), 50);
 
   // Erwartete Werte aller 3 Kampfschiff-Klassen prüfen
@@ -91,7 +93,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       attack: 12,
       visionRadius: 10,
       speedTilesPerDay: 7.0,
-      upkeepPerDay: 1,
+      upkeepPerDay: 2,
       buildCost: 45,
       buildTicks: 50,
       patrolBudget: 70,
@@ -102,7 +104,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       attack: 16,
       visionRadius: 8,
       speedTilesPerDay: 6.0,
-      upkeepPerDay: 3,
+      upkeepPerDay: 6,
       buildCost: 75,
       buildTicks: 90,
       patrolBudget: 50,
@@ -113,7 +115,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
       attack: 26,
       visionRadius: 6,
       speedTilesPerDay: 4.8,
-      upkeepPerDay: 6,
+      upkeepPerDay: 12,
       buildCost: 130,
       buildTicks: 140,
       patrolBudget: 35,
@@ -255,7 +257,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(liburna.maxHp, 85);
   assert.equal(liburna.attack, 12);
   assert.equal(liburna.visionRadius, 10);
-  assert.equal(liburna.upkeepPerDay, 1);
+  assert.equal(liburna.upkeepPerDay, 2);
   assert.equal(liburna.state, 'idle');
   assert.equal(liburna.prevPos.x, liburna.currPos.x);
   assert.equal(liburna.prevPos.y, liburna.currPos.y);
@@ -274,7 +276,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(quinq.maxHp, 190);
   assert.equal(quinq.attack, 26);
   assert.equal(quinq.visionRadius, 6);
-  assert.equal(quinq.upkeepPerDay, 6);
+  assert.equal(quinq.upkeepPerDay, 12);
   assert.equal(quinq.state, 'idle');
   assert.equal(quinq.prevPos.x, quinq.currPos.x);
   assert.equal(quinq.prevPos.y, quinq.currPos.y);
