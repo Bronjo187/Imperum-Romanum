@@ -11,12 +11,14 @@ import { CampaignModule } from '../src/gameplay/campaignModule.js';
 import { FogOfWarModule, FOG_VISIBLE } from '../src/fog/fogOfWar.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { ensureCuriaPolitics } from '../src/gameplay/politicsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createEnv() {
   const eventBus = new EventBus();
   const gameState = new GameState({ timeSystem: new TimeSystem({ eventBus }), eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ mapGrid, gameState, eventBus });
+  spawnStartFleet(unitsModule, mapGrid);
   const campaign = new CampaignModule({
     gameState, mapGrid, unitsModule, eventBus, prng: new SeededPRNG(7, gameState),
     spawnCaravan: false, spawnPirate: false, spawnBarbarian: false, spawnCarthage: false,

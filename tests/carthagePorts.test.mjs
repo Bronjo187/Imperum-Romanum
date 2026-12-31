@@ -15,6 +15,7 @@ import { GameState } from '../src/state/gameState.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule } from '../src/gameplay/campaignModule.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE, FogOfWarModule } from '../src/fog/fogOfWar.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createCarthageHarness() {
   const eventBus = new EventBus();
@@ -22,6 +23,7 @@ function createCarthageHarness() {
   const gameState = new GameState({ timeSystem, eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({
     gameState,

@@ -21,6 +21,7 @@ import {
   syncSenateFromCuria,
   isSenateSupplyBlockaded,
 } from '../src/gameplay/politicsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +34,7 @@ function createCuriaHarness({ startPaused = false } = {}) {
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({
     gameState,

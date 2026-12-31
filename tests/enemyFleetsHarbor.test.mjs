@@ -10,12 +10,14 @@ import { GameState } from '../src/state/gameState.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
 import { CampaignModule } from '../src/gameplay/campaignModule.js';
 import { getDiplomacyRelation } from '../src/gameplay/diplomacyModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function setup() {
   const eventBus = new EventBus();
   const gameState = new GameState({ timeSystem: new TimeSystem({ eventBus, startPaused: false }), eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const campaign = new CampaignModule({
     gameState,
     mapGrid,

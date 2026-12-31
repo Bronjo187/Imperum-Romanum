@@ -23,6 +23,7 @@ import {
   getDiplomacyRelation,
 } from '../src/gameplay/diplomacyModule.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createSetup(opts = {}) {
   const eventBus = new EventBus();
@@ -31,6 +32,7 @@ function createSetup(opts = {}) {
   const mapGrid = new MapGrid();
   const prng = new SeededPRNG(12345, gameState);
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const campaignModule = new CampaignModule({
     gameState,
     mapGrid,
@@ -127,11 +129,11 @@ test('2) Early-Game-Gold-Balancing (500 v. Chr.): Start-Basisgold liegt bei +2 G
   const econ = getRomeGrainEconomy(gameState, mapGrid);
   assert.equal(econ.baseGoldPerDay, 2);
 
-  // Mit 1 Start-Trireme (4 Gold/Tag Unterhalt) reicht das Basisgold nicht mehr aus
+  // Mit 1 Start-Trireme (6 Gold/Tag Unterhalt) reicht das Basisgold nicht mehr aus
   const startTreasury = gameState.factions.rome.politics.treasury;
   campaignModule._onDayTick();
   assert.equal(gameState.factions.rome.politics.lastDailyBaseGoldIncome, 2);
-  assert.equal(gameState.factions.rome.politics.treasury, startTreasury + 2 - 4 + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY);
+  assert.equal(gameState.factions.rome.politics.treasury, startTreasury + 2 - 6 + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY);
 });
 
 test('3) Barbaren-Schonfrist (45 Tage / Dilectus), Centuria-Stärke & geografische Nord-Zielwahl (Etrusker vor Rom)', () => {

@@ -687,13 +687,4 @@ export const INITIAL_UNIT_SPAWNS = Object.freeze([
     landClass: /** @type {'legio'} */ ('legio'),
     poiId: 'rome',
   }),
-  Object.freeze({
-    id: 2,
-    name: 'Classis Tyrrhena',
-    faction: 'rome',
-    type: /** @type {'fleet'} */ ('fleet'),
-    shipClass: /** @type {'trireme'} */ ('trireme'),
-    shipCount: 1,
-    poiId: 'ostiaPort',
-  }),
 ]);

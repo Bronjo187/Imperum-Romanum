@@ -19,6 +19,7 @@ import {
   computeMilitaryUpkeep,
   syncSenateFromCuria,
 } from '../src/gameplay/politicsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createBarracksTestEnv() {
   const eventBus = new EventBus();
@@ -29,6 +30,7 @@ function createBarracksTestEnv() {
   const prng = new SeededPRNG(gameState.prngState);
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const fogOfWar = new FogOfWarModule({ gameState, mapGrid, unitsModule, eventBus });
   const campaignModule = new CampaignModule({
     gameState,
@@ -360,14 +362,14 @@ test('Phase 3A-1 (3): Tages-Unterhalt (Gold & Getreide) für Land-Klassen & SHIP
     row: romePoi.row,
   });
 
-  // Erwarteter Gold-Unterhalt: 4 (Start-Legio I) + 2 (Start-Trireme) + 1 (Centuria) + 2 (Cohors) + 5 (Legio) = 14
+  // Erwarteter Gold-Unterhalt: 8 (Start-Legio I) + 6 (Trireme) + 2 (Centuria) + 4 (Cohors) + 10 (Legio) = 30
   // Erwarteter Getreide-Unterhalt Einheiten: 4 + 0 + 1 + 2 + 5 = 12 (+ 2 Basisverbrauch = 14)
-  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 28);
+  assert.equal(computeMilitaryUpkeep(gameState, 'rome'), 30);
   assert.equal(computeMilitaryGrainUpkeep(gameState, 'rome'), 12);
 
   stepBaseTicks(10); // 1 Tag
 
-  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 28, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
+  assert.equal(rome.politics.treasury, 200 + rome.baseGoldPerDay + DIPLOMACY_CONFIG.PACT_TRADE_GOLD_PER_DAY - 30, 'Tages-Tick muss exakten Gold-Unterhalt abbuchen');
   assert.equal(
     rome.grain,
     120 + ROME_GRAIN_ECONOMY_DEFAULTS.BASE_PRODUCTION - CAMPAIGN_CONFIG.DAILY_GRAIN_CONSUMPTION - 12,

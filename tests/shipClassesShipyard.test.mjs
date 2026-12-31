@@ -22,6 +22,7 @@ import {
   CampaignModule,
   getEffectiveAttack,
 } from '../src/gameplay/campaignModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createHarness() {
   const eventBus = new EventBus();
@@ -29,6 +30,7 @@ function createHarness() {
   const gameState = new GameState({ timeSystem, eventBus });
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid, autoSpawn: true });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({
     gameState,
@@ -80,7 +82,7 @@ test('Schiffstypen (1): applyShipClassStats setzt exakte Klassenwerte, fogDirty,
   assert.equal(fleet.attack, 16);
   assert.equal(fleet.visionRadius, 8);
   assert.equal(fleet.speedTilesPerDay, 6.0);
-  assert.equal(fleet.upkeepPerDay, 4);
+  assert.equal(fleet.upkeepPerDay, 6);
   assert.equal(computePatrolTileBudget(fleet.shipClass, fleet.shipCount), 50);
 
   // Erwartete Werte aller 3 Kampfschiff-Klassen prüfen

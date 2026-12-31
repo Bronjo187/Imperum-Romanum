@@ -15,6 +15,7 @@ import {
   isTileInPatrolZone,
 } from '../src/units/patrolZone.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createPatrolHarness({ startPaused = false, initialSpeedLevel = 1 } = {}) {
   const eventBus = new EventBus();
@@ -25,6 +26,7 @@ function createPatrolHarness({ startPaused = false, initialSpeedLevel = 1 } = {}
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus });
 
   engine.registerSimulationUpdater((dt) => unitsModule.updateSimulation(dt));

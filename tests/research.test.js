@@ -36,6 +36,7 @@ import {
 import { computeMilitaryGrainUpkeep, computePeopleDailyDrift } from '../src/gameplay/politicsModule.js';
 import { CommandDispatcher } from '../src/core/commandDispatcher.js';
 import { SeededPRNG } from '../src/core/prng.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createHarness() {
   const eventBus = new EventBus();
@@ -45,6 +46,7 @@ function createHarness() {
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(gameState.prngState, gameState);
   const campaignModule = new CampaignModule({ gameState, mapGrid, unitsModule, eventBus, prng });
   const researchModule = new ResearchModule({ gameState, eventBus, mapGrid });

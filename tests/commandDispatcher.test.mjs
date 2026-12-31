@@ -8,6 +8,7 @@ import { GameState } from '../src/state/gameState.js';
 import { MapGrid } from '../src/map/mapGrid.js';
 import { geoToWorld } from '../src/map/italyGeography.js';
 import { UnitsModule } from '../src/units/unitsModule.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 function createDispatcherHarness() {
   const eventBus = new EventBus();
@@ -17,6 +18,7 @@ function createDispatcherHarness() {
   gameState.factions.rome.research.levels.army = 1;
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const dispatcher = new CommandDispatcher({ unitsModule, eventBus });
   return { eventBus, mapGrid, unitsModule, dispatcher };
 }

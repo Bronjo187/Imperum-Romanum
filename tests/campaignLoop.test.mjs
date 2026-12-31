@@ -19,6 +19,7 @@ import {
   ROMAN_FLEET_RESPAWN_TICKS,
 } from '../src/gameplay/campaignModule.js';
 import { FogOfWarModule, isUnitVisibleToFaction, isTileVisible, getFogStats } from '../src/fog/fogOfWar.js';
+import { spawnStartFleet } from './helpers/startFleet.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,6 +44,7 @@ function createCampaignHarness({
   }
   const mapGrid = new MapGrid();
   const unitsModule = new UnitsModule({ gameState, eventBus, mapGrid });
+  spawnStartFleet(unitsModule, mapGrid);
   const prng = new SeededPRNG(seed, gameState);
   const campaign = new CampaignModule({
     gameState,
