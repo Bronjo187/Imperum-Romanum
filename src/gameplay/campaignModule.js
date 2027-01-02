@@ -41,6 +41,7 @@ import {
   getRomeBuildingGoldIncome,
   getRomeBuildingGoldUpkeep,
   getRomeGrainEconomy,
+  getBuildingLevelTotal,
   getRomeMaxGrain,
   processConstructionQueue,
 } from './buildingsModule.js';
@@ -112,7 +113,7 @@ export const CAMPAIGN_CONFIG = Object.freeze({
   DAILY_GRAIN_PRODUCTION: 6,
   DAILY_GRAIN_CONSUMPTION: 2,
   DAILY_ROME_BASE_GOLD_INCOME: 2,
-  /** Tage zwischen zwei Goldfähren einer Küstenstadt */
+  /** Tage zwischen zwei Versorgungsfähren (Gold + Getreide) einer Küstenstadt */
   GOLD_SHIP_INTERVAL_DAYS: 3,
   STARVATION_PEOPLE_PENALTY: 2,
   DAILY_ROME_HEAL_HP: 5,
@@ -957,7 +958,7 @@ export class CampaignModule {
     this._activeCaravanId = null;
     /** @type {Set<string>} Staaten, die seit der letzten Prüfung eine Stadt verloren haben */
     this._lostCityFactions = new Set();
-    /** @type {Map<number, string>} Goldfähre (Einheit) -> Herkunftsstadt */
+    /** @type {Map<number, string>} Versorgungsfähre (Einheit) -> Herkunftsstadt */
     this._goldShips = new Map();
     /** @type {number | null} */
     this._activePirateId = null;
@@ -1284,9 +1285,9 @@ export class CampaignModule {
     this._lostCityFactions.clear();
   }
 
-  // --- Goldfähren --------------------------------------------------------------------
+  // --- Versorgungsfähren --------------------------------------------------------------------
 
-  /** Steuern von Küstenstädten mit Seehafen reisen per Schiff nach Ostia. */
+  /** Steuern und Ernte von Küstenstädten mit Seehafen reisen per Schiff nach Ostia. */
   _shipsTaxBySea(city) {
     if (!city.portId || city.portId === 'ostiaPort' || city.id === 'rome') return false;
     const port = this._mapGrid.getPort?.(city.portId);
@@ -1303,20 +1304,23 @@ export class CampaignModule {
     const ostia = this._mapGrid.getPoi('ostiaPort');
     if (!ostia) return;
     for (const city of this._mapGrid.getAllCities()) {
-      if (city.faction !== 'rome' || city.razed || !(city.pendingTradeGold > 0)) continue;
+      if (city.faction !== 'rome' || city.razed || !(city.pendingTradeGold > 0 || city.pendingTradeGrain > 0)) continue;
       city.tradeDays = (city.tradeDays || 0) + 1;
       if (city.tradeDays < CAMPAIGN_CONFIG.GOLD_SHIP_INTERVAL_DAYS) continue;
       if ([...this._goldShips.values()].includes(city.id)) continue;
       const port = this._mapGrid.getPort(city.portId);
       const unit = this._unitsModule.spawnUnit({
-        name: `Goldfähre ${city.name}`,
+        name: `Versorgungsfähre ${city.name}`,
         faction: 'rome',
         type: 'caravan',
         col: port.col,
         row: port.row,
       });
-      unit.cargoGold = city.pendingTradeGold;
+      unit.cargoGold = city.pendingTradeGold || 0;
+      unit.cargoGrain = city.pendingTradeGrain || 0;
       city.pendingTradeGold = 0;
+    city.pendingTradeGrain = 0;
+      city.pendingTradeGrain = 0;
       city.tradeDays = 0;
       this._goldShips.set(unit.id, city.id);
       this._unitsModule.issueMoveOrder(unit.id, ostia.col, ostia.row);
@@ -1338,14 +1342,21 @@ export class CampaignModule {
         if (unit.state === 'idle') this._unitsModule.issueMoveOrder(unitId, ostia.col, ostia.row);
         continue;
       }
-      const gold = unit.cargoGold;
-      const politics = ensureCuriaPolitics(this._gameState.factions.rome);
+      const gold = unit.cargoGold || 0;
+      const grain = unit.cargoGrain || 0;
+      const rome = this._gameState.factions.rome;
+      const politics = ensureCuriaPolitics(rome);
       if (politics) politics.treasury += gold;
+      rome.grain = clamp(
+        rome.grain + grain,
+        CAMPAIGN_CONFIG.GRAIN_MIN,
+        getRomeGrainEconomy(this._gameState, this._mapGrid).maxGrain
+      );
       this._goldShips.delete(unitId);
       this._unitsModule.removeUnit(unitId);
-      this._gameState.pushLog('system', 'Gold geliefert', `+${gold} Gold in Ostia`);
+      this._gameState.pushLog('system', 'Ladung geliefert', `+${gold} Gold, +${grain} Getreide in Ostia`);
       this._eventBus.emit('politics:curiaUpdated', { factionId: 'rome' });
-      this._eventBus.emit('campaign:goldDelivered', { tick, gold });
+      this._eventBus.emit('campaign:goldDelivered', { tick, gold, grain });
     }
   }
 
@@ -2573,6 +2584,10 @@ export class CampaignModule {
     const politics = ensureCuriaPolitics(rome);
     const units = this._unitsModule.getAllUnits();
 
+    // Seeweg vorab bestimmen, damit die Getreide-Bilanz verschiffte Ernte nicht doppelt zählt
+    for (const city of this._mapGrid.getAllCities()) {
+      if (city.faction === 'rome') this._shipsTaxBySea(city);
+    }
     const grainEconomy = getRomeGrainEconomy(this._gameState, this._mapGrid);
     rome.maxGrain = grainEconomy.maxGrain;
     if (politics) {
@@ -3513,9 +3528,9 @@ export class CampaignModule {
         'Piraten versenkt',
         `Volk +${impulse.peopleGain.toFixed(1)}, Kasse +${CURIA_CONFIG.PIRATE_DEFEAT_TREASURY} Gold`
       );
-    } else if (unit.type === 'caravan' && unit.cargoGold > 0) {
+    } else if (unit.type === 'caravan' && (unit.cargoGold > 0 || unit.cargoGrain > 0)) {
       this._goldShips.delete(unit.id);
-      this._gameState.pushLog('system', 'Goldfähre versenkt', `${unit.cargoGold} Gold verloren`);
+      this._gameState.pushLog('system', 'Versorgungsfähre versenkt', `${unit.cargoGold} Gold und ${unit.cargoGrain || 0} Getreide verloren`);
     } else if (unit.type === 'caravan') {
       rome.stats.caravansLost += 1;
       rome.people = clamp(
@@ -3689,6 +3704,7 @@ export class CampaignModule {
 
     city.faction = newFaction;
     city.pendingTradeGold = 0;
+    city.pendingTradeGrain = 0;
     if (oldFaction !== 'rome' && isDiplomaticFaction(oldFaction)) this._lostCityFactions.add(oldFaction);
 
     if (city.portId && typeof this._mapGrid.getPort === 'function') {
@@ -4484,6 +4500,7 @@ export class CampaignModule {
     city.nextCombatAtTick = 0;
     city.respawnReadyAtTick = -1;
     city.pendingTradeGold = 0;
+    city.pendingTradeGrain = 0;
     city.hostages = false;
     if (city.colonia) {
       city.colonia = false;
@@ -4711,6 +4728,11 @@ export class CampaignModule {
           politics.treasury = Math.max(0, politics.treasury + netGold);
           changed = true;
         }
+      }
+
+      const villaLvl = city.buildings?.villa_rustica || 0;
+      if (villaLvl > 0 && this._shipsTaxBySea(city)) {
+        city.pendingTradeGrain = (city.pendingTradeGrain || 0) + getBuildingLevelTotal('villa_rustica', villaLvl);
       }
 
       // b) Tägliche Versorgung (Getreide-Unterhalt wird zentral über getRomeGrainEconomy im Tages-Tick abgezogen)
