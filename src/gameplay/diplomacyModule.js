@@ -60,6 +60,16 @@ export const DIPLOMACY_CONFIG = Object.freeze({
   WHITE_PEACE_TRUCE_TICKS: 300, // 30 Spieltage
   TRIBUTE_TRUCE_TICKS: 300, // 30 Spieltage
   SUBJUGATE_TRUCE_TICKS: 600, // 60 Spieltage
+  TICKS_PER_YEAR: 3650,
+  /** Zwangswaffenstillstand nach jedem Frieden zwischen Rom und Karthago (10 Jahre) */
+  PUNIC_TRUCE_TICKS: 36500,
+  /** Reparationen Karthagos laufen ein Jahr lang */
+  REPARATION_TICKS: 3650,
+  /** Ab dieser Kriegsdauer gegen Karthago folgt Kriegsmüdigkeit (1 Jahr) */
+  WEARINESS_MIN_WAR_TICKS: 3650,
+  WEARINESS_TICKS: 7300, // 2 Jahre
+  WEARY_WAR_PEOPLE_PENALTY: -12,
+  WEARY_WAR_SENATE_PENALTY: -10,
   TRIBUTE_MIN_WAR_SCORE: 25,
   SUBJUGATE_MIN_WAR_SCORE: 60,
   TRIBUTE_GOLD_PER_DAY: 4,
@@ -729,6 +739,16 @@ export function declareWar(
   rel.demilitarizedUntilBaseTick = 0;
   rel.pact = false;
   rel.status = 'war';
+  rel.warStartedAtBaseTick = nowTick;
+  const punicRel = getDiplomacyRelation(state, 'rome', 'carthage');
+  const warWeary = faction === 'rome' && nowTick < (punicRel?.wearinessUntilBaseTick || 0);
+  if (rel === punicRel) {
+    rel.warCount = (rel.warCount || 0) + 1;
+    rel.africaDecree = false;
+    rel.attritionWarned = false;
+    rel.tributeUntilBaseTick = 0;
+    rel.punicPeaceAtBaseTick = -1;
+  }
   rel.relation = clamp(rel.relation + relDelta, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
   rel.warScore = 0;
   rel.truceUntilBaseTick = 0;
@@ -778,6 +798,19 @@ export function declareWar(
     }
   }
 
+  if (warWeary) {
+    const rome = state.factions?.rome;
+    if (rome && Number.isFinite(rome.people)) {
+      rome.people = clamp(rome.people + DIPLOMACY_CONFIG.WEARY_WAR_PEOPLE_PENALTY, 0, 100);
+    }
+    const groups = rome?.politics?.factions;
+    if (groups) {
+      for (const id of ['optimates', 'populares']) {
+        groups[id] = clamp(groups[id] + DIPLOMACY_CONFIG.WEARY_WAR_SENATE_PENALTY, 0, 100);
+      }
+    }
+  }
+
   if (typeof state.pushLog === 'function') {
     state.pushLog(
       'political',
@@ -793,6 +826,7 @@ export function declareWar(
       hasCasusBelli: hasCb,
       casusBelli: rel.casusBelli,
       pactBroken,
+      warWeary,
       penalties: { people: peoplePenalty, optimates: optimatesPenalty, neighbors: neighborRelationPenalty },
       worldTension: dip.worldTension,
       relation: rel,
@@ -891,6 +925,12 @@ export function offerPeace(
     };
   }
 
+  const punic = faction === 'rome' && targetFaction === 'carthage';
+  // Erster Punischer Krieg: begrenzte Ziele, keine Unterwerfung Karthagos
+  if (punic && terms === 'subjugate' && rel.warCount === 1) {
+    return { ok: false, reason: 'first_war_limited' };
+  }
+
   if (terms === 'demilitarize') {
     rel.status = 'truce';
     rel.truceUntilBaseTick = nowTick + DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS;
@@ -920,6 +960,22 @@ export function offerPeace(
     rel.tributePerDay = DIPLOMACY_CONFIG.SUBJUGATE_GOLD_PER_DAY;
     rel.tributePayer = targetFaction;
     rel.relation = clamp(rel.relation - 15, DIPLOMACY_CONFIG.RELATION_MIN, DIPLOMACY_CONFIG.RELATION_MAX);
+  }
+
+  if (punic) {
+    if (terms === 'tribute') {
+      rel.tributeUntilBaseTick = nowTick + DIPLOMACY_CONFIG.REPARATION_TICKS;
+      rel.cedeIslands = true;
+    }
+    if (terms !== 'subjugate') {
+      rel.truceUntilBaseTick = nowTick + DIPLOMACY_CONFIG.PUNIC_TRUCE_TICKS;
+      rel.punicPeaceAtBaseTick = nowTick;
+      rel.interludeStep = 0;
+      rel.nextRearmAtBaseTick = nowTick + DIPLOMACY_CONFIG.TICKS_PER_YEAR;
+    }
+    if (rel.warStartedAtBaseTick >= 0 && nowTick - rel.warStartedAtBaseTick >= DIPLOMACY_CONFIG.WEARINESS_MIN_WAR_TICKS) {
+      rel.wearinessUntilBaseTick = nowTick + DIPLOMACY_CONFIG.WEARINESS_TICKS;
+    }
   }
 
   rel.warScore = 0;
@@ -1095,6 +1151,12 @@ export function processDiplomacyDailyTick(
           tick: currentBaseTick,
         });
       }
+    }
+
+    if (rel.tributeUntilBaseTick > 0 && currentBaseTick >= rel.tributeUntilBaseTick) {
+      rel.tributeUntilBaseTick = 0;
+      rel.tributePerDay = 0;
+      rel.tributePayer = null;
     }
 
     if (

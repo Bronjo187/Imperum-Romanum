@@ -352,8 +352,11 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
   }
   const taxesAndOccupation = round2(clamp(occupationPenalty, -0.15, 0));
 
-  // 5) Kriegsmüdigkeit (laufende Gefechte & Verluste, bis -0.15)
+  // 5) Kriegsmüdigkeit (laufende Gefechte & Verluste, bis -0.15; langer Punischer Krieg bis -0.3)
   let weariness = 0;
+  const punic = state?.diplomacy?.relations?.['carthage:rome'];
+  const longWar = factionId === 'rome' && punic?.status === 'war'
+    && getCurrentBaseTick(state) - punic.warStartedAtBaseTick >= 2 * DIPLOMACY_CONFIG.TICKS_PER_YEAR;
   const units = Array.isArray(state?.units?.entities) ? state.units.entities : [];
   let inActiveCombat = false;
   for (let i = 0; i < units.length; i++) {
@@ -372,7 +375,7 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
     (stats.romanUnitsLost || 0) * 0.03 + (stats.caravansLost || 0) * 0.02
   );
   weariness -= lossesPenalty;
-  const warWeariness = round2(clamp(weariness, -0.15, 0));
+  const warWeariness = round2(clamp(weariness, -0.15, 0) - (longWar ? 0.15 : 0));
 
   // 6) Temporärer Sieges-Trend (victoryMomentum +0.15/Tag bis Integer-Ablauf-Tick)
   const currentTick = getCurrentBaseTick(state);
@@ -1510,6 +1513,10 @@ export class PoliticsModule {
 
     this._eventBus.on('time:reset', () => {
       this._resetPoliticsState(this._factionId);
+    });
+
+    this._eventBus.on('diplomacy:warDeclared', (payload) => {
+      if (payload?.warWeary) this.triggerCrisisEvent('war_weariness', 'rome');
     });
 
     this._eventBus.on('diplomacy:casusBelliFabricated', (payload) => {
