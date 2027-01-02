@@ -68,6 +68,7 @@ import {
   getDiplomacyRelation,
   isDemilitarized,
 } from './diplomacyModule.js';
+import { updatePunicPeace } from './punicPeace.js';
 import { processAiFactionsDayTick, processAiFleetRepairs } from './aiFactionModule.js';
 import { updateHannibal, HANNIBAL_CONFIG } from './hannibal.js';
 import { isInHarborZone } from '../map/harborZone.js';
@@ -2638,6 +2639,16 @@ export class CampaignModule {
       }
     }
 
+    // Etappen-Frieden mit Karthago (Nachschub, Zwischenkriege, Aufrüstung)
+    updatePunicPeace({
+      state: this._gameState,
+      mapGrid: this._mapGrid,
+      unitsModule: this._unitsModule,
+      eventBus: this._eventBus,
+      campaign: this,
+      tick: this._currentBaseTick,
+    });
+
     // Etappe 3: Lebendiger Senat (Mandate, Unmut-Abbau, Veteranen-Forderung)
     processLivingSenateDaily(this._gameState, { currentTick: this._currentBaseTick, eventBus: this._eventBus });
 
@@ -2691,7 +2702,7 @@ export class CampaignModule {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (u.faction === 'rome' && u.alive && u.combatState === 'none' && u.hp < u.maxHp) {
-        if ((u.allegiance === 'personal' || !blockaded) && this._canRecover(u)) {
+        if (!u.unsupplied && (u.allegiance === 'personal' || !blockaded) && this._canRecover(u)) {
           u.hp = Math.min(u.maxHp, u.hp + CAMPAIGN_CONFIG.DAILY_ROME_HEAL_HP);
         }
       }

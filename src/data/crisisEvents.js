@@ -204,6 +204,46 @@ export const CRISIS_EVENTS = Object.freeze([
  * @type {Readonly<Record<'popular_unrest' | 'sustained_famine', CrisisEventDef>>}
  */
 export const CAUSAL_CRISIS_EVENTS = Object.freeze({
+  war_weariness: Object.freeze({
+    id: 'war_weariness',
+    category: 'KRIEGSMÜDIGKEIT · CURIA IULIA',
+    title: 'Rom will Frieden',
+    description:
+      'Die Veteranen sind kaum heimgekehrt, die Speicher noch leer, und schon ruft ein neuer Krieg. Volk und Senat verlangen eine Antwort.',
+    choices: Object.freeze([
+      Object.freeze({
+        stance: 'optimates',
+        tag: 'Optimaten-Statement',
+        label: 'Veteranen mit Land abfinden',
+        shortLabel: 'Land verteilen',
+        summary: 'Der Senat gibt Äcker ab.',
+        description: 'Staatsland beruhigt die Heimkehrer.',
+        effects: Object.freeze({ treasury: -40, people: 8, optimates: -10, populares: 10 }),
+        toastText: 'Kriegsmüdigkeit: Veteranen erhalten Land (+8 Volk).',
+      }),
+      Object.freeze({
+        stance: 'populares',
+        tag: 'Populares-Statement',
+        label: 'Getreide und Sold nachzahlen',
+        shortLabel: 'Nachzahlen',
+        summary: 'Teuer, aber die Stadt bleibt ruhig.',
+        description: 'Kasse und Speicher begleichen die alte Schuld.',
+        effects: Object.freeze({ treasury: -80, grain: -30, people: 14, populares: 14 }),
+        toastText: 'Kriegsmüdigkeit: Sold und Getreide nachgezahlt (+14 Volk).',
+      }),
+      Object.freeze({
+        stance: 'militarists',
+        tag: 'Militaristen-Statement',
+        label: 'Murren übergehen',
+        shortLabel: 'Durchgreifen',
+        summary: 'Der Krieg geht vor.',
+        description: 'Die Aushebung wird gegen den Widerstand durchgesetzt.',
+        effects: Object.freeze({ people: -10, militarists: 14, optimates: -8, populares: -10 }),
+        toastText: 'Kriegsmüdigkeit übergangen (−10 Volk).',
+      }),
+    ]),
+  }),
+
   popular_unrest: Object.freeze({
     id: 'popular_unrest',
     category: 'SCHWELLENWERT-KRISE · ROM',

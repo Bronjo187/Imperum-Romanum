@@ -1,5 +1,6 @@
 // @ts-check
 
+import { decreeAfricaCampaign } from '../gameplay/punicPeace.js';
 import { getEffectiveCombatDomain } from '../units/unitTypes.js';
 import {
   acknowledgeHeroCard,
@@ -253,6 +254,15 @@ export class CommandDispatcher {
 
     if (cmd.type === 'SEND_DIPLOMATIC_GIFT') {
       return this._handleSendDiplomaticGift(cmd);
+    }
+
+    if (cmd.type === 'AFRICA_DECREE') {
+      const state = this._getGameState();
+      if (!state) return this._reject(cmd, 'no_state');
+      const result = decreeAfricaCampaign(state, { eventBus: this._eventBus });
+      if (!result.ok) return this._reject(cmd, result.reason, result);
+      this._eventBus?.emit('command:executed', { command: cmd, result });
+      return result;
     }
 
     if (cmd.type === 'INCITE_NUMIDIANS') {

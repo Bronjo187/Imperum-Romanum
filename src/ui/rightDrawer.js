@@ -1,5 +1,6 @@
 // @ts-check
 
+import { PUNIC_CONFIG } from '../gameplay/punicPeace.js';
 import { getLandRecruitCost } from '../gameplay/campaignModule.js';
 import { NORTHERN_REALMS } from '../data/northernRealms.js';
 import { TIME_CONFIG } from '../time/timeConfig.js';
@@ -137,7 +138,7 @@ function giftCooldownLabel(n) {
  * @param {number} truceDays
  */
 function realmStatusLabel(rel, truceDays) {
-  if (rel.status === 'truce') return `Waffenruhe · ${truceDays} T`;
+  if (rel.status === 'truce') return `Waffenruhe · ${truceDays >= 365 ? `${Math.ceil(truceDays / 365)} Jahre` : `${truceDays} T`}`;
   const label =
     rel.status === 'war'
       ? 'Krieg'
@@ -690,6 +691,20 @@ export class RightDrawer {
               ? 'Rom befindet sich bereits im Krieg mit diesem Reich.'
               : 'Kriegserklärung derzeit nicht möglich.';
         this._eventBus.emit('ui:feedback', { tone: 'error', message: msg });
+      }
+      this._render(true);
+      return;
+    }
+
+    const africaBtn = /** @type {HTMLButtonElement | null} */ (rawTarget.closest('[data-dip-africa]'));
+    if (africaBtn) {
+      if (africaBtn.disabled || !this._dispatcher) return;
+      const res = this._dispatcher.dispatch({ type: 'AFRICA_DECREE', faction: 'rome' });
+      if (!res.ok) {
+        const message = res.reason === 'insufficient_senate'
+          ? `Der Senat verweigert den Feldzug (${res.requiredPercent} % Zustimmung nötig).`
+          : 'Der Feldzug kann nicht beschlossen werden.';
+        this._eventBus.emit('ui:feedback', { tone: 'error', message });
       }
       this._render(true);
       return;
@@ -3316,10 +3331,10 @@ export class RightDrawer {
                 cls: 'is-provoke',
                 attrs: peaceAttrs('white_peace'),
                 disabled: false,
-                tip: `Weißer Frieden (${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenstillstand)`,
+                tip: realm.id === 'carthage' ? 'Jeder Frieden mit Karthago erzwingt 10 Jahre Waffenruhe' : `Weißer Frieden (${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenstillstand)`,
                 icon: 'laurel',
                 title: titleHtml('Weißer Frieden'),
-                pill: `${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenruhe`,
+                pill: realm.id === 'carthage' ? '10 Jahre Waffenruhe' : `${days(DIPLOMACY_CONFIG.WHITE_PEACE_TRUCE_TICKS)} Tage Waffenruhe`,
               }) +
               actionBtn({
                 cls: 'is-fabricate',
@@ -3327,18 +3342,29 @@ export class RightDrawer {
                 disabled: !canTribute,
                 tip: `Benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE}`,
                 icon: 'coins',
-                title: titleHtml('Tribut fordern'),
-                pill: `+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE}`,
+                title: titleHtml(realm.id === 'carthage' ? 'Reparationen & Inseln' : 'Tribut fordern'),
+                pill: `+${DIPLOMACY_CONFIG.TRIBUTE_GOLD_PER_DAY} Gold/Tag${realm.id === 'carthage' ? ' für 1 Jahr' : ''} · Stand ≥ ${DIPLOMACY_CONFIG.TRIBUTE_MIN_WAR_SCORE}`,
               }) +
               actionBtn({
                 cls: 'is-war-declare',
                 attrs: peaceAttrs('subjugate'),
-                disabled: !canSubjugate,
+                disabled: !canSubjugate || (realm.id === 'carthage' && rel.warCount === 1),
                 tip: `Benötigt Kriegsstand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE} oder besetzte Hauptstadt`,
                 icon: 'crown',
                 title: titleHtml('Zum Klientelstaat unterwerfen'),
                 pill: `+${DIPLOMACY_CONFIG.SUBJUGATE_GOLD_PER_DAY} Gold/Tag · Stand ≥ ${DIPLOMACY_CONFIG.SUBJUGATE_MIN_WAR_SCORE}`,
               }) +
+              (realm.id === 'carthage' && rel.warCount === 1 && !rel.africaDecree
+                ? actionBtn({
+                    cls: 'is-war-declare',
+                    attrs: 'data-dip-africa',
+                    disabled: treasury < PUNIC_CONFIG.AFRICA_DECREE_COST_GOLD,
+                    tip: `Ohne Nachschub (Tross & Feldbäckerei und Flotte 3) verlieren Heere in Afrika täglich Stärke. Senat ab ${PUNIC_CONFIG.AFRICA_DECREE_SENATE_PERCENT} %`,
+                    icon: 'spears',
+                    title: titleHtml('Afrika-Feldzug beschließen'),
+                    pill: `${PUNIC_CONFIG.AFRICA_DECREE_COST_GOLD} Gold · Senat`,
+                  })
+                : '') +
               actionBtn({
                 cls: 'is-fabricate',
                 attrs: peaceAttrs('demilitarize'),
