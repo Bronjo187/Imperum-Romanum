@@ -270,6 +270,7 @@ export function getRomeMaxGrain(state, mapGrid = null) {
  * @returns {{
  *   baseProduction: number,
  *   buildingProduction: number,
+ *   shippedProduction: number,
  *   caravanGrainPerDay: number,
  *   caravanUnlocked: boolean,
  *   baseGoldPerDay: number,
@@ -298,6 +299,7 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
   const cities = getCitiesList(state, mapGrid);
 
   let buildingProduction = 0;
+  let shippedProduction = 0;
   let cityConsumption = 0;
   let horreumBonus = 0;
 
@@ -307,7 +309,13 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
 
     const villaLvl = city.buildings?.villa_rustica || 0;
     if (villaLvl > 0) {
-      buildingProduction += getBuildingLevelTotal('villa_rustica', villaLvl);
+      const grain = getBuildingLevelTotal('villa_rustica', villaLvl);
+      // Ernte ferner Küstenstädte erreicht Rom erst mit der Versorgungsfähre
+      if (factionId === 'rome' && city.hasSeaRouteToRome === true && (city.occupied || city.italianCore)) {
+        shippedProduction += grain;
+      } else {
+        buildingProduction += grain;
+      }
     }
 
     const horreumLvl = city.buildings?.horreum || 0;
@@ -337,6 +345,7 @@ export function getFactionGrainEconomy(state, factionId = 'rome', mapGrid = null
   return {
     baseProduction,
     buildingProduction,
+    shippedProduction,
     researchGrainBonus,
     caravanGrainPerDay: caravanUnlocked ? caravanGrainPerDay : 0,
     caravanUnlocked,

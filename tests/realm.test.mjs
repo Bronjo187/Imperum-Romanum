@@ -1,3 +1,4 @@
+import { getRomeGrainEconomy } from '../src/gameplay/buildingsModule.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -55,13 +56,15 @@ test('Eigenes Reichsgebiet liegt ohne Kriegsnebel', () => {
   assert.ok(owned > 0);
 });
 
-test('Küstensteuern kommen per Goldfähre in Rom an', () => {
+test('Küstensteuern und Ernte kommen auf einer Versorgungsfähre in Rom an', () => {
   const env = createEnv();
   const utica = env.mapGrid.getCity('utica');
   env.campaign._setCityOwnership(utica, 'rome');
   utica.occupied = true;
   utica.pendingTradeGold = 40;
   utica.tradeDays = 10;
+  utica.pendingTradeGrain = 12;
+  env.gameState.factions.rome.grain = 50;
   env.campaign._dispatchGoldShips();
   const ship = env.unitsModule.getAllUnits().find((u) => u.cargoGold === 40);
   assert.ok(ship && ship.state === 'moving');
@@ -71,7 +74,21 @@ test('Küstensteuern kommen per Goldfähre in Rom an', () => {
   const before = politics.treasury;
   env.campaign._checkGoldShips(1);
   assert.equal(politics.treasury, before + 40);
+  assert.equal(env.gameState.factions.rome.grain, 62);
   assert.equal(env.unitsModule.getUnitById(ship.id), null);
+});
+
+test('Ernte ferner Küstenstädte zählt erst bei Ankunft der Fähre', () => {
+  const env = createEnv();
+  const utica = env.mapGrid.getCity('utica');
+  env.campaign._setCityOwnership(utica, 'rome');
+  utica.occupied = true;
+  utica.buildings = { ...utica.buildings, villa_rustica: 1 };
+  env.campaign._onDayTick(10);
+  const eco = getRomeGrainEconomy(env.gameState, env.mapGrid);
+  assert.equal(eco.shippedProduction, 4);
+  const underway = env.unitsModule.getAllUnits().reduce((sum, u) => sum + (u.cargoGrain || 0), 0);
+  assert.equal((utica.pendingTradeGrain || 0) + underway, 4);
 });
 
 test('Verband patrouilliert gemeinsam mit gleichem Tempo', () => {

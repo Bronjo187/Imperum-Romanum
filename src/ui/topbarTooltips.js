@@ -175,7 +175,7 @@ export class TopbarTooltips {
       }
     }
 
-    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.researchGrainBonus || 0}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}/${buildingGoldUpkeep}/${grainEco.baseGoldPerDay}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${italyUnified ? 1 : 0}:${italyStatusKey}:${caravanUnlocked ? 1 : 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
+    let renderKey = `${this._activeKey}|${rome.grain}/${grainEco.maxGrain}|${grainEco.buildingProduction}/${grainEco.shippedProduction}/${grainEco.researchGrainBonus || 0}/${grainEco.armyConsumption}/${grainEco.cityConsumption}|${buildingGoldIncome}/${buildingGoldUpkeep}/${grainEco.baseGoldPerDay}|${rome.people}|${politics?.treasury ?? 0}|${politics?.stance ?? ''}|${politics?.victoryMomentumUntilTick ?? 0}|${italyUnified ? 1 : 0}:${italyStatusKey}:${caravanUnlocked ? 1 : 0}|${this._activeKey === 'people' ? Math.floor(currentTick / TIME_CONFIG.BASE_TICKS_PER_DAY) : 0}|${pool.available}/${pool.inUse}/${pool.total}|${caravan ? caravan.state : 'none'}|`;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u.alive || u.faction !== 'rome') continue;
@@ -483,6 +483,7 @@ export class TopbarTooltips {
       <div class="tip-kv-list">
         <div class="tip-kv"><span>Eigenproduktion (Rom)</span><strong class="mono is-good">+${eco.baseProduction} / Tag</strong></div>
         <div class="tip-kv"><span>Landgüter (Villa Rustica)</span><strong class="mono ${eco.buildingProduction > 0 ? 'is-good' : 'is-neutral'}">+${eco.buildingProduction} / Tag</strong></div>
+        ${eco.shippedProduction > 0 ? `<div class="tip-kv"><span>Per Fähre aus Küstenstädten</span><strong class="mono is-neutral">${eco.shippedProduction} / Tag</strong></div>` : ''}
         ${eco.researchGrainBonus > 0 ? `<div class="tip-kv"><span>Forschung</span><strong class="mono is-good">+${eco.researchGrainBonus} / Tag</strong></div>` : ''}
         <div class="tip-kv"><span>Grundverbrauch (Rom)</span><strong class="mono is-danger">-${eco.baseConsumption} / Tag</strong></div>
         <div class="tip-kv"><span>Truppen-Versorgung</span><strong class="mono ${eco.armyConsumption > 0 ? 'is-danger' : 'is-neutral'}">${eco.armyConsumption > 0 ? `-${eco.armyConsumption} / Tag` : '0 / Tag'}</strong></div>
